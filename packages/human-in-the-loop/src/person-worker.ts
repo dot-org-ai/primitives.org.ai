@@ -643,6 +643,9 @@ function personDispatcher(
       }
     }
 
+    if (!options.channelAdapter && !options.notifyHandler) {
+      return { sent: false, notes: 'no channelAdapter or notifyHandler, so nobody was told' }
+    }
     return {
       sent: !deliveryFailed,
       ...(deliveryFailed && {

@@ -331,6 +331,14 @@ describe('personAsWorker.dispatch.notify — channel delivery (PRD aip-9l4r)', (
     expect(typeof worker.dispatch?.notify).toBe('function')
   })
 
+  it('does not say that a message was sent when nothing can deliver it', async () => {
+    const store = new LifecycleStoreMemory()
+    const worker = personAsWorker(makePerson(), { store, resolve: async () => 'noop' })
+    const result = await worker.dispatch!.notify!({ message: 'Deploy complete' })
+    expect(result).toEqual({ sent: false, notes: expect.stringMatching(/channelAdapter/) })
+    expect(await store.list()).toHaveLength(1)
+  })
+
   it('creates a notify lifecycle item, delivers, and resolves with acknowledged', async () => {
     const store = new LifecycleStoreMemory()
     const deliver = vi.fn().mockResolvedValue({ ok: true })
