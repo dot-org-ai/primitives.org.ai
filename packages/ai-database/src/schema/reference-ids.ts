@@ -8,13 +8,22 @@ type Row = Record<string, unknown>
  * other code a reference looks like an empty object.
  */
 const references = new WeakMap<object, unknown>()
+/** The type of a reference to one of several types, if the record that has it says so */
+const referenceTypes = new WeakMap<object, string>()
+/** The types of the records from which withReferenceIds() made a list of ids */
+const recordTypes = new WeakMap<object, Array<string | undefined>>()
 /** Relations of a record that was read which only load what other records store */
 const loaders = new WeakSet<object>()
 
-export function markReference<T extends object>(reference: T, stored: unknown): T {
+export function markReference<T extends object>(reference: T, stored: unknown, type?: string): T {
   references.set(reference, stored)
+  if (type) referenceTypes.set(reference, type)
   return reference
 }
+
+/** The type of each id of a list that was given as a record. The ids alone can be of several types. */
+export const typesOfRecords = (ids: unknown): Array<string | undefined> | undefined =>
+  isObject(ids) ? recordTypes.get(ids) : undefined
 
 export function markLoader<T extends object>(loader: T): T {
   loaders.add(loader)
@@ -40,9 +49,23 @@ function toId(value: unknown, entity: ParsedEntity, field: string): unknown {
 }
 
 /**
+ * The type of a given record. A copy of a record names the types of its references by itself, and
+ * can name others on purpose.
+ */
+function typeOf(value: unknown, members: readonly string[], isNamed: boolean): string | undefined {
+  if (!isObject(value)) return undefined
+  const type = references.has(value)
+    ? isNamed
+      ? undefined
+      : referenceTypes.get(value)
+    : (value as Row)['$type']
+  return members.find((member) => member === type)
+}
+
+/**
  * The data to store, if a caller gives a copy of a record that it has read. References and whole
  * records become ids, and what the copy can only load is left out. As objects they would replace
- * the stored ids.
+ * the stored ids. For a union, the type of a whole record is kept.
  */
 export function withReferenceIds(entity: ParsedEntity | undefined, data: Row): Row {
   const result = { ...data }
@@ -50,10 +73,22 @@ export function withReferenceIds(entity: ParsedEntity | undefined, data: Row): R
     const value = result[name]
     if (!field.isRelation || !isObject(value)) continue
     if (loaders.has(value) && !references.has(value)) delete result[name]
-    else {
-      result[name] = Array.isArray(value)
-        ? Array.from(value, (item: unknown) => toId(item, entity!, name))
-        : toId(value, entity!, name)
+    else if (Array.isArray(value)) {
+      const ids = Array.from(value, (item: unknown) => toId(item, entity!, name))
+      result[name] = ids
+      if (!field.unionTypes) continue
+      const isNamed = result[`${name}$matchedTypes`] != null
+      const before = typesOfRecords(value)
+      const types = Array.from(
+        value,
+        (item: unknown, index) => typeOf(item, field.unionTypes!, isNamed) ?? before?.[index]
+      )
+      if (types.some(Boolean)) recordTypes.set(ids, types)
+    } else {
+      result[name] = toId(value, entity!, name)
+      const key = `${name}$matchedType`
+      const type = typeOf(value, field.unionTypes ?? [], result[key] != null)
+      if (type) result[key] = type
     }
   }
   return result
