@@ -68,7 +68,7 @@ const REFUSED = {
     'Keep the first handle and use it again.',
   budget:
     'Nothing stops an invocation at a cost. ' +
-    "Add up the 'cost-incurred' events, and call handle.cancel() when it costs too much.",
+    "Add up `costUsd` of the 'cost-incurred' events, and call handle.cancel() when it costs too much.",
   priority: 'There is no queue: each invocation starts at once.',
 }
 
