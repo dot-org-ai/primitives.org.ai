@@ -1,5 +1,6 @@
 /** `false` stands for a record that does not exist, and an empty list for no records. Nothing else does. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createCalComProvider } from '../../src/providers/calendar/cal-com.js'
 import { createGoogleCalendarProvider } from '../../src/providers/calendar/google-calendar.js'
 import { createHubSpotProvider } from '../../src/providers/crm/hubspot.js'
 import { createResendProvider } from '../../src/providers/email/resend.js'
@@ -89,6 +90,7 @@ const writes: [name: string, write: () => Promise<boolean>][] = [
     'Typeform deleteForm',
     async () => (await ready(createTypeformProvider, token)).deleteForm!('1'),
   ],
+  ['Notion deletePage', async () => (await notion()).deletePage!('1')],
   ['S3 delete', async () => (await ready(createS3Provider, s3Config)).delete('1')],
   [
     'Google Meet deleteMeeting',
@@ -301,6 +303,22 @@ it('HubSpot names the deal that it created but did not link', async () => {
   await expect(provider.createDeal!(options)).rejects.toThrow(/contact 1 .*company 2 /)
   refuse('nothing')
   expect(await provider.createDeal!(options)).toMatchObject({ id: '9' })
+})
+
+it('Cal.com throws for a list that it does not find', async () => {
+  const provider = await ready(createCalComProvider, { apiKey: 'test' })
+  answer({ error: { message: 'Not found' } }, 404)
+  await expect(provider.listCalendars!()).rejects.toThrow('Cal.com: HTTP 404')
+  await expect(provider.listEvents('1')).rejects.toThrow('Cal.com: HTTP 404')
+})
+
+it('Linear says so if an answer has neither data nor errors', async () => {
+  const provider = await linear()
+  answer({ message: 'Too many' }, 429)
+  await expect(provider.deleteIssue!('1')).rejects.toThrow('Linear gave no data (HTTP 429)')
+  await expect(provider.listProjects!()).rejects.toThrow('Linear gave no data (HTTP 429)')
+  fetch.mockImplementation(async () => new Response('<html>', { status: 502 }))
+  await expect(provider.deleteIssue!('1')).rejects.toThrow('Linear gave no data (HTTP 502)')
 })
 
 it('Resend and Twilio throw for what they do not give', async () => {

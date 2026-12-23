@@ -530,6 +530,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           body: JSON.stringify({ archived: true }),
         })
 
+        if (response.status === 404) return false
         if (!response.ok) {
           const errorData = (await response
             .json()

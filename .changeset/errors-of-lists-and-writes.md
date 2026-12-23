@@ -5,6 +5,7 @@
 **Breaking:** an error of a service is no longer an empty list or `false`. No access, a rate limit or no network looked like no records.
 
 - **Lists:** `listMessages()`, `searchMessages()`, `listChannels()` and `listMembers()` of Slack throw, and so do `listCalendars()`, `listEvents()` and `findAvailability()` of Google Calendar.
+- **`listCalendars()` and `listEvents()` of Cal.com** throw for a 404. They gave an empty list.
 - **`findAvailability()` of Google Calendar** also throws if Google cannot read one of the calendars. It called that person free.
 - **`listMembers({ channel })` of Slack** throws if it cannot look up a member. It left the member out.
 - **`getPresence()` of Slack** throws. It said `away`.
@@ -12,7 +13,7 @@
 - **`list()` and `getStatus()` of Twilio** throw. They gave an empty list and the status `queued`.
 - **`createDeal()` of HubSpot** throws if it created the deal but could not link it to the contact or the company. It only logged a warning. The error has the ID of the deal, so do not call it again.
 - **`createChannel()` of Slack** throws if it created the channel but could not set its topic or description. It said nothing. The error has the ID of the channel.
-- **Changes that return `true` or `false`** return `false` only if the record does not exist. This is for delete, close, send, void, merge, move and similar methods of Slack, Google Calendar, Cal.com, Google Sheets, Shopify, Stripe, Todoist, Linear, Mailchimp, GitHub, Zendesk, Typeform, Cloudinary, S3, Google Meet, Teams and Zoom. `track()`, `identify()` and `alias()` of Mixpanel still return `false` for each error.
+- **Changes that return `true` or `false`** return `false` only if the record does not exist. This is for delete, close, send, void, merge, move and similar methods of Slack, Google Calendar, Cal.com, Google Sheets, Shopify, Stripe, Todoist, Linear, Notion, Mailchimp, GitHub, Zendesk, Typeform, Cloudinary, S3, Google Meet, Teams and Zoom. `track()`, `identify()` and `alias()` of Mixpanel still return `false` for each error.
 
 Also fixed:
 
@@ -20,6 +21,7 @@ Also fixed:
 - `copy()` and `move()` of S3 throw if S3 answers with the status 200 and an error in the text. `move()` then deleted the source, although nothing was copied.
 - `delete()` of Cloudinary finds videos and raw files. It looked only for an image. It now makes three requests to find the type before it deletes. If assets of several types have the ID, it throws, names the types and deletes nothing.
 - `deleteSheet()` and `renameSheet()` of Google Sheets look for the name first. A sheet with the name `2024 plan` was taken for the ID 2024. They now make one more request.
+- Linear names the HTTP status if an answer has no data. The error was `Cannot read properties of undefined`.
 - `react()` and `archiveChannel()` of Slack return `true` if it is already so.
 - An error text that has `404` in it by chance, such as `request 8404-1`, no longer counts as a missing record. This also gave `null` for a task, an audience, a campaign, a page or a meeting, and an empty list for the participants and recordings of Zoom.
 - `deleteEvent()` of Cal.com throws if the event type needs a reason for the cancellation. The method has no place for one, so cancel such a booking at Cal.com.

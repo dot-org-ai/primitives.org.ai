@@ -145,14 +145,15 @@ async function graphqlRequest<T>(
     body: JSON.stringify({ query, variables }),
   })
 
-  const result = (await response.json()) as LinearGraphQLResponse<T>
+  const result = (await response.json().catch(() => ({}))) as Partial<LinearGraphQLResponse<T>>
 
   if (result.errors) {
     const message = result.errors[0]?.message || 'GraphQL query failed'
     throw message.startsWith('Entity not found') ? new NotFoundError(message) : new Error(message)
   }
 
-  return result.data as T
+  if (!result.data) throw new Error(`Linear gave no data (HTTP ${response.status})`)
+  return result.data
 }
 
 /**
