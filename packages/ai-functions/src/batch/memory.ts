@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { thrownMessage } from '@org.ai/types'
 import {
   registerBatchAdapter,
   usageOf,
@@ -237,7 +238,7 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
         id: item.id,
         customId: item.id,
         status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: thrownMessage(error, 'The request'),
         cause: error,
         ...usageOf(used?.inputTokens, used?.outputTokens),
         ...(error instanceof OutputLimitError && {

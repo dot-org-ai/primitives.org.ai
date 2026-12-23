@@ -156,6 +156,69 @@ describe('GenerationContext', () => {
     })
   })
 
+  describe('two types with the same id', () => {
+    const person = { $id: '1', $type: 'Person', name: 'Ann' }
+    const team = { $id: '1', $type: 'Team', name: 'Core' }
+    const withBoth = () => {
+      const context = createGenerationContext()
+      context.addGenerated(person)
+      context.addGenerated(team)
+      return context
+    }
+
+    it('keeps both', () => {
+      const context = withBoth()
+      expect(context.getAllGenerated()).toEqual([person, team])
+      expect(context.buildContextString()).toContain('Ann')
+      expect(context.estimateTokens()).toBeGreaterThan(context.estimateEntityTokens(team))
+    })
+
+    it('finds the last one by id, or the one of a type', () => {
+      const context = withBoth()
+      expect(context.getById('1')).toEqual(team)
+      expect(context.getById('1', 'Person')).toEqual(person)
+      expect(context.getById('1', 'Company')).toBeUndefined()
+      const older = { ...person, name: 'Bea' }
+      context.addGenerated(older)
+      expect(context.getById('1')).toEqual(older)
+    })
+
+    it('restores a snapshot from between them', () => {
+      const context = createGenerationContext()
+      context.addGenerated(person)
+      const snapshot = context.createSnapshot()
+      context.addGenerated(team)
+      context.restoreSnapshot(snapshot)
+      expect(context.getAllGenerated()).toEqual([person])
+      expect(context.getById('1')).toEqual(person)
+      expect(context.getByType('Team')).toEqual([])
+    })
+
+    it('keeps both in a branch, a merge, and JSON', () => {
+      expect(withBoth().branch().getAllGenerated()).toEqual([person, team])
+      expect(GenerationContext.fromJSON(withBoth().toJSON()).getAllGenerated()).toEqual([
+        person,
+        team,
+      ])
+      const context = createGenerationContext()
+      context.addGenerated(person)
+      const branch = context.branch()
+      branch.addGenerated(team)
+      context.merge(branch)
+      expect(context.getAllGenerated()).toEqual([person, team])
+    })
+
+    it('compacts only the oldest', () => {
+      const context = createGenerationContext({ maxContextTokens: 40, autoCompact: true })
+      context.addGenerated(person)
+      context.addGenerated({ ...team, name: 'x'.repeat(60) })
+      context.addGenerated({ $id: '2', $type: 'Team' })
+      expect(context.getById('1', 'Person')).toBeUndefined()
+      expect(context.getByType('Person')).toEqual([])
+      expect(context.getAllGenerated()).toEqual(context.getGenerationOrder())
+    })
+  })
+
   describe('generatedByType Index', () => {
     let ctx: GenerationContext
 

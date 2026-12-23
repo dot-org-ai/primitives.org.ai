@@ -1,11 +1,22 @@
 // Installs every public package with npm, as a user would, and imports each of its entry points.
+// A package with a script of its name in this folder is also used, with the newest versions of its
+// dependencies that its ranges allow. The lockfile can have older ones.
 //
 // Packages are packed with the manifest that scripts/publish.ts would send. A local registry serves
 // those tarballs and sends npm to the public registry for everything else. Nothing is published.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -266,6 +277,13 @@ async function check({ manifest }, work, registry) {
     } else if (failure && !expected) {
       problems.push(`import of ${entry} failed: ${message}`)
     }
+  }
+
+  const use = join(import.meta.dirname, `${name}.mjs`)
+  if (existsSync(use)) {
+    await copyFile(use, join(work, 'use.mjs'))
+    const { code, output } = await run(process.execPath, ['use.mjs'], work)
+    if (code !== 0) problems.push(`using ${name} failed with ${code}\n${tail(output)}`)
   }
 
   const typed = Object.entries(entries)

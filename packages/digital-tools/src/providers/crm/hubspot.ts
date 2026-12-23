@@ -6,6 +6,8 @@
  * @packageDocumentation
  */
 
+import { thrownError } from '@org.ai/types'
+import { getLogger } from 'ai-functions'
 import type {
   CRMProvider,
   ProviderConfig,
@@ -230,7 +232,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       }
     } catch (error) {
       // Log but don't throw - association is optional
-      console.warn('Failed to associate deal with contact:', error)
+      getLogger().warn('Failed to associate deal with contact:', thrownError(error, 'The request'))
     }
   }
 
@@ -253,7 +255,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       }
     } catch (error) {
       // Log but don't throw - association is optional
-      console.warn('Failed to associate deal with company:', error)
+      getLogger().warn('Failed to associate deal with company:', thrownError(error, 'The request'))
     }
   }
 
@@ -278,7 +280,10 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         throw new Error(`HTTP ${response.status}`)
       }
     } catch (error) {
-      console.warn('Failed to associate engagement with contact:', error)
+      getLogger().warn(
+        'Failed to associate engagement with contact:',
+        thrownError(error, 'The request')
+      )
     }
   }
 

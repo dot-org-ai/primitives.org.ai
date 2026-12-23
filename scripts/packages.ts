@@ -13,7 +13,9 @@ const packagesDir = join(rootDir, 'packages')
 //   home and should not republish from here for now. Re-include once the
 //   org.ai home is fully settled and we decide where it ships from. Until then no
 //   published package may depend on it: `pnpm verify:installable` checks this.
-export const EXCLUDED_PACKAGES = new Set<string>(['org.ai'])
+// - `digital-sites`, `hypothesis-evidence`: never published. They have types only and
+//   no tests. Remove them here to publish them for the first time.
+export const EXCLUDED_PACKAGES = new Set<string>(['org.ai', 'digital-sites', 'hypothesis-evidence'])
 
 type Dependencies = Record<string, string>
 

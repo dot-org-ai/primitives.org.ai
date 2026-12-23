@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBatchMap } from '../src/batch-map.js'
 import { configureAWSBedrock } from '../src/batch/bedrock.js'
 import { configureOpenAI } from '../src/batch/openai.js'
+import { processConcurrently } from '../src/batch/provider.js'
 import { configure, decide, list, OutputLimitError, resetContext, write } from '../src/index.js'
 import { generateObject } from '../src/generate.js'
 import type * as generateModule from '../src/generate.js'
@@ -175,4 +176,16 @@ it('passes the limit on when each one is asked for immediately', async () => {
   await createBatchMap(names, ask, { immediate: true })
   const calls = vi.mocked(generateObject).mock.calls
   expect(calls.map(([{ maxTokens }]) => maxTokens)).toEqual([9, 9, 9])
+})
+
+it.each<[string, unknown, string]>([
+  ['an error', new Error('offline'), 'offline'],
+  ['a text', 'offline', 'offline'],
+  ['an object', { error: { message: 'busy' }, status: 503 }, 'busy (status 503)'],
+  ['nothing', undefined, 'The request failed without a message'],
+])('says what the request of an item threw for %s', async (_, thrown, error) => {
+  const results = await processConcurrently([{ id: '1', prompt: 'p', status: 'pending' }], () =>
+    Promise.reject(thrown)
+  )
+  expect(results).toEqual([{ id: '1', customId: '1', status: 'failed', error }])
 })

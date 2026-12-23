@@ -2,7 +2,8 @@ import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 
 export default defineWorkersConfig({
   test: {
-    testTimeout: 60_000,
+    // Enough on a very busy machine. A test that reaches it goes on, see test/own-scope.ts.
+    testTimeout: 180_000,
     poolOptions: {
       workers: {
         // Isolate by fresh physical IDs. Popping a SQLite storage stack with

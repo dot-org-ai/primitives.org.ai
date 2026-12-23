@@ -1386,6 +1386,28 @@ export class MemoryProvider implements DBProvider {
     return results
   }
 
+  async hasRelation(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<boolean> {
+    validateTypeName(fromType)
+    validateEntityId(fromId)
+    validateRelationName(relation)
+    validateTypeName(toType)
+    validateEntityId(toId)
+
+    const targets = this.relations.get(this.relationKey(fromType, fromId, relation))
+    if (!targets) return false
+    if (targets.has(`${toType}:${toId}`)) return true
+    // The caller can name the wrong type of a union
+    if (await this.get(toType, toId)) return false
+    const related = await this.related(fromType, fromId, relation)
+    return related.some((entity) => entity['$id'] === toId)
+  }
+
   async relate(
     fromType: string,
     fromId: string,

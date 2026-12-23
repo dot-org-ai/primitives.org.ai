@@ -262,6 +262,7 @@ export class RDBProviderAdapter implements DBProvider {
    * Get related entities
    */
   async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
+    // RDB keeps ids unique across types
     const entities = new Map<string, Entity>()
     for (let offset = 0; ; offset += RELATED_PAGE_SIZE) {
       const page = await this.rdb.related(type, id, relation, {

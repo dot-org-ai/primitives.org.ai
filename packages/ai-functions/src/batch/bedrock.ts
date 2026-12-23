@@ -12,6 +12,7 @@
  */
 
 import { getLogger } from '../logger.js'
+import { thrownError } from '@org.ai/types'
 import {
   DEFAULT_BATCH_MODELS,
   LocalJobStore,
@@ -274,7 +275,7 @@ const bedrockAdapter: BatchAdapter = {
           headers: await signRequest('POST', url, '', config, 'bedrock'),
         })
       } catch (error) {
-        getLogger().warn('Failed to cancel Bedrock job:', error)
+        getLogger().warn('Failed to cancel Bedrock job:', thrownError(error, 'The request'))
       }
     }
   },

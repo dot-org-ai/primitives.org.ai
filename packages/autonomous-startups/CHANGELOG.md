@@ -10,6 +10,7 @@
 - 1db5b80: Let a worker be `code` or `generative` as well as `agent` or `human`. `WorkerType` in `digital-workers` and `digital-tasks` now derives from `FunctionKind` through the new `WorkerKind` in `@org.ai/types`, which also exports `WorkerKinds` and `isWorkerKind`.
 
   An exhaustive `switch` over `WorkerType` needs two more cases. `Team.aiMembers` now includes generative workers, `Team.codeMembers` is new, and startup validation accepts all four types.
+- Not in the notes of an earlier version, for users of 0.1.0: `canTransition` takes the kind of the change first, as in `canTransition('advance', 'idea', 'named')`, and an `AutonomousStartup` has the new required field `lineage`, which `pivot` fills.
 
 ### Patch Changes
 

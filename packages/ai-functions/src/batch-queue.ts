@@ -30,6 +30,7 @@ import { assertFilled } from './prompt.js'
 import { countGroup } from './budget-calls.js'
 import { getLogger } from './logger.js'
 import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
+import { thrownError, thrownMessage } from '@org.ai/types'
 import { policyFor, type BatchTier } from 'language-models'
 
 // ============================================================================
@@ -215,25 +216,24 @@ export const DEFAULT_BATCH_MODELS: Record<BatchProvider, string> = {
   cloudflare: WORKERS_AI_MODEL,
 }
 
-/** Anthropic refuses a longer `custom_id` */
-const MAX_ID_LENGTH = 64
-
 /**
- * The items by an ID that is unique within the batch. It is their own ID, or for the later ones of
- * several items with the same ID that ID with a number: a provider can answer in any order.
+ * The items by an ID that is unique within the batch, because a provider can answer in any order. It is
+ * their own ID. The later ones of several items with the same ID get one of ours, and so does an item
+ * whose ID the provider refuses. Every provider accepts ours.
  */
-function byUniqueId(items: BatchItem[]): Map<string, BatchItem> {
+function byUniqueId(items: BatchItem[], accepted?: RegExp): Map<string, BatchItem> {
   const own = new Set(items.map(({ id }) => id))
   const counts = new Map<string, number>()
   const unique = new Map<string, BatchItem>()
   for (const item of items) {
     let id = item.id
-    let count = counts.get(item.id) ?? 1
-    while (unique.has(id) || (id !== item.id && own.has(id))) {
-      const suffix = `_${++count}`
-      id = item.id.slice(0, MAX_ID_LENGTH - suffix.length) + suffix
+    if (unique.has(id) || (accepted && !accepted.test(id))) {
+      const base = id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 50)
+      let count = counts.get(base) ?? 1
+      do id = `${base}_${++count}`
+      while (unique.has(id) || own.has(id))
+      counts.set(base, count)
     }
-    counts.set(item.id, count)
     unique.set(id, item)
   }
   return unique
@@ -297,7 +297,10 @@ export class BatchQueue {
    */
   private emit<T>(event: string, data: T): void {
     const report = (error: unknown) =>
-      getLogger().error(`A handler of the batch event '${event}' failed:`, error)
+      getLogger().error(
+        `A handler of the batch event '${event}' failed:`,
+        thrownError(error, 'The handler')
+      )
     for (const handler of [...(this._eventHandlers.get(event) ?? [])]) {
       try {
         const returned = handler(data) as unknown
@@ -407,7 +410,9 @@ export class BatchQueue {
       this._autoSubmitPromise = this.submit()
         .then(({ completion }) => {
           // The batch was sent. Nobody else has its completion, so a failure is logged here.
-          completion.catch((error) => getLogger().error('Batch failed after auto-submit:', error))
+          completion.catch((error) =>
+            getLogger().error('Batch failed after auto-submit:', thrownError(error, 'The batch'))
+          )
         })
         .catch((error: Error) => {
           // Store error and update item statuses
@@ -418,7 +423,7 @@ export class BatchQueue {
           for (const item of this.items) {
             if (item.status === 'pending') {
               item.status = 'failed'
-              item.error = error.message
+              item.error = thrownMessage(error, 'The batch')
             }
           }
 
@@ -445,7 +450,7 @@ export class BatchQueue {
           this.emit('error', error)
 
           // Log error and re-throw
-          getLogger().error('Batch auto-submit failed:', error)
+          getLogger().error('Batch auto-submit failed:', thrownError(error, 'The batch'))
           throw error
         })
       // Callers may read the failure from the error event or submissionError
@@ -506,7 +511,7 @@ export class BatchQueue {
     const adapter = getBatchAdapter(this.options.provider || 'openai')
 
     // Submit the batch
-    this.sent = byUniqueId(this.items)
+    this.sent = byUniqueId(this.items, adapter.acceptedId)
     const items = Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id }))
     const result = await budget.run(() => adapter.submit(items, this.options))
     this.job = result.job
@@ -534,14 +539,17 @@ export class BatchQueue {
         for (const item of this.items) {
           if (item.status !== 'pending') continue
           item.status = 'failed'
-          item.error = error instanceof Error ? error.message : String(error)
+          item.error = thrownMessage(error, 'The batch')
         }
+        // Somebody hears of it, so it does not matter if nobody uses the completion
+        if (this._eventHandlers.get('error')?.size) returned.catch(() => {})
         this.emit('error', error)
       }
     )
 
     // A promise of its own, because the handler above would hide a failure from who ignores this one
-    return { ...result, completion: completion.then((results) => results) }
+    const returned = completion.then((results) => results)
+    return { ...result, completion: returned }
   }
 
   /**
@@ -563,6 +571,7 @@ export class BatchQueue {
     const own = this.items.map((item): BatchResult => {
       let result: BatchResult = byItem.get(item) ?? {
         id: item.id,
+        customId: item.id,
         status: 'failed',
         error: 'The batch returned no result',
       }
@@ -633,6 +642,11 @@ export const NO_ANSWER = 'The provider gave no answer'
  * Each provider (OpenAI, Anthropic, etc.) has its own adapter implementation.
  */
 export interface BatchAdapter {
+  /**
+   * The IDs of items that the provider accepts. The queue sends an ID of its own for any other. Without
+   * the flag `g` or `y`, with which a regular expression gives changing answers for the same text.
+   */
+  acceptedId?: RegExp
   /** Submit a batch to the provider */
   submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>
   /** Get the status of a batch */

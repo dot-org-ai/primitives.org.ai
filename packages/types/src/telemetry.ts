@@ -10,6 +10,8 @@
  * @packageDocumentation
  */
 
+import { printableThrown } from './thrown.js'
+
 // ============================================================================
 // W3C Trace Context Types
 // ============================================================================
@@ -728,11 +730,11 @@ export function createConsoleLogger(name: string): Logger {
     },
     error: (message, error, attributes) => {
       const record = formatLog('error', message, attributes, error)
-      console.error(`[ERROR] [${name}] ${message}`, error, record.attributes)
+      console.error(`[ERROR] [${name}] ${message}`, printableThrown(error), record.attributes)
     },
     fatal: (message, error, attributes) => {
       const record = formatLog('fatal', message, attributes, error)
-      console.error(`[FATAL] [${name}] ${message}`, error, record.attributes)
+      console.error(`[FATAL] [${name}] ${message}`, printableThrown(error), record.attributes)
     },
     child: (attributes) => {
       const childLogger = createConsoleLogger(`${name}`)

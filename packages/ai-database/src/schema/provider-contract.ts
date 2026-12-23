@@ -94,6 +94,9 @@ export interface DBProvider {
    * If a provider returns another `$id` than it was given, even only in another spelling, undo never
    * removes that entity, because the provider could have had it before. It names it. If the provider
    * reports an error instead, nobody knows the id, so the entity stays and is not named.
+   *
+   * Do not return one new entity to two callers, as an upsert by name can. If the call fails whose
+   * id it has, undo deletes the entity, and nothing tells the other caller.
    */
   create(
     type: string,
@@ -140,7 +143,12 @@ export interface DBProvider {
    */
   undoCreate?(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
-  /** Whether a relation exists (optional). For providers whose related() cannot answer that. */
+  /**
+   * Whether a relation exists (optional). For providers that can hold two records with the same id,
+   * of two types, or whose related() cannot answer. `toType` is wrong if a union names another type
+   * than that of the record. If no such record exists, a relation to one of another type with that
+   * id counts.
+   */
   hasRelation?(
     fromType: string,
     fromId: string,

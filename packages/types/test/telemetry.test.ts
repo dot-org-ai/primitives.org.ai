@@ -240,6 +240,21 @@ describe('Console Implementations', () => {
       consoleError.mockRestore()
     })
 
+    it.each<[string, unknown, unknown]>([
+      ['a text', 'offline', 'offline'],
+      ['an empty text', '', 'The call failed without a message'],
+      ['null', null, 'The call failed without a message'],
+      ['an object', { status: 401, headers: { key: 'secret' } }, 'The call failed (status 401)'],
+      ['no error', undefined, undefined],
+    ])('should print what was thrown for %s', (_, thrown, printed) => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const logger = createConsoleLogger('test-logger')
+      logger.error('failed', thrown as Error)
+      logger.fatal('failed', thrown as Error)
+      expect(spy.mock.calls.map((args) => args[1])).toEqual([printed, printed])
+      spy.mockRestore()
+    })
+
     it('should create child loggers with inherited context', () => {
       const logger = createConsoleLogger('parent')
       const child = logger.child({ requestId: '123' })

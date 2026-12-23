@@ -20,7 +20,14 @@ import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
 import { BrokenStreamError, textOrError } from './broken-stream.js'
 import { countRequests } from './budget-calls.js'
-import { completeText, cutOffMessage, cutOffReason, streamEnd, type End } from './output-limit.js'
+import {
+  completeText,
+  cutOffMessage,
+  cutOffReason,
+  limitErrorOf,
+  streamEnd,
+  type End,
+} from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
 type ModelArg = string | LanguageModel
@@ -202,7 +209,7 @@ export async function generateObject<T>(options: GenerateObjectOptions<T>): Prom
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
-  let paid: { usage: unknown; providerMetadata: unknown } | undefined
+  let end: (End & { providerMetadata?: unknown }) | undefined
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const sdkOptions = {
     ...rest,
@@ -212,17 +219,23 @@ export async function generateObject<T>(options: GenerateObjectOptions<T>): Prom
   try {
     const result = await sdkGenerateText({
       ...sdkOptions,
-      onStepFinish: (step) => {
-        paid = { usage: step.usage, providerMetadata: step.providerMetadata }
-        return sdkOptions.onStepFinish?.(step)
+      // An error of the SDK has neither the usage of all steps nor the raw reason, which alone tells of
+      // a full context window. This comes before the error.
+      onFinish: (event) => {
+        end = event
+        return sdkOptions.onFinish?.(event)
       },
     })
     completeText(result, limitOf(options))
     const { usage, warnings, providerMetadata } = result
     return { object: result.output as T, usage, warnings, providerMetadata }
   } catch (error) {
-    if (paid && error instanceof Error && Object.isExtensible(error)) Object.assign(error, paid)
-    throw error
+    const thrown = limitErrorOf(error, end, limitOf(options))
+    if (end && thrown instanceof Error && Object.isExtensible(thrown)) {
+      const { totalUsage, usage, providerMetadata } = end
+      Object.assign(thrown, { usage: totalUsage ?? usage, providerMetadata })
+    }
+    throw thrown
   }
 }
 

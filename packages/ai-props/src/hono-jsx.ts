@@ -58,7 +58,7 @@ export interface HydrationContext {
 export interface StreamingOptions {
   /** Include hydration data in stream */
   includeHydration?: boolean
-  /** Suspense configuration */
+  /** @deprecated This has no effect: the stream waits for the whole component. */
   suspense?: {
     fallback: string
   }

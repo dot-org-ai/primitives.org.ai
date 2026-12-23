@@ -151,6 +151,9 @@ export {
 // Type guards
 export { isZodSchema } from './type-guards.js'
 
+// Export the text of anything that was thrown, without its other fields
+export { thrownMessage } from '@org.ai/types'
+
 // ============================================================================
 // Export AI Proxy (the AI class/proxy from ai.ts)
 // This is separate from the core 'ai' template function
