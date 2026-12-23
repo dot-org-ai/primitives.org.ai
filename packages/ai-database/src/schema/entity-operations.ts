@@ -857,7 +857,8 @@ export function createNounEntityOperations(
 
   return {
     async get(id: string) {
-      return nounRecords.find((n) => n['name'] === id || n['$id'] === id) ?? null
+      const noun = nounRecords.find((n) => n['name'] === id || n['$id'] === id)
+      return noun ? addNounMetadata(noun) : null
     },
 
     async list(options?: ListOptions) {
@@ -1043,7 +1044,8 @@ export function createEdgeEntityOperations(
         (e) => e['$id'] === id || `${e['from']}:${e['name']}` === id
       )
       if (runtimeMatch) return { ...runtimeMatch, $type: 'Edge' }
-      return schemaEdgeRecords.find((e) => `${e['from']}:${e['name']}` === id) ?? null
+      const edge = schemaEdgeRecords.find((e) => `${e['from']}:${e['name']}` === id)
+      return edge ? addEdgeMetadata(edge) : null
     },
 
     async list(options?: ListOptions) {

@@ -54,11 +54,11 @@ postNoun?.singular  // 'post'
 postNoun?.plural    // 'posts'
 ```
 
-The noun of a type in the schema has its names, actions and events. Its fields are in `db.Noun`, which the types of `DB()` do not know:
+The noun of a type in the schema has its names, actions and events. Its fields are in `db.Noun`:
 
 ```typescript
-const post = await (db as any).Noun.get('Post')
-// { name: 'Post', slug: 'post', slugPlural: 'posts', properties: { title: { type: 'string', ... } }, ... }
+const post = await db.Noun.get('Post')
+// { $id: 'Post', name: 'Post', slug: 'post', slugPlural: 'posts', properties: { title: { type: 'string', ... } }, ... }
 ```
 
 ### list

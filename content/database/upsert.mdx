@@ -53,21 +53,27 @@ console.log(post.title)     // 'Hello World'
 
 ## Partial Upsert
 
-On update, only specified fields change. TypeScript asks for all fields in `upsert()`. [`db.set()`](/database/set) does the same without that check:
+On update, only specified fields change:
 
 ```typescript
+const { db } = DB({
+  Post: { title: 'string', content: 'string?' },
+})
+
 // First call - creates with all fields
-await db.set('Post', 'hello', {
+await db.Post.upsert('hello', {
   title: 'Hello',
   content: 'Initial content',
 })
 
 // Second call - only updates title
-await db.set('Post', 'hello', {
+await db.Post.upsert('hello', {
   title: 'Updated Title',
 })
 // content unchanged
 ```
+
+To clear the fields that you leave out, use [`db.set()`](/database/set).
 
 ## Events
 

@@ -54,6 +54,10 @@ export type {
   ListOptions,
   SearchOptions,
   InferEntity,
+  EntityInput,
+  NounEntity,
+  VerbEntity,
+  EdgeEntity,
   GenerateOptions,
   // Two-Phase Draft/Resolve types
   Draft,

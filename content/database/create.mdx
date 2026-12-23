@@ -82,12 +82,10 @@ const post = await db.Post.create({
 
 ## Fields a Model Writes
 
-A field with a description instead of a type is written by a model if you leave it out. TypeScript asks for every field of the schema, though, so use [`db.generate()`](/database/generate), or tell `DB()` not to check the fields:
+A field with a description instead of a type is written by a model if you leave it out. So is a required reference, such as `'->Author'`:
 
 ```typescript
-import { DB, type DatabaseSchema } from 'ai-database'
-
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   Post: {
     $instructions: 'Write about {title}.',
     title: 'string',
@@ -120,9 +118,13 @@ await db.Post.create({ title: 'Hello', content: '...' })
 
 ## Validation
 
-Only TypeScript checks the fields. At runtime, `create()` stores what it gets:
+Only TypeScript checks the fields, and asks for the required ones if the schema is [`as const`](/database/DB#typed-fields). At runtime, `create()` stores what it gets:
 
 ```typescript
+const { db } = DB({
+  Post: { title: 'string', content: 'string' },
+} as const)
+
 // @ts-expect-error: `content` is missing
 await db.Post.create({ title: 'Hello' })
 // Stored without `content`
