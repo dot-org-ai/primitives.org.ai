@@ -328,7 +328,7 @@ export class ExecutionQueue implements BatchScheduler {
     this.batchTimer = outsideContext(() =>
       setTimeout(async () => {
         this.batchTimer = null
-        await this.flush()
+        await this.runBatch()
       }, this.options.batchWindow)
     )
   }
@@ -375,8 +375,10 @@ export class ExecutionQueue implements BatchScheduler {
    * promise in `dependsOn` instead: that wait takes no place.
    */
   async flush(): Promise<void> {
+    // First those that are ready, because a store can take long to save another, or never answer
+    const ready = this.runBatch()
     await Promise.allSettled(this.joining)
-    await this.runBatch()
+    await Promise.all([ready, this.runBatch()])
   }
 
   private async runBatch(): Promise<void> {

@@ -1,7 +1,13 @@
 /** DurablePromises with priority `batch`: the scheduler must run their work */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClickHouseDurableProvider } from '../src/durable-clickhouse.js'
-import { DurablePromise, getCurrentContext, withContext } from '../src/durable-promise.js'
+import {
+  DurablePromise,
+  getCurrentContext,
+  setBatchScheduler,
+  withContext,
+  type DurableActionStore,
+} from '../src/durable-promise.js'
 import { createExecutionQueue } from '../src/execution-queue.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 
@@ -159,6 +165,21 @@ describe('batch promises in an ExecutionQueue', () => {
     }
   })
 
+  it.each(['window', 'flush'])('runs the others if a store never answers: %s', async (start) => {
+    queue = open(start === 'window' ? 20 : 60_000)
+    const store = hanging()
+    make(store)
+    const promises = [make(), make(store)]
+    await later(5)
+    if (start === 'flush') void queue.flush()
+    expect(await Promise.all(promises)).toEqual([1, 1])
+    // Those saved later get a window of their own
+    const next = make()
+    await later(5)
+    if (start === 'flush') void queue.flush()
+    expect(await next).toBe(1)
+  })
+
   it('waits for dependencies without taking the place of the work they need', async () => {
     queue = open()
     const provider = createMemoryProvider()
@@ -207,9 +228,18 @@ describe('batch promises in an ExecutionQueue', () => {
   })
 })
 
+/** Saves its first action never, and the others at once */
+function hanging() {
+  const provider = createMemoryProvider()
+  const create = provider.createAction.bind(provider)
+  let calls = 0
+  provider.createAction = (...given) => (calls++ ? create(...given) : new Promise<never>(() => {}))
+  return provider
+}
+
 describe('batch promises in ClickHouseDurableProvider', () => {
   type Row = Record<string, unknown>
-  function open(namespace: string, batch = 1000) {
+  function open(namespace: string, batch = 1000, batchWindow = 60_000) {
     const rows = new Map<string, Row>()
     let isAway = false
     let delays: number[] = []
@@ -230,6 +260,7 @@ describe('batch promises in ClickHouseDurableProvider', () => {
       },
       namespace,
       concurrency: { batch },
+      batchWindow,
       autoRecover: false,
     })
     return {
@@ -273,6 +304,19 @@ describe('batch promises in ClickHouseDurableProvider', () => {
     })
     await provider.close()
     expect(rows.get(promise.actionId)).toMatchObject({ status: 'completed', batchTotal: 1 })
+  })
+
+  it.each(['window', 'flush'])('runs the others if a store never answers: %s', async (start) => {
+    const { provider } = open('a', 1000, start === 'window' ? 20 : 60_000)
+    const make = (store: DurableActionStore, executor: () => Promise<unknown>) =>
+      new DurablePromise({ method: 'test.work', priority: 'batch', provider: store, executor })
+    make(hanging(), async () => 'never')
+    // A store that is no scheduler itself uses the one of the process
+    const promises = [createMemoryProvider(), provider].map((store) => make(store, async () => 1))
+    await later(5)
+    if (start === 'flush') void provider.flush()
+    expect(await Promise.all(promises)).toEqual([1, 1])
+    setBatchScheduler(null)
   })
 
   it('waits in close() for a running batch', async () => {

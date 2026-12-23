@@ -90,10 +90,12 @@ export function keepsOverlappingCallsApart(): void {
     const stores = { a: createMemoryProvider(), b: createMemoryProvider() }
     const queue = createExecutionQueue({ batchWindow: 40, flushOnExit: false })
     const sent: unknown[] = []
-    const { flush } = queue
-    queue.flush = () => {
+    // What the timer calls
+    const timed = queue as unknown as { runBatch(): Promise<void> }
+    const { runBatch } = timed
+    timed.runBatch = () => {
       sent.push([queue.pending, getCurrentContext()])
-      return flush.call(queue)
+      return runBatch.call(queue)
     }
 
     for (const who of ['a', 'b'] as const) {
