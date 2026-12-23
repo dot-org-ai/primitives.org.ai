@@ -29,6 +29,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
+import { MAX_ID_LENGTH } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -40,6 +41,7 @@ import {
 } from './cascade.js'
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
+import { withUnionTypes } from './union-types.js'
 import { withReferenceIds } from './reference-ids.js'
 import { upsertEntity } from './upsert.js'
 import {
@@ -54,6 +56,7 @@ import {
   wrapDatabaseError,
   DatabaseError,
   CapabilityNotSupportedError,
+  ValidationError,
 } from '../errors.js'
 
 // =============================================================================
@@ -211,11 +214,11 @@ export function storedEntityOperations<T>(
     async update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        const result = await provider.update(
-          typeName,
-          id,
-          withReferenceIds(entity, data as Record<string, unknown>)
+        const stored = withReferenceIds(entity, data as Record<string, unknown>)
+        const typed = await withUnionTypes(provider, entity, stored, () =>
+          provider.get(typeName, id)
         )
+        const result = await provider.update(typeName, id, typed)
         return hydrate(result) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
@@ -226,9 +229,8 @@ export function storedEntityOperations<T>(
     async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        return hydrate(
-          await upsertEntity(provider, typeName, id, withReferenceIds(entity, data))
-        ) as T
+        const stored = withReferenceIds(entity, data)
+        return hydrate(await upsertEntity(provider, typeName, id, stored, entity)) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -304,10 +306,16 @@ export interface PendingRelation {
   matchedType?: string
 }
 
-/** Both creation paths write through the selected provider or transaction.
- * Keep each path's existing Edge IDs so retries find the same records. */
+/**
+ * Both creation paths write through the selected provider or transaction.
+ *
+ * Keep each path's existing Edge IDs so retries find the same records. Two relations can come to the
+ * same ID, because it has no target type and its parts can hold the separator. The later one gets
+ * an ID that only it can have. An ID that would be too long is a hash, unless the Edge is stored under
+ * the long one, as by an earlier version.
+ */
 export async function writeRelations(
-  target: Pick<DBProvider, 'create' | 'relate'>,
+  target: Pick<DBProvider, 'create' | 'get' | 'relate'>,
   typeName: string,
   entityId: string,
   exact: PendingRelation[],
@@ -318,32 +326,88 @@ export async function writeRelations(
     await target.relate(typeName, entityId, fieldName, targetType, targetId)
   }
 
-  const created = new Set<string>()
+  type Edge = { from: string; name: string; to: string; fromId: string; toId: string }
+  type StoredEdge = { [K in keyof Edge]?: unknown }
+  const known = new Map<string, StoredEdge>()
+
+  /** A union can name the wrong type, so another type only counts if both have a record */
+  async function isSameRelation(stored: StoredEdge, edge: Edge) {
+    const keys = ['from', 'name', 'fromId', 'toId'] as const
+    if (keys.some((key) => stored[key] != null && stored[key] !== edge[key])) return false
+    if (typeof stored.to !== 'string' || stored.to === edge.to) return true
+    return !(await target.get(stored.to, edge.toId)) || !(await target.get(edge.to, edge.toId))
+  }
+
+  /** False if the ID belongs to the Edge of another relation */
+  async function writeEdge(edgeId: string, edge: Edge): Promise<boolean> {
+    let existing = known.get(edgeId)
+    if (!existing) {
+      try {
+        await target.create('Edge', edgeId, edge)
+        known.set(edgeId, edge)
+        return true
+      } catch (error) {
+        if (!isEntityExistsError(error)) throw wrapDatabaseError(error, 'create', 'Edge', edgeId)
+      }
+      existing = (await target.get('Edge', edgeId)) ?? {}
+      known.set(edgeId, existing)
+    }
+    return isSameRelation(existing, edge)
+  }
+
+  async function readLongId(edgeId: string): Promise<StoredEdge | null> {
+    try {
+      return await target.get('Edge', edgeId)
+    } catch (error) {
+      // Most providers refuse such an ID, so they cannot have the Edge
+      if (error instanceof ValidationError) return null
+      throw wrapDatabaseError(error, 'get', 'Edge', edgeId)
+    }
+  }
+
   for (const { fieldName, targetType, targetId, ...metadata } of fuzzy) {
     await target.relate(typeName, entityId, fieldName, targetType, targetId, {
       matchMode: 'fuzzy',
       ...metadata,
     })
 
-    const edgeId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
-    if (created.has(edgeId)) continue
-    created.add(edgeId)
-    try {
-      await target.create('Edge', edgeId, {
-        from: typeName,
-        name: fieldName,
-        to: targetType,
-        direction: 'forward',
-        matchMode: 'fuzzy',
-        similarity: metadata.similarity,
-        matchedType: metadata.matchedType,
-        fromId: entityId,
-        toId: targetId,
-      })
-    } catch (error) {
-      if (!isEntityExistsError(error)) throw wrapDatabaseError(error, 'create', 'Edge', edgeId)
+    const edge = {
+      from: typeName,
+      name: fieldName,
+      to: targetType,
+      direction: 'forward',
+      matchMode: 'fuzzy',
+      similarity: metadata.similarity,
+      matchedType: metadata.matchedType,
+      fromId: entityId,
+      toId: targetId,
     }
+    const fullId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
+    const edgeId = await shortened(fullId, edge)
+    if (edgeId !== fullId && !known.has(edgeId)) {
+      const old = await readLongId(fullId)
+      if (old && (await isSameRelation(old, edge))) {
+        known.set(edgeId, old)
+        continue
+      }
+    }
+    if (await writeEdge(edgeId, edge)) continue
+    // The IDs above start with a letter. Types and fields have no hyphen, and the length says where
+    // the ID of the entity ends, so no other relation comes to this text.
+    const parts = [`_${typeName}`, fieldName, entityId.length, entityId, targetType, targetId]
+    await writeEdge(await shortened(parts.join('-'), edge), edge)
   }
+}
+
+/**
+ * An Edge ID that fits, and is the same for each retry. The IDs of the records stay in it if they are
+ * short, because undo recognizes a new Edge by them. Other Edge IDs have more hyphens or none.
+ */
+async function shortened(edgeId: string, { fromId, toId }: { fromId: string; toId: string }) {
+  if (edgeId.length <= MAX_ID_LENGTH) return edgeId
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(edgeId))
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
+  return ['Edge', hash.join(''), ...[fromId, toId].filter((id) => id.length <= 64)].join('-')
 }
 
 /**
@@ -468,7 +532,10 @@ export function createEntityOperations<T>(
                 exact.push({ fieldName, targetType: spec.type, targetId })
                 continue
               }
-              const matchedType = resolved[`${fieldName}$matchedType`] as string | undefined
+              const matchedTypes = resolved[`${fieldName}$matchedTypes`] as string[] | undefined
+              const matchedType = (matchedTypes?.[i] ?? resolved[`${fieldName}$matchedType`]) as
+                | string
+                | undefined
               const similarity = resolved[`${fieldName}$score`] as number | undefined
               fuzzy.push({
                 fieldName,

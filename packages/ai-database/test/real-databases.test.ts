@@ -32,6 +32,23 @@ import { recordWrites } from '../src/schema/recorded-writes.js'
 import { filtersActions } from './action-filters.js'
 import { linksEqualText } from './exact-references.js'
 import { createProviderComplianceSuite } from './provider-compliance-suite.js'
+import {
+  acceptsTheWrongType,
+  deletesActionsWithTheLastRecord,
+  deletesOnlyItsRelations,
+  findsRelationsWithTheWrongType,
+  followsAChangedMatch,
+  followsAChangedReference,
+  keepsOneEdgePerRelation,
+  keepsTheTypeOfAGivenId,
+  keepsTheTypesOfAResolvedList,
+  keepsTheTypesOnUpdate,
+  storesTheTypeOfAGivenId,
+  searchesVectorsOfTheType,
+  tellsTypesApart,
+  updatesFromACopy,
+  writesEdgesOfLongIds,
+} from './relations-of-two-types.js'
 import { storesCopiesOfRecords } from './record-copies.js'
 import { sortsRecords } from './sort-order.js'
 
@@ -341,6 +358,14 @@ describe.runIf(pgUrl)('Postgres', () => {
   })
 
   createProviderComplianceSuite('PostgresProvider', { factory: open })
+  it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
+  it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
+  it('follows a changed reference', async () => followsAChangedReference(await open()))
+  it('follows a changed match', async () => followsAChangedMatch(await open()))
+  it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
+  it('updates from a copy', async () => updatesFromACopy(await open()), 60_000)
+  it('finds relations with the wrong type', async () =>
+    findsRelationsWithTheWrongType(await open()))
   it('stores copies of records', async () => storesCopiesOfRecords(await open()), 60_000)
   it('is asked by a helper that takes long queries and reports errors', async () => {
     const long = 'é'.repeat(2 ** 20)
@@ -385,6 +410,23 @@ describe.runIf(chUrl)('ClickHouse', () => {
   })
 
   createProviderComplianceSuite('ClickHouseProvider', { factory: open })
+  it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
+  it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
+  it('follows a changed reference', async () => followsAChangedReference(await open()))
+  it('follows a changed match', async () => followsAChangedMatch(await open()))
+  it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
+  it('updates from a copy', async () => updatesFromACopy(await open()), 60_000)
+  it('finds relations with the wrong type', async () =>
+    findsRelationsWithTheWrongType(await open()))
+  it('keeps the types of a resolved list', async () => keepsTheTypesOfAResolvedList(await open()))
+  it('keeps the type of a given id', async () => keepsTheTypeOfAGivenId(await open()))
+  it('keeps the types on update', async () => keepsTheTypesOnUpdate(await open()))
+  it('tells the types of relations apart', async () => tellsTypesApart(await open()))
+  it('deletes only the relations of the record', async () => deletesOnlyItsRelations(await open()))
+  it('keeps one Edge per relation', async () => keepsOneEdgePerRelation(await open()))
+  it('deletes actions with the last record', async () =>
+    deletesActionsWithTheLastRecord(await open()))
+  it('searches only the vectors of the type', async () => searchesVectorsOfTheType(await open()))
   it('stores copies of records', async () => storesCopiesOfRecords(await open()), 60_000)
   createQueryParitySuite(open, async (json) => {
     await fetcher(

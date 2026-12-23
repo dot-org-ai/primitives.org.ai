@@ -1,4 +1,5 @@
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { ValidationError } from '../src/errors.js'
 import { MemoryProvider } from '../src/memory-provider.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import { generateId, recordWrites } from '../src/schema/recorded-writes.js'
@@ -247,4 +248,128 @@ for (const undoCreate of [true, false]) {
     expect(message).toBe(`disk full. Could not undo: Tag/${$id}`)
     expect(await store.list('Tag')).toHaveLength(1)
   })
+
+  it(`does not take a record for new because its id contains the given one, ${how}`, async () => {
+    const store = new MemoryProvider()
+    await store.create('Person', 'ann', {})
+    const provider = changing(store, undoCreate, (type, id, data) =>
+      store.create(type, `t_${id}`, data)
+    )
+    const { provider: recorded, undo } = recordWrites(provider)
+    const id = (await recorded.create('Tag', undefined, { name: 'Red' }))['$id'] as string
+    // Both fail, and another caller writes the same after that
+    vi.spyOn(store, 'update').mockRejectedValueOnce(new Error('timeout'))
+    await expect(recorded.update('Tag', id, { color: '#f00' })).rejects.toThrow('timeout')
+    await store.update('Tag', id, { color: '#f00' })
+    vi.spyOn(store, 'relate').mockRejectedValueOnce(new Error('timeout'))
+    await expect(recorded.relate('Tag', id, 'likes', 'Person', 'ann')).rejects.toThrow('timeout')
+    await store.relate('Tag', id, 'likes', 'Person', 'ann')
+
+    const { message } = await undo(new Error('disk full'))
+    expect(message).toBe(
+      `disk full. Could not undo: Tag/${id}.likes, the previous values of Tag/${id}, Tag/${id}`
+    )
+    expect(await store.get('Tag', id)).toMatchObject({ color: '#f00' })
+    expect(await store.related('Tag', id, 'likes')).toHaveLength(1)
+  })
+
+  it(`does not name a record that it removes, given twice in one creation, ${how}`, async () => {
+    const store = new MemoryProvider()
+    const provider = changing(store, undoCreate, async (type, id, data) => {
+      // As an upsert by name does
+      const [existing] = await store.list(type)
+      return existing ?? store.create(type, id, data)
+    })
+    const { provider: outer, undo } = recordWrites(provider)
+    const first = await outer.create('Tag', undefined, { name: 'Red' })
+    const nested = recordWrites(outer)
+    expect(await nested.provider.create('Tag', undefined, { name: 'Red' })).toEqual(first)
+    // The record belongs to the outer creation, which goes on
+    expect((await nested.undo(new Error('nested'))).message).toBe('nested')
+    expect(await store.list('Tag')).toHaveLength(1)
+    await outer.create('Tag', undefined, { name: 'Red' })
+    await outer.update('Tag', first['$id'] as string, { name: 'Blue' })
+    expect((await undo(new Error('disk full'))).message).toBe('disk full')
+    expect(await store.list('Tag')).toEqual([])
+  })
+
+  it(`names a record that came back after its first creation was undone, ${how}`, async () => {
+    const store = new MemoryProvider()
+    let tag: Record<string, unknown> | undefined
+    const provider = changing(store, undoCreate, async (type, id, data) => {
+      tag ??= await store.create(type, id, data)
+      return (
+        (await store.get(type, tag['$id'] as string)) ??
+        store.create(type, tag['$id'] as string, data)
+      )
+    })
+    const { provider: outer, undo } = recordWrites(provider)
+    const nested = recordWrites(outer)
+    const { $id } = await nested.provider.create('Tag', undefined, {})
+    await nested.undo(new Error('nested'))
+    await outer.create('Tag', undefined, {})
+    expect((await undo(new Error('disk full'))).message).toBe(
+      `disk full. Could not undo: Tag/${$id}`
+    )
+    expect(await store.list('Tag')).toHaveLength(1)
+  })
 }
+
+describe('a relation that is refused with a ValidationError', () => {
+  /** A listener that refuses every relation, which the store has by then */
+  async function refusing() {
+    const store = new MemoryProvider()
+    for (const id of ['ann', 'bob']) await store.create('Person', id, {})
+    store.on('Relation.created', () => {
+      throw new ValidationError('not allowed', 'Input', 'relation', 'likes')
+    })
+    return { store, ...recordWrites(store) }
+  }
+
+  it('is taken back if it was stored for a new record', async () => {
+    const { store, provider, undo } = await refusing()
+    const { $id } = await provider.create('Tag', undefined, {})
+    const relating = provider.relate('Person', 'ann', 'likes', 'Tag', $id as string)
+    await expect(relating).rejects.toThrow('not allowed')
+    expect(await store.hasRelation('Person', 'ann', 'likes', 'Tag', $id as string)).toBe(true)
+    expect((await undo(new Error('not allowed'))).message).toBe('not allowed')
+    expect(await store.hasRelation('Person', 'ann', 'likes', 'Tag', $id as string)).toBe(false)
+  })
+
+  it('is named if it was stored between records that were there before', async () => {
+    const { store, provider, undo } = await refusing()
+    const relating = provider.relate('Person', 'ann', 'likes', 'Person', 'bob')
+    await expect(relating).rejects.toThrow('not allowed')
+    expect((await undo(new Error('not allowed'))).message).toBe(
+      'not allowed. Could not undo: Person/ann.likes'
+    )
+    expect(await store.related('Person', 'ann', 'likes')).toHaveLength(1)
+  })
+
+  it.each([true, false])(
+    'is not named if nothing was stored, with hasRelation(): %s',
+    async (has) => {
+      const store = new MemoryProvider()
+      if (!has) Object.assign(store, { hasRelation: undefined })
+      const { provider, undo } = recordWrites(store)
+      const { $id } = await provider.create('Tag', undefined, {})
+      for (const [relation, metadata] of [
+        ['no spaces', undefined],
+        ['likes', JSON.parse('{"__proto__":{}}')],
+      ]) {
+        const relating = provider.relate('Tag', $id as string, relation, 'Tag', 'other', metadata)
+        await expect(relating).rejects.toBeInstanceOf(ValidationError)
+      }
+      expect((await undo(new Error('refused'))).message).toBe('refused')
+    }
+  )
+
+  it('keeps its own error if the store cannot say whether it was stored', async () => {
+    const { store, provider, undo } = await refusing()
+    const { $id } = await provider.create('Tag', undefined, {})
+    vi.spyOn(store, 'hasRelation').mockRejectedValue(new Error('offline'))
+    const relating = provider.relate('Tag', $id as string, 'likes', 'Person', 'ann')
+    await expect(relating).rejects.toThrow('not allowed')
+    expect((await undo(new Error('not allowed'))).message).toContain(`Tag/${$id}.likes`)
+  })
+})

@@ -11,6 +11,7 @@
  */
 
 import type { DBProvider } from './schema.js'
+import type { ParsedField } from './types.js'
 
 /** Unambiguous even if a type or ID contains a colon. */
 type CacheKey = string
@@ -20,6 +21,8 @@ export function makeCacheKey(type: string, id: string): CacheKey {
 }
 
 // A union relation can point to different entity types with the same local ID.
+// A list with another number of types than ids is from before update() changed both. Which type is
+// of which id is not known then.
 export function matchedType(
   row: Record<string, unknown>,
   field: string,
@@ -27,8 +30,9 @@ export function matchedType(
   index?: number
 ): string | undefined {
   const types = row[`${field}$matchedTypes`]
-  const type =
-    index === undefined ? row[`${field}$matchedType`] : Array.isArray(types) && types[index]
+  const ids = row[field]
+  const isPaired = Array.isArray(types) && (!Array.isArray(ids) || ids.length === types.length)
+  const type = index === undefined ? row[`${field}$matchedType`] : isPaired && types[index]
   return typeof type === 'string' && candidates.includes(type) ? type : undefined
 }
 
@@ -44,6 +48,61 @@ export async function lookupReference(
     if (row) return { type, row }
   }
   return null
+}
+
+type RelationField = Pick<ParsedField, 'relatedType' | 'unionTypes'>
+
+/** How many ids typesOfGivenIds() looks up at the same time */
+const MAX_LOOKUPS = 20
+
+/**
+ * The type of the record that each given id refers to, or undefined if no record has the id.
+ * Without a union there is nothing to look up. If several types have the id, it is the first in
+ * declaration order, as when it is read. `known` gives a type that needs no lookup, and `first` one
+ * to look in before the others, which also stays if no type has the id.
+ */
+export async function typesOfGivenIds(
+  field: RelationField,
+  ids: readonly string[],
+  get: DBProvider['get'],
+  { known, first }: { [K in 'known' | 'first']?: (index: number) => string | undefined }
+): Promise<Array<string | undefined>> {
+  const members = field.unionTypes
+  if (!members) return ids.map(() => field.relatedType)
+  const types = ids.map((_, index) => known?.(index))
+  // An id that is there several times needs one lookup for each `first`
+  const open = new Map<string, { id: string; before: string | undefined; at: number[] }>()
+  for (const [index, id] of ids.entries()) {
+    if (types[index]) continue
+    const before = first?.(index)
+    const key = JSON.stringify([before, id])
+    if (!open.has(key)) open.set(key, { id, before, at: [] })
+    open.get(key)!.at.push(index)
+  }
+  // Each of these takes the next id until none is left
+  const next = open.values()
+  const lookup = async () => {
+    for (const { id, before, at } of next) {
+      const order = before ? [before, ...members.filter((type) => type !== before)] : members
+      const type = (await lookupReference(id, order, undefined, get))?.type ?? before
+      for (const index of at) types[index] = type
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(open.size, MAX_LOOKUPS) }, lookup))
+  return types
+}
+
+/** typesOfGivenIds() for one id. `row` can name its type. */
+export async function typeOfGivenId(
+  row: Record<string, unknown>,
+  name: string,
+  field: RelationField,
+  id: string,
+  get: DBProvider['get']
+): Promise<string | undefined> {
+  const known = () => matchedType(row, name, field.unionTypes ?? [])
+  const [type] = await typesOfGivenIds(field, [id], get, { known })
+  return type
 }
 
 /** A queued request waiting to be batched */

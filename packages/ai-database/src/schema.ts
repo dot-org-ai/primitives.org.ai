@@ -42,7 +42,7 @@ import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
-import { lookupReference, matchedType } from './dataloader.js'
+import { matchedType, typesOfGivenIds } from './dataloader.js'
 import { logWarn } from './logger.js'
 
 // =============================================================================
@@ -1393,7 +1393,7 @@ export function DB<TSchema extends DatabaseSchema>(
 
           for (const record of records) {
             const { $id, ...data } = record
-            await upsertEntity(provider, entityName, $id, data as Record<string, unknown>)
+            await upsertEntity(provider, entityName, $id, data as Record<string, unknown>, entity)
           }
 
           return { count: records.length }
@@ -1499,8 +1499,9 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async set(type: string, id: string, data: Record<string, unknown>) {
-      const stored = withReferenceIds(parsedSchema.entities.get(type), data)
-      return upsertEntity(await getProvider(), type, id, stored)
+      const entity = parsedSchema.entities.get(type)
+      const stored = withReferenceIds(entity, data)
+      return upsertEntity(await getProvider(), type, id, stored, entity)
     },
 
     async generate(options: GenerateOptions) {
@@ -1606,12 +1607,12 @@ async function resolveForwardExact(
         const ids = field.isArray ? supplied : [supplied]
         if (!Array.isArray(ids)) continue
         const matches: string[] = []
+        const types = await typesOfGivenIds(field, ids, provider.get.bind(provider), {
+          known: (index) =>
+            matchedType(resolved, fieldName, field.unionTypes!, field.isArray ? index : undefined),
+        })
         for (const [index, targetId] of ids.entries()) {
-          const types = field.unionTypes
-          const match = types
-            ? matchedType(resolved, fieldName, types, field.isArray ? index : undefined) ??
-              (await lookupReference(targetId, types, undefined, provider.get.bind(provider)))?.type
-            : field.relatedType
+          const match = types[index]
           // Array edges require a concrete type. An unresolved scalar ID can
           // still match any declared member when its target is created later.
           if (!match && !field.isArray) {
