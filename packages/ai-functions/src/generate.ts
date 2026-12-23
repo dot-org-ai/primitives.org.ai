@@ -18,7 +18,13 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
-import { completeText, cutOffMessage, cutOffReason, streamEnd } from './output-limit.js'
+import {
+  completeText,
+  cutOffMessage,
+  cutOffReason,
+  OutputLimitError,
+  streamEnd,
+} from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
 type ModelArg = string | LanguageModel
@@ -271,7 +277,8 @@ export async function streamObject<T>(
   } as unknown as Parameters<typeof sdkStreamText>[0])
   async function* partialObjectStream(): AsyncGenerator<T> {
     yield* result.partialOutputStream as AsyncIterable<T>
-    completeText({ text: '', ...(await streamEnd(result)) }, limitOf(options))
+    const reason = cutOffReason(await streamEnd(result))
+    if (reason) throw new OutputLimitError({ maxTokens: limitOf(options), reason })
   }
   return { partialObjectStream: partialObjectStream() }
 }

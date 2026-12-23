@@ -174,7 +174,10 @@ describe('an answer that was cut off', () => {
         (async () => {
           for await (const part of partialObjectStream) seen.push(part)
         })()
-      ).rejects.toThrow('maxTokens: 5')
+      ).rejects.toMatchObject({
+        text: undefined,
+        message: expect.stringContaining('maxTokens: 5'),
+      })
       expect(seen).toEqual([{ a: 'b' }])
     }
   })

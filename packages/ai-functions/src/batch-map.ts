@@ -304,29 +304,42 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 
   /**
-   * Execute immediately (concurrent requests)
+   * Execute immediately (concurrent requests for each item). If one fails, no other item is asked
+   * for, and the error has the results until then, which are paid for.
    */
   private async _resolveImmediately(): Promise<T[]> {
     const model = getModel()
-    const results: T[] = []
+    const results: T[] = new Array(this._items.length)
 
-    // Process each item
     for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-      const operations = await this._prepare([itemIndex])
-      const answers = await Promise.all(
-        operations.map(({ op, prompt, answer }) =>
-          answer ? answer.value : this._executeOperation(op, prompt, model)
+      try {
+        const operations = await this._prepare([itemIndex])
+        // Also after a failure, wait for the answers that are already on their way
+        const settled = await Promise.allSettled(
+          operations.map(({ op, prompt, answer }) =>
+            answer ? answer.value : this._executeOperation(op, prompt, model)
+          )
         )
-      )
+        const answers = settled.map((each) =>
+          each.status === 'fulfilled' ? each.value : undefined
+        )
 
-      // If there's only one operation per item, its answer is the result. Otherwise it is an object.
-      if (answers.length === 1) results.push(answers[0] as T)
-      else if (answers.length > 1) {
-        results.push(Object.fromEntries(answers.map((answer, i) => [`op_${i}`, answer])) as T)
+        // If there's only one operation per item, its answer is the result. Otherwise it is an object.
+        if (answers.length === 1) results[itemIndex] = answers[0] as T
+        else if (answers.length > 1) {
+          results[itemIndex] = Object.fromEntries(
+            answers.map((answer, i) => [`op_${i}`, answer])
+          ) as T
+        }
+        const failure = settled.find((each) => each.status === 'rejected')
+        if (failure) throw failure.reason
+      } catch (error) {
+        throw withResults(error, results)
       }
     }
 
-    return results
+    // Without the items that asked for nothing
+    return results.filter((_, itemIndex) => this._operations[itemIndex]?.length)
   }
 
   /**
@@ -412,6 +425,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       error?: string
       cutOff?: string
       result?: unknown
+      cause?: unknown
     }> = []
     for (const { id, itemIndex, opIndex, op, answer } of prepared) {
       const item = byId.get(id)
@@ -419,7 +433,13 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       const generated = item?.status === 'completed' ? item.result : undefined
       // A failed request has no result to finish
       const finish = generated === undefined ? undefined : op.finish
-      const result = answer ? answer.value : finish ? await finish(generated, true) : generated
+      let result: unknown
+      try {
+        result = answer ? answer.value : finish ? await finish(generated, true) : generated
+      } catch (cause) {
+        // The answer does not fit, such as an option that does not exist
+        failed.push({ op, error: cause instanceof Error ? cause.message : String(cause), cause })
+      }
       if (this._operations[itemIndex]?.length === 1) {
         results[itemIndex] = result as T
       } else {
@@ -436,7 +456,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     if (failed.length > 0) {
       const reason = failed[0]!.error ?? 'The provider returned no result'
       const message = `${failed.length} of ${prepared.length} requests failed: ${reason}`
-      throw Object.assign(new Error(message), { results })
+      throw withResults(new Error(message, { cause: failed[0]!.cause }), results)
     }
     return results as T[]
   }
@@ -478,6 +498,13 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       }
     )
   }
+}
+
+/** The error of a run, with the results of the other items in their places */
+function withResults(error: unknown, results: unknown[]): unknown {
+  return error instanceof Error && Object.isExtensible(error)
+    ? Object.assign(error, { results })
+    : error
 }
 
 // ============================================================================
