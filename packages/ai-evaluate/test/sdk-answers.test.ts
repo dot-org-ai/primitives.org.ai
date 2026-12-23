@@ -182,4 +182,25 @@ describe('errors in the logs', () => {
       '[every] Handler error: Error: no time',
     ])
   })
+
+  it.each([
+    ["ai('hi'); return 1", /^Unhandled rejection: Error: No model to ask/],
+    ["Promise.reject('no error'); return 1", /^Unhandled rejection: no error$/],
+    [
+      "const lost = Promise.reject(new Error('lost')); throw new Error('x')",
+      /^Unhandled .*: lost$/,
+    ],
+  ])('%s reports the rejection', async (script, message) => {
+    expect((await errors(script)).at(-1)).toMatch(message)
+  })
+
+  it('a rejection that is handled, also later, is not reported', async () => {
+    const script = `
+      const call = ai('hi')
+      ai('hi').catch(() => {})
+      await delay(20)
+      return call.catch(() => 'handled')`
+    expect((await run(script)).value).toBe('handled')
+    expect(await errors(script)).toEqual([])
+  })
 })
