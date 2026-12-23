@@ -16,7 +16,7 @@ import type {
   StorageListOptions,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 /**
  * S3 provider info
@@ -187,7 +187,7 @@ class AwsSignatureV4 {
 /**
  * Create AWS S3 storage provider
  */
-export function createS3Provider(_config: ProviderConfig): StorageProvider {
+export function createS3Provider(config: ProviderConfig): StorageProvider {
   let accessKeyId: string
   let secretAccessKey: string
   let bucket: string
@@ -201,6 +201,7 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
     info: s3Info,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessKeyId = cfg['accessKeyId'] as string
       secretAccessKey = cfg['secretAccessKey'] as string
       bucket = cfg['bucket'] as string

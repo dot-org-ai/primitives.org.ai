@@ -18,7 +18,7 @@ import type {
   TicketCommentData,
   SupportUserData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 // =============================================================================
 // Zendesk API Response Types
@@ -167,7 +167,7 @@ export const zendeskInfo: ProviderInfo = {
 /**
  * Create Zendesk support provider
  */
-export function createZendeskProvider(_config: ProviderConfig): SupportProvider {
+export function createZendeskProvider(config: ProviderConfig): SupportProvider {
   let subdomain: string
   let apiKey: string
   let email: string
@@ -177,6 +177,7 @@ export function createZendeskProvider(_config: ProviderConfig): SupportProvider 
     info: zendeskInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       subdomain = cfg['subdomain'] as string
       apiKey = cfg['apiKey'] as string
       email = cfg['email'] as string

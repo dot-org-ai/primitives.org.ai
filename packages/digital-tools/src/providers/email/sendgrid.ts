@@ -14,7 +14,7 @@ import type {
   SendEmailOptions,
   SendEmailResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const SENDGRID_API_URL = 'https://api.sendgrid.com/v3'
 
@@ -35,7 +35,7 @@ export const sendgridInfo: ProviderInfo = {
 /**
  * Create SendGrid email provider
  */
-export function createSendGridProvider(_config: ProviderConfig): EmailProvider {
+export function createSendGridProvider(config: ProviderConfig): EmailProvider {
   let apiKey: string
   let defaultFrom: string | undefined
 
@@ -43,6 +43,7 @@ export function createSendGridProvider(_config: ProviderConfig): EmailProvider {
     info: sendgridInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
       defaultFrom = cfg['defaultFrom'] as string | undefined
 

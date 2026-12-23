@@ -20,7 +20,7 @@ import type {
   AvailabilityData,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const DEFAULT_BASE_URL = 'https://api.cal.com/v1'
 
@@ -85,7 +85,7 @@ interface CalComAvailability {
 /**
  * Create Cal.com provider
  */
-export function createCalComProvider(_config: ProviderConfig): CalendarProvider {
+export function createCalComProvider(config: ProviderConfig): CalendarProvider {
   let apiKey: string
   let baseUrl: string
 
@@ -137,6 +137,7 @@ export function createCalComProvider(_config: ProviderConfig): CalendarProvider 
     info: calComInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
       baseUrl = (cfg.baseUrl as string) || DEFAULT_BASE_URL
 

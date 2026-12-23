@@ -19,7 +19,7 @@ import type {
   PaginatedResult,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const LINEAR_API_URL = 'https://api.linear.app/graphql'
 
@@ -153,13 +153,14 @@ async function graphqlRequest<T>(
 /**
  * Create Linear project management provider
  */
-export function createLinearProvider(_config: ProviderConfig): ProjectManagementProvider {
+export function createLinearProvider(config: ProviderConfig): ProjectManagementProvider {
   let apiKey: string
 
   return {
     info: linearInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
 
       if (!apiKey) {

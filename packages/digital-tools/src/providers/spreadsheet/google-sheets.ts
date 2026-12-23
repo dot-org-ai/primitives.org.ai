@@ -21,7 +21,7 @@ import type {
   AppendResult,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const SHEETS_API_URL = 'https://sheets.googleapis.com/v4/spreadsheets'
 const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files'
@@ -166,7 +166,7 @@ export const googleSheetsInfo: ProviderInfo = {
 /**
  * Create Google Sheets provider
  */
-export function createGoogleSheetsProvider(_config: ProviderConfig): SpreadsheetProvider {
+export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetProvider {
   let accessToken: string
 
   async function sheetsApi<T>(
@@ -198,6 +198,7 @@ export function createGoogleSheetsProvider(_config: ProviderConfig): Spreadsheet
     info: googleSheetsInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       if (!accessToken) {
         throw new Error('Google Sheets access token is required')

@@ -19,7 +19,7 @@ import type {
   AvailabilityData,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const GOOGLE_CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -42,7 +42,7 @@ export const googleCalendarInfo: ProviderInfo = {
  *
  * An empty calendar ID means the `calendarId` of the config, or else the user's primary calendar.
  */
-export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarProvider {
+export function createGoogleCalendarProvider(config: ProviderConfig): CalendarProvider {
   let accessToken: string
   let defaultCalendarId = 'primary'
 
@@ -87,6 +87,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
     info: googleCalendarInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg['accessToken'] as string
 
       if (!accessToken) {
