@@ -4,7 +4,7 @@
  * TDD: RED phase - These tests should fail initially until implementation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   DecisionLogger,
   FeedbackLoop,
@@ -464,9 +464,10 @@ describe('Fallback Resolution Patterns', () => {
         const result = await chain.executeWithFallback({
           requestId: 'req_timeout_test',
           context: { data: 'test' },
-          simulateTimeout: true, // For testing
+          ask: async ({ id }) => (id === 'backup' ? 'yes' : new Promise(() => {})),
         })
 
+        expect(result.response).toBe('yes')
         expect(result.handlerUsed).toBe('backup')
         expect(result.escalated).toBe(true)
         expect(result.escalationPath).toEqual(['primary', 'backup'])
@@ -503,7 +504,7 @@ describe('Fallback Resolution Patterns', () => {
         await chain.executeWithFallback({
           requestId: 'req_multi_escalation',
           context: {},
-          simulateTimeout: true,
+          ask: async ({ id }) => (id === 'tier-3' ? 'yes' : new Promise(() => {})),
           maxEscalations: 2,
         })
 
@@ -529,9 +530,74 @@ describe('Fallback Resolution Patterns', () => {
           chain.executeWithFallback({
             requestId: 'req_exhaust',
             context: {},
-            simulateTimeout: true,
+            ask: () => new Promise(() => {}),
           })
         ).rejects.toThrow('All fallback handlers exhausted')
+        expect(chain.getEscalationAudit('req_exhaust')).toMatchObject({ completed: false })
+      })
+
+      describe('with handlers a, b and c, of which b cannot handle it', () => {
+        const run = (options: object) =>
+          chain.executeWithFallback({ requestId: 'r', context: { x: 1 }, ...options } as never)
+        beforeEach(() => {
+          ;['a', 'b', 'c'].forEach((id, priority) =>
+            chain.addHandler({
+              id,
+              assignee: `${id}@example.com`,
+              canHandle: () => id !== 'b',
+              timeout: 20,
+              priority,
+            })
+          )
+        })
+
+        it.each([-1, NaN])('refuses the timeout %s', (timeout) => {
+          const handler = { id: 'd', assignee: 'd', canHandle: () => true, priority: 9, timeout }
+          expect(() => chain.addHandler(handler)).toThrow(/timeout must be 0 or more/)
+        })
+
+        it('asks nobody and says so without `ask`', async () => {
+          await expect(run({})).rejects.toThrow(/asks nobody.*`ask`/)
+          expect(chain.getEscalationAudit('r')).toMatchObject({ completed: false })
+        })
+
+        it('returns the answer of the first, and tells it what is asked', async () => {
+          const ask = vi.fn(async () => ({ approved: false }))
+          expect(await run({ ask })).toEqual({
+            handlerUsed: 'a',
+            escalated: false,
+            escalationPath: ['a'],
+            response: { approved: false },
+          })
+          expect(ask).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ assignee: 'a@example.com' }),
+            { requestId: 'r', context: { x: 1 } }
+          )
+        })
+
+        it('goes on when somebody cannot be asked, and skips who cannot handle it', async () => {
+          const ask = async ({ id }: { id: string }) => {
+            if (id === 'a') throw new Error('Slack is down')
+            return 'yes'
+          }
+          expect(await run({ ask })).toMatchObject({ handlerUsed: 'c', escalationPath: ['a', 'c'] })
+          expect(chain.getEscalationAudit('r')).toMatchObject({
+            escalations: [{ from: 'a', to: 'c', reason: 'Slack is down' }],
+            finalHandler: 'c',
+            completed: true,
+          })
+        })
+
+        it('asks no more people than maxEscalations allows', async () => {
+          const ask = vi.fn(async () => {
+            throw new Error('down')
+          })
+          await expect(run({ ask, maxEscalations: 0 })).rejects.toMatchObject({
+            message: 'All fallback handlers exhausted',
+            cause: { message: 'down' },
+          })
+          expect(ask).toHaveBeenCalledOnce()
+        })
       })
     })
   })

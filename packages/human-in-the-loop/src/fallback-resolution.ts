@@ -8,6 +8,7 @@
  * - Decision analytics and pattern detection
  */
 
+import { checkDelay, withinTime } from 'digital-workers/delay'
 import type { HumanStore } from './types.js'
 
 /**
@@ -449,7 +450,7 @@ export interface FallbackHandler {
   assignee: string
   /** Function to determine if handler can handle the context */
   canHandle: (context: Record<string, unknown>) => boolean
-  /** Timeout in milliseconds before escalating */
+  /** Milliseconds to wait for the answer before the next handler is asked. 0 is no limit. */
   timeout: number
   /** Priority (lower = higher priority) */
   priority: number
@@ -479,9 +480,13 @@ export interface EscalationAudit {
  * Execute with fallback result
  */
 export interface ExecuteWithFallbackResult {
+  /** The handler that answered */
   handlerUsed: string
+  /** Whether more than one was asked */
   escalated: boolean
+  /** The handlers that were asked, in order */
   escalationPath: string[]
+  /** What `ask` returned */
   response?: unknown
 }
 
@@ -502,8 +507,11 @@ export class FallbackChain {
 
   /**
    * Add a handler to the chain
+   *
+   * @throws If its `timeout` is negative or NaN
    */
   addHandler(handler: FallbackHandler): void {
+    checkDelay('timeout', handler.timeout)
     this.handlers.push(handler)
     // Sort by priority (lower = higher priority)
     this.handlers.sort((a, b) => a.priority - b.priority)
@@ -524,83 +532,74 @@ export class FallbackChain {
   }
 
   /**
-   * Execute request with fallback chain
+   * Ask the handlers one after the other, by priority, until one answers
+   *
+   * The next one is asked when `ask` throws, or takes longer than the `timeout` of the handler.
+   * An answer that comes later than that is ignored. Handlers that cannot handle the context
+   * are skipped.
+   *
+   * @throws If there is no `ask`, or nobody answers. `cause` is then the last error.
+   *
+   * @example
+   * ```ts
+   * const { handlerUsed, response } = await chain.executeWithFallback({
+   *   requestId: 'req_1',
+   *   context: { amount: 1500 },
+   *   // Your function: it sends the request and waits for the answer
+   *   ask: (handler, { context }) => askInSlack(handler.assignee, context),
+   * })
+   * ```
    */
   async executeWithFallback(options: {
     requestId: string
     context: Record<string, unknown>
-    simulateTimeout?: boolean
+    /** Asks the assignee of a handler, and returns the answer */
+    ask: (
+      handler: FallbackHandler,
+      request: { requestId: string; context: Record<string, unknown> }
+    ) => Promise<unknown>
+    /** How many more handlers to ask after the first. By default all of them. */
     maxEscalations?: number
   }): Promise<ExecuteWithFallbackResult> {
-    const { requestId, context, simulateTimeout, maxEscalations } = options
-    // Default maxEscalations to allow escalating through all handlers
-    const effectiveMaxEscalations = maxEscalations ?? this.handlers.length - 1
-
-    const escalationPath: string[] = []
-    let currentHandlerIndex = 0
-    let escalationCount = 0
-
-    // Initialize audit
-    const audit: EscalationAudit = {
-      requestId,
-      escalations: [],
-      completed: false,
+    const { requestId, context, ask, maxEscalations = Infinity } = options
+    if (typeof ask !== 'function') {
+      throw new Error('executeWithFallback() asks nobody by itself: pass a function as `ask`')
     }
+
+    const audit: EscalationAudit = { requestId, escalations: [], completed: false }
     this.escalationAudits.set(requestId, audit)
 
-    while (currentHandlerIndex < this.handlers.length) {
-      const handler = this.handlers[currentHandlerIndex]
-      if (!handler) break
-
+    const handlers = this.handlers.filter((handler) => handler.canHandle(context))
+    const escalationPath: string[] = []
+    let failure: { from: string; error: unknown; reason: string } | undefined
+    for (const handler of handlers.slice(0, maxEscalations + 1)) {
+      if (failure) {
+        const { from, reason } = failure
+        audit.escalations.push({ from, to: handler.id, reason, timestamp: new Date() })
+      }
       escalationPath.push(handler.id)
-
-      // Check if handler can handle
-      if (!handler.canHandle(context)) {
-        currentHandlerIndex++
-        continue
-      }
-
-      // Simulate timeout for testing
-      const hasNextHandler = currentHandlerIndex < this.handlers.length - 1
-      const canEscalate = escalationCount < effectiveMaxEscalations
-
-      if (simulateTimeout) {
-        if (hasNextHandler && canEscalate) {
-          // Handler times out, escalate to next handler
-          const nextHandler = this.handlers[currentHandlerIndex + 1]
-          if (nextHandler) {
-            audit.escalations.push({
-              from: handler.id,
-              to: nextHandler.id,
-              reason: 'timeout',
-              timestamp: new Date(),
-            })
-            escalationCount++
-          }
-          currentHandlerIndex++
-          continue
-        } else if (!hasNextHandler && escalationCount === 0) {
-          // Last handler times out AND we never escalated - complete failure
-          // This means there was only one handler and it timed out
-          break // Will throw "All fallback handlers exhausted"
+      const late = new Error(`${handler.id} did not answer within ${handler.timeout} ms`)
+      try {
+        const response = await withinTime(
+          ask(handler, { requestId, context }),
+          handler.timeout,
+          late
+        )
+        audit.finalHandler = handler.id
+        audit.completed = true
+        return {
+          handlerUsed: handler.id,
+          escalated: escalationPath.length > 1,
+          escalationPath,
+          response,
         }
-        // Else: we've escalated and this is the final handler, or hit maxEscalations
-        // In both cases, this handler should succeed
-      }
-
-      // Handler succeeds (either not simulating timeout, or this is the final handler after maxEscalations)
-      audit.finalHandler = handler.id
-      audit.completed = true
-
-      return {
-        handlerUsed: handler.id,
-        escalated: escalationPath.length > 1,
-        escalationPath,
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        failure = { from: handler.id, error, reason: error === late ? 'timeout' : message }
       }
     }
 
-    // All handlers exhausted
-    throw new Error('All fallback handlers exhausted')
+    throw new Error('All fallback handlers exhausted', failure && { cause: failure.error })
   }
 
   /**
