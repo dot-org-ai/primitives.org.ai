@@ -127,7 +127,7 @@
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
  * async function cascade(ctx: DurableRunContext<{ customerId: string }>) {
  *   // A model call. Without `retries`, Workflows would make up to 6 of them.
- *   const plan = await ctx.step('plan', { retries: { limit: 1 } }, () => generatePlan(ctx.input))
+ *   const plan = await ctx.step('plan', { retries: { attempts: 1 } }, () => generatePlan(ctx.input))
  *   await ctx.sleep('1 minute')
  *   return ctx.step('write', () => writeAll(plan))
  * }
@@ -153,6 +153,7 @@ import { localDelay } from './local-timer.js'
 import {
   DurableStepError,
   WaitForEventTimeoutError,
+  attemptsOf,
   type DurableExecutionAdapter,
   type StepConfig,
   type Subscription,
@@ -339,6 +340,14 @@ export interface WorkflowEnvelope<TInput = unknown> {
   readonly __wfInput: TInput
 }
 
+/** The settings with the `limit` of Workflows, which counts the calls after the first one */
+function withLimit({ retries, ...config }: StepConfig) {
+  if (!retries) return config
+  const { attempts: _, limit, ...rest } = retries
+  const attempts = attemptsOf(retries)
+  return { ...config, retries: { ...rest, limit: attempts === undefined ? limit! : attempts - 1 } }
+}
+
 function isEnvelope(payload: unknown): payload is WorkflowEnvelope {
   return (
     typeof payload === 'object' &&
@@ -501,10 +510,10 @@ export function createCloudflareWorkflowsDurableExecution(
       input,
       instanceId,
       name,
-      step<T>(name: string, ...args: [() => Promise<T>] | [StepConfig, () => Promise<T>]) {
+      async step<T>(name: string, ...args: [() => Promise<T>] | [StepConfig, () => Promise<T>]) {
         if (args.length === 1) return step.do(name, args[0])
         const [config, run] = args
-        return step.do(name, nativeConfig(config, 0), run)
+        return step.do(name, nativeConfig(withLimit(config), 0), run)
       },
       async sleep(duration) {
         const stepName = `__sleep__${++sleepCounter}`

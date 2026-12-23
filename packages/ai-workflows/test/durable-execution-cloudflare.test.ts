@@ -386,6 +386,12 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
       ],
       [{ timeout: '2 seconds' }, { timeout: '2 seconds' }],
+      // Workflows counts the calls after the first one
+      [{ retries: { attempts: 1 } }, { retries: { limit: 0, delay: '0 seconds' } }],
+      [
+        { retries: { attempts: 3, delay: '1 second', backoff: 'linear' } },
+        { retries: { limit: 2, delay: '1 second', backoff: 'linear' } },
+      ],
     ] as const)('maps %j to the native step configuration', async (config, expected) => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
@@ -397,6 +403,26 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       )
       expect(doCalls).toEqual([{ name: 'flaky', config: expected }])
     })
+  })
+
+  it('refuses attempts that no step can have, before the step starts', async () => {
+    const { binding } = makeFakeBinding()
+    const dx = createCloudflareWorkflowsDurableExecution({ binding })
+    const errors: unknown[] = []
+    dx.register('wrong', async (ctx) => {
+      await ctx
+        .step('s', { retries: { attempts: 0 } }, async () => 'ok')
+        .catch((e) => errors.push(e))
+    })
+    const { step, doCalls } = makeFakeStep()
+    await dx.entrypointHandler(
+      { payload: { __wfName: 'wrong', __wfInput: null } } as WorkflowEventLike,
+      step
+    )
+    expect(errors).toEqual([
+      expect.objectContaining({ message: expect.stringMatching(/at least 1/) }),
+    ])
+    expect(doCalls).toEqual([])
   })
 
   describe('ctx.sleep / ctx.sleepUntil — translate to step.sleep/sleepUntil', () => {
