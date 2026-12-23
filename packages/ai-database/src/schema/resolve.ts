@@ -68,10 +68,12 @@ export async function resolveContextPath(
   return current
 }
 
-/** A resolved entity is written as its ID. */
+/** A value for a prompt, without the logins of URLs. A resolved entity is written as its ID. */
 function templateText(value: unknown): string {
-  if (value !== null && typeof value === 'object' && '$id' in value) return String(value.$id)
-  return String(value ?? '')
+  // Each by itself, because joined they can look like a URL with a login
+  if (Array.isArray(value)) return value.map(templateText).join(',')
+  if (value !== null && typeof value === 'object' && '$id' in value) return templateText(value.$id)
+  return withoutLogins(String(value ?? ''))
 }
 
 /**
@@ -101,7 +103,7 @@ export async function resolveInstructions(
 
   for (const match of instructions.matchAll(/\{([^}]+)\}/g)) {
     const value = await resolveContextPath(match[1]!, entity, typeName, schema, provider)
-    resolved += instructions.slice(end, match.index) + withoutLogins(templateText(value))
+    resolved += instructions.slice(end, match.index) + templateText(value)
     end = match.index + match[0].length
   }
 
@@ -208,7 +210,12 @@ export async function loadContext(
       const id = current.record[fieldName]
       if (typeof id !== 'string') break
 
-      const type = field.relatedType!
+      // As it is read. Without a stored type only the first one of a union counts, because a record
+      // that nobody referred to would go to the model.
+      const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType!]
+      const type = matchedType(current.record, fieldName, types) ?? types[0]!
+      // The path names the type, and this is a record of another one
+      if (fieldInfo.field !== directField && type !== part) break
       const key = knownKey(type, id)
       const record = known.get(key) ?? (await provider?.get(type, id))
       if (!record) break

@@ -1867,13 +1867,18 @@ async function cascadeGenerate(
       }
 
       // Generate new related entities
+      const parentContext = {
+        ...{ parent: entityDef.name, parentData: entity, parentId: entityId },
+        // One for a `~>` gets only its parent, as outside of a cascade
+        ...(field.operator === '->' && { known }),
+      }
       if (field.isArray) {
         countGenerated(provider, field.relatedType!, schema)
         // Generate array of related entities using AI-enabled generation
         const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId, known },
+          parentContext,
           schema,
           0,
           generation
@@ -1924,7 +1929,7 @@ async function cascadeGenerate(
         const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId, known },
+          parentContext,
           schema,
           0,
           generation

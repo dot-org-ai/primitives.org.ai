@@ -752,7 +752,8 @@ async function processRelationFields(
       const nestedGenerated = await generateEntity(
         field.relatedType!,
         field.prompt,
-        { parent: type, parentData: data, ...(context.known && { known: context.known }) },
+        // Without the known records, as for one that create() generates
+        { parent: type, parentData: data },
         schema,
         _depth + 1,
         injectedConfig
