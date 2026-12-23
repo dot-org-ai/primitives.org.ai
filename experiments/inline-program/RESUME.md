@@ -6737,3 +6737,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `7c91211de1328c713890217609128dc020e242d6` / P `2af543370d4061205893b93af6c10270f259b8e9`; all six held native files unchanged vs `c5c348bc4ff802b7da875d6bb25981fd27d73149`. Independent archive Node/Bun **8/8** each six scopes, no skips/broad.
 - Owner local default alias resolves the genuine ready var cell with no synthetic request/allocation and publishes initialized latest4 after early peer; snapshot resolves distinct immutable uninitialized default cell, faults in peer before any owner initializer; no exports, var remains ready-undefined. Source/checked plan validate snapshot initializer order without claiming that unexecuted private phase as observed. Exact paired raw link/instantiate/reads and terminal trace, scope still two authored endpoints; native public only. Prior /7 and independent non-composed native evidence stay separate. No scheduler or generic default/undefined wire changes.
+
+### Cyclic default /8 broad provenance
+
+- Exact endpoint R `7c91211de1328c713890217609128dc020e242d6` / P `2af543370d4061205893b93af6c10270f259b8e9` scoped broad **1626/1627**, sole historical authored-mock provenance classifier failure. No duplicate.
