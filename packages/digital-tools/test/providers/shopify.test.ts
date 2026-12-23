@@ -21,8 +21,12 @@ const realFetch = globalThis.fetch
 let sent: Sent[]
 /** The answers by turn, or one for each request */
 let answer: (request: Sent, count: number) => unknown
+const base = 'https://acme.myshopify.com/admin/api/2026-10'
+/** The answer to the REST request that makes a product */
+let created: (body: any) => Response
 const fetch = vi.fn(async (url: URL | string, init: RequestInit = {}) => {
-  expect(String(url)).toBe('https://acme.myshopify.com/admin/api/2026-10/graphql.json')
+  if (String(url) === `${base}/products.json`) return created(JSON.parse(String(init.body)))
+  expect(String(url)).toBe(`${base}/graphql.json`)
   expect(init).toMatchObject({ method: 'POST', redirect: 'manual' })
   expect(new Headers(init.headers).get('x-shopify-access-token')).toBe('made-up')
   expect(new Headers(init.headers).get('content-type')).toBe('application/json')
@@ -288,6 +292,131 @@ describe('a product', () => {
     const userErrors = [{ field: ['id'], message: 'Product does not exist' }]
     answer = () => ({ data: { productDelete: { deletedProductId: null, userErrors } } })
     expect(await provider.deleteProduct!('1')).toBe(false)
+  })
+})
+
+describe('the stock', () => {
+  const location = gid('Location', 5)
+  const done = { data: { inventorySetQuantities: { userErrors: [] } } }
+  const quantity = (id: number, quantity: number, locationId = location) => ({
+    ...{ inventoryItemId: gid('InventoryItem', id), locationId, quantity },
+    changeFromQuantity: null,
+  })
+  let made: any[]
+  beforeEach(() => {
+    made = []
+    created = ({ product: { variants, ...rest } }) => {
+      made.push({ ...rest, variants })
+      const record = (more: object, index: number) => ({
+        ...{ id: 11 + index, inventory_item_id: 21 + index, inventory_quantity: 0, ...more },
+      })
+      const times = { created_at: at, updated_at: at }
+      return Response.json({
+        product: { id: 1, ...rest, ...times, variants: variants.map(record) },
+      })
+    }
+    answer = ({ query }) =>
+      query.includes('location') ? { data: { location: { id: location } } } : done
+  })
+
+  it('of a new product is set at the primary location', async () => {
+    const provider = await shop()
+    const product = await provider.createProduct({ title: 'Saw', price: 5, inventory: 4 })
+    expect(product).toMatchObject({ id: '1', inventory: 4, variants: [{ id: '11', inventory: 4 }] })
+    expect(made[0].variants[0]).toMatchObject({ inventory_management: 'shopify' })
+    expect(sent.map(({ query }) => query)).toEqual([
+      'query { location { id } }',
+      expect.stringMatching(
+        /^mutation .*inventorySetQuantities\(input: \$input\) @idempotent\(key: \$key\)/
+      ),
+    ])
+    const { input, key } = sent[1]!.variables
+    expect(input).toEqual({
+      name: 'available',
+      reason: 'correction',
+      quantities: [quantity(21, 4)],
+    })
+    expect(key).toMatch(/^[\w-]{36}$/)
+  })
+
+  it('of new variants is set only where it is given', async () => {
+    const variants = [
+      { title: 'Small', price: 5, inventory: 0 },
+      { title: 'Large', price: 6 },
+      { title: 'Huge', price: 7, inventory: 2 },
+    ]
+    const product = await (await shop()).createProduct({ title: 'Saw', price: 5, variants })
+    expect(product.variants!.map(({ inventory }) => inventory)).toEqual([0, 0, 2])
+    // The names of variants are the values of an option
+    expect(made[0].variants.map((variant: any) => variant.option1)).toEqual([
+      'Small',
+      'Large',
+      'Huge',
+    ])
+    expect(made[0].variants[1]).not.toHaveProperty('inventory_management')
+    expect(sent[1]!.variables['input'].quantities).toEqual([quantity(21, 0), quantity(23, 2)])
+  })
+
+  it('is not asked for if none is given', async () => {
+    await (await shop()).createProduct({ title: 'Saw', price: 5 })
+    expect(sent).toHaveLength(0)
+  })
+
+  it('stops a product that has no place for it', async () => {
+    const provider = await shop()
+    const product = { title: 'Saw', price: 5, inventory: 4 }
+    answer = () => failure('Access denied for location field.', 'ACCESS_DENIED')
+    await expect(provider.createProduct(product)).rejects.toThrow('Access denied for location')
+    answer = () => ({ data: { location: null } })
+    await expect(provider.createProduct(product)).rejects.toThrow('no location')
+    expect(made).toHaveLength(0)
+  })
+
+  it('names the product that was made without it', async () => {
+    const userErrors = [{ field: ['input'], message: 'Too many' }]
+    answer = ({ query }) =>
+      query.includes('location')
+        ? { data: { location: { id: location } } }
+        : { data: { inventorySetQuantities: { userErrors } } }
+    const provider = await shop()
+    const error = await errorOf(provider.createProduct({ title: 'Saw', price: 5, inventory: 4 }))
+    expect(error.message).toMatch(/created the product 1, but .*stock.*Too many/)
+    expect(error).toMatchObject({ productId: '1' })
+    expect(made).toHaveLength(1)
+  })
+
+  const item = (more: object = {}) => ({
+    data: {
+      productVariant: {
+        inventoryItem: {
+          ...{ id: gid('InventoryItem', 21), tracked: true },
+          inventoryLevels: { nodes: [{ location: { id: gid('Location', 6) } }] },
+          ...more,
+        },
+      },
+    },
+  })
+
+  it('of a variant is set where it already is', async () => {
+    const provider = await shop()
+    answer = ({ query }) => (query.startsWith('mutation') ? done : item())
+    expect(await provider.updateInventory!('1', '2', 7)).toBe(true)
+    expect(await provider.updateInventory!('1', '2', 7)).toBe(true)
+    expect(sent[0]!.variables).toEqual({ id: gid('ProductVariant', 2) })
+    expect(sent[1]!.variables['input'].quantities).toEqual([quantity(21, 7, gid('Location', 6))])
+    // The same key would make the second change nothing
+    expect(sent[3]!.variables['key']).not.toBe(sent[1]!.variables['key'])
+  })
+
+  it('is not changed without a variant, a location or a count', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { productVariant: null } })
+    expect(await provider.updateInventory!('1', '2', 7)).toBe(false)
+    answer = () => item({ inventoryLevels: { nodes: [] } })
+    await expect(provider.updateInventory!('1', '2', 7)).rejects.toThrow('No inventory levels')
+    answer = () => item({ tracked: false })
+    await expect(provider.updateInventory!('1', '2', 7)).rejects.toThrow('does not track')
+    expect(sent).toHaveLength(3)
   })
 })
 

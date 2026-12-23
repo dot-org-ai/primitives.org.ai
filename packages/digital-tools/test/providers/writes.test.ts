@@ -5,7 +5,6 @@ import { createGoogleCalendarProvider } from '../../src/providers/calendar/googl
 import { createHubSpotProvider } from '../../src/providers/crm/hubspot.js'
 import { createResendProvider } from '../../src/providers/email/resend.js'
 import { createGitHubProvider } from '../../src/providers/development/github.js'
-import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
 import { createStripeProvider } from '../../src/providers/finance/stripe.js'
 import { createTypeformProvider } from '../../src/providers/forms/typeform.js'
 import { createNotionProvider } from '../../src/providers/knowledge/notion.js'
@@ -46,7 +45,6 @@ async function ready<P extends { initialize(config: object): Promise<void> }>(
 const token = { accessToken: 'test' }
 const calendar = () => ready(createGoogleCalendarProvider, token)
 const sheets = () => ready(createGoogleSheetsProvider, token)
-const shopify = () => ready(createShopifyProvider, { ...token, shopDomain: 'a' })
 const stripe = () => ready(createStripeProvider, { apiKey: 'sk_test_1' })
 const todoist = () => ready(createTodoistProvider, { apiKey: 'test' })
 const mailchimp = () => ready(createMailchimpProvider, { apiKey: 'test', serverPrefix: 'us1' })
@@ -64,7 +62,6 @@ const writes: [name: string, write: () => Promise<boolean>][] = [
   ['Google Sheets deleteSheet', async () => (await sheets()).deleteSheet('1', 1)],
   ['Google Sheets renameSheet', async () => (await sheets()).renameSheet!('1', 1, 'a')],
   ['Google Sheets clearRange', async () => (await sheets()).clearRange('1', 'A1')],
-  ['Shopify updateInventory', async () => (await shopify()).updateInventory!('1', '1', 1)],
   ['Stripe sendInvoice', async () => (await stripe()).sendInvoice!('1')],
   ['Stripe voidInvoice', async () => (await stripe()).voidInvoice!('1')],
   ['Todoist deleteTask', async () => (await todoist()).deleteTask('1')],
@@ -156,7 +153,7 @@ describe.each(writes)('%s', (_name, write) => {
   })
 })
 
-it.each(writes.filter(([name]) => !/Sheet$|Inventory|sendInvoice|voidInvoice/.test(name)))(
+it.each(writes.filter(([name]) => !/Sheet$|sendInvoice|voidInvoice/.test(name)))(
   '%s gives true for an answer without content',
   async (_name, write) => {
     fetch.mockImplementation(async (url) => before(url) ?? new Response(null, { status: 204 }))

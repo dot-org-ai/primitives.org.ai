@@ -75,8 +75,8 @@ const refused: [provider: string, method: string, args: unknown[], names: string
   [
     'Shopify',
     'createProduct',
-    [{ variants: [{ price: 5, inventory: 1 }] }],
-    'inventory in variants',
+    [{ inventory: 1, variants: [{ price: 5 }] }],
+    'inventory together with variants',
   ],
   [
     'HubSpot',

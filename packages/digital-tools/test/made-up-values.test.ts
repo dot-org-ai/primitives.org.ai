@@ -315,22 +315,6 @@ it('Shopify gives no price, total or count that it does not have', async () => {
   expect(free).toMatchObject(Object.fromEntries(names.map((name) => [name, 0])))
 })
 
-it('Shopify refuses the inventory of a new product, because it ignores it', async () => {
-  const provider = createShopifyProvider({})
-  await provider.initialize({ shopDomain: 'a', accessToken: 'test' })
-  const product = { title: 'Saw', price: 5 }
-  await expect(provider.createProduct({ ...product, inventory: 3 })).rejects.toThrow('inventory')
-  const variants = [{ title: 'Small', price: 5, inventory: 0 }]
-  await expect(provider.createProduct({ ...product, variants })).rejects.toThrow('inventory')
-  expect(fetch).not.toHaveBeenCalled()
-
-  const made = { id: 1, title: 'Saw', created_at: '2026-01-02', updated_at: '2026-01-02' }
-  fetch.mockResolvedValue(Response.json({ product: made }))
-  await provider.createProduct({ ...product, variants: [{ title: 'Small', price: 5 }] })
-  expect(sent()).toMatchObject({ product: { variants: [{ title: 'Small', price: '5' }] } })
-  expect(JSON.stringify(sent())).not.toContain('inventory')
-})
-
 it('Teams and Google Meet give no link if the service gives none', async () => {
   const dates = { startDateTime: start, endDateTime: end, creationDateTime: start }
   const event = { start: { dateTime: start }, end: { dateTime: end }, created: start }

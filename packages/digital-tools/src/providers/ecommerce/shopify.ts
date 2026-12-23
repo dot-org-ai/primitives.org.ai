@@ -22,6 +22,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { createdInPart } from '../created-in-part.js'
 import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 import { urlAt } from '../key-hosts.js'
@@ -186,13 +187,6 @@ interface ShopifyCustomer {
   created_at: string
 }
 
-/** Shopify inventory level from API */
-interface ShopifyInventoryLevel {
-  location_id: number
-  inventory_item_id: number
-  available: number
-}
-
 /**
  * Shopify provider info
  */
@@ -292,6 +286,23 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     return response
   }
 
+  /** Set the stock that can be sold, whatever it was before */
+  async function setStock(
+    stock: { inventoryItemId: string; locationId: string; quantity: number }[]
+  ): Promise<void> {
+    await client.graphql(
+      'mutation ($input: InventorySetQuantitiesInput!, $key: String!) { inventorySetQuantities(input: $input) @idempotent(key: $key) { userErrors { field message } } }',
+      {
+        input: {
+          name: 'available',
+          reason: 'correction',
+          quantities: stock.map((entry) => ({ ...entry, changeFromQuantity: null })),
+        },
+        key: crypto.randomUUID(),
+      }
+    )
+  }
+
   /** A product with all of its variants and images */
   async function readProduct(node: ProductNode): Promise<EcommerceProductData> {
     const variants = await client.all(node.id, 'variants', VARIANT, node.variants)
@@ -362,11 +373,8 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async createProduct(product: CreateProductOptions): Promise<EcommerceProductData> {
-      // Shopify ignores `inventory_quantity`, which apps can only read. updateInventory() sets it.
-      refuseOptions('shopify.createProduct', product, ['inventory'])
-      for (const variant of product.variants ?? []) {
-        refuseOptions('shopify.createProduct', variant, ['inventory'], 'in variants')
-      }
+      // Still with REST, which also publishes the product to the online store. GraphQL does not, and
+      // an app needs the scope write_publications to do it.
       const shopifyProduct: {
         title: string
         body_html?: string
@@ -378,6 +386,8 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           price: string
           compare_at_price?: string
           sku?: string
+          option1?: string
+          inventory_management?: 'shopify'
         }>
         images?: Array<{ src: string }>
       } = {
@@ -391,15 +401,17 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
 
       // Add variants
       if (product.variants && product.variants.length > 0) {
-        // It is a price of a variant, and nothing says of which
+        // They are of a variant, and nothing says of which
         refuseOptions(
           'shopify.createProduct',
           product,
-          ['compareAtPrice'],
+          ['compareAtPrice', 'inventory'],
           'together with variants'
         )
         shopifyProduct.variants = product.variants.map((v) => ({
           title: v.title,
+          // Shopify makes the title from the options, and refuses two variants with the same ones
+          option1: v.title,
           price: v.price.toString(),
           ...(v.sku != null && { sku: v.sku }),
         }))
@@ -422,11 +434,54 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         shopifyProduct.images = product.images.map((url) => ({ src: url }))
       }
 
+      // Shopify ignores a stock in this request, so it is a second one. Find its place first.
+      const stock = product.variants?.length
+        ? product.variants.map((variant) => variant.inventory)
+        : [product.inventory]
+      let locationId = ''
+      if (stock.some((count) => count != null)) {
+        const { location } = await client.graphql<{ location: { id: string } | null }>(
+          'query { location { id } }'
+        )
+        if (!location) throw new Error('Shopify gives no location for the inventory of the product')
+        locationId = location.id
+        shopifyProduct.variants.forEach((variant, index) => {
+          if (stock[index] != null) variant.inventory_management = 'shopify'
+        })
+      }
+
       const response = await makeRequest<{ product: ShopifyProduct }>('/products.json', 'POST', {
         product: shopifyProduct,
       })
+      const made = response.product
+      if (locationId) {
+        const productId = made.id.toString()
+        try {
+          const counted = stock.flatMap((quantity, index) => {
+            if (quantity == null) return []
+            const variant = made.variants?.[index]
+            if (!variant) throw new Error('Shopify gives fewer variants than it got')
+            return [{ variant, quantity }]
+          })
+          await setStock(
+            counted.map(({ variant, quantity }) => ({
+              inventoryItemId: toGid('InventoryItem', String(variant.inventory_item_id)),
+              locationId,
+              quantity,
+            }))
+          )
+          for (const { variant, quantity } of counted) variant.inventory_quantity = quantity
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          throw createdInPart(
+            `Shopify created the product ${productId}, but did not set its stock: ${reason}`,
+            { productId },
+            error
+          )
+        }
+      }
 
-      return mapShopifyProduct(response.product)
+      return mapShopifyProduct(made)
     },
 
     async getProduct(productId: string): Promise<EcommerceProductData | null> {
@@ -609,35 +664,28 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       quantity: number
     ): Promise<boolean> {
       return ifFound(async () => {
-        // First get the inventory item ID from the variant
-        const variantResponse = await makeRequest<{ variant: ShopifyVariant }>(
-          `/variants/${variantId}.json`,
-          'GET'
+        const { productVariant } = await client.graphql<{
+          productVariant: {
+            inventoryItem: {
+              id: string
+              tracked: boolean
+              inventoryLevels: { nodes: { location: { id: string } }[] }
+            }
+          } | null
+        }>(
+          'query ($id: ID!) { productVariant(id: $id) { inventoryItem { id tracked inventoryLevels(first: 1) { nodes { location { id } } } } } }',
+          { id: toGid('ProductVariant', variantId) }
         )
-        const inventoryItemId = variantResponse.variant.inventory_item_id
-
-        // Get inventory levels
-        const levelsResponse = await makeRequest<{ inventory_levels: ShopifyInventoryLevel[] }>(
-          `/inventory_levels.json?inventory_item_ids=${inventoryItemId}`,
-          'GET'
-        )
-
-        if (levelsResponse.inventory_levels.length === 0) {
-          throw new Error('No inventory levels found for this variant')
+        if (!productVariant) throw new NotFoundError(`Shopify has no variant ${variantId}`)
+        const { id, tracked, inventoryLevels } = productVariant.inventoryItem
+        const [level] = inventoryLevels.nodes
+        if (!level) throw new Error('No inventory levels found for this variant')
+        if (!tracked) {
+          throw new Error(
+            `Shopify does not track the inventory of the variant ${variantId}. Turn that on in Shopify first.`
+          )
         }
-
-        const firstLevel = levelsResponse.inventory_levels[0]
-        if (!firstLevel) {
-          throw new Error('No inventory levels found for this variant')
-        }
-        const locationId = firstLevel.location_id
-
-        // Set the inventory level
-        await makeRequest('/inventory_levels/set.json', 'POST', {
-          location_id: locationId,
-          inventory_item_id: inventoryItemId,
-          available: quantity,
-        })
+        await setStock([{ inventoryItemId: id, locationId: level.location.id, quantity }])
       })
     },
   }
