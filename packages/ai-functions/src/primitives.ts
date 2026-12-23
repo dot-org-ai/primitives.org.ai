@@ -802,6 +802,24 @@ export const review = createHumanRequestFunction<{
 // generateObject().
 // ============================================================================
 
+const FUNCTION_TYPES = ['code', 'generative', 'agentic', 'human'] as const
+const HUMAN_CHANNELS = ['chat', 'email', 'phone', 'sms', 'workspace', 'web'] as const
+
+/** The type that a model chose. Throws if there is none, because a guess could answer for a person. */
+function chosenType(name: string, type: unknown): AutoDefineResult['type'] {
+  const text = typeof type === 'string' ? type.trim().toLowerCase() : undefined
+  const chosen = FUNCTION_TYPES.find((each) => each === text)
+  if (chosen) return chosen
+  throw new Error(
+    `The model gave no known type for the function '${name}': ${JSON.stringify(type)}. ` +
+      'Define it with define.code(), define.generative(), define.agentic() or define.human().'
+  )
+}
+
+/** The channel that a model chose, or web */
+const chosenChannel = (channel: unknown): HumanChannel =>
+  channel === 'slack' ? 'workspace' : HUMAN_CHANNELS.find((each) => each === channel) ?? 'web'
+
 /**
  * Analyze a function call and determine what type of function it should be
  */
@@ -827,7 +845,7 @@ async function analyzeFunction(
   const result = await generateObject({
     model: 'sonnet',
     schema: {
-      type: 'code | generative | agentic | human',
+      type: FUNCTION_TYPES.join(' | '),
       reasoning: 'Why this function type is appropriate (1-2 sentences)',
       description: 'What this function does',
       output: 'string | object | image | video | audio',
@@ -837,7 +855,7 @@ async function analyzeFunction(
       instructions: 'Instructions for agentic/human functions',
       needsTools: 'true | false',
       suggestedTools: ['Names of tools that might be needed'],
-      channel: 'slack | email | web | sms | custom',
+      channel: HUMAN_CHANNELS.join(' | '),
     },
     system: `You are an expert at designing AI functions. Analyze the function name and arguments to determine the best function type.
 
@@ -851,7 +869,7 @@ Guidelines:
 - Most functions should be "generative" - they generate content or structured data
 - Use "code" ONLY when the task is a deterministic algorithm expressible as a self-contained function body (no model, no external state). If it needs a model at run time, it is "generative", not "code".
 - Use "agentic" when the task requires research, multiple steps, or external tool use
-- Use "human" when human judgment/approval is essential`,
+- Use "human" when human judgment/approval is essential. If the result says what a person approved, decided, reviewed or answered, it is "human", and never another type. No model may answer for a person`,
     prompt: `Analyze this function call and determine how to define it:
 
 Function Name: ${name}
@@ -866,7 +884,7 @@ Determine:
   })
 
   const analysis = result.object as {
-    type: string
+    type: unknown
     reasoning: string
     description: string
     output: string
@@ -876,8 +894,9 @@ Determine:
     instructions: string
     needsTools: string
     suggestedTools: string[]
-    channel: string
+    channel: unknown
   }
+  const type = chosenType(name, analysis.type)
 
   // Build the function definition based on the analysis
   let definition: FunctionDefinition
@@ -889,7 +908,7 @@ Determine:
     returnType: analysis.returnType as SimpleSchema,
   }
 
-  switch (analysis.type) {
+  switch (type) {
     case 'code': {
       // `Code` is deterministic — it cannot be a call-time model invocation.
       // Author a self-contained TS body ONCE here (at define time), then carry
@@ -933,7 +952,7 @@ Determine:
       definition = {
         ...baseDefinition,
         type: 'human' as const,
-        channel: (analysis.channel || 'web') as HumanChannel,
+        channel: chosenChannel(analysis.channel),
         instructions:
           analysis.instructions || `Please review and respond to this ${readableName} request`,
         promptTemplate: analysis.promptTemplate,
@@ -941,7 +960,6 @@ Determine:
       break
 
     case 'generative':
-    default:
       definition = {
         ...baseDefinition,
         type: 'generative' as const,
@@ -953,7 +971,7 @@ Determine:
   }
 
   return {
-    type: analysis.type as 'code' | 'generative' | 'agentic' | 'human',
+    type,
     reasoning: analysis.reasoning,
     definition,
   }

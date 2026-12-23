@@ -532,7 +532,9 @@ const { value } = await generateAndRunCode(
 )
 ```
 
-`define(name, args)` can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
+`define(name, args)` lets a model choose the kind. It can choose wrongly: if it takes `approveRefund` for `generative`, a model writes the approval. Define a function that needs a person with `define.human()`.
+
+It can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
 
 ```typescript
 const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
