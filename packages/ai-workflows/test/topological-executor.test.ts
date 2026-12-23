@@ -97,6 +97,19 @@ describe('DurableGraph.fromBuilder()', () => {
     expect(result['fetch']).toEqual({ id: 'fetch', attempt: 1, retries: 3 })
     expect(calls.map(({ name }) => name)).toEqual(['fetch', 'nested'])
   })
+
+  it.each([
+    ['nothing', undefined, 5, 0],
+    ['a timeout', { timeout: 1_000 }, 5, 0],
+    ['a limit of 0', { retries: { limit: 0 } }, 0, 0],
+    ['a limit of 2', { retries: { limit: 2 } }, 2, 2],
+  ])('reports the retries that apply with %s set', async (_, config, inWorkflows, here) => {
+    const executor = new TopologicalExecutor()
+    executor.addStep('A', [], async (_input, _results, { step }) => step.metadata.retries, config)
+
+    expect((await executor.run(recordingStep().step, {}))['A']).toBe(inWorkflows)
+    expect((await executor.run({}))['A']).toBe(here)
+  })
 })
 
 describe('DurableGraph.validate()', () => {

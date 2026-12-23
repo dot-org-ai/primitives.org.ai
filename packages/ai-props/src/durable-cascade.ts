@@ -179,11 +179,12 @@ export interface DurableCascadeConfig<TInput = unknown, TOutput = unknown> {
   timeouts?: Partial<Record<CapabilityTier, number>>
   /** Total cascade timeout (in ms) */
   totalTimeout?: number
-  /** Per-tier retry configuration */
+  /** Per-tier retries and conditions */
   tierConfig?: Partial<
     Record<
       CapabilityTier,
       {
+        /** How often to call the tier again after a failure, before the next tier. Never by default. */
         retries?: { limit: number; delay?: number; backoff?: 'constant' | 'linear' | 'exponential' }
         successCondition?: (result: unknown) => boolean
         onError?: (error: Error, tier: CapabilityTier) => void
@@ -516,7 +517,11 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
         // Execute with timeout using workflow step (durable)
         const result = await workflowStep.do(
           `${this.name}-${tier}-attempt-${attempts}`,
-          timeout !== undefined ? { timeout: `${timeout} milliseconds` } : {},
+          {
+            ...(timeout !== undefined && { timeout: `${timeout} milliseconds` }),
+            // This loop retries and counts. By default, Workflows would add 5 retries to each attempt.
+            retries: { limit: 0, delay: 0 },
+          },
           async () => {
             if (tier === 'code') {
               return (handler as CodeTierHandler<TInput, TOutput>)(input)

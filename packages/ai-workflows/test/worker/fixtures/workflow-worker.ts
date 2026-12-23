@@ -49,6 +49,50 @@ async function interruptAndResume(step: Step) {
 }
 
 const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  'default-retries-test': async (step) => {
+    const attempts: number[] = []
+    let retries: number | undefined
+    const failing = new DurableStep('failing', async (_input: unknown, ctx) => {
+      attempts.push(ctx!.metadata.attempt)
+      retries = ctx!.metadata.retries
+      throw new Error('Not today')
+    })
+    await failing.run(step, {}).catch(() => {})
+    return { attempts, retries }
+  },
+  'tier-timeout-test': async (step) => {
+    const never = () => new Promise<never>(() => {})
+    const { tier, history } = await DurableStep.cascade('tier-timeouts', {
+      code: never,
+      generative: never,
+      human: async () => 'done',
+      timeouts: { generative: 50 },
+      tierConfig: { code: { timeout: 50 }, generative: { timeout: 60_000 } },
+    }).run(step, {})
+    return { tier, timedOut: history.filter((result) => result.timedOut).map((r) => r.tier) }
+  },
+  'cascade-calls-test': async (step) => {
+    // The handlers count their own calls, whoever makes them
+    const calls = { code: 0, generative: 0, agentic: 0 }
+    const { tier, history } = await DurableStep.cascade('calls', {
+      code: async () => {
+        calls.code++
+        throw new Error('Not here')
+      },
+      generative: async () => {
+        calls.generative++
+        throw new Error('Nor here')
+      },
+      agentic: async () => {
+        calls.agentic++
+        return new Promise<never>(() => {})
+      },
+      human: async () => 'done',
+      timeouts: { agentic: 50 },
+      tierConfig: { generative: { retries: { limit: 2 } } },
+    }).run(step, {})
+    return { calls, tier, attempts: history.map((result) => [result.tier, result.attempts]) }
+  },
   'topo-exec-test': async (step) => {
     const result = await new TopologicalExecutor(diamond([])).run(step, {})
     return { executionOrder: result.executionOrder, stepResults: result.results }

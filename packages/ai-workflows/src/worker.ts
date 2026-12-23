@@ -1773,7 +1773,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * No retries test - verifies retries is 0 when not configured
+   * No retries test - without a setting, the metadata has the default of Workflows
    */
   private async noRetriesTest(step: WorkflowStep): Promise<{ retriesLimit: number }> {
     const durableStep = new DurableStep('no-retries-step', async (_input, ctx) => {
@@ -2389,23 +2389,27 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   private async fastSlowModelTest(
     step: WorkflowStep
   ): Promise<{ modelUsed: string; attemptedModels: string[]; response: string }> {
+    const [fast, slow] = ['@cf/meta/llama-3-8b-instruct', '@cf/meta/llama-3-70b-instruct'] as const
     const attemptedModels: string[] = []
+    const messages = [{ role: 'user', content: 'test' }]
     const cascadeStep = DurableStep.cascade('fast-slow-model', {
-      generative: async (_input, ctx) => {
-        attemptedModels.push('@cf/meta/llama-3-8b-instruct')
-        attemptedModels.push('@cf/meta/llama-3-70b-instruct')
-        const result = await ctx.ai.run('@cf/meta/llama-3-70b-instruct', {
-          messages: [{ role: 'user', content: 'test' }],
+      generative: async (_input, { ai }) => {
+        const ask = async (model: string) => ({
+          modelUsed: model,
+          response: (await ai.run(model, { messages })).response ?? '',
         })
-        return { response: result.response ?? 'slow model response' }
+        return ask(fast).catch(() => ask(slow))
       },
     })
-    const result = await cascadeStep.run(step, {})
-    return {
-      modelUsed: '@cf/meta/llama-3-70b-instruct',
-      attemptedModels,
-      response: (result.value as { response: string }).response,
+    const ai = {
+      async run<T>(model: string) {
+        attemptedModels.push(model)
+        if (model === fast) throw new Error('Overloaded')
+        return { response: `Hello from ${model}` } as T & { response: string }
+      },
     }
+    const { value } = await cascadeStep.run(step, {}, { ai })
+    return { ...(value as { modelUsed: string; response: string }), attemptedModels }
   }
 
   private async modelCascadeTest(step: WorkflowStep): Promise<{
@@ -2414,14 +2418,28 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }> {
     const modelAttempts: Array<{ model: string; success: boolean; latencyMs: number }> = []
     const cascadeStep = DurableStep.cascade('model-cascade', {
-      generative: async () => {
-        modelAttempts.push({ model: 'fast', success: false, latencyMs: 10 })
-        modelAttempts.push({ model: 'slow', success: true, latencyMs: 20 })
-        return { result: 'success' }
+      generative: async (_input, { ai }) => {
+        for (const model of ['fast', 'slow']) {
+          const start = Date.now()
+          const success = await ai.run(model, { messages: [] }).then(
+            () => true,
+            () => false
+          )
+          modelAttempts.push({ model, success, latencyMs: Date.now() - start })
+          if (success) return { model }
+        }
+        throw new Error('No model answered')
       },
     })
-    await cascadeStep.run(step, {})
-    return { modelAttempts, finalModel: 'slow' }
+    const ai = {
+      async run<T>(model: string) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        if (model === 'fast') throw new Error('Overloaded')
+        return { response: 'Hello' } as T & { response: string }
+      },
+    }
+    const { value } = await cascadeStep.run(step, {}, { ai })
+    return { modelAttempts, finalModel: (value as { model: string }).model }
   }
 
   private async customModelOrderTest(
@@ -2714,13 +2732,10 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       attempts: number | undefined
     }>
   }> {
-    // Not at the top, because Node tests load this module too
-    const { NonRetryableError } = await import('cloudflare:workflows')
     let calls = 0
     const cascadeStep = DurableStep.cascade('tier-metadata', {
       code: async () => {
-        // Workflows would try any other error again itself, within one attempt of the tier
-        if (++calls < 3) throw new NonRetryableError('Not yet')
+        if (++calls < 3) throw new Error('Not yet')
         return { success: true }
       },
       tierConfig: { code: { retries: { limit: 2, delay: 20 } } },
@@ -3048,7 +3063,8 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
 
   private async aiGatewayBindingTest(
     step: WorkflowStep
-  ): Promise<{ usedAiGateway: boolean; gatewayResponse: unknown }> {
+  ): Promise<{ modelsCalled: string[]; gatewayResponse: unknown }> {
+    const modelsCalled: string[] = []
     const cascadeStep = DurableStep.cascade('ai-gateway-binding', {
       generative: async (_input, ctx) => {
         const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
@@ -3057,8 +3073,14 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
         return { response: result }
       },
     })
-    const result = await cascadeStep.run(step, {})
-    return { usedAiGateway: true, gatewayResponse: result.value }
+    const ai = {
+      async run<T>(model: string) {
+        modelsCalled.push(model)
+        return { response: 'Hello' } as T & { response: string }
+      },
+    }
+    const result = await cascadeStep.run(step, {}, { ai })
+    return { modelsCalled, gatewayResponse: result.value }
   }
 
   private async aiContextTest(
