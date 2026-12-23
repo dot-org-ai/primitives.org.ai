@@ -43,9 +43,15 @@ export interface RecordedWrites {
 interface NewIds {
   /** Random ids from generateId(), which can only appear in an id that was built from them */
   generated: Set<string>
-  /** Ids that a provider stored instead of those. They can be short, such as a counter. */
+  /**
+   * recordKey() of records that a provider stored under an id of its own instead. That can be short,
+   * such as a counter, and another type can have the same.
+   */
   provided: Set<string>
 }
+
+/** One text for a type and an id, whatever characters they contain */
+const recordKey = (type: string, id: string) => JSON.stringify([type, id])
 
 /** The ids each recorded provider knows to be new. Nested recorders share them. */
 const newIds = new WeakMap<DBProvider, NewIds>()
@@ -142,7 +148,12 @@ async function hasRelation(
   if (target.hasRelation) return target.hasRelation(fromType, fromId, relation, toType, toId)
   try {
     const rows = await target.related(fromType, fromId, relation)
-    return rows.some((row) => (row['$id'] ?? row['id']) === toId)
+    const types = rows
+      .filter((row) => (row['$id'] ?? row['id']) === toId)
+      .map((row) => row['$type'])
+    // Records of two types can have the same id
+    if (types.includes(toType)) return true
+    return types.includes(undefined) ? undefined : false
   } catch {
     return undefined
   }
@@ -153,15 +164,16 @@ export function recordWrites(target: DBProvider): RecordedWrites {
   const fresh = newIds.get(target) ?? { generated: new Set<string>(), provided: new Set<string>() }
   const types = readTypes.get(target) ?? new Map<string, Promise<Rows>>()
   // An id built from a generated one, such as that of an Edge, is as new
-  const isNew = (id: string) =>
-    fresh.provided.has(id) || [...fresh.generated].some((part) => id.includes(part))
+  const isNew = (type: string, id: string) =>
+    fresh.provided.has(recordKey(type, id)) ||
+    [...fresh.generated].some((part) => id.includes(part))
 
   async function removeCreated(type: string, id: string, row: Record<string, unknown> | undefined) {
     // It was rejected. If it is there now, someone has created it.
     if (!row && !(await target.get(type, id))) return
     if (row && target.undoCreate) return target.undoCreate(type, id, row)
     // delete() also takes the relations, and those of a chosen id can be older than the record
-    if (!isNew(id)) throw new Error(`Cannot prove that ${type}/${id} was created here`)
+    if (!isNew(type, id)) throw new Error(`Cannot prove that ${type}/${id} was created here`)
     await target.delete(type, id)
   }
 
@@ -170,7 +182,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
       // Without an id, nobody could find a record whose creation was stored and rejected
       const id = chosenId ?? generateId(provider)
       // Do not rely on every provider to reject a duplicate
-      if (!isNew(id) && (await target.get(type, id))) {
+      if (!isNew(type, id) && (await target.get(type, id))) {
         throw new EntityAlreadyExistsError(type, id, 'create')
       }
       let row: Record<string, unknown> | undefined
@@ -186,7 +198,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
         storedId = String(row?.['$id'] ?? id)
         if (storedId !== id) {
           write.label = `${type}/${storedId}`
-          if (isNew(id)) fresh.provided.add(storedId)
+          if (isNew(type, id)) fresh.provided.add(recordKey(type, storedId))
         }
         const known = await types.get(type)?.catch(() => undefined)
         // A nested recorder has added it, or the read has found it
@@ -197,7 +209,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
       } catch (error) {
         types.delete(type)
         // The record belongs to another caller
-        if (!isNew(id) && isEntityExistsError(error)) writes.splice(writes.indexOf(write), 1)
+        if (!isNew(type, id) && isEntityExistsError(error)) writes.splice(writes.indexOf(write), 1)
         throw error
       }
     },
@@ -214,7 +226,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
         async undo() {
           if (!isDone) {
             if (!(await hasChanged(target, type, id, previous))) return
-            if (!isNew(id)) throw new Error(`Cannot tell who changed ${type}/${id}`)
+            if (!isNew(type, id)) throw new Error(`Cannot tell who changed ${type}/${id}`)
           }
           await restore(target, type, id, previous, before?.['createdAt'])
         },
@@ -230,7 +242,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
 
     async relate(...args) {
       const [fromType, fromId, relation, toType, toId] = args
-      const isOurs = isNew(fromId) || isNew(toId)
+      const isOurs = isNew(fromType, fromId) || isNew(toType, toId)
       let known = true
       if (!isOurs) {
         // A relation that is already there stays as it is, and is not ours to take back
