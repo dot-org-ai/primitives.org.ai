@@ -318,6 +318,36 @@ it('HubSpot creates a deal together with its links, or not at all', async () => 
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
+it('Stripe and Mailchimp name the record that they created only in part', async () => {
+  const refuse = (part: string, record: object) =>
+    fetch.mockImplementation(async (url) => {
+      const refused = String(url).includes(part)
+      const error = { error: { message: 'Too many' }, detail: 'Too many', title: 'Too many' }
+      return Response.json(refused ? error : record, { status: refused ? 429 : 200 })
+    })
+  const lineItems = [{ description: 'a', quantity: 1, unitPrice: 1 }]
+  refuse('/invoiceitems', { id: 'in_1' })
+  const invoice = (await stripe()).createInvoice({ customerId: 'c', currency: 'usd', lineItems })
+  await expect(invoice).rejects.toMatchObject({
+    message: expect.stringMatching(/created the invoice in_1.*Too many/),
+    invoiceId: 'in_1',
+  })
+
+  refuse('/content', { id: 'k1', settings: {}, recipients: {} })
+  const campaign = (await mailchimp()).createCampaign!({
+    name: 'a',
+    audienceId: '1',
+    subject: 's',
+    fromName: 'f',
+    fromEmail: 'f@a.example',
+    content: { html: '<p>a</p>' },
+  } as never)
+  await expect(campaign).rejects.toMatchObject({
+    message: expect.stringMatching(/created the campaign k1.*Too many/),
+    campaignId: 'k1',
+  })
+})
+
 it('Cal.com throws for a list that it does not find', async () => {
   const provider = await ready(createCalComProvider, { apiKey: 'test' })
   answer({ error: { message: 'Not found' } }, 404)
@@ -425,6 +455,7 @@ describe('Slack', () => {
     const create = () => provider.createChannel!('a', { topic: 't', description: 'd' })
     refuse('setTopic')
     await expect(create()).rejects.toThrow(/created the channel C9.*topic \(missing_scope\)/)
+    await expect(create()).rejects.toMatchObject({ channelId: 'C9' })
     // The description is there
     expect(String(fetch.mock.lastCall![0])).toContain('setPurpose')
     refuse('conversations.set')

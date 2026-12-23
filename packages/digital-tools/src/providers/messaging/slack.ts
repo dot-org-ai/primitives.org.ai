@@ -26,6 +26,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
+import { createdInPart } from '../created-in-part.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const SLACK_API_URL = 'https://slack.com/api'
@@ -578,9 +579,10 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
           (await set('description', 'conversations.setPurpose', { purpose: options.description })),
       ].filter(Boolean)
       if (failed.length > 0) {
-        throw new Error(
+        throw createdInPart(
           `Slack created the channel ${channel.id}, but did not set its ${failed.join(' and ')}. ` +
-            'Set it at Slack. Another createChannel() would find the name taken.'
+            'Set it at Slack. Another createChannel() would find the name taken.',
+          { channelId: channel.id }
         )
       }
 

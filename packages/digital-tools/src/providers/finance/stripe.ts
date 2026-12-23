@@ -25,6 +25,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { ifFound, NotFoundError, orNull } from '../not-found.js'
+import { createdInPart } from '../created-in-part.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
@@ -290,6 +291,13 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
             unit_amount_decimal: String(toMinor(item.unitPrice, currency)),
             currency,
           },
+        }).catch((error: unknown) => {
+          throw createdInPart(
+            `Stripe created the invoice ${stripeInvoice.id} as a draft, but not all of its items: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+            { invoiceId: stripeInvoice.id }
+          )
         })
       }
 
