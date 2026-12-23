@@ -288,6 +288,8 @@ const human = Human({
 const result = await human.approve({
   title: 'Deploy to production',
   description: 'Approve deployment of v2.0.0',
+  subject: 'Production deployment',
+  input: { version: '2.0.0' },
   assignee: 'tech-lead@example.com',
   priority: 'high',
 })

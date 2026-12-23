@@ -1184,7 +1184,7 @@ const support = $.extend(
 )
 ```
 
-For the global registry, pass the same to `registerBuiltinTools({ communication, system })`. Leave a tool out of the list if the agent should not see it.
+For the global registry, pass the same to `registerBuiltinTools({ communication, system })`. Leave a tool out of the list if the agent should not see it. The agent can choose the sender (`from`) of an SMS, but not of an email.
 
 `system.bash.analyze` works without a handler, but only searches for a few known patterns. It never returns `safe: true`.
 
