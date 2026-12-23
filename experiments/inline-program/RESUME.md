@@ -7026,3 +7026,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `f9451213983f1a249dbbcecd495d8b94a391047e` / unchanged P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a`: both held files byte-match `077553710caeeda89c2497b14c36e030d6f9941c`. Independent archive Node/Bun **3/3** each, two files, zero skips/no broad.
 - Seven abstract receipt rows; independent model and Rust agree on public/selected/pending/custody partitions with 3/4/5/6 groups. Prior abrupt and new normal-throw stay equivalent even at custody; cleanup vs body origin and pending Return vs Throw refine same-public pairs, late loan mutant rejects despite equal values and origin. No global minimality, actual receipt or runtime claim in this layer.
+
+### Observed cleanup receipt separation
+
+- Exact R `4f0af70e4926cb113d2886dac59e5114b8cccd68` / unchanged P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a`. Independently archived Node/Bun **4/4** each across three files, zero skips/no broad.
+- Seven original pinned authored receipts compare full normalized neutral/socketless before deriving actual custody positions, counter write, pending/cleanup/selected ownership and public completion; actual labeled partitions match the independent quotient. Old abrupt and new normal-throw remain equal only under that projection, despite different source/pins and private parameter-vs-total branch predicates. Late-close mutant is pure model only. No new input, runtime, general observational or global minimality claim.
