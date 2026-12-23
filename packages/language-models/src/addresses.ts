@@ -16,7 +16,8 @@ export const changesAddress = (text: string): boolean => CHANGES_ADDRESS.test(te
 
 /** Gives back the name of a model, or throws if it could change the address of a request */
 export function checkModelName(model: string): string {
-  if (changesAddress(model)) {
+  // An object could give another text later
+  if (typeof model !== 'string' || changesAddress(model)) {
     throw new Error(
       `${JSON.stringify(
         model

@@ -54,6 +54,12 @@ it.each([
   expect(checkModelName(name)).toBe(name)
 })
 
+it('refuses what is not a text, because it could give another text later', () => {
+  for (const name of [{ toString: () => 'x' }, ['x'], 1, undefined, null]) {
+    expect(() => checkModelName(name as never)).toThrow('is not the name of a model')
+  }
+})
+
 it('allows each model of the list', () => {
   for (const { id, provider_model_id } of list()) {
     checkModelName(id)

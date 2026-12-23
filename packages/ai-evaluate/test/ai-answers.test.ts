@@ -29,6 +29,8 @@ it('puts the name of a model into the address as one part, and refuses one that 
   for (const model of ['.', '..', '../x', 'x/../y', 'x\\..\\y', 'x/%2e%2e/y']) {
     await expect(ai['generate']!('Hi', { model })).rejects.toThrow('is not the name of a model')
   }
+  const model = { toString: () => 'x' }
+  await expect(ai['generate']!('Hi', { model })).rejects.toThrow('is not the name of a model')
   expect(fetch).not.toHaveBeenCalled()
 })
 
