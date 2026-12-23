@@ -217,6 +217,7 @@ import { createNLQueryFn } from './schema/nl-query.js'
 import {
   resolveBackwardFuzzy,
   resolveForwardFuzzy,
+  resolveReferenceList,
   resolveReferenceSpec,
 } from './schema/semantic.js'
 
@@ -2172,21 +2173,14 @@ function createSchemaOperations(
         try {
           if (Array.isArray(refSpec)) {
             // Array of references
-            const resolvedIds: string[] = []
-            for (const spec of refSpec) {
-              const resolvedId = await resolveReferenceSpec(
-                withInstructions(spec),
-                resolved,
-                schema,
-                provider,
-                generation
-              )
-              if (resolvedId) {
-                resolvedIds.push(resolvedId)
-                options?.onResolved?.(fieldName, resolvedId)
-              }
-            }
-            resolved[fieldName] = resolvedIds
+            resolved[fieldName] = await resolveReferenceList(
+              refSpec.map(withInstructions),
+              resolved,
+              schema,
+              provider,
+              generation,
+              (id) => options?.onResolved?.(fieldName, id)
+            )
           } else {
             // Single reference
             const resolvedId = await resolveReferenceSpec(

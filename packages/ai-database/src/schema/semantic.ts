@@ -283,6 +283,11 @@ export async function resolveForwardFuzzy(
             provider
           )
           if (match) {
+            // A record that an earlier hint found is linked already
+            const isLinked = resultIds.some(
+              (id, index) => id === match.id && matchedTypes[index] === match.type
+            )
+            if (isLinked) continue
             resultIds.push(match.id)
             matchedTypes.push(match.type)
             pendingRelations.push({
@@ -537,4 +542,28 @@ export async function resolveReferenceSpec(
     $sourceField: spec.field,
   })
   return created['$id'] as string
+}
+
+/** Resolve the specifications of a list to entity IDs. A record that several find is there once. */
+export async function resolveReferenceList(
+  specs: ReferenceSpec[],
+  contextData: Record<string, unknown>,
+  schema: ParsedSchema,
+  provider: DBProvider,
+  generation?: AIGenerationConfig,
+  onResolved?: (id: string) => void
+): Promise<string[]> {
+  const found = new Set<string>()
+  const ids: string[] = []
+  for (const spec of specs) {
+    const id = await resolveReferenceSpec(spec, contextData, schema, provider, generation)
+    if (!id) continue
+    // Records of two types in a union can have the same id
+    const key = JSON.stringify([contextData[`${spec.field}$matchedType`], id])
+    if (found.has(key)) continue
+    found.add(key)
+    ids.push(id)
+    onResolved?.(id)
+  }
+  return ids
 }
