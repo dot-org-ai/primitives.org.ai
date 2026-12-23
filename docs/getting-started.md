@@ -12,16 +12,20 @@ pnpm add ai-functions
 
 ## 2. Configure Your Provider
 
-Set one environment variable - that's it:
+The default model `sonnet` goes through [OpenRouter](https://openrouter.ai), so the examples below need its key:
 
 ```bash
-# Choose your provider:
-export ANTHROPIC_API_KEY=sk-ant-...     # Claude (recommended)
-export OPENAI_API_KEY=sk-...            # GPT-4
-export GOOGLE_GENERATIVE_AI_API_KEY=... # Gemini
+export OPENROUTER_API_KEY=sk-or-...
 ```
 
-The default model is Claude. With the key of another provider, choose one of its models: `configure({ model: 'gpt-4o' })` or `configure({ model: 'gemini' })`.
+These models go to their provider and need its key. Give the model with each call, such as `write('a poem', { model: 'opus' })`:
+
+| Key | Models |
+|-----|--------|
+| `ANTHROPIC_API_KEY` | `opus`, `haiku` |
+| `OPENAI_API_KEY` | `gpt-4o`, `gpt-4o-mini` |
+
+`gemini` goes through OpenRouter too.
 
 ## 3. Your First AI Call
 
@@ -261,14 +265,17 @@ Use simple names instead of full model IDs:
 | `gemini` | Gemini 2.5 Flash |
 
 ```typescript
-import { configure, write } from 'ai-functions'
+import { configure, list, write } from 'ai-functions'
 
-// Change the default model globally
-configure({ model: 'gpt-4o' })
-
-// Or per-call
+// For one call
 const result = await write('explain quantum computing', { model: 'opus' })
+
+// For the prompts in a callback of .map()
+configure({ model: 'gpt-4o' })
+const posts = await list`3 blog post titles`.map(title => write`a blog post: ${title}`)
 ```
+
+`configure()` sets the model, the provider and the batch settings only for the prompts in a callback of `.map()`. Every other call uses `sonnet` unless you give it a model, also the `list` above.
 
 ---
 

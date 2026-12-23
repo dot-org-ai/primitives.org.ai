@@ -13,7 +13,7 @@
  * ) // Batched automatically!
  * ```
  *
- * Environment variables:
+ * Environment variables in place of configure(), which comes first:
  * - AI_PROVIDER: openai | anthropic | cloudflare | bedrock
  * - AI_MODEL: model name (e.g., gpt-4o, sonnet)
  * - AI_BATCH_MODE: auto | immediate | flex | deferred
@@ -21,11 +21,8 @@
  *
  * @example
  * ```bash
- * # Using environment variables
- * AI_PROVIDER=openai AI_MODEL=gpt-4o npx tsx examples/batch-blog-posts.ts
- *
- * # Or with API keys
- * OPENAI_API_KEY=sk-... npx tsx examples/batch-blog-posts.ts
+ * # The lists use sonnet, which goes through OpenRouter. The posts use gpt-4o of OpenAI.
+ * OPENROUTER_API_KEY=sk-or-... OPENAI_API_KEY=sk-... npx tsx examples/batch-blog-posts.ts
  * ```
  */
 

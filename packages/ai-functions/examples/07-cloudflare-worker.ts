@@ -6,7 +6,7 @@
  * - Configure for edge runtime
  * - Handle request/response patterns
  * - Use Workers AI or external providers
- * - Implement rate limiting and caching
+ * - Implement rate limiting
  *
  * Note: This file demonstrates the patterns. To actually deploy, you would:
  * 1. npm create cloudflare@latest
@@ -31,6 +31,7 @@ import { AI, generateObject, write } from '../src/index.js'
 
 interface Env {
   AI_GATEWAY_URL?: string
+  OPENROUTER_API_KEY?: string // for sonnet
   ANTHROPIC_API_KEY?: string
   OPENAI_API_KEY?: string
   KV_CACHE?: unknown // KVNamespace in actual Workers
@@ -50,7 +51,6 @@ interface APIResponse<T = unknown> {
   meta?: {
     requestId: string
     latencyMs: number
-    cached: boolean
   }
 }
 
@@ -98,7 +98,6 @@ async function handleRequest(request: Request, _env: Env): Promise<Response> {
 
     // Process based on action
     let result: unknown
-    const cached = false
 
     switch (body.action) {
       case 'generate':
@@ -123,7 +122,6 @@ async function handleRequest(request: Request, _env: Env): Promise<Response> {
       meta: {
         requestId,
         latencyMs: Date.now() - startTime,
-        cached,
       },
     }
 
@@ -140,7 +138,6 @@ async function handleRequest(request: Request, _env: Env): Promise<Response> {
       meta: {
         requestId,
         latencyMs: Date.now() - startTime,
-        cached: false,
       },
     }
 

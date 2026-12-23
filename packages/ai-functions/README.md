@@ -40,11 +40,13 @@ const ideas = await list`5 startup ideas`
 npm install ai-functions
 ```
 
-Set your API key:
+Set your API key. The default model `sonnet` goes through [OpenRouter](https://openrouter.ai):
 
 ```bash
-export ANTHROPIC_API_KEY=sk-...  # or OPENAI_API_KEY
+export OPENROUTER_API_KEY=sk-or-...
 ```
+
+With `ANTHROPIC_API_KEY` alone, give `opus` or `haiku` with each call, and with `OPENAI_API_KEY` alone `gpt-4o`: `write('a poem', { model: 'opus' })`.
 
 ## Quick Start
 
@@ -653,13 +655,12 @@ To ask a person and get the answer, use `ask` and `approve` of [`digital-workers
 
 | Export | Description |
 |--------|-------------|
-| `configure()` | Set global defaults |
+| `configure()` | Set defaults for the prompts in a callback of `.map()` |
 | `withContext()` | Scoped configuration |
 | `getContext()` | Get current context |
 
 ## Related Packages
 
-- [`ai-core`](../ai-core) - Lightweight core primitives (no batch/budget/retry)
 - [`ai-providers`](../ai-providers) - Provider integrations
 - [`language-models`](../language-models) - Model aliases and configuration
 

@@ -10,7 +10,8 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/10-tool-orchestration.ts
+ * # Its models are mocks, so it needs no key
+ * npx tsx examples/10-tool-orchestration.ts
  * ```
  */
 

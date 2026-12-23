@@ -11,7 +11,8 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/00-quickstart.ts
+ * # sonnet goes through OpenRouter, haiku to Anthropic
+ * OPENROUTER_API_KEY=sk-or-... ANTHROPIC_API_KEY=sk-ant-... npx tsx examples/00-quickstart.ts
  * ```
  */
 

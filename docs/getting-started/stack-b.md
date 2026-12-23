@@ -14,7 +14,7 @@ Wire `ai-database` against the **cascade-heavy default** — Cloudflare Durable 
 - A **Pipelines stream** configured to write into your R2 Iceberg tables.
 - A **Vectorize index** (only if you need Tier 4 similarity search; can be added later).
 - Optional: a **ClickHouse Cloud** (or self-hosted) instance reachable over HTTP for the materialized hot OLAP tier — Iceberg is the source of truth, CH is a rebuildable read-tier.
-- An **API key** for at least one LLM provider (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …).
+- An **API key** of OpenRouter (`OPENROUTER_API_KEY`). The model `sonnet` below goes through it.
 
 ```bash
 pnpm add ai-database ai-functions
@@ -78,7 +78,7 @@ CLICKHOUSE_DATABASE = "aidb"
 #   CLICKHOUSE_URL
 #   CLICKHOUSE_USER
 #   CLICKHOUSE_PASSWORD
-#   ANTHROPIC_API_KEY
+#   OPENROUTER_API_KEY
 ```
 
 > **Notes.** `new_sqlite_classes` (not `new_classes`) is required for SQLite-backed DOs — the per-cascade scale model in ADR-0003 depends on it. Pipelines and Vectorize bindings are fixed at deploy time (per ADR-0003: Vectorize is a per-deployment cost, not dynamically provisionable the way DO databases are).
@@ -104,7 +104,7 @@ export interface Env {
   CLICKHOUSE_USER?: string
   CLICKHOUSE_PASSWORD?: string
   CLICKHOUSE_DATABASE?: string
-  ANTHROPIC_API_KEY: string
+  OPENROUTER_API_KEY: string
 }
 
 export default {

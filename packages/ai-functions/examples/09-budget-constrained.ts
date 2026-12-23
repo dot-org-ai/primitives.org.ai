@@ -10,7 +10,7 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/09-budget-constrained.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/09-budget-constrained.ts
  * ```
  */
 

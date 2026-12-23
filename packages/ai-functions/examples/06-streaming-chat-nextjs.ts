@@ -12,7 +12,7 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/06-streaming-chat-nextjs.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/06-streaming-chat-nextjs.ts
  * ```
  */
 

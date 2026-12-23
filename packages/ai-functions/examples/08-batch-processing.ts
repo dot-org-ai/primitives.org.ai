@@ -4,13 +4,14 @@
  * This example demonstrates processing large batches efficiently using ai-functions.
  * It shows how to:
  * - Process 1000+ items with automatic batching
- * - Use provider batch APIs for 50% cost savings
+ * - Use the batch queue. A provider batch API costs 50% less, but this example runs the memory adapter,
+ *   which sends each request at once at the full price
  * - Handle progress tracking and error recovery
  * - Implement parallel processing with concurrency limits
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/08-batch-processing.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/08-batch-processing.ts
  * ```
  */
 
@@ -25,7 +26,7 @@ import {
   BudgetTracker,
 } from '../src/index.js'
 
-// For demo, use memory adapter
+// For demo, use memory adapter. For the batch API of OpenAI, import '../src/batch/openai.js'.
 import '../src/batch/memory.js'
 
 // ============================================================================
@@ -245,10 +246,12 @@ Original Description: ${product.description}`)
   }
 
   /**
-   * Use batch API for processing (50% cost savings)
+   * Use the batch queue. With the adapter of a provider, this costs 50% less.
    */
   async processWithBatchAPI(products: Product[]): Promise<void> {
-    console.log(`\nUsing Batch API for ${products.length} products (50% cost savings)...\n`)
+    console.log(
+      `\nUsing the batch queue for ${products.length} products (memory adapter, full price)...\n`
+    )
 
     // Create batch queue
     const batch = createBatch({
@@ -275,7 +278,7 @@ Return: enhanced description, SEO title, and 5 keywords as JSON`
     console.log('Submitting batch...')
     const { job, completion } = await batch.submit()
     console.log(`Batch submitted: ${job.id}`)
-    console.log('Status: Processing (this can take up to 24 hours in production)')
+    console.log('Status: Processing (the batch API of a provider can take up to 24 hours)')
 
     const [first] = await completion
     console.log(`\nFirst result: ${String(first?.result).substring(0, 100)}...`)
@@ -415,8 +418,8 @@ async function main() {
   console.log(`  Estimated Cost: $${stats.cost.toFixed(4)}`)
   console.log(`  Total Tokens: ${stats.tokens}`)
 
-  // Method 2: Batch API (50% savings)
-  console.log('\n=== Method 2: Batch API (50% Cost Savings) ===')
+  // Method 2: Batch queue
+  console.log('\n=== Method 2: Batch Queue ===')
   await enhancer.processWithBatchAPI(smallBatch.slice(0, 5))
 
   // Method 3: list.map() automatic batching

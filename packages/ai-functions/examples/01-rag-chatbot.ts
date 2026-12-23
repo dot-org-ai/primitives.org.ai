@@ -9,7 +9,7 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/01-rag-chatbot.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/01-rag-chatbot.ts
  * ```
  */
 

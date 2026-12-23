@@ -13,7 +13,7 @@ Wire `ai-database` against the **portable** stack — Postgres for transactional
   - **[Neon](https://neon.tech)** — serverless Postgres with HTTP driver. **Recommended for cascade workloads** per ADR-0003: ~2× faster than Hyperdrive for short-burst writes; the only driver/shape combination that achieves sublinear scaling above N=100 (substrate-write-probes Phase 1 verdict — 91 ms p50 for 500 things + 499 actions in one round-trip).
   - Any managed Postgres (Supabase, RDS, etc.) with `CREATE EXTENSION vector`.
 - **A ClickHouse instance** reachable over HTTP. ClickHouse Cloud, self-hosted, or `chDB` for embedded use.
-- An **API key** for at least one LLM provider (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.).
+- An **API key** of OpenRouter (`OPENROUTER_API_KEY`). The model `sonnet` below goes through it.
 
 ```bash
 pnpm add ai-database ai-functions @neondatabase/serverless
