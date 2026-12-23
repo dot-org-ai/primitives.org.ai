@@ -919,6 +919,30 @@ describe('Error Handlers', () => {
         async (value) => expect(await endWith(value)).toEqual(value)
       )
 
+      it.each([
+        ['a Map', new Map([['a', 1]])],
+        ['a Set', new Set([1])],
+        ['a Date', new Date(0)],
+        ['an Error', Object.assign(new Error('failed'), { code: 'E' })],
+        ['a typed array', new Uint8Array([1, 2])],
+        ['a class instance without fields', new (class Done {})()],
+      ])('is %s the result itself', async (_, value) => expect(await endWith(value)).toBe(value))
+
+      it.each([
+        ['an object without a prototype', Object.assign(Object.create(null), { failed: true })],
+        [
+          'a class instance with fields',
+          new (class Failure {
+            failed = true
+          })(),
+        ],
+      ])('adds %s to the earlier results', async (_, value) =>
+        expect(await endWith(value)).toEqual({ first: 1, failed: true })
+      )
+
+      it('keeps the earlier results with an empty object', async () =>
+        expect(await endWith({})).toEqual({ first: 1 }))
+
       it.each([undefined, null])('keeps the earlier results with %j', async (value) =>
         expect(await endWith(value)).toEqual({ first: 1 })
       )

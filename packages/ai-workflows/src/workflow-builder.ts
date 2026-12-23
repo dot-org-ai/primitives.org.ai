@@ -813,12 +813,24 @@ const executeInside = (
 }
 
 /**
- * The result of a workflow whose error handler returned this value. An object is added to the
- * results of the earlier steps. Any other value cannot be, so it is the result itself.
+ * Whether a value has its content in fields, so that a copy of them is enough. A list, a `Map`, a `Date` or
+ * an `Error` has another tag, and would lose its content.
+ */
+function hasOnlyFields(value: unknown): value is object {
+  if (Object.prototype.toString.call(value) !== '[object Object]') return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  // That of a plain object has no prototype itself, also if it is from another realm
+  const isPlain = prototype === null || Object.getPrototypeOf(prototype) === null
+  return isPlain || Object.keys(value as object).length > 0
+}
+
+/**
+ * The result of a workflow whose error handler returned this value. The fields of an object are added to
+ * the results of the earlier steps. Any other value cannot be, so it is the result itself.
  */
 function endWith(value: unknown, before: Record<string, unknown>): unknown {
   if (value == null) return before
-  return typeof value === 'object' && !Array.isArray(value) ? { ...before, ...value } : value
+  return hasOnlyFields(value) ? { ...before, ...value } : value
 }
 
 /**
