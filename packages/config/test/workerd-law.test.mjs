@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readFileSync, realpathSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -200,64 +201,95 @@ test('the server for the storage of Workers tests keeps idle connections', async
   }
 })
 
+/** Loads modules with the Miniflare at `path`. With `refuse`, it can listen on no Unix socket. */
+async function loadModules(path, { count, refuse = false }) {
+  const imports = Array.from({ length: count }, (_, i) => `import '/m${i}.mjs'`).join('\n')
+  const contents = `${imports}\nexport default { fetch: () => new Response('ok') }`
+  const { version } = createRequire(path)('miniflare/package.json')
+  const worker = version.startsWith('5.')
+    ? {
+        config: {
+          type: 'worker',
+          name: 'x',
+          compatibilityDate: '2025-01-20',
+          manifest: { mainModule: 'x.mjs', modules: { 'x.mjs': { type: 'esm', contents } } },
+        },
+        dev: { useModuleFallbackService: true },
+      }
+    : {
+        name: 'x',
+        compatibilityDate: '2025-01-20',
+        modules: [{ type: 'ESModule', path: '/x.mjs', contents }],
+        modulesRoot: '/',
+        unsafeUseModuleFallbackService: true,
+      }
+  // In a process of its own, because it watches each server that Miniflare makes
+  const script = `
+    import { readdirSync, statSync } from 'node:fs'
+    import http from 'node:http'
+    import { createRequire } from 'node:module'
+    import { join } from 'node:path'
+    let modules = 0
+    let ports = 0
+    const { createServer } = http
+    http.createServer = (...args) => {
+      const server = createServer(...args).on('connection', (socket) => {
+        if (socket.remotePort) ports++
+      })
+      const { listen } = server
+      server.listen = function (address, ...rest) {
+        if (!${refuse} || typeof address !== 'string') return listen.call(this, address, ...rest)
+        process.nextTick(() => this.emit('error', new Error('listen ENOTSUP')))
+        return this
+      }
+      return server
+    }
+    const { Miniflare, Response } = createRequire(import.meta.url)(${JSON.stringify(path)})
+    const runtime = new Miniflare({
+      workers: [${JSON.stringify(worker)}],
+      unsafeModuleFallbackService(request) {
+        modules++
+        const name = new URL(request.url).searchParams.get('specifier').slice(1)
+        return Response.json({ name, esModule: 'export {}' })
+      },
+    })
+    const response = await runtime.dispatchFetch('http://localhost')
+    const text = await response.text()
+    const folders = readdirSync(process.env.TMPDIR).filter((name) => name.startsWith('miniflare-'))
+    const modes = folders.map((name) => statSync(join(process.env.TMPDIR, name)).mode & 0o777)
+    console.log(JSON.stringify({ text, modules, ports, modes }))
+    await runtime.dispose()
+  `
+  // A Unix socket has a path of at most 103 bytes, and the TMPDIR of the caller can be too long
+  const folder = mkdtempSync(process.platform === 'win32' ? join(tmpdir(), 'w-') : '/tmp/w-')
+  try {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { cwd: here('..'), timeout: 60_000, env: { ...process.env, TMPDIR: folder } }
+    )
+    const { text, modules, ...rest } = JSON.parse(stdout)
+    assert.equal(text, 'ok', path)
+    assert.equal(modules, count, path)
+    return { version, ...rest }
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
+
 test('the modules of a Workers test take no local port each', async () => {
   // A test file loads some 450 modules, and older versions of workerd open a connection for each.
   // The closed connections keep their ports for 30 s on macOS, which has 16,384 of them. Newer
   // versions use one connection, and patches/ gives our Miniflare a Unix socket for the modules.
   const count = 20
-  const imports = Array.from({ length: count }, (_, i) => `import '/m${i}.mjs'`).join('\n')
-  const contents = `${imports}\nexport default { fetch: () => new Response('ok') }`
   for (const path of runnerMiniflares()) {
-    const { version } = createRequire(path)('miniflare/package.json')
-    const worker = version.startsWith('5.')
-      ? {
-          config: {
-            type: 'worker',
-            name: 'x',
-            compatibilityDate: '2025-01-20',
-            manifest: { mainModule: 'x.mjs', modules: { 'x.mjs': { type: 'esm', contents } } },
-          },
-          dev: { useModuleFallbackService: true },
-        }
-      : {
-          name: 'x',
-          compatibilityDate: '2025-01-20',
-          modules: [{ type: 'ESModule', path: '/x.mjs', contents }],
-          modulesRoot: '/',
-          unsafeUseModuleFallbackService: true,
-        }
-    // In a process of its own, because it watches each server that Miniflare makes
-    const script = `
-      import http from 'node:http'
-      import { createRequire } from 'node:module'
-      let modules = 0
-      let ports = 0
-      const { createServer } = http
-      http.createServer = (...args) =>
-        createServer(...args).on('connection', (socket) => {
-          if (socket.remotePort) ports++
-        })
-      const { Miniflare, Response } = createRequire(import.meta.url)(${JSON.stringify(path)})
-      const runtime = new Miniflare({
-        workers: [${JSON.stringify(worker)}],
-        unsafeModuleFallbackService(request) {
-          modules++
-          const name = new URL(request.url).searchParams.get('specifier').slice(1)
-          return Response.json({ name, esModule: 'export {}' })
-        },
-      })
-      const response = await runtime.dispatchFetch('http://localhost')
-      console.log(JSON.stringify({ text: await response.text(), modules, ports }))
-      await runtime.dispose()
-    `
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      ['--input-type=module', '-e', script],
-      { cwd: here('..'), timeout: 60_000 }
-    )
-    const { text, modules, ports } = JSON.parse(stdout)
-    assert.equal(text, 'ok', path)
-    assert.equal(modules, count, path)
+    const { version, ports, modes } = await loadModules(path, { count })
     assert.ok(ports <= 3, `${ports} connections for ${count} modules: ${path}`)
+    // Who can open the socket can read every module
+    if (version.startsWith('4.')) assert.deepEqual(modes, [0o700], path)
   }
+})
+
+test('the modules of a Workers test use ports where no Unix socket is possible', async () => {
+  for (const path of runnerMiniflares()) await loadModules(path, { count: 3, refuse: true })
 })
