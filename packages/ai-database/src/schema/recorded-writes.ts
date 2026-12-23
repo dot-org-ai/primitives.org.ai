@@ -12,7 +12,8 @@
  * - The provider has undoCreate(), which compares the stored record with the created one.
  *
  * A write that rejects can be stored all the same, for example if its answer was lost. So it is
- * recorded before it starts, and undo then looks at what the store holds.
+ * recorded before it starts, and undo then looks at what the store holds. If that could also be the
+ * work of another caller, who wrote the same after it, undo leaves it and reports it.
  *
  * @packageDocumentation
  */
@@ -117,28 +118,20 @@ function stored(value: unknown): string | undefined {
   })
 }
 
-/**
- * The part of `previous` that a rejected update has replaced with a value of `changes`. All or some
- * of it can be stored, or nothing. Rejects if a field has a third value, which can be of another
- * caller.
- */
-async function replacedBy(
-  changes: Record<string, unknown>,
+/** Whether a record no longer has its `previous` values */
+async function hasChanged(
   target: DBProvider,
   type: string,
   id: string,
   previous: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-  const current = (await target.get(type, id)) ?? previous
-  const fields = Object.keys(previous).filter(
+): Promise<boolean> {
+  const current = await target.get(type, id)
+  if (!current) return false
+  return Object.keys(previous).some(
     (key) =>
       // The provider sets these itself
       key !== 'createdAt' && key !== 'updatedAt' && stored(current[key]) !== stored(previous[key])
   )
-  if (fields.some((key) => stored(current[key]) !== stored(changes[key]))) {
-    throw new Error(`Cannot tell who changed ${type}/${id}`)
-  }
-  return acceptStored(Object.fromEntries(fields.map((key) => [key, previous[key]])))
 }
 
 /** Undefined when the provider cannot say */
@@ -219,9 +212,11 @@ export function recordWrites(target: DBProvider): RecordedWrites {
       writes.push({
         label: `the previous values of ${type}/${id}`,
         async undo() {
-          const values = isDone ? previous : await replacedBy(data, target, type, id, previous)
-          if (!isDone && Object.keys(values).length === 0) return
-          await restore(target, type, id, values, before?.['createdAt'])
+          if (!isDone) {
+            if (!(await hasChanged(target, type, id, previous))) return
+            if (!isNew(id)) throw new Error(`Cannot tell who changed ${type}/${id}`)
+          }
+          await restore(target, type, id, previous, before?.['createdAt'])
         },
       })
       try {
@@ -235,8 +230,9 @@ export function recordWrites(target: DBProvider): RecordedWrites {
 
     async relate(...args) {
       const [fromType, fromId, relation, toType, toId] = args
+      const isOurs = isNew(fromId) || isNew(toId)
       let known = true
-      if (!isNew(fromId) && !isNew(toId)) {
+      if (!isOurs) {
         // A relation that is already there stays as it is, and is not ours to take back
         const existing = await hasRelation(target, fromType, fromId, relation, toType, toId)
         if (existing) return
@@ -249,6 +245,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
           if (!isDone) {
             const exists = await hasRelation(target, fromType, fromId, relation, toType, toId)
             if (exists === false) return
+            if (!isOurs) throw new Error('Cannot tell who made the relation')
           }
           if (!known) throw new Error('The relation may be older than this creation')
           await target.unrelate(fromType, fromId, relation, toType, toId)

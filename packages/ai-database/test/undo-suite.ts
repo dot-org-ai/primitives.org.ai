@@ -194,16 +194,21 @@ export function createUndoSuite(
         await expect(write()).rejects.toThrow(/timeout|Update the NS Worker/)
       }
       const { message } = await undo(new Error('timeout'))
-      await expectOriginal()
-      const after = await store.get('Company', 'acme')
-      expect(after!['level'] ?? null).toBeNull()
-      return { message, before, after }
+      return { message, before, after: await store.get('Company', 'acme') }
     }
 
-    it('takes back a write that failed after it was stored', async () => {
-      const { message } = await failedWrites(true)
-      // Another caller could have created this one, so it stays and is reported
-      expect(message).toMatch(/^timeout\. Could not undo: (.*, )?Team\/chosen$/)
+    it('takes back or names a write that failed after it was stored', async () => {
+      const { message, after } = await failedWrites(true)
+      // Another caller could have written these, so they stay
+      const relation = readsRelations ? 'Company/acme.employs, ' : ''
+      expect(message).toBe(
+        `timeout. Could not undo: ${relation}the previous values of Company/acme, Team/chosen`
+      )
+      expect(after).toMatchObject({ name: 'New', level: 3 })
+      if (readsRelations) {
+        const employed = await relatedIds(store, 'Company', 'acme', 'employs')
+        expect(employed.sort()).toEqual(['ann', 'bob'])
+      }
       expect(created).toHaveLength(3)
       const rows = await Promise.all(created.map((id) => store.get('Team', id)))
       expect(rows).toEqual([null, null, expect.objectContaining({ name: 'Chosen id' })])
@@ -214,6 +219,48 @@ export function createUndoSuite(
       expect(message).toBe('timeout')
       expect(after).toEqual(before)
       expect(created).toEqual([])
+      await expectOriginal()
+    })
+
+    it('takes back a failed update and relation of a record that it created', async () => {
+      await original()
+      let fails = false
+      const failing = unreliable(true)
+      const { provider, undo } = recordWrites(
+        new Proxy(store, {
+          get(target, key) {
+            const value: unknown = Reflect.get(fails ? failing : target, key)
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        })
+      )
+      const id = generateId(provider)
+      await provider.create('Company', id, { name: 'Mine' })
+      fails = true
+      await expect(provider.update('Company', id, { name: 'New' })).rejects.toThrow('timeout')
+      const relate = provider.relate('Company', id, 'employs', 'Person', 'ann')
+      await expect(relate).rejects.toThrow('timeout')
+      fails = false
+      const { message } = await undo(new Error('timeout'))
+      expect(message).toBe('timeout')
+      expect(await store.get('Company', id)).toBeNull()
+    })
+
+    it('keeps and names what another caller wrote after the same write failed', async () => {
+      await original()
+      await store.create('Person', 'bob', { name: 'Bob' })
+      const { provider, undo } = recordWrites(unreliable(false))
+      const relation = ['Company', 'acme', 'employs', 'Person', 'bob'] as const
+      await expect(provider.update('Company', 'acme', { name: 'New' })).rejects.toThrow('timeout')
+      await expect(provider.relate(...relation)).rejects.toThrow('timeout')
+      await store.update('Company', 'acme', { name: 'New' })
+      await store.relate(...relation)
+      expect((await undo(new Error('timeout'))).message).toBe(
+        'timeout. Could not undo: Company/acme.employs, the previous values of Company/acme'
+      )
+      expect(await store.get('Company', 'acme')).toMatchObject({ name: 'New' })
+      const employed = await relatedIds(store, 'Company', 'acme', 'employs')
+      expect(employed.sort()).toEqual(['ann', 'bob'])
     })
 
     it.runIf(!readsRelations)('reports a failed relation that it cannot look up', async () => {
