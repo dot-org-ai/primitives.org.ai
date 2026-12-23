@@ -7,6 +7,9 @@
 /** How many levels of objects a copy can have, so that it does not depend on the size of the stack */
 const MAX_DEPTH = 1_000
 
+/** How many items a list can have for all of its names to be listed, which is slow */
+const MAX_LISTED = 100_000
+
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array
 
 /** Whether this is an object literal, also one from another realm, such as a sandbox */
@@ -21,6 +24,19 @@ function isTypedArray(prototype: object | null): boolean {
     prototype !== null &&
     (Object.hasOwn(prototype, 'BYTES_PER_ELEMENT') || prototype === Buffer?.prototype)
   )
+}
+
+/**
+ * Whether an array or typed array has fields beside its items, which come last in the list of names.
+ * Of a longer array, only the enumerable ones are seen, and of a longer typed array, none.
+ */
+function hasOtherFields(list: ArrayLike<unknown>): boolean {
+  const isArray = Array.isArray(list)
+  const names =
+    list.length <= MAX_LISTED ? Object.getOwnPropertyNames(list) : isArray ? Object.keys(list) : []
+  const last = names.at(-1)
+  if (last === undefined || (isArray && last === 'length')) return false
+  return String(Number(last) >>> 0) !== last
 }
 
 /**
@@ -53,8 +69,7 @@ export function copyOutput<T>(output: T): T {
     }
     // Not that of a subclass, which is no array itself. It can be from another realm.
     if (Array.isArray(value) && Array.isArray(prototype) && Object.hasOwn(prototype, 'concat')) {
-      // The names of other fields come after the indexes and this one
-      if (Object.getOwnPropertyNames(value).at(-1) !== 'length') {
+      if (hasOtherFields(value)) {
         throw new TypeError(`${path} has other fields than its items`)
       }
       const result = keep(new Array<unknown>(value.length))
@@ -83,6 +98,9 @@ export function copyOutput<T>(output: T): T {
     if (prototype === ArrayBuffer.prototype) return keep((value as ArrayBuffer).slice(0))
     // Not value.slice(), which shares the memory for a Buffer of Node
     if (ArrayBuffer.isView(value) && isTypedArray(prototype)) {
+      if (hasOtherFields(value as Uint8Array)) {
+        throw new TypeError(`${path} has other fields than its items`)
+      }
       return keep(typedArray.slice.call(value))
     }
     if (!isPlain(prototype) || Array.isArray(value)) {
