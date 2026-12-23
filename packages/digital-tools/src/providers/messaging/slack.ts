@@ -561,20 +561,27 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
       const channel = mapSlackChannel(data.channel)
 
-      // Set topic if provided
-      if (options?.topic) {
-        await slackApi<SlackApiResponse>('conversations.setTopic', {
-          channel: data.channel.id,
-          topic: options.topic,
-        })
+      /** Gives the reason if Slack does not set it */
+      const set = async (name: string, method: string, text: Record<string, string>) => {
+        const { ok, error } = await slackApi<SlackApiResponse>(method, {
+          channel: channel.id,
+          ...text,
+        }).catch((error: unknown) => ({
+          ok: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        }))
+        return ok ? undefined : `${name} (${error})`
       }
-
-      // Set description/purpose if provided
-      if (options?.description) {
-        await slackApi<SlackApiResponse>('conversations.setPurpose', {
-          channel: data.channel.id,
-          purpose: options.description,
-        })
+      const failed = [
+        options?.topic && (await set('topic', 'conversations.setTopic', { topic: options.topic })),
+        options?.description &&
+          (await set('description', 'conversations.setPurpose', { purpose: options.description })),
+      ].filter(Boolean)
+      if (failed.length > 0) {
+        throw new Error(
+          `Slack created the channel ${channel.id}, but did not set its ${failed.join(' and ')}. ` +
+            'Set it at Slack. Another createChannel() would find the name taken.'
+        )
       }
 
       return channel

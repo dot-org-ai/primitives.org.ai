@@ -381,6 +381,27 @@ describe('Slack', () => {
     }
   })
 
+  it('names the channel that it created without its topic or description', async () => {
+    const provider = await slack()
+    const refuse = (part: string) =>
+      fetch.mockImplementation(async (url) =>
+        Response.json(
+          String(url).includes(part)
+            ? { ok: false, error: 'missing_scope' }
+            : { ok: true, channel: { id: 'C9', name: 'a' } }
+        )
+      )
+    const create = () => provider.createChannel!('a', { topic: 't', description: 'd' })
+    refuse('setTopic')
+    await expect(create()).rejects.toThrow(/created the channel C9.*topic \(missing_scope\)/)
+    // The description is there
+    expect(String(fetch.mock.lastCall![0])).toContain('setPurpose')
+    refuse('conversations.set')
+    await expect(create()).rejects.toThrow(/topic \(missing_scope\) and description \(missing/)
+    refuse('nothing')
+    expect(await create()).toMatchObject({ id: 'C9' })
+  })
+
   it('throws for a list that it does not give', async () => {
     const provider = await slack()
     answer({ ok: false, error: 'missing_scope' })

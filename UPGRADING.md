@@ -569,6 +569,7 @@ This is for you if you use version 0.1.0.
 | `logActivity(` and `listActivities(` of HubSpot                                                                          | **Next:** The access token needs the scopes for calls, emails, meetings, notes and tasks. A task needs a `dueDate`, and the other types refuse one. The results have no `completedAt`.             |
 | `listDomains(`, `verifyDomain(` of Resend, `list(`, `getStatus(` of Twilio                                               | **Next:** They throw if the service refuses. They gave an empty list, `verified: false` and `queued`.                                                                                              |
 | `createDeal(` of HubSpot with `contactId` or `companyId`                                                                 | **Next:** It throws if the link fails, after it created the deal. Take the ID of the deal from the error. Do not call it again.                                                                    |
+| `createChannel(` of Slack with `topic` or `description`                                                                  | **Next:** It throws if Slack does not set them, after it created the channel. Take the ID of the channel from the error.                                                                           |
 
 ### ai-experiments
 
