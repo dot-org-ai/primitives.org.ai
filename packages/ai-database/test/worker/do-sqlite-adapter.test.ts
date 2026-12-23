@@ -16,6 +16,7 @@ import {
   unrelatesWithTheWrongType,
   updatesFromACopy,
 } from '../relations-of-two-types.js'
+import { followsIds } from '../follows-ids.suite.js'
 import { sortsRecords } from '../sort-order.js'
 import { doJSON, doRequest } from './test-helpers.js'
 
@@ -52,6 +53,8 @@ it('finds the Edge of a long id', () => findsTheEdgeOfALongId(open()), 60_000)
 it('follows a changed match', () => followsAChangedMatch(open()), 60_000)
 
 it('updates from a copy', () => updatesFromACopy(open()), 60_000)
+
+it.each(followsIds)('%s', (_name, check) => check(async () => open()), 120_000)
 
 it.each([acceptsTheWrongType, findsRelationsWithTheWrongType, unrelatesWithTheWrongType])(
   '%o',

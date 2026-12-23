@@ -26,7 +26,7 @@ function isEqual(a: unknown, b: unknown): boolean {
  * `read` gives the record as it is stored now. It is only called if the data has a field of a union.
  */
 export async function withUnionTypes(
-  provider: DBProvider,
+  provider: Pick<DBProvider, 'get'>,
   entity: ParsedEntity | undefined,
   data: Row,
   read: () => Promise<Row | null>
