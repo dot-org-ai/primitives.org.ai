@@ -1,7 +1,7 @@
 /**
  * ai-evaluate v3.1.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-12-23T10:09:25.351Z
+ * Generated: 2026-12-23T10:26:55.486Z
  *
  * @license MIT
  */
@@ -202,7 +202,7 @@ const __logText__ = (value) => {
 // A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
 // in it, so without a port, all up to the last '@' within 500 characters of the line goes.
 const __withoutLogins__ = (text) =>
-  text.replace(/\/\/(?:[^\s/@:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g, '//');
+  text.replace(/\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g, '//');
 // The code and message of the cause of an Error, or ''
 const __causeText__ = (error) => {
   try {
@@ -254,7 +254,9 @@ const __hostValue__ = (value) => {
     if (item instanceof Error) return true;
     if (!isData(item)) return false;
     if (level > 10) return true;
-    return Object.values(fieldsOf(item)).some((field) => hasError(field.value, level + 1));
+    const fields = fieldsOf(item);
+    // Also the symbols, which the console prints
+    return Reflect.ownKeys(fields).some((key) => hasError(fields[key].value, level + 1));
   };
   const copies = new Map();
   const copy = (item, level) => {
@@ -266,7 +268,7 @@ const __hostValue__ = (value) => {
     const result = Array.isArray(item) ? [] : Object.create(Object.getPrototypeOf(item));
     copies.set(item, result);
     const fields = fieldsOf(item);
-    for (const key of Object.keys(fields)) {
+    for (const key of Reflect.ownKeys(fields)) {
       if ('value' in fields[key]) fields[key].value = copy(fields[key].value, level + 1);
     }
     return Object.defineProperties(result, fields);

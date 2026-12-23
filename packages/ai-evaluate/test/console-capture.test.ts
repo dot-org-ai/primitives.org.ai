@@ -61,6 +61,14 @@ describe('an error inside other data', () => {
     expect(loop['error']).toBe(error)
   })
 
+  it('is found under a symbol and as a field of a list', () => {
+    const { host, sandbox } = capture()
+    sandbox.error({ [Symbol('s')]: error }, Object.assign([1], { error }))
+    const text = inspect(host.error.mock.calls, { depth: 9 })
+    expect(text.match(/offline/g)).toHaveLength(2)
+    expect(text).not.toContain('s3cret')
+  })
+
   it('is left out when it is too deep to look at', () => {
     const { host, sandbox } = capture()
     let value: unknown = error
@@ -113,7 +121,9 @@ it.each(['scaffold.mjs', 'index.mjs'])('is the same in the published %s', async 
 
 it('passes the cause of an error on, and no login of an address', () => {
   const { host, sandbox } = capture()
-  const cause = Object.assign(new Error('connect to https://u:s3/cret@h'), { code: 'ECONNREFUSED' })
+  const cause = Object.assign(new Error('connect to https://me@x.com:s3/cret@h'), {
+    code: 'ECONNREFUSED',
+  })
   sandbox.error(new TypeError('fetch of https://u:s3cret@h failed', { cause }))
   sandbox.error(new Error('a', { cause: { headers: 's3cret' } }))
   const [[first], [second]] = host.error.mock.calls as [[string], [string]]
