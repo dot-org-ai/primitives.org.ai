@@ -146,7 +146,11 @@ export interface LoopOptions {
   retryFailedTools?: boolean
   /** Maximum retries per tool call */
   maxToolRetries?: number
-  /** Whether to continue when a tool fails */
+  /**
+   * Whether to tell the model about a failed tool and go on (default: true). With `false` the loop
+   * ends after the step in which a tool failed, with `stopReason: 'error'`. The other tool calls of
+   * that step still run.
+   */
   continueOnError?: boolean
   /** Timeout for individual tool execution (ms) */
   toolTimeout?: number
@@ -424,7 +428,7 @@ export class AgenticLoop {
       maxParallelCalls: 10,
       retryFailedTools: false,
       maxToolRetries: 3,
-      continueOnError: false,
+      continueOnError: true,
       trackUsage: false,
       ...options,
     }
@@ -563,12 +567,7 @@ export class AgenticLoop {
   /**
    * Build messages for the next model call
    */
-  private buildMessages(
-    prompt: string,
-    system: string | undefined,
-    conversationMessages: Message[],
-    toolResults: ToolCallResult[]
-  ): Message[] {
+  private buildMessages(system: string | undefined, conversationMessages: Message[]): Message[] {
     const messages: Message[] = []
 
     // Add system message if provided
@@ -579,23 +578,23 @@ export class AgenticLoop {
     // Add conversation history
     messages.push(...conversationMessages)
 
-    // Add tool results as tool messages
-    for (const result of toolResults) {
-      if (result.error) {
-        messages.push({
-          role: 'tool',
-          content: JSON.stringify({ error: result.error }),
-          isError: true,
-        })
-      } else {
-        messages.push({
-          role: 'tool',
-          content: JSON.stringify(result.result),
-        })
-      }
-    }
-
     return messages
+  }
+
+  /** The messages of a step with tool calls: the calls first, then the result of each */
+  private toolStepMessages(response: ModelResponse, results: ToolCallResult[]): Message[] {
+    const calls = response.toolCalls ?? []
+    return [
+      { role: 'assistant', content: response.text ?? '', tool_calls: calls },
+      ...results.map(
+        (result, i): Message => ({
+          role: 'tool',
+          content: JSON.stringify(result.error ? { error: result.error } : result.result ?? null),
+          ...(calls[i]?.id !== undefined && { tool_call_id: calls[i].id }),
+          ...(result.error && { isError: true }),
+        })
+      ),
+    ]
   }
 
   /**
@@ -627,7 +626,7 @@ export class AgenticLoop {
 
         // Call the model
         const response = await model.generate({
-          messages: this.buildMessages(prompt, system, messages.slice(1), []),
+          messages: this.buildMessages(system, messages.slice(1)),
           tools: this.getToolsForSDK(),
         })
 
@@ -658,12 +657,6 @@ export class AgenticLoop {
         // Execute tool calls
         const toolResults = await this.executeToolCalls(response.toolCalls, abortSignal)
 
-        // Check for errors
-        const hasErrors = toolResults.some((r) => r.error)
-        if (hasErrors && !continueOnError) {
-          // Still record the results but note the errors
-        }
-
         // Record tool calls and results
         for (const result of toolResults) {
           allToolCalls.push(result)
@@ -671,21 +664,8 @@ export class AgenticLoop {
             toolName: result.name,
             result: result.result,
           })
-
-          // Add tool result to messages
-          if (result.error) {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify({ error: result.error }),
-              isError: true,
-            })
-          } else {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify(result.result),
-            })
-          }
         }
+        messages.push(...this.toolStepMessages(response, toolResults))
 
         // Call onStep callback
         if (onStep) {
@@ -701,12 +681,10 @@ export class AgenticLoop {
           })
         }
 
-        // Add assistant message with tool calls
-        messages.push({
-          role: 'assistant',
-          content: '',
-          tool_calls: response.toolCalls,
-        })
+        if (continueOnError === false && toolResults.some((result) => result.error)) {
+          stopReason = 'error'
+          break
+        }
       }
 
       // Check if we hit max steps
@@ -746,7 +724,7 @@ export class AgenticLoop {
    */
   async *stream(runOptions: RunOptions): AsyncGenerator<LoopStreamEvent, LoopResult> {
     const { model, prompt, system, abortSignal } = runOptions
-    const { maxSteps, strictMaxSteps, trackUsage } = this.options
+    const { maxSteps, strictMaxSteps, continueOnError, trackUsage } = this.options
 
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
@@ -771,7 +749,7 @@ export class AgenticLoop {
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
         const response = await model.generate({
-          messages: this.buildMessages(prompt, system, messages.slice(1), []),
+          messages: this.buildMessages(system, messages.slice(1)),
           tools: this.getToolsForSDK(),
         })
 
@@ -810,28 +788,15 @@ export class AgenticLoop {
             stepNumber: steps,
             timestamp: Date.now(),
           }
-
-          if (result.error) {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify({ error: result.error }),
-              isError: true,
-            })
-          } else {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify(result.result),
-            })
-          }
         }
+        messages.push(...this.toolStepMessages(response, toolResults))
 
         yield { type: 'step_end', stepNumber: steps, hasToolCalls: true, timestamp: Date.now() }
 
-        messages.push({
-          role: 'assistant',
-          content: '',
-          tool_calls: response.toolCalls,
-        })
+        if (continueOnError === false && toolResults.some((result) => result.error)) {
+          stopReason = 'error'
+          break
+        }
       }
 
       if (steps >= maxSteps && stopReason === 'stop') {

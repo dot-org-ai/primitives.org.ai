@@ -762,9 +762,6 @@ importers:
       digital-workers:
         specifier: workspace:*
         version: link:../digital-workers
-      language-models:
-        specifier: workspace:*
-        version: link:../language-models
       zod:
         specifier: ^3.23.0
         version: 3.25.76
@@ -775,6 +772,9 @@ importers:
       human-in-the-loop:
         specifier: workspace:*
         version: link:../human-in-the-loop
+      language-models:
+        specifier: workspace:*
+        version: link:../language-models
 
   packages/types:
     dependencies:
