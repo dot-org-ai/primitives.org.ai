@@ -243,7 +243,6 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       const shopifyProduct: {
         title: string
         body_html?: string
-        vendor: string
         product_type: string
         tags: string
         status: string
@@ -258,7 +257,6 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       } = {
         title: product.title,
         ...(product.description !== undefined && { body_html: product.description }),
-        vendor: 'Default',
         product_type: '',
         tags: product.tags?.join(', ') || '',
         status: product.status || 'active',
