@@ -319,7 +319,6 @@ export interface Env {
   NS: DurableObjectNamespace
   /** The namespace that the default handler serves. It refuses requests when this is absent. */
   NS_NAMESPACE?: string
-  STORAGE?: R2Bucket
 }
 
 /**
