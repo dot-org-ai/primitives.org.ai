@@ -6928,3 +6928,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `d25b6765f1ce9127ff8240138c2753a5f93cb04f` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `d5a60169558ac197702756028de04b5fc2be1ea8`. Independent archive Node/Bun **3/3** each across two files, zero skips; no broad.
 - 148 legitimate data-view coordinates agree with the closed-form table (8 module + 14 activation permitted tests). Distinguishes owner/foreign/aggregate/catch and callable-role views; reserved/live, lease and iteration visibility remain separate from scalar values. A pure replacement-role predicate does not admit replacement or grant authority. No source generation, runner/dispatch, runtime claim or production changes.
+
+### Frozen terminal source and checked-role triangulation
+
+- R `59bd64612c5bb2b2211481570163f2f8bf06249e` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `fc5c264d96f0f9abe5d94a3745d5d5ab18ed9a79`. Independent archive Node/Bun **5/5** each across two files, zero skips; no broad.
+- Original typed, authored erasure, strict actual TS emit and existing lowered/decoded roles correspond on eleven frozen lanes. Static distinctions cover early statement Return vs install, comma discard/select/catch and outer callable with indexed argument owners/order; public equal scalar is not a role witness. Inert checked controls only; no guest evaluation, production change, independent encoder or roundtrip claim.
