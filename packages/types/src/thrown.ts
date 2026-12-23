@@ -247,7 +247,10 @@ const UNREADABLE = '[a value that cannot be read]'
 const MAX_LEVELS = 10
 /** How many values in them it looks at, because a log can have a list with a million rows */
 const MAX_VALUES = 10_000
-/** How many items of each list, and fields of each object, are in a copy. Node.js prints 100 items. */
+/**
+ * How many items of each list, and fields of each object, are in a copy. Node.js prints 100 items, so
+ * the last of them says how many are left out.
+ */
 const MAX_ITEMS = 100
 const MAX_FIELDS = 1_000
 const moreLeftOut = (count: number) => `${count} more left out`
@@ -270,8 +273,9 @@ function kindOf(value: object): 'error' | 'list' | 'data' | 'other' | 'unreadabl
  * there as `printableError()` gives it. A value without an error, and not too deep or large, is
  * returned itself, and nothing is changed in place. It never throws, also not for a proxy that cannot be read.
  *
- * Otherwise a copy has 100 items of each list and 1,000 fields of each object, down to 10 levels, and
- * 10,000 values in all, the upper levels first. An error in a field comes before these limits.
+ * Otherwise a copy has 100 items of each list, of which the last can say what is left out, and 1,000
+ * fields of each object, down to 10 levels, and 10,000 values in all, the upper levels first. An error
+ * in a field comes before these limits.
  * An error inside anything else, such as a `Map` or an instance of a class, stays whole.
  */
 export function printableValue(value: unknown): unknown {
@@ -303,6 +307,9 @@ export function printableValue(value: unknown): unknown {
   let lists: Array<Copying<unknown[], unknown[]>> = []
   const copies = new Map<object, unknown>()
   let copied = 0
+  /** How many of the items left out were looked at, to say that one is an error */
+  let searched = 0
+  const isError = (item: unknown) => isObject(item) && kindOf(item) === 'error'
 
   /** The copy of a value. That of an object or list is empty until its turn. */
   function copyOf(item: unknown, level: number): unknown {
@@ -332,9 +339,16 @@ export function printableValue(value: unknown): unknown {
   }
 
   function copyItems({ item: items, target, level }: Copying<unknown[], unknown[]>): void {
-    const count = Math.min(items.length, MAX_ITEMS)
+    const count = items.length > MAX_ITEMS ? MAX_ITEMS - 1 : items.length
     for (let i = 0; i < count; i++) target.push(copyOf(items[i], level + 1))
-    if (items.length > count) target.push(moreLeftOut(items.length - count))
+    if (items.length > count) {
+      let hasError = false
+      for (let i = count; i < items.length && !hasError && searched < MAX_VALUES; i++) {
+        hasError = isError(items[i])
+        searched++
+      }
+      target.push(moreLeftOut(items.length - count) + (hasError ? ', with an error' : ''))
+    }
     if (isLong(items)) return
     const isOther = ([key]: [PropertyKey, unknown]) =>
       key !== 'length' && !/^\d+$/.test(String(key))
@@ -342,11 +356,9 @@ export function printableValue(value: unknown): unknown {
   }
 
   function copyFields(fields: ReturnType<typeof fieldsOf>, target: object, level: number): void {
-    const isError = ([, { value: field }]: (typeof fields)[number]) =>
-      isObject(field) && kindOf(field) === 'error'
-    const errors = fields.filter(isError)
+    const errors = fields.filter(([, field]) => isError(field.value))
     const kept = new Set(
-      [...errors, ...fields.filter((field) => !isError(field))].slice(0, MAX_FIELDS)
+      [...errors, ...fields.filter(([, field]) => !isError(field.value))].slice(0, MAX_FIELDS)
     )
     for (const entry of kept) {
       const [, field] = entry

@@ -247,7 +247,7 @@ describe('printableValue()', () => {
     // It took 700 ms, but a busy computer can be slow
     expect(performance.now() - start).toBeLessThan(10_000)
     expect(copy.rows.length).toBeLessThan(10_000)
-    expect(copy.rows.at(-1)).toMatch(/^\d+ more left out$/)
+    expect(copy.rows.at(-1)).toMatch(/^\d+ more left out/)
     expect(copy.error).toMatchObject({ message: 'refused' })
 
     const few = Array.from({ length: 9_000 }, (_, i) => i)
@@ -298,17 +298,31 @@ describe('printableValue()', () => {
     })
   })
 
-  it('keeps 100 items of a list and 1,000 fields of an object with an error, in their order', () => {
+  it('keeps 99 items of a longer list and 1,000 fields of an object with an error, in their order', () => {
     const list = Array.from({ length: 500 }, (_, i) => i)
     const fields = Object.fromEntries(
       list.concat(list.map((i) => i + 500)).map((i) => [`f${i}`, i])
     )
     const value = { list, fields: { ...fields, last: 1, error: failure() } }
     const copy = printableValue(value) as typeof value
-    expect(copy.list).toHaveLength(101)
-    expect(copy.list.at(-1)).toBe('400 more left out')
+    expect(copy.list).toHaveLength(100)
+    expect(copy.list.at(-1)).toBe('401 more left out')
     expect(Object.keys(copy.fields)).toEqual([...Object.keys(fields).slice(0, 999), 'error', '…'])
     expect(copy.fields).toMatchObject({ '…': '2 more left out' })
+  })
+
+  it.each<[number, number, string | undefined]>([
+    [100, 0, undefined],
+    [150, 0, '51 more left out'],
+    [150, 98, '51 more left out'],
+    [150, 120, '51 more left out, with an error'],
+    [1_000_000, 200, '999901 more left out, with an error'],
+  ])('shows what is left out of a list of %i items on the console', (count, place, note) => {
+    const list: unknown[] = Array.from({ length: count }, (_, i) => i)
+    list[place] = failure()
+    const shown = inspect(printableValue({ list }), { depth: 30 })
+    expect(shown).not.toMatch(/more item/)
+    expect(/\d+ more left out[^']*/.exec(shown)?.[0]).toBe(note)
   })
 
   it('says that a value cannot be read', () => {
