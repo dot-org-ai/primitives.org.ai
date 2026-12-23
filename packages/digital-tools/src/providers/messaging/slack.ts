@@ -213,6 +213,31 @@ export const slackInfo: ProviderInfo = {
   optionalConfig: ['botToken', 'signingSecret'],
 }
 
+/** These methods ignore a JSON body, by their documentation */
+const FORM_METHODS = new Set([
+  'conversations.info',
+  'conversations.list',
+  'conversations.members',
+  'search.messages',
+  'users.getPresence',
+  'users.info',
+  'users.list',
+])
+
+/** Whether Slack has the record. Every error but the given one is thrown. */
+function isFound({ ok, error }: SlackApiResponse, notFound: string): boolean {
+  if (!ok && error !== notFound) throw new Error(`Slack API error: ${error ?? 'unknown'}`)
+  return ok
+}
+
+function toForm(body: Record<string, unknown>): string {
+  const form = new URLSearchParams()
+  for (const [name, value] of Object.entries(body)) {
+    if (value !== undefined) form.set(name, String(value))
+  }
+  return form.toString()
+}
+
 /**
  * Create Slack messaging provider
  */
@@ -223,13 +248,16 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     method: string,
     body?: Record<string, unknown>
   ): Promise<T> {
+    const asForm = FORM_METHODS.has(method)
     const response = await fetch(`${SLACK_API_URL}/${method}`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Type': asForm
+          ? 'application/x-www-form-urlencoded'
+          : 'application/json; charset=utf-8',
         Authorization: `Bearer ${token}`,
       },
-      ...(body !== undefined && { body: JSON.stringify(body) }),
+      ...(body !== undefined && { body: asForm ? toForm(body) : JSON.stringify(body) }),
     })
 
     const data = (await response.json()) as T
@@ -320,9 +348,9 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       if (data.ok) {
         return {
           success: true,
-          ...(data.ts !== undefined && { messageId: data.ts }),
-          ...(data.ts !== undefined && { timestamp: data.ts }),
-          ...(data.channel !== undefined && { channel: data.channel }),
+          ...(data.ts != null && { messageId: data.ts }),
+          ...(data.ts != null && { timestamp: data.ts }),
+          ...(data.channel != null && { channel: data.channel }),
         }
       }
 
@@ -347,9 +375,9 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       if (data.ok) {
         return {
           success: true,
-          ...(data.ts !== undefined && { messageId: data.ts }),
-          ...(data.ts !== undefined && { timestamp: data.ts }),
-          ...(data.channel !== undefined && { channel: data.channel }),
+          ...(data.ts != null && { messageId: data.ts }),
+          ...(data.ts != null && { timestamp: data.ts }),
+          ...(data.channel != null && { channel: data.channel }),
         }
       }
 
@@ -390,11 +418,9 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         limit: 1,
       })
 
-      if (!data.ok || !data.messages?.length) {
-        return null
-      }
-
-      const msg = data.messages[0]
+      if (!isFound(data, 'channel_not_found')) return null
+      // Without a message at this time, Slack gives the one before it
+      const msg = data.messages?.find(({ ts }) => ts === messageId)
       if (!msg) return null
       return mapSlackMessage(msg, channel)
     },
@@ -431,7 +457,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       return {
         items: (data.messages || []).map((msg) => mapSlackMessage(msg, channel)),
         hasMore: data.has_more || false,
-        ...(data.response_metadata?.next_cursor !== undefined && {
+        ...(data.response_metadata?.next_cursor != null && {
           nextCursor: data.response_metadata.next_cursor,
         }),
       }
@@ -493,7 +519,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       return {
         items: data.channels.map(mapSlackChannel),
         hasMore: data.response_metadata?.next_cursor ? true : false,
-        ...(data.response_metadata?.next_cursor !== undefined && {
+        ...(data.response_metadata?.next_cursor != null && {
           nextCursor: data.response_metadata.next_cursor,
         }),
       }
@@ -504,10 +530,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         channel: channelId,
       })
 
-      if (!data.ok) {
-        return null
-      }
-
+      if (!isFound(data, 'channel_not_found')) return null
       return mapSlackChannel(data.channel)
     },
 
@@ -590,7 +613,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         return {
           items: members.filter((m): m is MemberData => m !== null),
           hasMore: channelData.response_metadata?.next_cursor ? true : false,
-          ...(channelData.response_metadata?.next_cursor !== undefined && {
+          ...(channelData.response_metadata?.next_cursor != null && {
             nextCursor: channelData.response_metadata.next_cursor,
           }),
         }
@@ -604,7 +627,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         return {
           items: usersData.members.filter((m) => !m.deleted).map(mapSlackUser),
           hasMore: usersData.response_metadata?.next_cursor ? true : false,
-          ...(usersData.response_metadata?.next_cursor !== undefined && {
+          ...(usersData.response_metadata?.next_cursor != null && {
             nextCursor: usersData.response_metadata.next_cursor,
           }),
         }
@@ -614,10 +637,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     async getMember(userId: string): Promise<MemberData | null> {
       const data = await slackApi<SlackUsersInfoResponse>('users.info', { user: userId })
 
-      if (!data.ok) {
-        return null
-      }
-
+      if (!isFound(data, 'user_not_found')) return null
       return mapSlackUser(data.user)
     },
 
@@ -641,7 +661,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         id: data.team.id,
         name: data.team.name,
         domain: data.team.domain,
-        ...(data.team.icon?.image_132 !== undefined && { icon: data.team.icon.image_132 }),
+        ...(data.team.icon?.image_132 != null && { icon: data.team.icon.image_132 }),
       }
     },
   }
@@ -654,8 +674,8 @@ function mapSlackMessage(msg: SlackMessage, channel: string): MessageData {
     userId: msg.user,
     text: msg.text,
     timestamp: msg.ts,
-    ...(msg.thread_ts !== undefined && { threadId: msg.thread_ts }),
-    ...(msg.reply_count !== undefined && { replyCount: msg.reply_count }),
+    ...(msg.thread_ts != null && { threadId: msg.thread_ts }),
+    ...(msg.reply_count != null && { replyCount: msg.reply_count }),
     ...(msg.reactions && {
       reactions: msg.reactions.map((r) => ({
         emoji: r.name,
@@ -672,8 +692,8 @@ function mapSlackChannel(ch: SlackChannel): ChannelData {
   return {
     id: ch.id,
     name: ch.name,
-    ...(ch.topic?.value !== undefined && { topic: ch.topic.value }),
-    ...(ch.purpose?.value !== undefined && { description: ch.purpose.value }),
+    ...(ch.topic?.value != null && { topic: ch.topic.value }),
+    ...(ch.purpose?.value != null && { description: ch.purpose.value }),
     isPrivate: ch.is_private || false,
     isArchived: ch.is_archived || false,
     memberCount: ch.num_members || 0,
@@ -686,12 +706,12 @@ function mapSlackUser(user: SlackUser): MemberData {
     id: user.id,
     username: user.name,
     displayName: user.real_name || user.profile?.display_name || user.name,
-    ...(user.profile?.email !== undefined && { email: user.profile.email }),
-    ...(user.profile?.image_192 !== undefined && { avatar: user.profile.image_192 }),
-    ...(user.profile?.title !== undefined && { title: user.profile.title }),
+    ...(user.profile?.email != null && { email: user.profile.email }),
+    ...(user.profile?.image_192 != null && { avatar: user.profile.image_192 }),
+    ...(user.profile?.title != null && { title: user.profile.title }),
     isAdmin: user.is_admin || user.is_owner || false,
     isBot: user.is_bot || false,
-    ...(user.tz !== undefined && { timezone: user.tz }),
+    ...(user.tz != null && { timezone: user.tz }),
   }
 }
 

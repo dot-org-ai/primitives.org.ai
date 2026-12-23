@@ -839,10 +839,12 @@ async function executeWorkflow(
   })
 
   let handlerFailure: { error: unknown } | undefined
+  let current: string | undefined
 
   const executeSteps = async (scope: Scope): Promise<unknown> => {
     for (const step of steps) {
       assertRunning(scope)
+      current = step.name
 
       try {
         result = await executeStep(step, input, result, createContext, scope, defaultRetryConfig)
@@ -884,8 +886,10 @@ async function executeWorkflow(
     // The handler does not get its own error
     const isOwn = handlerFailure !== undefined && handlerFailure.error === error
     if (workflowErrorHandler && !isOwn && !hasEnded(outer)) {
-      const ctx = createContext()
-      return await workflowErrorHandler(error as Error, ctx)
+      // A step that ran out of time can still end while the handler runs
+      const before = result
+      const handlerResult = await workflowErrorHandler(error as Error, createContext(current))
+      return { ...before, ...(handlerResult as Record<string, unknown>) }
     }
     throw error
   }

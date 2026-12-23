@@ -231,13 +231,13 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
         email: response.email_address,
         status: mapStatus(response.status),
         tags: response.tags.map((t) => t.name),
-        ...(response.merge_fields?.FNAME !== undefined && {
+        ...(response.merge_fields?.FNAME != null && {
           firstName: response.merge_fields.FNAME,
         }),
-        ...(response.merge_fields?.LNAME !== undefined && {
+        ...(response.merge_fields?.LNAME != null && {
           lastName: response.merge_fields.LNAME,
         }),
-        ...(subscribedAt !== undefined && { subscribedAt }),
+        ...(subscribedAt != null && { subscribedAt }),
       }
     },
 
@@ -296,13 +296,13 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
         email: response.email_address,
         status: mapStatus(response.status),
         tags: response.tags.map((t) => t.name),
-        ...(response.merge_fields?.FNAME !== undefined && {
+        ...(response.merge_fields?.FNAME != null && {
           firstName: response.merge_fields.FNAME,
         }),
-        ...(response.merge_fields?.LNAME !== undefined && {
+        ...(response.merge_fields?.LNAME != null && {
           lastName: response.merge_fields.LNAME,
         }),
-        ...(updateSubscribedAt !== undefined && { subscribedAt: updateSubscribedAt }),
+        ...(updateSubscribedAt != null && { subscribedAt: updateSubscribedAt }),
       }
     },
 
@@ -366,9 +366,9 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           email: member.email_address,
           status: mapStatus(member.status),
           tags: member.tags.map((t) => t.name),
-          ...(member.merge_fields?.FNAME !== undefined && { firstName: member.merge_fields.FNAME }),
-          ...(member.merge_fields?.LNAME !== undefined && { lastName: member.merge_fields.LNAME }),
-          ...(memberSubscribedAt !== undefined && { subscribedAt: memberSubscribedAt }),
+          ...(member.merge_fields?.FNAME != null && { firstName: member.merge_fields.FNAME }),
+          ...(member.merge_fields?.LNAME != null && { lastName: member.merge_fields.LNAME }),
+          ...(memberSubscribedAt != null && { subscribedAt: memberSubscribedAt }),
         }
       })
 
@@ -442,7 +442,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
         fromName: response.settings.from_name,
         fromEmail: response.settings.reply_to,
         createdAt: new Date(response.create_time),
-        ...(createSentAt !== undefined && { sentAt: createSentAt }),
+        ...(createSentAt != null && { sentAt: createSentAt }),
       }
     },
 
@@ -474,7 +474,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           fromName: response.settings.from_name,
           fromEmail: response.settings.reply_to,
           createdAt: new Date(response.create_time),
-          ...(getSentAt !== undefined && { sentAt: getSentAt }),
+          ...(getSentAt != null && { sentAt: getSentAt }),
         }
       } catch (error) {
         if (error instanceof Error && error.message.includes('404')) {
@@ -549,7 +549,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
         fromName: response.settings.from_name,
         fromEmail: response.settings.reply_to,
         createdAt: new Date(response.create_time),
-        ...(updateSentAt !== undefined && { sentAt: updateSentAt }),
+        ...(updateSentAt != null && { sentAt: updateSentAt }),
       }
     },
 
@@ -597,7 +597,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           fromName: campaign.settings.from_name,
           fromEmail: campaign.settings.reply_to,
           createdAt: new Date(campaign.create_time),
-          ...(campaignSentAt !== undefined && { sentAt: campaignSentAt }),
+          ...(campaignSentAt != null && { sentAt: campaignSentAt }),
         }
       })
 

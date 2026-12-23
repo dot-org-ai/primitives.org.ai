@@ -865,6 +865,42 @@ describe('Error Handlers', () => {
       }
     })
 
+    it('keeps the earlier results after abort(), and knows the step', async () => {
+      for (const limit of [undefined, 1000]) {
+        const seen: unknown[] = []
+        const builder = workflow('aborted').onError(async (error, ctx) => {
+          seen.push([error.message, ctx.currentStep, ctx.result])
+          return { failed: true }
+        })
+        const built = (limit ? builder.timeout(limit) : builder)
+          .step('first', async () => ({ first: 1 }))
+          .timeout(1000)
+          .step('second', async () => {
+            throw new Error('x')
+          })
+          // After the timeout of one step, this is for the next step only
+          .onError(async (_error, ctx) => ctx.abort('stop'))
+          .build()
+        expect(await built.execute({})).toEqual({ first: 1, failed: true })
+        expect(seen).toEqual([['stop', 'second', { first: 1 }]])
+      }
+    })
+
+    it('keeps the earlier results after the timeout of the workflow', async () => {
+      let currentStep: string | undefined
+      const built = workflow('slow')
+        .timeout(50)
+        .onError(async (_error, ctx) => {
+          currentStep = ctx.currentStep
+          return { failed: true }
+        })
+        .step('first', async () => ({ first: 1 }))
+        .step('second', () => new Promise(() => {}))
+        .build()
+      expect(await built.execute({})).toEqual({ first: 1, failed: true })
+      expect(currentStep).toBe('second')
+    })
+
     it('step-level error handler takes precedence over workflow-level', async () => {
       let workflowHandlerCalled = false
 

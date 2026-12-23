@@ -430,7 +430,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
 
         return {
           items,
-          ...(data.total_items !== undefined && { total: data.total_items }),
+          ...(data.total_items != null && { total: data.total_items }),
           hasMore: data.page_count > page,
           ...(data.page_count > page && { nextCursor: (page * pageSize).toString() }),
         }
@@ -485,9 +485,9 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
 
         return {
           items,
-          ...(data.total_items !== undefined && { total: data.total_items }),
+          ...(data.total_items != null && { total: data.total_items }),
           hasMore: !!data.next_cursor,
-          ...(data.next_cursor !== undefined && { nextCursor: data.next_cursor }),
+          ...(data.next_cursor != null && { nextCursor: data.next_cursor }),
         }
       } catch (error) {
         throw new Error(
@@ -584,7 +584,7 @@ function transformTypeformToFormData(data: any): FormData {
   return {
     id: data.id,
     title: data.title,
-    ...(data.description !== undefined && { description: data.description }),
+    ...(data.description != null && { description: data.description }),
     fields,
     responseCount: data.response_count || 0,
     url: data._links?.display || `https://form.typeform.com/to/${data.id}`,
@@ -610,9 +610,9 @@ function transformTypeformResponseToFormResponseData(formId: string, data: any):
   }
   if (data.metadata) {
     result.metadata = {
-      ...(data.metadata.user_agent !== undefined && { ip: data.metadata.user_agent }),
-      ...(data.metadata.user_agent !== undefined && { userAgent: data.metadata.user_agent }),
-      ...(data.metadata.referer !== undefined && { referer: data.metadata.referer }),
+      ...(data.metadata.user_agent != null && { ip: data.metadata.user_agent }),
+      ...(data.metadata.user_agent != null && { userAgent: data.metadata.user_agent }),
+      ...(data.metadata.referer != null && { referer: data.metadata.referer }),
     }
   }
   return result

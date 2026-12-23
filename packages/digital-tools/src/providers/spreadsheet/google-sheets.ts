@@ -22,6 +22,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const SHEETS_API_URL = 'https://sheets.googleapis.com/v4/spreadsheets'
@@ -187,7 +188,8 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
 
     if (!response.ok) {
       const error = (await response.json().catch(() => ({}))) as GoogleErrorResponse
-      throw new Error(error.error?.message || `HTTP ${response.status}`)
+      const message = error.error?.message || `HTTP ${response.status}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     return response.json() as Promise<T>
@@ -252,12 +254,10 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     },
 
     async get(spreadsheetId: string): Promise<SpreadsheetData | null> {
-      try {
+      return orNull(async () => {
         const data = await sheetsApi<GoogleSpreadsheet>(`/${spreadsheetId}?includeGridData=false`)
         return mapSpreadsheet(data)
-      } catch {
-        return null
-      }
+      })
     },
 
     async list(options?: SpreadsheetListOptions): Promise<PaginatedResult<SpreadsheetData>> {
@@ -292,7 +292,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
             url: `https://docs.google.com/spreadsheets/d/${f.id}`,
           })) || [],
         hasMore: !!data.nextPageToken,
-        ...(data.nextPageToken !== undefined && { nextCursor: data.nextPageToken }),
+        ...(data.nextPageToken != null && { nextCursor: data.nextPageToken }),
       }
     },
 
@@ -306,7 +306,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     },
 
     async getSheet(spreadsheetId: string, sheetId: string | number): Promise<SheetData | null> {
-      try {
+      return orNull(async () => {
         const spreadsheet = await sheetsApi<GoogleSpreadsheet>(
           `/${spreadsheetId}?includeGridData=true`
         )
@@ -341,16 +341,14 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
           rowCount: sheet.properties.gridProperties?.rowCount || 0,
           columnCount: sheet.properties.gridProperties?.columnCount || 0,
           data,
-          ...(sheet.properties.gridProperties?.frozenRowCount !== undefined && {
+          ...(sheet.properties.gridProperties?.frozenRowCount != null && {
             frozenRows: sheet.properties.gridProperties.frozenRowCount,
           }),
-          ...(sheet.properties.gridProperties?.frozenColumnCount !== undefined && {
+          ...(sheet.properties.gridProperties?.frozenColumnCount != null && {
             frozenColumns: sheet.properties.gridProperties.frozenColumnCount,
           }),
         }
-      } catch {
-        return null
-      }
+      })
     },
 
     async addSheet(
@@ -602,7 +600,7 @@ function mapSpreadsheet(data: GoogleSpreadsheet): SpreadsheetData {
         columnCount: s.properties.gridProperties?.columnCount ?? 0,
       })) || [],
     // createdAt and modifiedAt not available from Sheets API
-    ...(data.spreadsheetUrl !== undefined && { url: data.spreadsheetUrl }),
+    ...(data.spreadsheetUrl != null && { url: data.spreadsheetUrl }),
   }
 }
 
