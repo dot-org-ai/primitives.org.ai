@@ -333,8 +333,10 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
 const MESSAGE_ID = /^<[^<>@\s\p{Cc}]+@[^<>@\s\p{Cc}]+>$/u
 
 /** The result for an ID that no email can have, and nothing for any other */
-function notAnswered(inReplyTo: string | undefined): DeliveryResult | undefined {
-  if (inReplyTo === undefined || MESSAGE_ID.test(inReplyTo)) return undefined
+function notAnswered(inReplyTo: unknown): DeliveryResult | undefined {
+  if (inReplyTo === undefined) return undefined
+  // test() takes a list with one ID for its text
+  if (typeof inReplyTo === 'string' && MESSAGE_ID.test(inReplyTo)) return undefined
   const id = JSON.stringify(inReplyTo)
   return {
     success: false,

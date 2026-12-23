@@ -741,17 +741,27 @@ describe('EmailTransport', () => {
       }
     )
 
-    it.each(notEmails)('gives a result also without the handler: %j', async (inReplyTo) => {
-      const to = 'ann@example.com'
-      for (const result of [
-        await transport.sendNotification({ to, message: 'Hello', inReplyTo }),
-        await transport.sendApprovalRequest({ to, request: 'Deploy', requestId: 'r1', inReplyTo }),
-      ]) {
-        expect(result).toMatchObject({ success: false, transport: 'email' })
-        expect(result.error).toContain('is not the Message-ID of an email')
+    // Untyped callers can pass a list
+    const untyped = ['<abc@mail.example.com>'] as unknown as string
+    it.each([...notEmails.map((id) => [id]), [untyped]])(
+      'gives a result also without the handler: %j',
+      async (inReplyTo) => {
+        const to = 'ann@example.com'
+        for (const result of [
+          await transport.sendNotification({ to, message: 'Hello', inReplyTo }),
+          await transport.sendApprovalRequest({
+            to,
+            request: 'Deploy',
+            requestId: 'r1',
+            inReplyTo,
+          }),
+        ]) {
+          expect(result).toMatchObject({ success: false, transport: 'email' })
+          expect(result.error).toContain('is not the Message-ID of an email')
+        }
+        expect(mockProvider.send).not.toHaveBeenCalled()
       }
-      expect(mockProvider.send).not.toHaveBeenCalled()
-    })
+    )
   })
 
   describe('register', () => {
