@@ -474,6 +474,33 @@ topologicalSort(buildDependencyGraph(optionalSchema), 'A', true)
 // Works! Optional deps are ignored
 ```
 
+#### Unions
+
+A union such as `->Person|Company` has an edge to each of its types, with `isUnion: true`. They are soft dependencies, because a record needs only one of them. So a union alone never makes a cycle.
+
+```typescript
+const unionSchema = Graph({
+  Deal: { owner: '->Person|Company' },
+  Person: { name: 'string' },
+  Company: { firstDeal: '->Deal' },
+})
+const graph = buildDependencyGraph(unionSchema)
+
+graph.nodes['Deal'].softDependsOn  // => ['Person', 'Company']
+detectCycles(graph)                // => []
+
+// Its types come first, but not one that would make a cycle
+topologicalSort(graph, 'Deal')     // => ['Person', 'Deal']
+topologicalSort(graph, 'Company')  // => ['Person', 'Deal', 'Company']
+
+// Every type of it, also one that can lead back
+getAllDependencies(graph, 'Deal')  // => Set { 'Person', 'Company', 'Deal' }
+```
+
+An optional or fuzzy union (`->Person|Company?`, `~>Person|Company`) does not change the order, like a single type.
+
+`validateGraph()` reports each unknown type of a union.
+
 ### Linguistic Utilities
 
 Low-level functions for text transformation.
