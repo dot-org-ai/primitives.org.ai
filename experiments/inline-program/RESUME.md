@@ -7000,3 +7000,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `d0f8ba74fd7c1c1e42349c1a8bd4043326515a91` / unchanged P `acc4abfdeb14d424c397a00627a6995f9c890684`: both held files match `58fc80cd49571c5c5fbd20475747e45aac62fda8`. Independent exact archive Node/Bun **3/3** each across two files, zero skips/no broad.
 - Nine fixed semantic projections and all 79 sort-respecting permutations (frames independently from receiver/cell roles). Rust transition and JS closed-form rows agree and inverse projection preserves equality/alias structure. Cross-sort equal labels and merged formal/iteration cell forgeries remain distinct. Abstract names only; no native/portable execution or observed rename claim.
+
+### Observed restriction of the sorted ownership model
+
+- Exact R `c259279fe78a81c369eebfdda681b74c1786d97f` / unchanged P `acc4abfdeb14d424c397a00627a6995f9c890684`. Independent isolated Node/Bun **4/4** each across three files, zero skips; no broad.
+- Nine exact authored input map and checked carrier pins, original identity observations only, full normalized neutral/socketless parity before restricted comparison. Method retains observed physical Receiver/frame/loan and close order. Parameter projects only observed cell and phase roles, omits abstract frame numbers and unobserved copy-source ID while checking copy destination/value and separately validated plan mode. Actual iteration exhaustion stays an `iteration-exit` row related positionally to held final cursor, not rewritten as a native cursor; abrupt lacks exit/consumption. All 79 relabelings stay abstract. No production changes or further guest inputs.
