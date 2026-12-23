@@ -21,7 +21,10 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "repository": {
     "type": "git",

@@ -23,6 +23,12 @@
       "types": "./dist/client.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",

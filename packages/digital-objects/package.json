@@ -65,9 +65,10 @@
   },
   "files": [
     "dist",
+    "src/**/*.ts",
     "README.md",
-    "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "keywords": [
     "digital-objects",

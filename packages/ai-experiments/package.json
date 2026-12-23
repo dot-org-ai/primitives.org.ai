@@ -15,6 +15,13 @@
       "types": "./dist/clickhouse-storage.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "examples.ts",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",

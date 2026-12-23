@@ -36,7 +36,11 @@
   },
   "files": [
     "dist",
-    "public"
+    "src/**/*.ts",
+    "public",
+    "README.md",
+    "CHANGELOG.md",
+    "MIGRATION.md"
   ],
   "scripts": {
     "build": "npm run sync:version && tsc -p tsconfig.json && npm run build:host-worker && npm run build:static",

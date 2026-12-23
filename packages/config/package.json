@@ -18,7 +18,9 @@
   "files": [
     "typescript/*.json",
     "eslint/*.js",
-    "mocks/*.ts"
+    "mocks/*.ts",
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "test": "node --import tsx --test test/*.test.mjs",
