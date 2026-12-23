@@ -28,6 +28,7 @@
 import type {
   Worker,
   WorkerRef,
+  PendingRequest,
   ActionTarget,
   ApproveTarget,
   RoleTarget,
@@ -158,6 +159,7 @@ async function requestApproval(
     approvedAt: new Date(),
     ...(response.notes !== undefined && { notes: response.notes }),
     via: channel,
+    pending: response.pending,
   }
 }
 
@@ -489,7 +491,7 @@ async function sendApprovalRequest(
     approver: WorkerRef
     escalate?: boolean
   }
-): Promise<{ approved: boolean; notes?: string }> {
+): Promise<{ approved: boolean; notes?: string; pending: PendingRequest }> {
   const contact = contacts[channel]
 
   if (!contact) {
@@ -534,6 +536,7 @@ async function sendApprovalRequest(
       return {
         approved: false,
         notes: `Approval request sent via ${transport}. Awaiting response. Request ID: ${requestId}`,
+        pending: { sent: true, requestId },
       }
     } else {
       throw new Error(`Failed to send approval request via ${transport}: ${result.error}`)
@@ -546,5 +549,6 @@ async function sendApprovalRequest(
   return {
     approved: false,
     notes: `Approval request pending - no transport registered for ${channel}. Configure a transport handler to enable real delivery.`,
+    pending: { sent: false },
   }
 }

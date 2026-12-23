@@ -29,6 +29,7 @@ import type { SimpleSchema } from 'ai-functions'
 import type {
   Worker,
   WorkerRef,
+  PendingRequest,
   ActionTarget,
   AskTarget,
   RoleTarget,
@@ -156,6 +157,7 @@ async function askWith<T>(
     answeredBy: recipient,
     answeredAt: new Date(),
     via: channel,
+    pending: response.pending,
   }
 }
 
@@ -421,7 +423,7 @@ async function sendQuestion<T>(
     recipient: WorkerRef
     choices: string[]
   }
-): Promise<{ answer: T }> {
+): Promise<{ answer: T; pending: PendingRequest }> {
   const contact = contacts[channel]
 
   if (!contact) {
@@ -463,6 +465,7 @@ async function sendQuestion<T>(
       // For now, return pending state - the response comes via webhook
       return {
         answer: `Question sent via ${transport}. Awaiting response. Request ID: ${requestId}` as T,
+        pending: { sent: true, requestId },
       }
     } else {
       throw new Error(`Failed to send question via ${transport}: ${result.error}`)
@@ -475,5 +478,6 @@ async function sendQuestion<T>(
   return {
     answer:
       `Question pending - no transport registered for ${channel}. Configure a transport handler to enable real delivery.` as T,
+    pending: { sent: false },
   }
 }

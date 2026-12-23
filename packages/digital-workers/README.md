@@ -101,6 +101,16 @@ const workflow = Workflow(workflow => {
 
 `$.extend(workers)` registers the `Worker.*` handlers and adds the verbs below to `$`. Handlers receive the same extended `$`.
 
+The verbs call the functions of [Standalone Usage](#standalone-usage), but are stricter about what they return:
+
+- **They throw when nothing can reach the target**, so register a transport or use a worker with a `dispatch` port. A target that is only an ID has no contacts. The standalone `notify()` logs the message instead, and `ask()` and `approve()` return a text about it.
+- **On a channel, such as Slack or email, `$.ask` and `$.approve` return when the message is sent.** The result then has `pending` with the `requestId` that was sent along. There is no answer (`answer` is `undefined` and `approved` is `false`), nobody is named, and no `Worker.answered`, `Worker.approved` or `Worker.rejected` event follows. A worker with a `dispatch` port is waited for.
+- **`$.do('Worker.do', …)` needs a worker with a `do` dispatcher.** It gives the task once and does not try again.
+
+A step that a durable workflow repeats sends its message again, with a new `requestId`. Keep the result of `$.ask` or `$.approve` before you do anything that can fail.
+
+`$` uses the transports of the whole process. If you serve several customers, pass `transports` with every call, as [below](#transports-for-several-customers).
+
 ## What You Can Do
 
 ### Notify - Send Messages
@@ -132,7 +142,9 @@ const result = await $.approve(
   { via: 'slack', timeout: 3600000 }
 )
 
-if (result.approved) {
+if (result.pending) {
+  console.log(`Sent as ${result.pending.requestId}, not decided yet`)
+} else if (result.approved) {
   console.log(`Approved by ${result.approvedBy?.name}`)
 }
 ```

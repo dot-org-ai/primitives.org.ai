@@ -85,6 +85,19 @@ export async function notify(
   message: string,
   options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> {
+  return sendNotification(target, message, options, false)
+}
+
+/**
+ * `notify()`, for this package only. If `needsTransport`, a channel without a transport has
+ * failed, and this throws when no transport can reach the target.
+ */
+export async function sendNotification(
+  target: NotifyTarget,
+  message: string,
+  options: NotifyOptions & DeliveryOptions,
+  needsTransport: boolean
+): Promise<NotifyResult> {
   const { via, priority = 'normal', metadata, fallback = false, timeout } = options
   checkDelay('timeout', timeout)
   const transports = transportsOf(options)
@@ -128,9 +141,17 @@ export async function notify(
   // Determine which channels to use
   const channels = resolveChannels(via, contacts, priority)
 
+  if (needsTransport) {
+    const deliverable = deliverableChannels(contacts, transports)
+    if (!(fallback ? deliverable.length : channels.some((c) => deliverable.includes(c)))) {
+      throw new Error(unreachable('notify', resolved, channels))
+    }
+  }
+
   const send = async (channel: ContactChannel) => {
     try {
       const sending = sendToChannel(channel, message, contacts, transports, {
+        needsTransport,
         priority,
         ...(metadata !== undefined && { metadata }),
       })
@@ -398,6 +419,15 @@ function deliverableChannels(contacts: Contacts, transports: Transports): Contac
   )
 }
 
+/** Why a target cannot be reached */
+export function unreachable(verb: string, target: ActionTarget, channels: ContactChannel[]) {
+  const id = typeof target === 'string' ? target : target.id
+  const reason = channels.length
+    ? `no transport is registered for ${channels.join(' or ')}`
+    : 'it has no contact for the channel'
+  return `Cannot ${verb} '${id}': ${reason}. Nothing was sent.`
+}
+
 const timeoutMessage = (timeout: number | undefined) =>
   `Not sent within ${timeout} ms. The notification may still arrive.`
 
@@ -409,7 +439,7 @@ async function sendToChannel(
   message: string,
   contacts: Contacts,
   transports: Transports,
-  options: { priority?: string; metadata?: Record<string, unknown> }
+  options: { needsTransport: boolean; priority?: string; metadata?: Record<string, unknown> }
 ): Promise<void> {
   const contact = contacts[channel]
 
@@ -437,6 +467,8 @@ async function sendToChannel(
     }
     return
   }
+
+  if (options.needsTransport) throw new Error(`No transport can deliver to the ${channel} contact`)
 
   // No transport registered - log to console for development/testing
   // This provides visibility into what would be sent

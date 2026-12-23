@@ -3,6 +3,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type * as AiFunctions from 'ai-functions'
+import { generateObject } from 'ai-functions'
 import { createWorkflowRuntime } from 'ai-workflows'
 import {
   handleNotify,
@@ -13,18 +15,16 @@ import {
   workers,
   notify,
   ask,
+  approve,
   decide,
 } from '../src/actions.js'
-import { approve } from '../src/approve.js'
-import type {
-  Worker,
-  Team,
-  NotifyActionData,
-  AskActionData,
-  ApproveActionData,
-  DecideActionData,
-  DoActionData,
-} from '../src/types.js'
+import type { MessagePayload, TransportRegistry } from '../src/transports.js'
+import type { Worker, Team, WorkerDispatcher } from '../src/types.js'
+
+vi.mock('ai-functions', async (importOriginal) => {
+  const original = await importOriginal<typeof AiFunctions>()
+  return { ...original, generateObject: vi.fn() }
+})
 
 // Mock WorkflowContext
 const createMockContext = () => {
@@ -106,202 +106,293 @@ const engineering: Team = {
   lead: { id: 'alice' },
 }
 
+/** Transports that record what they send */
+function recorder(...names: Array<'slack' | 'email'>) {
+  const sent: MessagePayload[] = []
+  const transports: TransportRegistry = new Map()
+  for (const name of names) {
+    transports.set(name, async (payload) => {
+      sent.push(payload)
+      return { success: true, transport: name }
+    })
+  }
+  return { sent, transports }
+}
+
+/** A worker that answers by itself */
+const answering = (dispatch: Partial<WorkerDispatcher>): Worker => ({
+  ...alice,
+  dispatch: { ask: vi.fn(), ...dispatch } as WorkerDispatcher,
+})
+
+const from = { actor: 'system' } as const
+const SENT = /Nothing was sent/
+
+beforeEach(() => {
+  vi.mocked(generateObject).mockReset()
+})
+
 describe('Action Handlers', () => {
-  let mockContext: ReturnType<typeof createMockContext>
+  let $: ReturnType<typeof createMockContext>
+  const events = () => $.send.mock.calls.map(([event]) => event)
 
   beforeEach(() => {
-    mockContext = createMockContext()
+    $ = createMockContext()
   })
 
   describe('handleNotify', () => {
-    it('should send notification to worker', async () => {
-      const data: NotifyActionData = {
-        actor: 'system',
-        object: alice,
-        action: 'notify',
-        message: 'Hello Alice',
-        via: 'slack',
-      }
+    const data = {
+      ...from,
+      action: 'notify',
+      object: alice,
+      message: 'Hello',
+      via: 'slack',
+    } as const
 
-      const result = await handleNotify(data, mockContext as any)
+    it('sends through the transport and then reports it', async () => {
+      const { sent, transports } = recorder('slack')
+      const result = await handleNotify({ ...data, transports }, $ as any)
 
-      expect(result.sent).toBe(true)
-      expect(result.via).toContain('slack')
-      expect(result.messageId).toBeDefined()
-    })
-
-    it('should send to multiple channels', async () => {
-      const data: NotifyActionData = {
-        actor: 'system',
-        object: alice,
-        action: 'notify',
-        message: 'Urgent message',
-        via: ['slack', 'email'],
-        priority: 'urgent',
-      }
-
-      const result = await handleNotify(data, mockContext as any)
-
-      expect(result.sent).toBe(true)
-      expect(result.delivery).toBeDefined()
-    })
-
-    it('should handle missing contacts', async () => {
-      const data: NotifyActionData = {
-        actor: 'system',
-        object: { id: 'unknown' },
-        action: 'notify',
-        message: 'Test',
-      }
-
-      const result = await handleNotify(data, mockContext as any)
-
-      expect(result.sent).toBe(false)
-      expect(result.via).toHaveLength(0)
-    })
-
-    it('should emit notified event on success', async () => {
-      const data: NotifyActionData = {
-        actor: 'system',
-        object: alice,
-        action: 'notify',
-        message: 'Test',
-        via: 'slack',
-      }
-
-      await handleNotify(data, mockContext as any)
-
-      expect(mockContext.send).toHaveBeenCalledWith(
+      expect(sent).toMatchObject([{ to: 'U123', body: 'Hello', type: 'notification' }])
+      expect(result).toMatchObject({ sent: true, via: ['slack'], recipients: [{ id: 'alice' }] })
+      expect($.send).toHaveBeenCalledWith(
         'Worker.notified',
-        expect.objectContaining({ message: 'Test' })
+        expect.objectContaining({ message: 'Hello', result })
       )
+      expect($.send.mock.calls[0]![1]).not.toHaveProperty('transports')
+    })
+
+    it('says which channel has no transport when another one works', async () => {
+      const { sent, transports } = recorder('slack')
+      const result = await handleNotify({ ...data, via: ['slack', 'email'], transports }, $ as any)
+      expect(sent).toHaveLength(1)
+      expect(result.sent).toBe(true)
+      expect(result.delivery).toEqual([
+        { channel: 'slack', status: 'sent' },
+        { channel: 'email', status: 'failed', error: expect.stringMatching(/No transport.*email/) },
+      ])
+    })
+
+    it('reports a transport that fails, without an event', async () => {
+      const transports: TransportRegistry = new Map([
+        ['slack', async () => ({ success: false, transport: 'slack' as const, error: 'down' })],
+      ])
+      const result = await handleNotify({ ...data, transports }, $ as any)
+      expect(result.sent).toBe(false)
+      expect(result.delivery?.[0]?.error).toMatch(/down/)
+      expect(events()).toEqual([])
+    })
+
+    it.each([
+      ['there is no transport', alice],
+      ['there is only an ID', 'alice'],
+      ['the reference has no contacts', { id: 'alice' }],
+    ])('throws when %s', async (_, object) => {
+      const { transports } = recorder()
+      await expect(handleNotify({ ...data, object, transports }, $ as any)).rejects.toThrow(SENT)
+      expect(events()).toEqual([])
+    })
+
+    it('uses the other channels when fallback is set', async () => {
+      const { sent, transports } = recorder('email')
+      const result = await handleNotify({ ...data, fallback: true, transports }, $ as any)
+      expect(sent).toMatchObject([{ to: 'alice@company.com' }])
+      expect(result.sent).toBe(true)
+    })
+
+    it('uses the dispatcher of the worker', async () => {
+      const dispatched = vi.fn(async () => ({ sent: true }))
+      const object = answering({ notify: dispatched })
+      const result = await handleNotify({ ...data, object, metadata: { a: 1 } }, $ as any)
+      expect(dispatched).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Hello', via: 'slack', metadata: { a: 1 } })
+      )
+      expect(result.sent).toBe(true)
     })
   })
 
   describe('handleAsk', () => {
-    it('should send question to worker', async () => {
-      const data: AskActionData = {
-        actor: 'system',
-        object: alice,
-        action: 'ask',
-        question: 'What is the status?',
-        via: 'slack',
-      }
+    const data = {
+      ...from,
+      action: 'ask',
+      object: alice,
+      question: 'Ready?',
+      via: 'slack',
+    } as const
 
-      const result = await handleAsk(data, mockContext as any)
+    it('returns the answer of a worker that answers', async () => {
+      const object = answering({ ask: (async () => ({ answer: 'yes' })) as any })
+      const result = await handleAsk({ ...data, object }, $ as any)
 
-      expect(result.answer).toBeDefined()
-      expect(result.answeredAt).toBeInstanceOf(Date)
-      expect(result.via).toBe('slack')
+      expect(result).toMatchObject({ answer: 'yes', answeredBy: { id: 'alice' } })
+      expect(result.pending).toBeUndefined()
+      expect(events()).toEqual(['Worker.answered'])
     })
 
-    it('should throw if no channel available', async () => {
-      const data: AskActionData = {
-        actor: 'system',
-        object: { id: 'unknown' },
-        action: 'ask',
-        question: 'Test?',
-      }
+    it('does not present a question that was only sent as an answer', async () => {
+      const { sent, transports } = recorder('slack')
+      const result = await handleAsk({ ...data, transports }, $ as any)
 
-      await expect(handleAsk(data, mockContext as any)).rejects.toThrow(
-        'No valid channel available'
+      expect(sent).toMatchObject([{ to: 'U123', body: 'Ready?', type: 'question' }])
+      expect(result).toEqual({
+        answer: undefined,
+        via: 'slack',
+        pending: { sent: true, requestId: sent[0]!.threadId },
+      })
+      expect(events()).toEqual([])
+    })
+
+    it('passes the schema, the context and the timeout on', async () => {
+      const dispatched = vi.fn(async () => ({ answer: 'yes' }))
+      const details = { schema: { a: 'b' }, context: { c: 1 }, timeout: 5000 }
+      await handleAsk(
+        { ...data, ...details, object: answering({ ask: dispatched as any }) },
+        $ as any
       )
+      expect(dispatched).toHaveBeenCalledWith(expect.objectContaining(details))
+    })
+
+    it('throws without a transport or a contact', async () => {
+      const { transports } = recorder()
+      await expect(handleAsk({ ...data, transports }, $ as any)).rejects.toThrow(SENT)
+      await expect(
+        handleAsk({ ...data, object: { id: 'unknown' }, transports }, $ as any)
+      ).rejects.toThrow('No valid channel available')
+      expect(events()).toEqual([])
     })
   })
 
   describe('handleApprove', () => {
-    it('should send approval request', async () => {
-      const data: ApproveActionData = {
-        actor: { id: 'system' },
-        object: alice, // Use alice which has contacts
-        action: 'approve',
-        request: 'Expense: $500',
-        via: 'slack',
-      }
+    const data = {
+      ...from,
+      action: 'approve',
+      object: alice,
+      request: 'Expense: $500',
+      via: 'slack',
+    } as const
 
-      const result = await handleApprove(data, mockContext as any)
-
-      expect(result.approvedAt).toBeInstanceOf(Date)
-      expect(result.via).toBe('slack')
+    it.each([
+      [true, 'Worker.approved'],
+      [false, 'Worker.rejected'],
+    ])('reports the decision %s as %s', async (approved, event) => {
+      const object = answering({ approve: async () => ({ approved, notes: 'Seen' }) })
+      const result = await handleApprove({ ...data, object }, $ as any)
+      expect(result).toMatchObject({ approved, approvedBy: { id: 'alice' }, notes: 'Seen' })
+      expect(events()).toEqual([event])
     })
 
-    it('should emit approved/rejected event', async () => {
-      const data: ApproveActionData = {
-        actor: { id: 'system' },
-        object: alice, // Use alice which has contacts
-        action: 'approve',
-        request: 'Test',
+    it('names no approver and sends no event for a request that was only sent', async () => {
+      const { sent, transports } = recorder('slack')
+      const result = await handleApprove({ ...data, transports }, $ as any)
+
+      expect(sent).toMatchObject([{ to: 'U123', body: 'Expense: $500', type: 'approval' }])
+      expect(result).toEqual({
+        approved: false,
+        notes: expect.stringContaining('Awaiting response'),
         via: 'slack',
-      }
+        pending: { sent: true, requestId: sent[0]!.threadId },
+      })
+      expect(events()).toEqual([])
+    })
 
-      await handleApprove(data, mockContext as any)
+    it('throws without a transport or a contact', async () => {
+      const { transports } = recorder()
+      await expect(handleApprove({ ...data, transports }, $ as any)).rejects.toThrow(SENT)
+      await expect(
+        handleApprove({ ...data, object: 'alice', transports }, $ as any)
+      ).rejects.toThrow('No valid channel available')
+      expect(events()).toEqual([])
+    })
 
-      // Default mock returns approved: false
-      expect(mockContext.send).toHaveBeenCalledWith('Worker.rejected', expect.any(Object))
+    it('keeps the decision when the event cannot be sent, so that nobody is asked again', async () => {
+      const asked = vi.fn(async () => ({ approved: true }))
+      $.send.mockImplementation(() => {
+        throw new Error('The database is down')
+      })
+      const object = answering({ approve: asked })
+      await expect(handleApprove({ ...data, object }, $ as any)).resolves.toMatchObject({
+        approved: true,
+      })
+      expect(asked).toHaveBeenCalledTimes(1)
+      expect($.log).toHaveBeenCalledWith(expect.stringContaining('Worker.approved'), {
+        error: 'The database is down',
+      })
     })
   })
 
   describe('handleDecide', () => {
-    it('should make a decision', async () => {
-      const data: DecideActionData = {
-        actor: 'ai',
-        object: 'decision',
-        action: 'decide',
-        options: ['A', 'B', 'C'],
-        context: 'Choose the best option',
-        criteria: ['cost', 'time'],
-      }
+    const data = {
+      actor: 'ai',
+      object: 'decision',
+      action: 'decide',
+      options: ['A', 'B'],
+      criteria: ['cost'],
+    } as const
+    const answer = { choice: 'B', reasoning: 'Cheaper', confidence: 0.8, alternatives: [] }
 
-      const result = await handleDecide(data, mockContext as any)
-
-      expect(result.choice).toBeDefined()
-      expect(result.reasoning).toBeDefined()
-      expect(result.confidence).toBeGreaterThan(0)
+    it('asks the AI', async () => {
+      vi.mocked(generateObject).mockResolvedValue({ object: answer } as any)
+      const result = await handleDecide(
+        { ...data, options: ['A', 'B'], criteria: ['cost'] },
+        $ as any
+      )
+      expect(result).toEqual(answer)
+      expect(vi.mocked(generateObject).mock.calls[0]![0].prompt).toContain('cost')
+      expect(events()).toEqual(['Worker.decided'])
     })
 
-    it('should emit decided event', async () => {
-      const data: DecideActionData = {
-        actor: 'ai',
-        object: 'decision',
-        action: 'decide',
-        options: ['X', 'Y'],
-      }
+    it('invents nothing when the AI fails', async () => {
+      vi.mocked(generateObject).mockRejectedValue(new Error('No API key'))
+      await expect(
+        handleDecide({ ...data, options: ['A', 'B'], criteria: [] }, $ as any)
+      ).rejects.toThrow('No API key')
+      expect(events()).toEqual([])
+    })
 
-      await handleDecide(data, mockContext as any)
+    it('asks the worker that must decide, and never the AI in its place', async () => {
+      const object = answering({ decide: (async () => ({ decision: 'A' })) as any })
+      const request = { ...data, options: ['A', 'B'], criteria: [] }
+      expect((await handleDecide({ ...request, object }, $ as any)).choice).toBe('A')
+      await expect(handleDecide({ ...request, object: alice }, $ as any)).rejects.toThrow(
+        /alice.*cannot decide/
+      )
+      expect(generateObject).not.toHaveBeenCalled()
+    })
 
-      expect(mockContext.send).toHaveBeenCalledWith('Worker.decided', expect.any(Object))
+    it('needs an option', async () => {
+      await expect(handleDecide({ ...data, options: [], criteria: [] }, $ as any)).rejects.toThrow(
+        'At least one option'
+      )
     })
   })
 
   describe('handleDo', () => {
-    it('should execute task', async () => {
-      const data: DoActionData = {
-        actor: { id: 'agent_1' },
-        object: 'production',
-        action: 'do',
-        instruction: 'Deploy v2.0',
-      }
+    const data = { ...from, action: 'do', instruction: 'Deploy v2.0' } as const
 
-      const result = await handleDo(data, mockContext as any)
-
-      expect(result.success).toBe(true)
-      expect(result.duration).toBeDefined()
-      expect(result.steps).toBeDefined()
+    it('gives the task to the worker', async () => {
+      const run = vi.fn(async () => ({ result: 'v2.0 is live' }))
+      const object = answering({ do: run as any })
+      const result = await handleDo({ ...data, object, timeout: 5000 }, $ as any)
+      expect(run).toHaveBeenCalledWith({ task: 'Deploy v2.0', timeout: 5000 })
+      expect(result).toMatchObject({ success: true, result: 'v2.0 is live' })
+      expect(events()).toEqual(['Worker.done'])
     })
 
-    it('should retry on failure', async () => {
-      const data: DoActionData = {
-        actor: { id: 'agent_1' },
-        object: 'task',
-        action: 'do',
-        instruction: 'Flaky task',
-        maxRetries: 2,
-      }
+    it('reports a failure, and does not repeat work that may be half done', async () => {
+      const run = vi.fn(async () => {
+        throw new Error('Out of disk space')
+      })
+      const object = answering({ do: run as any })
+      const result = await handleDo({ ...data, object, maxRetries: 2 }, $ as any)
+      expect(result).toMatchObject({ success: false, error: 'Out of disk space' })
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(events()).toEqual(['Worker.failed'])
+    })
 
-      const result = await handleDo(data, mockContext as any)
-
-      // Should track retry attempts in steps
-      expect(result.steps?.length).toBeGreaterThan(0)
+    it.each([['production'], [alice]])('throws when nobody can do the work', async (object) => {
+      await expect(handleDo({ ...data, object }, $ as any)).rejects.toThrow(/Nothing was done/)
+      expect(generateObject).not.toHaveBeenCalled()
+      expect(events()).toEqual([])
     })
   })
 })
@@ -342,8 +433,10 @@ describe('workers extension', () => {
       'Worker.decide',
       'Worker.do',
     ])
-    const result = await members.notify(alice, 'Hello', { via: 'slack' })
+    const { sent, transports } = recorder('slack')
+    const result = await members.notify(alice, 'Hello', { via: 'slack', transports })
     expect(result.via).toEqual(['slack'])
+    expect(sent).toHaveLength(1)
   })
 
   it('adds only the worker verbs', () => {
@@ -434,140 +527,43 @@ describe('workers extension verbs', () => {
 })
 
 describe('Standalone Functions', () => {
-  describe('notify', () => {
-    it('should send notification to worker', async () => {
-      const result = await notify(alice, 'Hello', { via: 'slack' })
+  it('send, and say when there is no answer yet', async () => {
+    const { sent, transports } = recorder('slack')
+    const options = { via: 'slack', transports } as const
 
-      expect(result.sent).toBe(true)
-      expect(result.messageId).toBeDefined()
+    expect(await notify(engineering, 'Hello', options)).toMatchObject({
+      sent: true,
+      recipients: [{ id: 'alice' }, { id: 'bob' }],
     })
+    const asked = await ask(alice, 'Ready?', options)
+    const requested = await approve('Deploy', bob, options)
 
-    it('should send to team', async () => {
-      const result = await notify(engineering, 'Team update', { via: 'slack' })
-
-      expect(result.via).toContain('slack')
-    })
-
-    it('should handle string target', async () => {
-      const result = await notify('user_123', 'Test')
-
-      expect(result).toBeDefined()
-    })
+    expect(sent.map(({ to }) => to)).toEqual(['#engineering', 'U123', 'U456'])
+    expect(asked.pending?.requestId).toBe(sent[1]!.threadId)
+    expect(asked).not.toHaveProperty('answeredBy')
+    expect(requested.pending?.requestId).toBe(sent[2]!.threadId)
+    expect(requested).not.toHaveProperty('approvedBy')
+    expect(requested).not.toHaveProperty('approvedAt')
   })
 
-  describe('ask', () => {
-    it('should ask worker a question', async () => {
-      const result = await ask(alice, 'What is the status?', { via: 'slack' })
-
-      expect(result.answer).toBeDefined()
-      expect(result.answeredAt).toBeInstanceOf(Date)
-    })
-
-    it('should throw if no channel available', async () => {
-      await expect(ask({ id: 'unknown' }, 'Test?')).rejects.toThrow()
-    })
+  it('throw when nothing can reach the worker', async () => {
+    const { transports } = recorder()
+    await expect(notify(alice, 'Hello', { transports })).rejects.toThrow(SENT)
+    await expect(ask(alice, 'Ready?', { transports })).rejects.toThrow(SENT)
+    await expect(approve('Deploy', alice, { transports })).rejects.toThrow(SENT)
   })
 
-  describe('approve', () => {
-    it('should request approval', async () => {
-      const result = await approve('Request', alice, { via: 'slack' })
-
-      expect(result.approvedAt).toBeInstanceOf(Date)
-    })
-
-    it('should support batch approval', async () => {
-      const results = await approve.batch(['Request 1', 'Request 2'], alice, { via: 'slack' })
-
-      expect(results).toHaveLength(2)
-    })
-
-    it('should support any approver', async () => {
-      const result = await approve.any('Urgent', [alice, bob], { via: 'slack' })
-
-      expect(result.approvedAt).toBeInstanceOf(Date)
-    })
-
-    it('should support all approvers', async () => {
-      const result = await approve.all('Major change', [alice, bob], { via: 'slack' })
-
-      expect(result.approvals).toBeDefined()
-    })
+  it('refuse transports without a value, and never use the shared ones instead', async () => {
+    const options = { transports: undefined } as any
+    await expect(notify(alice, 'Hello', options)).rejects.toThrow('has no value')
+    await expect(ask(alice, 'Ready?', options)).rejects.toThrow('has no value')
+    await expect(approve('Deploy', alice, options)).rejects.toThrow('has no value')
   })
 
-  describe('decide', () => {
-    it('should make a decision', async () => {
-      const result = await decide({
-        options: ['A', 'B', 'C'],
-        context: 'Choose wisely',
-        criteria: ['cost'],
-      })
-
-      expect(result.choice).toBeDefined()
-      expect(result.reasoning).toBeDefined()
-    })
-  })
-})
-
-describe('Target Resolution', () => {
-  describe('Worker target', () => {
-    it('should extract contacts from worker', async () => {
-      const result = await notify(alice, 'Test', { via: 'email' })
-
-      expect(result.via).toContain('email')
-    })
-  })
-
-  describe('Team target', () => {
-    it('should use team contacts', async () => {
-      const result = await notify(engineering, 'Team message', { via: 'slack' })
-
-      expect(result.via).toContain('slack')
-    })
-  })
-
-  describe('WorkerRef target', () => {
-    it('should handle minimal reference', async () => {
-      const result = await notify({ id: 'user_1' }, 'Test')
-
-      expect(result).toBeDefined()
-    })
-  })
-
-  describe('String target', () => {
-    it('should handle string ID', async () => {
-      const result = await notify('user_123', 'Test')
-
-      expect(result).toBeDefined()
-    })
-  })
-})
-
-describe('Channel Resolution', () => {
-  it('should use specified channel', async () => {
-    const result = await notify(alice, 'Test', { via: 'email' })
-
-    expect(result.via).toContain('email')
-  })
-
-  it('should use multiple channels', async () => {
-    const result = await notify(alice, 'Urgent', {
-      via: ['slack', 'email'],
-      priority: 'urgent',
-    })
-
-    expect(result.delivery?.length).toBeGreaterThan(0)
-  })
-
-  it('should fallback to available channel', async () => {
-    const result = await notify(alice, 'Test')
-
-    expect(result.via.length).toBeGreaterThan(0)
-  })
-
-  it('should prioritize urgent channels', async () => {
-    const result = await notify(alice, 'Urgent!', { priority: 'urgent' })
-
-    // Should try slack/sms/phone for urgent
-    expect(result).toBeDefined()
+  it('decide with the AI', async () => {
+    const object = { choice: 'B', reasoning: 'Cheaper', confidence: 0.8, alternatives: [] }
+    vi.mocked(generateObject).mockResolvedValue({ object } as any)
+    expect(await decide({ options: ['A', 'B'] })).toEqual(object)
+    await expect(decide({ options: [] })).rejects.toThrow('At least one option')
   })
 })
