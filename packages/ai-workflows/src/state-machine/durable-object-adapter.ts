@@ -8,9 +8,12 @@
  * latency-sensitive workflows. It maps the port's three concerns onto DO
  * primitives:
  *
- *   - **Checkpoint** → one write under `sm:<machineId>:snapshot` for the
- *     snapshot, pending timers and zero-based event log. A failed transition
- *     cannot leave its event in the history of the previous state.
+ *   - **Checkpoint** → `sm:<machineId>:snapshot` holds the snapshot and the
+ *     pending timers.
+ *   - **Event log** → one entry per event under `sm:<machineId>:event:<seq>`,
+ *     so the log can outgrow the largest value that storage accepts. An event
+ *     is written in one transaction with the checkpoint that it leads to: a
+ *     failed transition cannot leave its event in the history.
  *   - **Alarm** → the earliest pending `fireAt`, repaired from the checkpoint
  *     on startup if the last alarm write was interrupted.
  *
@@ -49,6 +52,13 @@ import type {
 // Structural DO surfaces (no `cloudflare:workers` import at module load)
 // =============================================================================
 
+/** What the adapter uses inside {@link DurableObjectStorageLike.transaction}. */
+export interface DurableObjectTransactionLike {
+  get<T = unknown>(key: string): Promise<T | undefined>
+  put<T>(entries: Record<string, T>): Promise<void>
+  delete(key: string): Promise<boolean>
+}
+
 /**
  * The subset of a Durable Object's `state.storage` the adapter uses. Declared
  * structurally so this module imports under plain Node; the real
@@ -56,8 +66,9 @@ import type {
  */
 export interface DurableObjectStorageLike {
   get<T = unknown>(key: string): Promise<T | undefined>
-  put<T>(key: string, value: T): Promise<void>
-  delete(key: string): Promise<boolean>
+  get<T = unknown>(keys: string[]): Promise<Map<string, T>>
+  /** Everything that `run` writes is stored, or nothing if it throws. */
+  transaction<T>(run: (tx: DurableObjectTransactionLike) => Promise<T>): Promise<T>
   setAlarm(scheduledTime: number | Date): Promise<void>
   deleteAlarm(): Promise<void>
   getAlarm(): Promise<number | null>
@@ -91,45 +102,105 @@ function createSerialQueue() {
 // =============================================================================
 
 const snapshotKey = (machineId: string): string => `sm:${machineId}:snapshot`
+const eventKey = (machineId: string, seq: number): string =>
+  `sm:${machineId}:event:${String(seq).padStart(10, '0')}`
+/** Kept outside the checkpoint: an older version, deployed again, replaces the whole checkpoint. */
+const eventCountKey = (machineId: string): string => `sm:${machineId}:event-count`
+/** Entries of older versions: the timers and the whole event log. */
+const oldKeys = (machineId: string) => [`sm:${machineId}:timers`, `sm:${machineId}:events`] as const
+/** One call reads or writes at most this many entries. */
+const BATCH = 128
+
 interface MachineCheckpoint {
   snapshot: PersistedMachineSnapshot | undefined
   timers: ScheduledTimer[] | undefined
-  events: MachineEventLogEntry[]
+  /** Events that an older version kept in one value. The next write moves them to the log. */
+  unmoved?: MachineEventLogEntry[] | undefined
 }
+
+type LoggedEvent = { type: string } & Record<string, unknown>
 
 async function readCheckpoint(
   storage: DurableObjectStorageLike,
   machineId: string
-): Promise<MachineCheckpoint> {
-  const stored = await storage.get<MachineCheckpoint | PersistedMachineSnapshot>(
-    snapshotKey(machineId)
-  )
+): Promise<MachineCheckpoint & { count: number }> {
+  // One read, so that a concurrent write is seen as a whole or not at all.
+  const [checkpointKey, countKey] = [snapshotKey(machineId), eventCountKey(machineId)]
+  const [timersKey, eventsKey] = oldKeys(machineId)
+  const entries = await storage.get([checkpointKey, countKey, timersKey, eventsKey])
+  const stored = entries.get(checkpointKey) as
+    | (MachineCheckpoint & { events?: MachineEventLogEntry[] })
+    | PersistedMachineSnapshot
+    | undefined
   // Older hosts stored events separately, and the earliest also split out timers.
-  const checkpoint =
+  // The last ones before the log had its own entries kept all three in one value.
+  const { snapshot, timers, events } =
     stored && !('status' in stored)
       ? stored
       : {
           snapshot: stored,
-          timers: await storage.get<ScheduledTimer[]>(`sm:${machineId}:timers`),
+          timers: entries.get(timersKey) as ScheduledTimer[] | undefined,
           events: undefined,
         }
-  const events =
-    checkpoint.events ?? (await storage.get<MachineEventLogEntry[]>(`sm:${machineId}:events`)) ?? []
-  return { ...checkpoint, events }
+  const unmoved = events ?? (entries.get(eventsKey) as MachineEventLogEntry[] | undefined)
+  return { snapshot, timers, unmoved, count: (entries.get(countKey) as number | undefined) ?? 0 }
 }
 
-function append(events: MachineEventLogEntry[], event: { type: string } & Record<string, unknown>) {
-  const entry = { seq: events.length, timestamp: Date.now(), type: event.type, event: { ...event } }
-  events.push(entry)
-  return entry
+/** Store the checkpoint with the event that led to it, and move a log of the old form. */
+async function writeCheckpoint(
+  storage: DurableObjectStorageLike,
+  machineId: string,
+  { snapshot, timers, unmoved }: MachineCheckpoint,
+  event?: LoggedEvent
+): Promise<MachineEventLogEntry[]> {
+  return storage.transaction(async (tx) => {
+    const added: MachineEventLogEntry[] = []
+    if (unmoved?.length || event) {
+      let seq = (await tx.get<number>(eventCountKey(machineId))) ?? 0
+      for (const entry of unmoved ?? []) added.push({ ...entry, seq: seq++ })
+      if (event) {
+        added.push({ seq: seq++, timestamp: Date.now(), type: event.type, event: { ...event } })
+      }
+      for (let i = 0; i < added.length; i += BATCH) {
+        const entries = added.slice(i, i + BATCH).map((e) => [eventKey(machineId, e.seq), e])
+        await tx.put(Object.fromEntries(entries))
+      }
+      await tx.put({ [eventCountKey(machineId)]: seq })
+    }
+    await tx.put({ [snapshotKey(machineId)]: { snapshot, timers } })
+    if (unmoved) for (const key of oldKeys(machineId)) await tx.delete(key)
+    return added
+  })
+}
+
+async function readEvents(
+  storage: DurableObjectStorageLike,
+  machineId: string
+): Promise<MachineEventLogEntry[]> {
+  const { unmoved = [], count } = await readCheckpoint(storage, machineId)
+  const events: MachineEventLogEntry[] = []
+  for (let start = 0; start < count; start += BATCH) {
+    const keys = Array.from({ length: Math.min(BATCH, count - start) }, (_, i) =>
+      eventKey(machineId, start + i)
+    )
+    const entries = await storage.get<MachineEventLogEntry>(keys)
+    for (const key of keys) {
+      const entry = entries.get(key)
+      if (!entry) throw new Error(`The event log of machine ${machineId} lacks ${key}`)
+      events.push(entry)
+    }
+  }
+  for (const entry of unmoved) events.push({ ...entry, seq: events.length })
+  return events
 }
 
 async function saveCheckpoint(
   storage: DurableObjectStorageLike,
   machineId: string,
-  checkpoint: MachineCheckpoint
+  checkpoint: MachineCheckpoint,
+  event?: LoggedEvent
 ) {
-  await storage.put(snapshotKey(machineId), checkpoint)
+  await writeCheckpoint(storage, machineId, checkpoint, event)
   await syncAlarm(storage, checkpoint.timers ?? [])
 }
 
@@ -174,7 +245,7 @@ export interface DurableObjectStateMachineStorage extends StateMachineStorage {
 export function createDurableObjectStateMachineStorage(
   storage: DurableObjectStorageLike
 ): DurableObjectStateMachineStorage {
-  // Checkpoint and event mutations each read, modify and replace a shared row.
+  // Mutations each read, modify and replace the shared checkpoint.
   const mutate = createSerialQueue()
 
   return {
@@ -183,7 +254,7 @@ export function createDurableObjectStateMachineStorage(
     setSnapshot(machineId, snapshot) {
       return mutate(async () => {
         const checkpoint = await readCheckpoint(storage, machineId)
-        await storage.put(snapshotKey(machineId), { ...checkpoint, snapshot })
+        await writeCheckpoint(storage, machineId, { ...checkpoint, snapshot })
       })
     },
 
@@ -194,33 +265,32 @@ export function createDurableObjectStateMachineStorage(
     appendEvent(machineId, event) {
       return mutate(async () => {
         const checkpoint = await readCheckpoint(storage, machineId)
-        const entry = append(checkpoint.events, event)
-        await storage.put(snapshotKey(machineId), checkpoint)
-        return entry
+        const added = await writeCheckpoint(storage, machineId, checkpoint, event)
+        return added[added.length - 1]!
       })
     },
 
-    async getEvents(machineId) {
-      return (await readCheckpoint(storage, machineId)).events
+    getEvents(machineId) {
+      return readEvents(storage, machineId)
     },
 
     scheduleTimer(machineId, timer) {
       return mutate(async () => {
-        const { snapshot, timers = [], events } = await readCheckpoint(storage, machineId)
+        const { timers = [], ...rest } = await readCheckpoint(storage, machineId)
         const idx = timers.findIndex((t) => t.id === timer.id)
         if (idx >= 0) timers[idx] = timer
         else timers.push(timer)
-        await saveCheckpoint(storage, machineId, { snapshot, timers, events })
+        await saveCheckpoint(storage, machineId, { ...rest, timers })
       })
     },
 
     cancelTimer(machineId, timerId) {
       return mutate(async () => {
-        const { snapshot, timers = [], events } = await readCheckpoint(storage, machineId)
+        const { timers = [], ...rest } = await readCheckpoint(storage, machineId)
         const idx = timers.findIndex((t) => t.id === timerId)
         if (idx < 0) return false
         timers.splice(idx, 1)
-        await saveCheckpoint(storage, machineId, { snapshot, timers, events })
+        await saveCheckpoint(storage, machineId, { ...rest, timers })
         return true
       })
     },
@@ -325,9 +395,14 @@ export abstract class StateMachineDurableObject {
       {
         initial: checkpoint.timers,
         save: async (snapshot, timers, event) => {
-          const { events } = checkpoint
-          if (event) append(events, event)
-          await saveCheckpoint(this.state.storage, boot.machineId, { snapshot, timers, events })
+          const { unmoved } = checkpoint
+          await saveCheckpoint(
+            this.state.storage,
+            boot.machineId,
+            { snapshot, timers, unmoved },
+            event
+          )
+          checkpoint.unmoved = undefined
           this.timers = timers
         },
       }
