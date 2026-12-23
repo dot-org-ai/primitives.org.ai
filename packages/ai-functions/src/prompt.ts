@@ -147,12 +147,23 @@ export function promptText(value: unknown): string {
   return '\n' + stringify(plain, { aliasDuplicateObjects: false }).trim()
 }
 
-/** A value as JSON. Throws if a promise is in it. */
-export const jsonText = (value: unknown): string | undefined =>
-  JSON.stringify(value, (_key, child: unknown) => {
-    if (isThenable(child)) throw notSettled()
-    return child
+/**
+ * A value as JSON on one line, for a list of values. It follows the same rule as promptText(), except
+ * that an object that can hold a login never gives its own text.
+ */
+export function jsonText(value: unknown): string {
+  if (value === undefined) return 'undefined'
+  const [plain] = plainValue([value]) as unknown[]
+  return JSON.stringify(plain, (_key, child: unknown) => {
+    if (typeof child === 'bigint') return String(child)
+    if (!(child instanceof Map)) return child
+    const entries = [...child].map(([key, inner]) => [
+      typeof key === 'object' ? jsonText(key) : String(key),
+      inner,
+    ])
+    return Object.fromEntries(entries)
   })
+}
 
 /** What a function gives, or a value that fails later, so that the promise of a prompt rejects */
 export function orLater<T>(make: () => T): T | Later {
