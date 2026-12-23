@@ -687,6 +687,16 @@ A request that is approved, rejected, cancelled or timed out is closed: it canno
 decided, assigned, escalated or reopened. A `timeout` in milliseconds closes it at
 that time, also after an escalation.
 
+Open requests are kept in memory. Closed ones are read from storage when you ask for them:
+`getRequest()`, `getDecision()` and `listFeedback()` read one, and `getQueueStats()` reads all. So does
+`getQueue()`, unless its `status` filter names only open statuses.
+
+All are kept unless you set the variable `HUMAN_REVIEW_RETENTION_DAYS`. Then a closed request is
+deleted with its decision and feedback once it has been closed for that many days, at the latest a day
+after that. An open request is never deleted. After it is deleted, `getRequest()` and `getDecision()`
+return `null`, as for an ID that never existed. The decisions are the record of who approved what, so
+copy what you must keep first.
+
 The service trusts the host to check that `decidedBy` names the authenticated person,
 and to choose who may call `assign()`, `escalate()` and `updateStatus()`.
 

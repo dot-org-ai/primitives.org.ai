@@ -12,7 +12,7 @@
 
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import { dateAfter } from 'digital-workers/delay'
-import { bindOwner, putAll, type Scope, type ScopeGrant } from 'digital-objects/scope'
+import { bindOwner, putEntries, type Scope, type ScopeGrant } from 'digital-objects/scope'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
@@ -32,6 +32,11 @@ export interface Env {
   }
   /** The scope that HumanReviewWorker serves. It refuses connections when this is absent. */
   HUMAN_REVIEW_SCOPE?: Scope
+  /**
+   * Delete a review this many days after it was closed, with its decision and feedback. Without it,
+   * all are kept. Open reviews are never deleted.
+   */
+  HUMAN_REVIEW_RETENTION_DAYS?: number | string
 }
 
 // Type definitions matching the test file expectations
@@ -217,6 +222,16 @@ function closed(record: ReviewRecord): Denied | undefined {
     : undefined
 }
 
+/** When a review was closed or, if it has a deadline, will be. Undefined if it can stay open. */
+function closesAt({ request }: ReviewRecord): number | undefined {
+  const { status, completedAt, updatedAt, expiresAt } = request
+  return (CLOSED_STATUSES.includes(status) ? completedAt ?? updatedAt : expiresAt)?.getTime()
+}
+
+/** Reviews can be large, so only a few are read at once */
+const PAGE = 32
+const DAY = 86_400_000
+
 const isName = (value: unknown) => typeof value === 'string' && value.trim() !== ''
 
 function invalidReviewers(assignee: unknown): Denied | undefined {
@@ -236,6 +251,9 @@ function undecidable(record: ReviewRecord, decidedBy: string): Denied | undefine
  * The host selects the instance, so nothing here accepts or reports a scope.
  * Each check and its write happen in one owner turn. Refusals are returned
  * because an exception would break the caller's stub.
+ *
+ * Open reviews are in memory, and stored under `review:`. Closed ones are stored under `closed:` and
+ * read when they are asked for.
  */
 export class HumanReviewStateDO extends DurableObject<Env> {
   readonly #reviews = new Map<string, ReviewRecord>()
@@ -256,19 +274,110 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   }
 
   async #restore(): Promise<void> {
-    const stored = await this.ctx.storage.list<ReviewRecord>({ prefix: 'review:' })
-    for (const record of stored.values()) this.#reviews.set(record.request.id, record)
+    for await (const page of this.#pages('review:')) {
+      // Closed by an older version, which stored all here, or by a deadline
+      const past: ReviewRecord[] = []
+      for (const record of page) {
+        if (closed(record)) past.push(record)
+        else this.#reviews.set(record.request.id, record)
+      }
+      if (past.length > 0) await this.#store('closed', past)
+    }
+    const days = this.#retention && this.#retention / DAY
+    if ((await this.ctx.storage.get<number>('retention')) === days) return
+    // The alarm finds what is due with the new setting
+    if (days === undefined) {
+      await this.ctx.storage.delete('retention')
+      return
+    }
+    await this.ctx.storage.setAlarm(Date.now())
+    await this.ctx.storage.put('retention', days)
+  }
+
+  /** In milliseconds */
+  get #retention(): number | undefined {
+    const days = this.env.HUMAN_REVIEW_RETENTION_DAYS
+    if (days === undefined) return undefined
+    if (!(Number(days) > 0 && Number(days) < Infinity)) {
+      throw new Error(`HUMAN_REVIEW_RETENTION_DAYS must be a number above 0, not "${days}"`)
+    }
+    return Number(days) * DAY
+  }
+
+  async *#pages(prefix: 'review:' | 'closed:'): AsyncGenerator<ReviewRecord[]> {
+    let last: string | undefined
+    do {
+      const page: Map<string, ReviewRecord> = await this.ctx.storage.list<ReviewRecord>({
+        prefix,
+        limit: PAGE,
+        ...(last !== undefined && { startAfter: last }),
+      })
+      yield [...page.values()]
+      last = page.size === PAGE ? [...page.keys()].at(-1) : undefined
+    } while (last !== undefined)
+  }
+
+  /** Deletes the closed reviews whose retention is over */
+  override async alarm(): Promise<void> {
+    await this.#ready
+    const retention = this.#retention
+    if (retention === undefined) return
+    const now = Date.now()
+    let next = Infinity
+    const isDue = (record: ReviewRecord) => {
+      const due = (closesAt(record) ?? Infinity) + retention
+      if (due > now) next = Math.min(next, due)
+      return due <= now
+    }
+    for await (const page of this.#pages('closed:')) {
+      const due = page.filter(isDue).map(({ request }) => `closed:${request.id}`)
+      if (due.length > 0) await this.ctx.storage.delete(due)
+    }
+    // A review whose deadline has passed since the start is still here
+    for (const [id, record] of this.#reviews) {
+      if (!isDue(record)) continue
+      await this.ctx.storage.delete(`review:${id}`)
+      this.#reviews.delete(id)
+    }
+    // It reads all closed reviews, so not for each of them
+    const pause = Math.min(retention, DAY)
+    if (next < Infinity) await this.ctx.storage.setAlarm(Math.max(next, now + pause))
   }
 
   async #find(id: string): Promise<ReviewRecord | Denied> {
+    return (await this.#read(id)) ?? { denied: `Request not found: ${id}` }
+  }
+
+  async #read(id: string): Promise<ReviewRecord | undefined> {
     await this.#ready
-    return this.#reviews.get(id) ?? { denied: `Request not found: ${id}` }
+    return this.#reviews.get(id) ?? (await this.ctx.storage.get<ReviewRecord>(`closed:${id}`))
+  }
+
+  async #store(place: 'review' | 'closed', records: ReviewRecord[]): Promise<void> {
+    const { storage } = this.ctx
+    const keys = (prefix: string) => records.map(({ request }) => `${prefix}:${request.id}`)
+    await storage.transaction(async (tx) => {
+      const entries = keys(place).map((key, n): [string, ReviewRecord] => [key, records[n]!])
+      await putEntries(tx, entries, storage)
+      if (place === 'closed') await tx.delete(keys('review'))
+    })
   }
 
   // Storage operations hold the input gate. Publish the cache only after the write.
   async #save(record: ReviewRecord): Promise<void> {
-    await putAll(this.ctx.storage, [[`review:${record.request.id}`, record]])
-    this.#reviews.set(record.request.id, record)
+    const { id } = record.request
+    // Once, because a deadline can pass during the write
+    const isClosed = closed(record) !== undefined
+    await this.#store(isClosed ? 'closed' : 'review', [record])
+    if (isClosed) this.#reviews.delete(id)
+    else this.#reviews.set(id, record)
+
+    const retention = this.#retention
+    const closing = closesAt(record)
+    if (retention === undefined || closing === undefined) return
+    const alarm = await this.ctx.storage.getAlarm()
+    const due = closing + retention
+    if (alarm === null || due < alarm) await this.ctx.storage.setAlarm(due)
   }
 
   async #update(
@@ -329,8 +438,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   }
 
   async getRequest(id: string): Promise<ReviewRequest | null> {
-    await this.#ready
-    const record = this.#reviews.get(id)
+    const record = await this.#read(id)
     return record ? current(record) : null
   }
 
@@ -393,8 +501,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   }
 
   async getDecision(id: string): Promise<ReviewDecision | null> {
-    await this.#ready
-    return this.#reviews.get(id)?.decision ?? null
+    return (await this.#read(id))?.decision ?? null
   }
 
   async escalate(id: string, options: EscalationOptions): Promise<ReviewRequest | Denied> {
@@ -472,17 +579,23 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   }
 
   async listFeedback(id: string): Promise<ReviewFeedback[]> {
-    await this.#ready
-    return this.#reviews.get(id)?.feedback ?? []
+    return (await this.#read(id))?.feedback ?? []
   }
 
   async getQueue(options?: QueueOptions): Promise<ReviewRequest[]> {
     await this.#ready
-    let results = Array.from(this.#reviews.values(), current)
+    const wanted = options?.filters?.status
+    const results = this.#filter(Array.from(this.#reviews.values(), current), options?.filters)
+    if (!wanted?.length || wanted.some((status) => CLOSED_STATUSES.includes(status))) {
+      for await (const page of this.#pages('closed:'))
+        results.push(...this.#filter(page.map(current), options?.filters))
+    }
+    return this.#sorted(results, options)
+  }
 
-    // Apply filters
-    if (options?.filters) {
-      const { status, priority, assignee, role, team, type } = options.filters
+  #filter(results: ReviewRequest[], filters?: QueueFilters): ReviewRequest[] {
+    if (filters) {
+      const { status, priority, assignee, role, team, type } = filters
 
       if (status && status.length > 0) {
         results = results.filter((r) => status.includes(r.status))
@@ -508,7 +621,10 @@ export class HumanReviewStateDO extends DurableObject<Env> {
       }
     }
 
-    // Apply sorting
+    return results
+  }
+
+  #sorted(results: ReviewRequest[], options?: QueueOptions): ReviewRequest[] {
     const sortBy = options?.sortBy || 'createdAt'
     const sortDirection = options?.sortDirection || 'desc'
 
@@ -537,7 +653,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
 
   async getQueueStats(): Promise<QueueStats> {
     await this.#ready
-    const requests = Array.from(this.#reviews.values(), current)
+    let total = 0
     const byPriority: Record<string, number> = {
       low: 0,
       normal: 0,
@@ -553,7 +669,8 @@ export class HumanReviewStateDO extends DurableObject<Env> {
     let totalResponseTime = 0
     let completedCount = 0
 
-    for (const r of requests) {
+    const count = (r: ReviewRequest) => {
+      total++
       byPriority[r.priority] = (byPriority[r.priority] || 0) + 1
 
       switch (r.status) {
@@ -578,9 +695,12 @@ export class HumanReviewStateDO extends DurableObject<Env> {
           break
       }
     }
+    for (const record of this.#reviews.values()) count(current(record))
+    for await (const page of this.#pages('closed:'))
+      for (const record of page) count(current(record))
 
     const stats: QueueStats = {
-      total: requests.length,
+      total,
       pending,
       inProgress,
       completed,

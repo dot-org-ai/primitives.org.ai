@@ -344,7 +344,9 @@ describe('a review that is too large', () => {
       await expect(
         service.addFeedback({ requestId: id, feedbackBy: 'one', comments: text })
       ).rejects.toThrow(large)
-      await expect(service.approve(id, { decidedBy: 'one', comments: text })).rejects.toThrow(large)
+      await expect(service.approve(id, { decidedBy: 'one', comments: text })).rejects.toThrow(
+        large.replace('review:', 'closed:')
+      )
       expect(await service.getRequest(id)).toMatchObject({ status: 'pending' })
     })
     const [{ id }] = await open(scope).getQueue()
