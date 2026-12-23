@@ -86,7 +86,7 @@ import {
   type CascadeContext as BaseCascadeContext,
   type FiveWHEvent,
 } from '../cascade-context.js'
-import { runStep } from './run-step.js'
+import { nativeDuration, runStep } from './run-step.js'
 
 /**
  * Configuration for retry behavior
@@ -219,10 +219,10 @@ export class StepContext {
    * Sleep for a specified duration
    *
    * @param name - Unique name for this sleep operation
-   * @param duration - Duration to sleep (string like '5 seconds' or number in ms)
+   * @param duration - Duration to sleep (string like '5 seconds' or '500ms', or number in ms)
    */
   sleep(name: string, duration: string | number): Promise<void> {
-    return this.workflowStep.sleep(name, duration)
+    return this.workflowStep.sleep(name, nativeDuration(duration))
   }
 
   /**
