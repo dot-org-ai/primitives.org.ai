@@ -71,17 +71,37 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
   for (const each of trackers) each.checkAlerts()
 }
 
-/** Usage as batches and `AgenticLoop` have it */
+/** Usage as batches and `AgenticLoop` have it. A provider can leave out a number. */
 interface PlainUsage {
-  promptTokens: number
-  completionTokens: number
+  promptTokens?: number
+  completionTokens?: number
 }
 
-const toTokenUsage = (usage: PlainUsage, model: string | undefined): TokenUsage => ({
-  inputTokens: usage.promptTokens,
-  outputTokens: usage.completionTokens,
-  ...(model !== undefined && { model }),
-})
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+/** Nothing if there is no number in it. If one is missing, it is 0. */
+function toTokenUsage(usage: PlainUsage | undefined): TokenUsage | undefined {
+  const { promptTokens: input, completionTokens: output } = usage ?? {}
+  if (!isCount(input) && !isCount(output)) return undefined
+  return { inputTokens: isCount(input) ? input : 0, outputTokens: isCount(output) ? output : 0 }
+}
+
+const estimateText = (value: unknown): number =>
+  typeof value === 'string' ? counter.estimateTokens(value) : estimate(value)
+
+/** What the estimate for a batch reads from its items and results */
+interface BatchEntry {
+  prompt: string
+  options?: { system?: string }
+}
+interface BatchAnswer {
+  id: string
+  customId?: string
+  status: string
+  result?: unknown
+  usage?: PlainUsage
+}
 
 /**
  * Several requests that code of others can make, such as those of a batch. Throws if the budget has
@@ -93,23 +113,50 @@ export function countGroup(model?: string) {
   const group = openGroup()
   tracker?.remember(group)
   let isDone = false
+  const named = (usage: TokenUsage): TokenUsage =>
+    model === undefined ? usage : { ...usage, model }
   return {
     /** Runs what sends the requests */
     run: <T>(fn: () => T): T => (tracker ? runInCall(group, fn) : fn()),
-    /** Runs one step and counts its usage, without what calls inside it have counted already */
-    async step<R extends { usage?: PlainUsage }>(send: () => Promise<R>): Promise<R> {
+    /**
+     * Runs one step and counts its usage, without what calls inside it have counted already. If nobody says
+     * what it used, an estimate counts.
+     */
+    async step<R extends { usage?: PlainUsage; text?: string; toolCalls?: unknown[] }>(
+      messages: unknown,
+      send: () => Promise<R>
+    ): Promise<R> {
       if (!tracker) return send()
       tracker.assertSomethingLeft()
       const step = openGroup(group)
       const response = await runInCall(step, send)
-      if (response.usage) recordRest(tracker, step, [toTokenUsage(response.usage, model)])
+      const usage = toTokenUsage(response.usage)
+      if (usage) recordRest(tracker, step, [named(usage)])
+      else if (step.covered.size === 0) {
+        const { text, toolCalls } = response
+        const output = estimateText(text ?? '') + (toolCalls?.length ? estimate(toolCalls) : 0)
+        recordRest(tracker, step, [
+          named({ inputTokens: estimate(messages), outputTokens: output }),
+        ])
+      }
       return response
     },
-    /** Counts the results, once, without what calls inside `run()` have counted already */
-    record(results: Array<{ usage?: PlainUsage }>) {
+    /**
+     * Counts the results, once, without what calls inside `run()` have counted already. For an answer
+     * without usage, an estimate counts.
+     */
+    record(results: BatchAnswer[], items: Map<string, BatchEntry>) {
       if (!tracker || isDone) return
       isDone = true
-      const usages = results.flatMap(({ usage }) => (usage ? [toTokenUsage(usage, model)] : []))
+      const areCounted = group.covered.size > 0
+      const usages = results.flatMap(({ id, customId = '', status, result, usage: reported }) => {
+        const usage = toTokenUsage(reported)
+        if (usage) return [named(usage)]
+        if (areCounted || (status !== 'completed' && result === undefined)) return []
+        const { prompt = '', options } = items.get(id) ?? items.get(customId) ?? {}
+        const inputTokens = estimateText(prompt) + estimateText(options?.system ?? '')
+        return [named({ inputTokens, outputTokens: estimateText(result ?? '') })]
+      })
       recordRest(tracker, group, usages)
     },
   }
@@ -132,8 +179,10 @@ interface Model {
   doStream(options: unknown): PromiseLike<{ stream: ReadableStream<Part> }>
 }
 
-const countOf = (count: Count): number | undefined =>
-  typeof count === 'object' ? count.total : count
+function countOf(count: Count): number | undefined {
+  const value = typeof count === 'object' ? count?.total : count
+  return isCount(value) ? value : undefined
+}
 
 /** About how many tokens this has, without files */
 const estimate = (value: unknown): number =>

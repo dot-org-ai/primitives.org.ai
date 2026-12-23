@@ -216,7 +216,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       getLogger().warn(`Flex adapter not available, falling back to batch API`)
       return this._resolveViaBatchAPI()
     }
-    budget.record(results)
+    budget.record(results, new Map(batchItems.map((item) => [item.id, item])))
     return this._reconstructResults(results, operations)
   }
 

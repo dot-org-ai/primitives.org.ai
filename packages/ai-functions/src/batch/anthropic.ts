@@ -22,6 +22,7 @@ import {
   registerBatchAdapter,
   checkCutOff,
   tryParseJson,
+  usageOf,
   zodToJsonSchema,
   type BatchAdapter,
   type BatchItem,
@@ -289,11 +290,7 @@ function parseAnthropicResult(line: string): BatchResult {
         customId: result.custom_id,
         status: 'completed',
         result: extractedResult,
-        usage: {
-          promptTokens: message.usage.input_tokens,
-          completionTokens: message.usage.output_tokens,
-          totalTokens: message.usage.input_tokens + message.usage.output_tokens,
-        },
+        ...usageOf(message.usage?.input_tokens, message.usage?.output_tokens),
       },
       message.stop_reason
     )

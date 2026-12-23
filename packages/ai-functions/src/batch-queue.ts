@@ -524,7 +524,7 @@ export class BatchQueue {
    * the items, with their own IDs, and then any result that belongs to no item.
    */
   private settle(results: BatchResult[]): BatchResult[] {
-    this.budget?.record(results)
+    this.budget?.record(results, this.sent)
     const byItem = new Map<BatchItem, BatchResult>()
     const others: BatchResult[] = []
     for (const result of results) {

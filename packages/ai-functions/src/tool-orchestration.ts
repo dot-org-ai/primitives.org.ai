@@ -696,11 +696,9 @@ export class AgenticLoop {
         steps++
 
         // Call the model
-        const response = await budget.step(() =>
-          model.generate({
-            messages: this.buildMessages(system, messages),
-            tools: this.getToolsForSDK(),
-          })
+        const input = this.buildMessages(system, messages)
+        const response = await budget.step(input, () =>
+          model.generate({ messages: input, tools: this.getToolsForSDK() })
         )
 
         // Track usage
@@ -823,11 +821,9 @@ export class AgenticLoop {
         steps++
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
-        const response = await budget.step(() =>
-          model.generate({
-            messages: this.buildMessages(system, messages),
-            tools: this.getToolsForSDK(),
-          })
+        const input = this.buildMessages(system, messages)
+        const response = await budget.step(input, () =>
+          model.generate({ messages: input, tools: this.getToolsForSDK() })
         )
 
         if (trackUsage && response.usage) {

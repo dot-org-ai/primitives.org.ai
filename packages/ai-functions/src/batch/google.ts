@@ -20,6 +20,7 @@ import {
   registerFlexAdapter,
   checkCutOff,
   tryParseJson,
+  usageOf,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -48,9 +49,11 @@ interface GeminiResponse {
     safetyRatings?: Array<{ category: string; probability: string }>
   }>
   usageMetadata?: {
-    promptTokenCount: number
-    candidatesTokenCount: number
-    totalTokenCount: number
+    promptTokenCount?: number
+    candidatesTokenCount?: number
+    /** Thinking, which is paid as output but is not in `candidatesTokenCount` */
+    thoughtsTokenCount?: number
+    totalTokenCount?: number
   }
 }
 
@@ -242,6 +245,11 @@ async function processGoogleItemViaGateway(
   return parseGeminiResponse(item, (await response.json()) as GeminiResponse)
 }
 
+function geminiUsage(usage: GeminiResponse['usageMetadata'] = {}): Pick<BatchResult, 'usage'> {
+  const { promptTokenCount, candidatesTokenCount: answer, thoughtsTokenCount: thoughts } = usage
+  return usageOf(promptTokenCount, answer === undefined ? thoughts : answer + (thoughts ?? 0))
+}
+
 function buildGeminiBody(item: BatchItem): Record<string, unknown> {
   // Gemini handles system instructions as part of the user message.
   const userText = item.options?.system
@@ -268,13 +276,7 @@ function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...(data.usageMetadata && {
-        usage: {
-          promptTokens: data.usageMetadata.promptTokenCount,
-          completionTokens: data.usageMetadata.candidatesTokenCount,
-          totalTokens: data.usageMetadata.totalTokenCount,
-        },
-      }),
+      ...geminiUsage(data.usageMetadata),
     },
     data.candidates?.[0]?.finishReason,
     item.options?.maxTokens

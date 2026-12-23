@@ -156,8 +156,22 @@ const MAX_CALLS = 100
 
 let hasWarnedOfRepeat = false
 
-const chargedCost = (reported = 0): number | undefined =>
-  Number.isFinite(reported) && reported > 0 ? reported : undefined
+const chargedCost = (reported: unknown): number | undefined => countable(reported) || undefined
+
+/** A number that a budget can count. A NaN would make every sum NaN, and then no limit stops anything. */
+const countable = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+
+const countableUsage = <U extends TokenUsage>(usage: U): U => ({
+  ...usage,
+  inputTokens: countable(usage.inputTokens),
+  outputTokens: countable(usage.outputTokens),
+})
+
+const isPrice = (price: LongPromptPricing | ModelPricing): boolean =>
+  [price.inputPricePerMillion, price.outputPricePerMillion].every(
+    (each) => Number.isFinite(each) && each >= 0
+  )
 
 const isSameUsage = (one: TokenUsage, other: TokenUsage): boolean =>
   one.inputTokens === other.inputTokens && one.outputTokens === other.outputTokens
@@ -306,9 +320,11 @@ export class BudgetTracker {
    * Record token usage from a request. Throws a `BudgetExceededError` if a limit is passed.
    *
    * `withBudget()` records the calls of this package by itself, so use this there only for calls of other
-   * libraries. It always counts, also what is counted already. Then it warns once.
+   * libraries. It always counts, also what is counted already. Then it warns once. A number of tokens that is
+   * missing, negative or not finite counts as 0.
    */
-  recordUsage(usage: TokenUsage): void {
+  recordUsage(given: TokenUsage): void {
+    const usage = countableUsage(given)
     const middleware = takeAnswer()
     if (!middleware) this.warnIfCounted(usage)
     const call = middleware ? middleware.around : currentCall()
@@ -419,7 +435,7 @@ export class BudgetTracker {
   }
 
   private add(usage: TokenUsage): void {
-    const { inputTokens, outputTokens, model = NO_MODEL, reportedCost } = usage
+    const { inputTokens, outputTokens, model = NO_MODEL, reportedCost } = countableUsage(usage)
 
     this.totalInputTokens += inputTokens
     this.totalOutputTokens += outputTokens
@@ -443,7 +459,7 @@ export class BudgetTracker {
     const current: BudgetSnapshot['usageByModel'] = Object.create(null)
     for (const [model, usage] of Object.entries(this.usageByModel)) current[model] = { ...usage }
     for (const { usage, model, pricing } of this.pending) {
-      const { inputTokens, outputTokens, reportedCost } = usage()
+      const { inputTokens, outputTokens, reportedCost } = countableUsage(usage())
       const total = (current[model] ??= { inputTokens: 0, outputTokens: 0, cost: 0 })
       total.inputTokens += inputTokens
       total.outputTokens += outputTokens
@@ -699,9 +715,12 @@ export class BudgetTracker {
    * Import previously exported state
    */
   import(snapshot: BudgetSnapshot): void {
-    this.totalInputTokens = snapshot.totalInputTokens
-    this.totalOutputTokens = snapshot.totalOutputTokens
-    this.usageByModel = Object.assign(Object.create(null), snapshot.usageByModel)
+    this.totalInputTokens = countable(snapshot.totalInputTokens)
+    this.totalOutputTokens = countable(snapshot.totalOutputTokens)
+    this.usageByModel = Object.create(null)
+    for (const [model, usage] of Object.entries(snapshot.usageByModel)) {
+      this.usageByModel[model] = { ...countableUsage(usage), cost: countable(usage.cost) }
+    }
     this.triggeredThresholds = new Set(snapshot.triggeredThresholds)
   }
 
@@ -720,7 +739,9 @@ export class BudgetTracker {
 
   private customPrice(model: string): ModelPricing | undefined {
     const { customPricing } = this.config
-    return customPricing && Object.hasOwn(customPricing, model) ? customPricing[model] : undefined
+    const price =
+      customPricing && Object.hasOwn(customPricing, model) ? customPricing[model] : undefined
+    return price && [price, ...(price.longPrompts ?? [])].every(isPrice) ? price : undefined
   }
 
   /**

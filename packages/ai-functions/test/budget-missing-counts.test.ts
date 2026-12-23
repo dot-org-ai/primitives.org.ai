@@ -1,0 +1,222 @@
+/** Answers whose token counts are missing or have other names must not stop a budget from counting */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
+import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
+import { BatchMapPromise } from '../src/batch-map.js'
+import {
+  AgenticLoop,
+  BudgetExceededError,
+  BudgetTracker,
+  configure,
+  createBatch,
+  registerBatchAdapter,
+  registerFlexAdapter,
+  resetContext,
+  withBudget,
+  type BatchProvider,
+  type BatchResult,
+} from '../src/index.js'
+
+const fetch = vi.fn<typeof globalThis.fetch>()
+const text = 'x'.repeat(400) // About 100 tokens
+
+beforeEach(() => {
+  fetch.mockReset()
+  vi.stubGlobal('fetch', fetch)
+  configureGoogleGenAI({ apiKey: 'test' })
+  configureCloudflare({ accountId: 'a', gatewayId: 'g', apiToken: 'test' })
+  registerBatchAdapter('cloudflare', cloudflareAdapter)
+  registerBatchAdapter('google', googleAdapter)
+  registerFlexAdapter('google', googleFlexAdapter)
+  resetContext()
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const answer = (body: unknown) =>
+  fetch.mockImplementation(async () => new Response(JSON.stringify(body), { status: 200 }))
+
+async function sendBatch(provider: BatchProvider, model: string, ...prompts: string[]) {
+  const batch = createBatch({ provider, model })
+  for (const prompt of prompts) batch.add(prompt)
+  return (await batch.submit()).completion
+}
+
+/** The tokens in the budget after a batch with one item */
+const countsOf = (provider: BatchProvider, model: string) =>
+  withBudget({}, async (tracker) => {
+    const [result] = await sendBatch(provider, model, 'Hi')
+    expect(result).toMatchObject({ status: 'completed', result: text })
+    return [tracker.getTotalInputTokens(), tracker.getTotalOutputTokens()]
+  })
+
+const gemini = (usageMetadata?: unknown) => ({
+  candidates: [{ content: { parts: [{ text }], role: 'model' }, finishReason: 'STOP' }],
+  usageMetadata,
+})
+const claude = (usage?: unknown) => ({
+  content: [{ type: 'text', text }],
+  stop_reason: 'end_turn',
+  usage,
+})
+
+describe('a batch on Cloudflare', () => {
+  it('reads the counts of Claude, and the limit stops the next batch', async () => {
+    answer(claude({ input_tokens: 10, output_tokens: 50 }))
+    const model = 'anthropic/claude-sonnet-4-5'
+    expect(await countsOf('cloudflare', model)).toEqual([10, 50])
+    const run = async () => {
+      const [result] = await sendBatch('cloudflare', model, 'Hi')
+      expect(result!.usage).toEqual({ promptTokens: 10, completionTokens: 50, totalTokens: 60 })
+      await sendBatch('cloudflare', model, 'Hi')
+    }
+    await expect(withBudget({ maxTokens: 50 }, run)).rejects.toThrow(BudgetExceededError)
+  })
+
+  it('still reads the counts of OpenAI', async () => {
+    const usage = { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 }
+    answer({ choices: [{ message: { content: text }, finish_reason: 'stop' }], usage })
+    expect(await countsOf('cloudflare', 'gpt-4o')).toEqual([3, 4])
+  })
+
+  it.each([[undefined], [{}], [{ tokens: 5 }]])(
+    'estimates an answer with the usage %j',
+    async (usage) => {
+      answer(claude(usage))
+      expect(await countsOf('cloudflare', 'claude-sonnet-4-5')).toEqual([1, 100])
+    }
+  )
+
+  it('counts nothing for a request that failed', async () => {
+    fetch.mockImplementation(async () => new Response('no', { status: 500 }))
+    const tracker = await withBudget({}, async (own) => {
+      await sendBatch('cloudflare', 'gpt-4o', 'Hi')
+      return own
+    })
+    expect(tracker.getTotalTokens()).toBe(0)
+  })
+})
+
+describe('Gemini', () => {
+  const counts = {
+    promptTokenCount: 10,
+    candidatesTokenCount: 20,
+    thoughtsTokenCount: 30,
+    totalTokenCount: 60,
+  }
+
+  it('counts its thinking as output, in a batch and with flex', async () => {
+    answer(gemini(counts))
+    expect(await countsOf('google', 'gemini-2.5-flash')).toEqual([10, 50])
+    const item = { id: '1', prompt: 'Hi', status: 'pending' as const }
+    const [result] = await googleFlexAdapter.submitFlex([item], { model: 'gemini-2.5-flash' })
+    expect(result!.usage).toEqual({ promptTokens: 10, completionTokens: 50, totalTokens: 60 })
+  })
+
+  it('counts what it reports when a number is missing', async () => {
+    answer(gemini({ promptTokenCount: 10, totalTokenCount: 10 }))
+    expect(await countsOf('google', 'gemini-2.5-flash')).toEqual([10, 0])
+    answer(gemini({ promptTokenCount: 10, thoughtsTokenCount: 30, totalTokenCount: 40 }))
+    expect(await countsOf('google', 'gemini-2.5-flash')).toEqual([10, 30])
+  })
+
+  it('estimates an answer without usage, also for map() with flex', async () => {
+    answer(gemini())
+    expect(await countsOf('google', 'gemini-2.5-flash')).toEqual([1, 100])
+    configure({ provider: 'google', model: 'gemini-2.5-flash', batchMode: 'flex' })
+    const total = await withBudget({}, async (tracker) => {
+      const operation = { id: 'a', prompt: 'Hi', itemPlaceholder: '%', type: 'text' as const }
+      await new BatchMapPromise(['a', 'b'], [[operation], [operation]] as never)
+      return tracker.getTotalTokens()
+    })
+    expect(total).toBe(202)
+  })
+})
+
+it('a provider of your own can give counts that are no numbers', async () => {
+  const results: BatchResult[] = [
+    { id: 'item_1', status: 'completed', result: 'a', usage: { promptTokens: 7 } as never },
+    {
+      id: 'item_2',
+      status: 'completed',
+      result: 'b',
+      usage: { promptTokens: 10, completionTokens: -5, totalTokens: 5 },
+    },
+  ]
+  const submit = async () => ({ job: { id: 'b' } as never, completion: Promise.resolve(results) })
+  registerBatchAdapter('openai', { ...cloudflareAdapter, submit })
+  await withBudget({}, async (tracker) => {
+    await sendBatch('openai', 'gpt-4o', 'One', 'Two')
+    expect(tracker.getTotalTokens()).toBe(17)
+  })
+})
+
+describe('AgenticLoop', () => {
+  const run = (usage: unknown) =>
+    withBudget({}, async (tracker) => {
+      const generate = async () => ({ text, finishReason: 'stop' as const, usage } as never)
+      await new AgenticLoop({ tools: [], maxSteps: 2 } as never).run({
+        model: { generate },
+        prompt: 'Hi',
+      })
+      return [tracker.getTotalInputTokens(), tracker.getTotalOutputTokens()]
+    })
+
+  it('counts a number that is there', async () => {
+    expect(await run({ promptTokens: 12 })).toEqual([12, 0])
+    expect(await run({ promptTokens: NaN, completionTokens: 5 })).toEqual([0, 5])
+  })
+
+  it('estimates an answer without usage', async () => {
+    for (const usage of [undefined, {}]) {
+      const [input, output] = await run(usage)
+      expect(input).toBeGreaterThan(0)
+      expect(output).toBe(100)
+    }
+  })
+})
+
+describe('BudgetTracker takes no amount that is not a number or negative', () => {
+  const bad = [NaN, Infinity, -1, undefined, null] as number[]
+
+  it('in recordUsage() and recordRequest()', () => {
+    const tracker = new BudgetTracker({ maxTokens: 50 })
+    for (const each of bad) {
+      tracker.recordUsage({ inputTokens: each, outputTokens: 1, reportedCost: each })
+      tracker.recordRequest({
+        requestId: 'r',
+        model: 'gpt-4o',
+        startTime: 0,
+        endTime: 1,
+        inputTokens: 1,
+        outputTokens: each,
+      })
+    }
+    expect(tracker.getTotalTokens()).toBe(10)
+    expect(tracker.getTotalCost()).toBeCloseTo(5 * 3e-6 + 5 * 2.5e-6, 12)
+    expect(() => tracker.recordUsage({ inputTokens: 41, outputTokens: 0 })).toThrow(
+      BudgetExceededError
+    )
+  })
+
+  it('in customPricing, whose place the known price takes', () => {
+    for (const each of bad) {
+      const price = { inputPricePerMillion: each, outputPricePerMillion: 1 }
+      const tracker = new BudgetTracker({ customPricing: { 'gpt-4o': price } })
+      tracker.recordUsage({ inputTokens: 1_000_000, outputTokens: 0, model: 'gpt-4o' })
+      expect(tracker.getTotalCost()).toBe(2.5)
+    }
+  })
+
+  it('in import()', () => {
+    const tracker = new BudgetTracker({ maxTokens: 50 })
+    const usage = { inputTokens: NaN, outputTokens: 5, cost: NaN }
+    tracker.import({
+      totalInputTokens: NaN,
+      totalOutputTokens: 5,
+      totalCost: NaN,
+      usageByModel: { 'gpt-4o': usage },
+      triggeredThresholds: [],
+    })
+    expect([tracker.getTotalTokens(), tracker.getTotalCost()]).toEqual([5, 0])
+  })
+})

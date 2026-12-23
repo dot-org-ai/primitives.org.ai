@@ -19,6 +19,7 @@ import {
   registerBatchAdapter,
   checkCutOff,
   tryParseJson,
+  usageOf,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -194,7 +195,13 @@ async function processCloudflareItem(
     stop_reason?: string
     content?: Array<{ text: string }>
     response?: string
-    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
+    /** Claude has other names than the rest */
+    usage?: {
+      prompt_tokens?: number
+      completion_tokens?: number
+      input_tokens?: number
+      output_tokens?: number
+    }
   }
 
   // Extract content based on which downstream provider answered.
@@ -207,13 +214,10 @@ async function processCloudflareItem(
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...(data.usage && {
-        usage: {
-          promptTokens: data.usage.prompt_tokens,
-          completionTokens: data.usage.completion_tokens,
-          totalTokens: data.usage.total_tokens,
-        },
-      }),
+      ...usageOf(
+        data.usage?.prompt_tokens ?? data.usage?.input_tokens,
+        data.usage?.completion_tokens ?? data.usage?.output_tokens
+      ),
     },
     data.choices?.[0]?.finish_reason ?? data.stop_reason,
     limit

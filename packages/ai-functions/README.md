@@ -255,7 +255,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 **`withBudget()` counts the calls of this package by itself**: `generateText()`, `generateObject()`, streams, templates, `.map()`, batches and `AgenticLoop`.
 
 - **When it stops:** the limit is checked before each request to a model, also between the steps of a call with tools. Once nothing is left, the call throws a `BudgetExceededError` and sends nothing. The request that passes the limit still gives its answer, and so do requests that are already on their way, so the total can end above the limit.
-- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, an estimate counts. An answer from `cacheMiddleware()` counts nothing.
+- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, and for an answer of a batch or an `AgenticLoop` step without token counts, an estimate counts. An answer from `cacheMiddleware()` counts nothing.
 - **Nested budgets** each count what is inside them, and the limit of each one stops it.
 - **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`, as below.
 - **`recordUsage()` always counts**, so do not use it for the calls that `withBudget()` counts. They would count twice, and the first time there is a warning. With `budgetMiddleware()` for the same budget, a call still counts once. Both throw as soon as a limit is passed.
@@ -383,7 +383,7 @@ const results = await withContext(
 )
 ```
 
-With `budget`, the calls inside have a limit, as in `withBudget()`: `withContext({ model: 'sonnet', budget: { maxCost: 0.50 } }, fn)`. It takes `maxTokens`, `maxCost`, `alertThresholds`, `onAlert` and `customPricing`. A budget in `configure()` has no effect and is deprecated.
+With `budget`, the calls inside have a limit, as in `withBudget()`: `withContext({ model: 'sonnet', budget: { maxCost: 0.50 } }, fn)`. It takes `maxTokens`, `maxCost`, `alertThresholds`, `onAlert` and `customPricing`. A budget in `configure()` has no effect and is deprecated. With `budget`, a template that `fn` returns without `await` comes back as a plain promise, so it has no `.map()` or `.stream()`: use those inside `fn`.
 
 ### Environment Variables
 

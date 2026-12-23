@@ -149,6 +149,22 @@ export async function processConcurrently(
 }
 
 /** Build a `failed` BatchResult from an unknown thrown value. */
+/**
+ * The usage of a result, with 0 for a number that the provider left out. Without any number there is no usage,
+ * and then a budget counts an estimate.
+ */
+export function usageOf(
+  prompt: number | null | undefined,
+  completion: number | null | undefined
+): Pick<BatchResult, 'usage'> {
+  if (typeof prompt !== 'number' && typeof completion !== 'number') return {}
+  const promptTokens = prompt ?? 0
+  const completionTokens = completion ?? 0
+  return {
+    usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
+  }
+}
+
 export function failedResult(item: BatchItem, error: unknown): BatchResult {
   return {
     id: item.id,
