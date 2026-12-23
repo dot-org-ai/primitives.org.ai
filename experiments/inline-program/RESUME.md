@@ -6962,3 +6962,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `a37a37e6287699bf47d7edbeff9f7669550cbaa7` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`. Isolated exact Node/Bun **2/2** each across two files, zero skips in configured run. The initial missing-HELD_TSC run was harness-only (Node skipped/Bun's skip implementation entered the test); preserved logs, no broad.
 - Seven frozen authored artifacts preserve pins and normalized neutral/socketless receipts, then agree with the bounded projected prefix. Real write target and old/new values checked; child/source-ordinal custody is correlated from observed activation/completion and operand-start rows, not a claim the write opcode embeds a child ID. No native or broader scheduler/untested transition claim, no production changes.
+
+### Native owned optional delete
+
+- R `c77ea1d932ad3548577d510a8d2eb342be779471` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all three held files match `a3628a3d78e30d3a78e4ea68fc593d0750d98cd8`. Independent archive Node/Bun **2/2** each in one native scope, no skips/no broad.
+- Null skips computed key and returns true; present removes own data and absent performs a no-removal success with equal visible true/trace/post-ownership. Strict locked case observes key, throws TypeError, preserves property and never visits suffix. Held phase distinguishes physical removal and absent no-op; no portable admission, decoder or runtime changes.
