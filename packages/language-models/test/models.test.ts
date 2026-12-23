@@ -273,10 +273,36 @@ describe('resolve', () => {
       expect(resolve(name)).toBe(id)
     })
 
+    it.each([
+      ['gpt-6', 'openai/gpt-6.3-astra'],
+      ['gpt-6.2', 'openai/gpt-6.2-astra'], // not gpt-6.2-cyber or gpt-6.2-astra-pro
+      ['gpt-5.6', 'openai/gpt-5.6-luna'],
+      ['claude-fable', 'anthropic/claude-fable-5.2'],
+      ['gemini-4', 'google/gemini-4-neon'],
+      ['muse-ember-1', 'meta/muse-ember-1.1'],
+      ['ember', 'meta/muse-ember-1.1'], // not the older muse-ember
+      ['gemini-3.1-flash', 'google/gemini-3.1-flash-lite'], // not an image model
+    ])('finds the newest normal model for the new name %s: %s', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
+    it.each([
+      ['gpt-6.2-cyber', 'openai/gpt-6.2-cyber'],
+      ['gpt-6.2-cy', 'openai/gpt-6.2-cyber'],
+      ['claude-mythos', 'anthropic/claude-mythos-5.2'],
+      ['lyria-4', 'google/lyria-4'],
+    ])('finds a special model for %s, which fits no normal one', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
     it('takes no variant of a newer model for a part of its name', () => {
       for (const part of ['claude-fable', 'gpt-6', 'gemini-4', 'claude-sonnet-5.']) {
         expect(resolve(part)).toMatch(/^[a-z]+\/[^:]+$/)
       }
+    })
+
+    it.each(['constructor', '__proto__'])('returns %s as it is', (name) => {
+      expect(resolve(name)).toBe(name)
     })
 
     it('returns input as-is if no matches found', () => {

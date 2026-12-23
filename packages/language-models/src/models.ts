@@ -34,6 +34,8 @@ export interface ModelInfo {
   pricing: {
     prompt: string
     completion: string
+    /** Dollars per request, on top of the tokens */
+    request?: string
     /** Other prices for some requests, such as those with a prompt of at least `min_prompt_tokens` */
     overrides?: PriceOverride[]
   }
@@ -74,13 +76,24 @@ export function get(id: string): ModelInfo | undefined {
  */
 export function search(query: string): ModelInfo[] {
   const q = query.toLowerCase()
-  return models.filter(
-    (m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
-  )
+  return models.filter((m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q))
 }
 
 /** `anthropic/claude-opus-4.5:batch` for a batch, or `~anthropic/claude-opus-latest` for the newest */
 export const isVariant = ({ id }: ModelInfo): boolean => id.includes(':') || id.startsWith('~')
+
+/** Models that only approved organizations may use */
+const RESTRICTED = /\b(cyber|mythos)\b/
+
+/** A model that nobody means by a part of its name: a variant, a restricted one, or one for images or audio */
+const isSpecial = (model: ModelInfo): boolean =>
+  isVariant(model) ||
+  RESTRICTED.test(model.id) ||
+  (model.architecture?.output_modalities ?? []).some((kind) => kind !== 'text')
+
+/** `gpt-6.2-astra-pro` is an edition of `gpt-6.2-astra`, but `muse-ember-1.1` is a newer `muse-ember` */
+const isEditionOf = (model: ModelInfo, base: ModelInfo): boolean =>
+  model.id.startsWith(`${base.id}-`) && !/^v?\d/.test(model.id.slice(base.id.length + 1))
 
 /**
  * Resolve a model alias or partial name to a full model ID
@@ -90,7 +103,8 @@ export const isVariant = ({ id }: ModelInfo): boolean => id.includes(':') || id.
  * 2. Check if it's already a full ID (contains '/')
  * 3. Search for the newest matching model without `added`, so that a name keeps its model when the
  *    list gets newer ones
- * 4. Search the other models, first for the whole name
+ * 4. Search the other models: first for the whole name, then for the newest one that is not special,
+ *    and rather `gpt-6.2-astra` than `gpt-6.2-astra-pro`
  *
  * @example
  * resolve('opus')           // 'anthropic/claude-opus-4.5'
@@ -102,8 +116,8 @@ export function resolve(input: string): string {
   const normalized = input.toLowerCase().trim()
 
   // Check aliases first
-  if (ALIASES[normalized]) {
-    return ALIASES[normalized]
+  if (Object.hasOwn(ALIASES, normalized)) {
+    return ALIASES[normalized]!
   }
 
   // Already a full ID with provider prefix
@@ -115,10 +129,12 @@ export function resolve(input: string): string {
 
   // Search for matching model
   const matches = search(normalized)
+  const newest = matches.find((m) => !isSpecial(m))
   const firstMatch =
     matches.find((m) => !m.added) ??
     matches.find((m) => m.id.slice(m.id.indexOf('/') + 1).toLowerCase() === normalized) ??
-    matches.find((m) => !isVariant(m)) ??
+    (newest && matches.find((m) => isEditionOf(newest, m))) ??
+    newest ??
     matches[0]
   if (firstMatch) {
     return firstMatch.id
