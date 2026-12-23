@@ -52,7 +52,9 @@ describe('OpenAI', () => {
   function answer(
     status: string,
     files: { output?: object[]; error?: object[] },
-    errors?: object[]
+    errors?: object[],
+    /** What a batch has for a file that does not exist: OpenAI's reference calls the IDs optional */
+    noFile: { id?: null | '' } = { id: null }
   ) {
     fetchMock.mockImplementation(async (url) => {
       if (url.endsWith('/files')) return Response.json({ id: 'input' })
@@ -63,8 +65,8 @@ describe('OpenAI', () => {
         status,
         created_at: 1,
         request_counts: { total: 2, completed: 1, failed: 1 },
-        output_file_id: files.output ? 'output' : null,
-        error_file_id: files.error ? 'error' : null,
+        output_file_id: files.output ? 'output' : noFile.id,
+        error_file_id: files.error ? 'error' : noFile.id,
         errors: errors ? { object: 'list', data: errors } : null,
       })
     })
@@ -99,6 +101,34 @@ describe('OpenAI', () => {
     }
   )
 
+  it.each([{}, { id: '' as const }, { id: null }])(
+    'asks for no file if its ID is as in %j',
+    async (noFile) => {
+      answer('completed', { output: [done('a')] }, undefined, noFile)
+      expect(await run('a')).toMatchObject([{ id: 'a', result: 'about a' }])
+      answer('completed', { error: [expired('a')] }, undefined, noFile)
+      expect(await run('a')).toMatchObject([{ id: 'a', status: 'failed' }])
+      answer('cancelled', {}, [{ message: 'Stopped' }], noFile)
+      await expect(run('a')).rejects.toThrow(new Error('Batch cancelled: Stopped'))
+      expect(fetchMock.mock.calls.map(([url]) => url).join()).not.toMatch(
+        /undefined|null|files\/\//
+      )
+    }
+  )
+
+  it('keeps a result without its usage', async () => {
+    const line = done('a')
+    answer('completed', {
+      output: [
+        { ...line, response: { status_code: 200, body: { choices: line.response.body.choices } } },
+        done('b'),
+      ],
+    })
+    const [first, second] = await run('a', 'b')
+    expect(first).toEqual({ id: 'a', customId: 'a', status: 'completed', result: 'about a' })
+    expect(second!.usage).toBeDefined()
+  })
+
   it('reads an empty file', async () => {
     answer('completed', { output: [], error: [expired('b')] })
     expect(await run('b')).toHaveLength(1)
@@ -113,6 +143,7 @@ describe('OpenAI', () => {
       ],
       'Batch failed: Bad model (line 3); No',
     ],
+    ['failed', [{ code: 'x', line: 3 }, { line: 4 }, {}], 'Batch failed: x (line 3); line 4'],
     ['failed', undefined, 'Batch failed'],
     ['expired', undefined, 'Batch expired'],
     ['cancelled', undefined, 'Batch cancelled'],
