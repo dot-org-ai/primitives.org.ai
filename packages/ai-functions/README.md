@@ -239,6 +239,8 @@ const cachedGenerate = withCache(
 )
 ```
 
+`cacheMiddleware()` and `embeddingCacheMiddleware()` do the same for a model of the AI SDK. Their key has the name of the provider, but not its base URL or its account. So two of them share answers if they use the same middleware or store. To keep them apart, give each provider its own `name`, or set `keyHash`.
+
 ### Budget Tracking
 
 Monitor and limit spending:

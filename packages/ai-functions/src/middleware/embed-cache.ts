@@ -19,6 +19,10 @@
  *   `values` is the array as-passed (caller can pre-normalise if they want
  *   case/whitespace insensitivity). Generation knobs don't apply.
  *
+ * - **Accounts and hosts:** the key has the name of the provider, but not its base URL or its account. So
+ *   two of them share answers if they use the same middleware or store. To keep them apart, give each
+ *   provider its own `name`, or set `keyHash`.
+ *
  * - **Batch semantics:** the cache key is the *whole* batch. A subset hit
  *   doesn't trigger a partial-fill — that's a more invasive shape change
  *   (the legacy `EmbeddingCache.getMany` did per-text caching, but it was

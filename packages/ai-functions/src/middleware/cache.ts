@@ -10,6 +10,10 @@
  *   temperature. Of the headers only those that end with `-beta` count. To share answers between calls that
  *   differ in a setting, pass a custom `keyHash`.
  *
+ * - **Accounts and hosts:** the key has the name of the provider, but not its base URL or its account. So
+ *   two of them share answers if they use the same middleware or store. To keep them apart, give each
+ *   provider its own `name`, or set `keyHash`.
+ *
  * - **Stream support:** cached entries store the `LanguageModelV3StreamPart[]`
  *   array; `wrapStream` replays them via `simulateReadableStream` so consumers
  *   see the same chunked event sequence on a hit. (`wrapGenerate` is the
