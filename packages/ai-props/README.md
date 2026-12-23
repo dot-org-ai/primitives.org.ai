@@ -297,11 +297,18 @@ configureAIProps({
   cacheTTL: 5 * 60 * 1000,  // 5 minutes
 })
 
-// Or configure cache directly
-configureCache(10 * 60 * 1000)
+// Or configure cache directly: how long it keeps props, and how many (1000 by default)
+configureCache(10 * 60 * 1000, 5000)
 
 // Clear when needed
 clearCache()
+```
+
+Props are cached by their schema, context, model, system prompt and prompt. `getPropsSync()` looks for the configured model and system prompt, so pass it what else `generateProps()` got:
+
+```typescript
+await generateProps({ schema, context, model: 'gpt-4' })
+const props = getPropsSync(schema, context, { model: 'gpt-4' })
 ```
 
 ### Cache Implementations

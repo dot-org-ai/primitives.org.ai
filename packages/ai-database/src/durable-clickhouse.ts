@@ -13,6 +13,7 @@ import type { ExecutionPriority, DurablePromiseOptions, BatchScheduler } from '.
 import { DurablePromise, getCurrentContext, setBatchScheduler } from './durable-promise.js'
 import { Semaphore } from './memory-provider.js'
 import { EntityNotFoundError } from './errors.js'
+import { outsideContext } from './execution-context.js'
 import { logError, logInfo } from './logger.js'
 import { thrownError } from '@org.ai/types'
 import { rejectPrototypeKeys, ValidationError } from './validation.js'
@@ -373,7 +374,7 @@ export class ClickHouseDurableProvider implements BatchScheduler {
     this.startBatchTimer()
 
     if (this.batchQueue.size >= this.config.maxBatchSize) {
-      this.flush()
+      outsideContext(() => this.flush())
     }
   }
 
@@ -444,10 +445,13 @@ export class ClickHouseDurableProvider implements BatchScheduler {
   private startBatchTimer(): void {
     if (this.batchTimer) return
 
-    this.batchTimer = setTimeout(async () => {
-      this.batchTimer = null
-      await this.flush()
-    }, this.config.batchWindow)
+    // The batch also holds promises of other calls
+    this.batchTimer = outsideContext(() =>
+      setTimeout(async () => {
+        this.batchTimer = null
+        await this.flush()
+      }, this.config.batchWindow)
+    )
   }
 
   // ===========================================================================
