@@ -128,6 +128,22 @@ describe('what a schema says beside its properties', () => {
     expect(define(input).parameters[0]!.schema).toEqual(input)
   })
 
+  it('leaves the definitions of a schema with its own $id in it, where its references start', () => {
+    const Order = { type: 'object', properties: { id: { type: 'string' } } }
+    const input = {
+      $id: 'https://example.com/u',
+      anyOf: [{ $ref: '#/$defs/Order' }, { type: 'string' }],
+      $defs: { Order },
+    }
+    const expected = {
+      type: 'object',
+      properties: { input: { ...input, description: 'Input value' } },
+      required: ['input'],
+    }
+    expect(toMCP(define(input)).inputSchema).toEqual(expected)
+    expect(toolInputSchema(define(input))).toEqual(expected)
+  })
+
   it('adds nothing for a Zod object', () => {
     const { inputSchema } = toMCP(define(z.object({ x: z.number() })))
     expect(Object.keys(inputSchema)).toEqual(['type', 'properties', 'required'])

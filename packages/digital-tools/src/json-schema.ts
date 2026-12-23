@@ -52,7 +52,8 @@ export function inputRules(schema: Schema, toolId: string): JSONSchema | undefin
   if (isZodSchema(schema)) return undefined
   const { type, properties, required = [], ...others } = toJSONSchema(schema, toolId)
   // Any other schema becomes the parameter `input`. Its references start at the top of the whole.
-  if (type !== 'object' || !properties) return definitionsOf(others)
+  // With an address of its own they start at the schema itself, so its definitions stay in it.
+  if (type !== 'object' || !properties) return '$id' in others ? undefined : definitionsOf(others)
 
   const unknown = required.filter((name) => !Object.hasOwn(properties, name))
   const rules = { ...others, ...(unknown.length > 0 && { required: unknown }) }
