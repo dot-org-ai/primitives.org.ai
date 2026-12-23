@@ -225,6 +225,12 @@ describe('release', () => {
     expect(next.claimedAt).toBeUndefined()
   })
 
+  it('records who released the item', () => {
+    const item = makeItem({ status: 'claimed', claimedBy: 'person-alex' })
+    expect(release(item, { releasedBy: 'person-kim' })).toMatchObject({ releasedBy: 'person-kim' })
+    expect(item).not.toHaveProperty('releasedBy')
+  })
+
   it('returns Error for pending item', () => {
     const item = makeItem({ status: 'pending' })
     const result = release(item, { releasedBy: 'person-alex' })
