@@ -6712,3 +6712,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `be3f3b83ec17dd26b5e9ad5156d340646fc16903` / P `385437e084bbf31776a9becc6be670ba65050913`; all 12 peer files exact against `dc025d1b3e6a989e4e9851a4ca4b32cd8dd01acf`. Independent archive Node/Bun **10/10** each five scoped files, zero skips/broad.
 - Fixed declared import lookup checks real readiness first; Map-present raw undefined is typed before any old numeric normalization, initialized number has its own type diagnostic, lexical TDZ has no typeof/selection and retains peer consumer/entry defining cell/tail origin. Exact neutral/socketless private and public traces pair; previous /7 guard bytes and scheduler preserved. Native unresolvable control independent and portable intake denied; no ambient lookup or type string/undefined authority.
+
+### SCC typeof terminal and native ordinary instanceof
+
+- Exact declared typeof R `be3f3b83ec17dd26b5e9ad5156d340646fc16903` / P `385437e084bbf31776a9becc6be670ba65050913` scoped broad **1610/1611** across 650 files (325.33s), sole historical authored-mock provenance classifier failure. No duplicate.
+- Native-only instanceof R `d199b5bc1089d6544155f5ec8999108e38b7629d`; all four peer files exact versus `612824b2d7e1b075a8c639057b9afa0584120063`. Independent archive Node/Bun **2/2** each one file, no skips/broad. Ordinary Derived and Base membership returns true/true from allocated receiver, false/false for ordinary replacement, same raw4/extra5/latest5. Receiver/prototype walk modeled independently, not native heap instrumentation. No old /6 or portable class/prototype admission claim.
