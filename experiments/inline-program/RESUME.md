@@ -6876,3 +6876,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `c1a2bf9bd8a85d576d39998bd43e674350c743b8` / unchanged P `228c932a95e9c2fa819ddbc88f620e78d262577b`: all 17 held files byte-match `50658e8a2cc73cbac8aa5d2d949616a3dffaffac`. Independently archived Node/Bun **3/3** each across two files, zero skips; no broad.
 - Actual paired legacy pre/post plans show zero/one first-body participation at initial remaining 0; post commits actual 0→−1 after its accumulator write. New strict emit and erasure native sibling instead increments 1→2 in the held internal model; native witnesses equal 6 and seen0/1, or Throw17 after seen1. Cross-profile bridge covers first-body participation only: no fabricated actual predicate event or paired abrupt lane. No production changes.
+
+### Exact branch statement Return versus readonly initializer value
+
+- R `860454003847b37076523e6838e7b724d217c1ca` / P `9a7315f14e15b874bdac25fa650a83a59090c4b1`: all 22 held files byte-match `2f8f2a66f9c2e6f6d4375e89c92f7ffeac7559d1`. Independent archive Node/Bun **6/6** each across three named files, zero skips; no broad.
+- Four typed/erased/YAML byte pins; both actual neutral/socketless receipts check chosen branch value, readonly installation then suffix write, versus true statement Return cutoff. All public6; only statement-zero seen0. Statement-block completion and addition are held-only phases where raw events do not expose them. Both arms checked statically, dormant wrong operands and other placements inert denied; no general conditional intake.
