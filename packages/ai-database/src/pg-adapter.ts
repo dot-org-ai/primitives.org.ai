@@ -464,6 +464,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   private readonly vectorDimensions: number
   private readonly _shardingModel: 'partitioned-by-tenant' | 'unsharded'
   private readonly driver: string
+  private lacksCase: Promise<boolean> | undefined
 
   constructor(options: PostgresProviderOptions) {
     this.executor = options.executor
@@ -545,8 +546,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
    * earlier the match, the higher the score; best first, then `orderBy`, then id. Returns every
    * match unless `limit` is given.
    *
-   * Whether `É` finds `é` depends on the locale of the database (`LC_CTYPE`). In `C` or `POSIX`,
-   * PostgreSQL ignores case only for the letters A to Z.
+   * In the locale `C` or `POSIX`, PostgreSQL ignores case only for the letters A to Z. There, a query
+   * with other letters uses a collation of ICU. Without ICU, `É` does not find `é` in such a database.
    */
   async search(
     type: string,
@@ -564,10 +565,12 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const conditions = whereConditions(options?.where, bind)
     if (!conditions) return []
 
-    const text = fields.includes('$all')
+    const content = fields.includes('$all')
       ? 'data::text'
       : `concat_ws(' ', ${fields.map((f) => `coalesce(${fieldText(f, bind)}, '')`).join(', ')})`
-    const position = `position(lower(${bind(query)}::text) in lower(${text}))`
+    const collation = (await this.needsIcu(query)) ? ' COLLATE "und-x-icu"' : ''
+    const text = `${content}${collation}`
+    const position = `position(lower(${bind(query)}::text${collation}) in lower(${text}))`
     const score = `(1 - (${position} - 1)::float8 / greatest(length(${text}), 1))`
     if (options?.minScore) conditions.push(`${score} >= ${bind(options.minScore)}::float8`)
 
@@ -660,6 +663,26 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       id,
       created['createdAt'],
     ])
+  }
+
+  /** Whether only ICU ignores the case of a letter in the query. The database is asked once. */
+  private async needsIcu(query: string): Promise<boolean> {
+    // eslint-disable-next-line no-control-regex
+    if (/^[\x00-\x7f]*$/.test(query)) return false
+    this.lacksCase ??= this.executor(
+      // Only ASCII, because a database with another encoding refuses a letter that it does not have
+      `SELECT getdatabaseencoding() = 'UTF8' AND datctype IN ('C', 'POSIX') AND EXISTS (
+         SELECT 1 FROM pg_catalog.pg_collation WHERE collname = 'und-x-icu'
+       ) AS needs_icu
+       FROM pg_catalog.pg_database WHERE datname = current_database()`,
+      []
+    )
+      .then((rows) => rows[0]?.['needs_icu'] === true)
+      .catch((error: unknown) => {
+        this.lacksCase = undefined
+        throw error
+      })
+    return this.lacksCase
   }
 
   /** Delete a record and its embedding in one statement */

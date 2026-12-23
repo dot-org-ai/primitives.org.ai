@@ -8,6 +8,7 @@ import { parseSchema } from '../../src/schema/parse.js'
 import type { DBProvider } from '../../src/schema/provider.js'
 import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { linksEqualText } from '../exact-references.js'
+import { followsIds } from '../follows-ids.suite.js'
 import { createUndoSuite } from '../undo-suite.js'
 
 /** With `old`, the NS ignores the names of removed fields, like one of an earlier version */
@@ -35,6 +36,12 @@ describe.skipIf(!env.NS)('over NSClient', () => {
         (await provider.related(toType, id, verb)).map((row) => row['$id']),
     })
   }
+
+  it.each(followsIds.filter(([name]) => name.includes('create')))(
+    '%s',
+    (_name, check) => check(async () => open().provider),
+    60_000
+  )
 
   it('undo names a record of which an old NS stored a part of an update', async () => {
     const { provider, client } = open({ old: true })

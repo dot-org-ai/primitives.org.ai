@@ -5,7 +5,7 @@
 **Behavior change:** if you pass the id of an existing record to a `~>` field with a union, such as `~>Skill|Tool`, `create()` now looks up which of the types has it. The record, its relation and its Edge then name that type. Until now they named the first type, or none.
 
 - If several types have the id, the first in the union counts. To choose another, pass it as `<field>$matchedType`, or as `<field>$matchedTypes` for a list.
-- If none has it, the type stays open in the record, and a read looks for it. The relation and the Edge name the first type.
+- If none has it, the type stays open in the record, and a read looks for it. There is no relation and no Edge then.
 - This costs up to one `get()` per type for each id. A field with one type costs nothing more.
 - `update()`, `upsert()`, `set()` and `seed()` now do the same if you change such a field, with `->` as well as `~>`. Until now the types of the ids before stayed in the record, so that a read of the new ids gave `null` or left them out. An id that was there before keeps its type if a record has both. This costs one more `get()` for the record in `update()`, and only if you give such a field.
 - A type that you pass to `update()` counts, unless it is the stored one and the id is another, as in a changed copy: `{ ...job, main: 'saw' }`. Then that type is the first to be looked in, and stays if no type has the id. It is the same for each id of a list.

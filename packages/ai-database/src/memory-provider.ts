@@ -1321,27 +1321,24 @@ export class MemoryProvider implements DBProvider {
     validateTypeName(type)
     validateEntityId(id)
 
-    if (!(await this.remove(type, id))) return false
-
-    // Clean up relations
-    for (const [key, targets] of this.relations) {
-      if (key.startsWith(`${type}:${id}:`)) {
-        this.relations.delete(key)
-      }
-      targets.delete(`${type}:${id}`)
-    }
-    return true
+    return this.remove(type, id, true)
   }
 
-  /** Delete an entity and its artifacts, but not its relations */
-  private async remove(type: string, id: string): Promise<boolean> {
+  /** Delete an entity and its artifacts, and its relations if asked to */
+  private async remove(type: string, id: string, withRelations = false): Promise<boolean> {
     const store = this.getTypeStore(type)
     const stored = store.get(id)
     if (!stored) return false
     this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
     store.delete(id)
     this.embeddingRuns.delete(`${type}/${id}`)
-    // Before the events, because a handler can create the record again
+    // Before the events, because a handler can throw, or create the record again
+    if (withRelations) {
+      for (const [key, targets] of this.relations) {
+        if (key.startsWith(`${type}:${id}:`)) this.relations.delete(key)
+        targets.delete(`${type}:${id}`)
+      }
+    }
     await this.deleteArtifact(`${type}/${id}`)
 
     // Emit type-specific and global events
@@ -1362,7 +1359,13 @@ export class MemoryProvider implements DBProvider {
 
   async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
     const stored = this.getTypeStore(type).get(id)
-    if (stored && stored['createdAt'] === created['createdAt']) await this.remove(type, id)
+    if (stored?.['createdAt'] !== created['createdAt']) return
+    try {
+      await this.remove(type, id)
+    } catch (error) {
+      // A handler of the deletion can throw after the record is gone
+      if (this.getTypeStore(type).get(id) === stored) throw error
+    }
   }
 
   // ===========================================================================

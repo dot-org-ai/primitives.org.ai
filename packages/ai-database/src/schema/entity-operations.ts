@@ -43,6 +43,7 @@ import {
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
 import { relationsOfGivenIds } from './union-types.js'
+import { existing, rememberReads } from './follow-ids.js'
 import { withReferenceIds } from './reference-ids.js'
 import { updateEntity, upsertEntity } from './upsert.js'
 import {
@@ -345,6 +346,8 @@ export interface PendingRelation {
   targetId: string
   similarity?: number
   matchedType?: string
+  /** The caller gave the id, and nobody has looked if it has a record. Without one there is no relation. */
+  isUnchecked?: boolean
 }
 
 type Edge = { from: string; name: string; to: string; fromId: string; toId: string }
@@ -386,7 +389,15 @@ export async function writeRelations(
   fuzzy: PendingRelation[],
   edgeSeparator: '-' | '_'
 ) {
-  for (const { fieldName, targetType, targetId } of exact) {
+  const unchecked = [...exact, ...fuzzy]
+    .filter(({ isUnchecked }) => isUnchecked)
+    .map((relation) => ({ type: relation.targetType, id: relation.targetId, relation }))
+  // Now, because the record can refer to itself
+  const found = await existing(unchecked, rememberReads({ get: target.get.bind(target) }))
+  const relations = new Set(found.map(({ relation }) => relation))
+  const hasTarget = (relation: PendingRelation) => !relation.isUnchecked || relations.has(relation)
+
+  for (const { fieldName, targetType, targetId } of exact.filter(hasTarget)) {
     await target.relate(typeName, entityId, fieldName, targetType, targetId)
   }
 
@@ -428,7 +439,8 @@ export async function writeRelations(
     }
   }
 
-  for (const { fieldName, targetType, targetId, ...metadata } of fuzzy) {
+  for (const relation of fuzzy.filter(hasTarget)) {
+    const { fieldName, targetType, targetId, isUnchecked: _, ...metadata } = relation
     await target.relate(typeName, entityId, fieldName, targetType, targetId, {
       matchMode: 'fuzzy',
       ...metadata,
@@ -622,11 +634,6 @@ export function createEntityOperations<T>(
               field,
               provider.get.bind(provider)
             )
-            const [only] = relations
-            // The record can be created later. A provider can refuse a relation to it until then.
-            if (field.operator === '->' && !field.isArray && only) {
-              if (!(await provider.get(only.targetType, only.targetId))) continue
-            }
             ;(field.operator === '->' ? exact : fuzzy).push(...relations)
           }
 
@@ -1044,8 +1051,7 @@ export function createEdgeEntityOperations(
         (e) => e['$id'] === id || `${e['from']}:${e['name']}` === id
       )
       if (runtimeMatch) return { ...runtimeMatch, $type: 'Edge' }
-      const edge = schemaEdgeRecords.find((e) => `${e['from']}:${e['name']}` === id)
-      return edge ? addEdgeMetadata(edge) : null
+      return schemaEdgeRecords.map(addEdgeMetadata).find((e) => e.$id === id) ?? null
     },
 
     async list(options?: ListOptions) {
