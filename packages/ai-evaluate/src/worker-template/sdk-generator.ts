@@ -776,8 +776,8 @@ const __aiGateway__ = {
   // Ask a model of Bedrock. Its answer can have other parts than text, such as its reasoning.
   async converse(messages, options) {
     const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
-    // It must not change the address, which gets the token of the gateway
-    if (/(^|[/:])\\s*\\.{1,2}\\s*($|[/:])|[\\\\?#%]|\\p{Cc}/u.test(String(model).trim())) {
+    // It must not change the address, which gets the token of the gateway. An object could give another text later.
+    if (typeof model !== 'string' || /(^|[/:])\\s*\\.{1,2}\\s*($|[/:])|[\\\\?#%]|\\p{Cc}/u.test(model.trim())) {
       throw new Error(JSON.stringify(model) + ' is not the name of a model, so no request was sent.');
     }
     const result = await this.fetch('aws-bedrock', '/model/' + model + '/converse', {

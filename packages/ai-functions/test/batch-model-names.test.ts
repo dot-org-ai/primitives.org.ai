@@ -41,6 +41,18 @@ it.each(['', 'https://gateway.test/v1/account/name'])(
   }
 )
 
+it('refuses what is not a text', async () => {
+  const model = { trim: () => 'x', toString: () => 'x' } as never
+  const message = 'is not the name of a model'
+  for (const adapter of [googleAdapter, bedrockAdapter]) {
+    await expect(adapter.submit(items, { model })).rejects.toThrow(message)
+  }
+  for (const adapter of [googleFlexAdapter, bedrockFlexAdapter]) {
+    await expect(adapter.submitFlex(items, { model })).rejects.toThrow(message)
+  }
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
 it('takes each name of the model list', async () => {
   for (const { id, provider_model_id } of list()) {
     for (const model of [id, provider_model_id ?? id])

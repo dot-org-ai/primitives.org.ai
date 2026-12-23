@@ -8,7 +8,8 @@ it('video() sends nothing for a name that is not one of a model', async () => {
   vi.stubGlobal('fetch', fetchMock)
   const ask = (model: string) =>
     video('A tree', { model: model as never, gatewayUrl: 'https://video.test/v1' })
-  for (const model of ['..', 'x/./y', 'x/../y', 'x\\y', 'x?y', 'x#y', 'x%2Fy', 'x/\n/y']) {
+  const noText = { trim: () => 'x', toString: () => 'x' } as never
+  for (const model of ['..', 'x/./y', 'x/../y', 'x\\y', 'x?y', 'x#y', 'x%2Fy', 'x/\n/y', noText]) {
     expect(await ask(model)).toMatchObject({
       status: 'failed',
       error: expect.stringContaining('is not the name of a model'),

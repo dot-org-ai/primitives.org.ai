@@ -134,6 +134,15 @@ describe('a name that is only in the body is sent as it is', () => {
   })
 })
 
+it('refuses what is not a text', async () => {
+  const registry = await createRegistry()
+  const name = { trim: () => 'x', toString: () => 'x' }
+  // The registry of the SDK cuts the provider from the start of the text
+  const id = { indexOf: () => 6, slice: (from: number) => (from ? name : 'google') }
+  expect(() => registry.languageModel(id as never)).toThrow(MESSAGE)
+  await expect(cloudflareLanguageModel(name as never)).rejects.toThrow(MESSAGE)
+})
+
 it('takes each name of the model list, and the forms of other providers', async () => {
   const registry = await createRegistry()
   const names = list().flatMap(({ id, provider_model_id }) => [id, provider_model_id ?? id])

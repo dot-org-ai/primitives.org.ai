@@ -20,7 +20,8 @@ function sandboxAi(stopReason: string) {
 
 it('refuses a name that is not one of a model, and takes each of the model list', async () => {
   const { ai, fetch } = sandboxAi('end_turn')
-  for (const model of ['..', 'x/./y', 'x/../y', 'x\\y', 'x?y', 'x#y', 'x%2Fy', 'x/\n/y']) {
+  const noText = { toString: () => 'x' }
+  for (const model of ['..', 'x/./y', 'x/../y', 'x\\y', 'x?y', 'x#y', 'x%2Fy', 'x/\n/y', noText]) {
     await expect(ai['generate']!('Hi', { model })).rejects.toThrow('is not the name of a model')
   }
   expect(fetch).not.toHaveBeenCalled()
