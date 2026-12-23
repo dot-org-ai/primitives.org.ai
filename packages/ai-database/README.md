@@ -477,7 +477,7 @@ Each entry is a path of single references, by the name of the field or by its ty
 **These records go to your model provider.** For each one, the model gets the fields of the schema, except:
 
 - Those that start with `$` or `_`, references and embeddings.
-- The login in a URL, such as `user:password@`. A password in any other place is sent, so name single fields of a record that has one.
+- The login in a URL, see [below](#logins-in-urls). A password in any other place is sent, so name single fields of a record that has one.
 - What is over about 8,000 characters of a record. The longest fields are cut, and the prompt says so.
 
 What the model gets of `$context` depends on how a record is made:
@@ -490,6 +490,12 @@ What the model gets of `$context` depends on how a record is made:
 | `generateCascade()`, search and questions in natural language | None. They do not read `$context`. |
 
 A generated related record also gets the text fields of its parent, with or without `$context`.
+
+#### Logins in URLs
+
+ai-database takes the login out of a URL, such as `user:password@`, before a value of a record goes to a model. So `https://user:password@acme.com` is `https://acme.com` in the prompt. The stored record keeps it. This counts for `$context`, `{field}` in `$instructions`, the fields of a parent, `generateCascade()`, and the texts and searches that are embedded.
+
+A question in natural language, such as ``db.Lead`…` ``, is sent as you write it, and so is a login that you write in `$instructions` yourself. Your own `generator` and `validator` of `generateCascade()` get the values as they are.
 
 ---
 

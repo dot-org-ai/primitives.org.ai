@@ -21,8 +21,11 @@ const MOST_LEVELS = 50
 
 const isInternal = (key: string): boolean => key.startsWith('$') || key.startsWith('_')
 
-/** Any text can have a URL in it, and nobody sees the login there. Stops at the end of the host. */
-const withoutLogins = (text: string): string => text.replace(/:\/\/[^\s/?#"<>]*@/g, '://')
+/**
+ * A text for a prompt. Any text can have a URL in it, and nobody sees the login there. Stops at the
+ * end of the host.
+ */
+export const withoutLogins = (text: string): string => text.replace(/:\/\/[^\s/?#"<>]*@/g, '://')
 
 /** An embedding tells a model nothing, and fills the prompt */
 const isVector = (key: string, value: unknown): boolean =>

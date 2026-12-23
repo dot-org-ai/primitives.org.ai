@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { NamedRecord } from './context-text.js'
+import { withoutLogins, type NamedRecord } from './context-text.js'
 import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
@@ -85,7 +85,8 @@ function templateText(value: unknown): string {
  * @param typeName - The current entity type name
  * @param schema - The parsed schema
  * @param provider - The database provider for fetching related entities
- * @returns The instructions with all template variables resolved
+ * @returns The instructions with all template variables resolved, for a prompt: without the logins of
+ *   URLs in the values
  */
 export async function resolveInstructions(
   instructions: string,
@@ -100,7 +101,7 @@ export async function resolveInstructions(
 
   for (const match of instructions.matchAll(/\{([^}]+)\}/g)) {
     const value = await resolveContextPath(match[1]!, entity, typeName, schema, provider)
-    resolved += instructions.slice(end, match.index) + templateText(value)
+    resolved += instructions.slice(end, match.index) + withoutLogins(templateText(value))
     end = match.index + match[0].length
   }
 

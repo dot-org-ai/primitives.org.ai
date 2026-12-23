@@ -12,7 +12,7 @@ import { AIGenerationError } from '../errors.js'
 import type { DBProvider } from './provider.js'
 import { refuseRequiredCycle } from './required-cycle.js'
 import type { AIGenerationConfig } from './types.js'
-import { contextText } from './context-text.js'
+import { contextText, withoutLogins } from './context-text.js'
 import { isPromptField, knownKey, loadContext, resolveInstructions } from './resolve.js'
 import { PlaceholderValueGenerator } from './value-generators/index.js'
 import type { ValueGenerator } from './value-generators/types.js'
@@ -254,7 +254,8 @@ async function generateEntityDataWithAI(
 
     // Add the field prompt (e.g., "What problem does this solve?")
     if (prompt && prompt.trim()) {
-      promptParts.push(prompt)
+      // Can be a hint from the data
+      promptParts.push(withoutLogins(prompt))
     }
 
     // Add $instructions if available
@@ -275,7 +276,7 @@ async function generateEntityDataWithAI(
     const parentContextEntries: string[] = []
     for (const [key, value] of Object.entries(context.parentData)) {
       if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-        parentContextEntries.push(`${key}: ${value}`)
+        parentContextEntries.push(`${key}: ${withoutLogins(value)}`)
       }
     }
     if (parentContextEntries.length > 0) {

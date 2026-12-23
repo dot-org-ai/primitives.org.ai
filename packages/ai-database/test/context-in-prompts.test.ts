@@ -1,5 +1,6 @@
 /** What `$context` sends to the model, and what it does not */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { generateCascade } from '../src/cascade-orchestrator.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import { createEntityOperations } from '../src/schema/entity-operations.js'
 import { dynamicDB, type DynamicData } from './utils/dynamic-db.js'
@@ -121,6 +122,63 @@ describe('$context in the prompt', () => {
       expect(prompt).not.toContain(text)
     }
     expect(prompt).not.toMatch(/private|createdAt|embedding|scores|\$id/)
+  })
+
+  it('leaves out logins in {field}, in the fields of a parent and in a hint, but stores them', async () => {
+    const site = 'https://ann:pw@acme.example/a'
+    const test = open(
+      {
+        ...{ $instructions: 'About {budget}, {startup.site} and {startup.tags}' },
+        ...{ slogans: ['->Slogan'], topic: '~>Topic?' },
+      },
+      { Slogan: { words: 'The words' }, Topic: { name: 'The name' } }
+    )
+    await seed(test, { site, tags: [site, 'fast'] })
+    const input = { startup: 'acme', budget: `see ${site}`, topicHint: `like ${site}` }
+    await test.db.Ad.create('ad', input, { cascade: true })
+    const clean = 'https://acme.example/a'
+    const of = (type: string) => prompts().find((prompt) => prompt.includes(`Generate a ${type} `))
+    expect(of('Ad')).toContain(`About see ${clean}, ${clean} and ${clean},fast`)
+    expect(of('Slogan')).toContain(`budget: see ${clean}`)
+    expect(of('Topic')).toContain(`like ${clean}`)
+    for (const prompt of prompts()) expect(prompt).not.toMatch(/ann|pw/)
+    expect(await test.provider.get('Ad', 'ad')).toMatchObject({ budget: `see ${site}` })
+    expect(await test.provider.get('Startup', 'acme')).toMatchObject({ site })
+  })
+
+  it('leaves out logins in the prompts of generateCascade(), but stores them', async () => {
+    const site = 'https://ann:pw@acme.example/a'
+    generate.mockImplementation(async ({ schema }: { schema: Record<string, unknown> }) => ({
+      object:
+        'feedback' in schema
+          ? { good: 1, feedback: '' }
+          : { name: 'A', description: site, links: [site] },
+    }))
+    const provider = createMemoryProvider()
+    const embedder = vi.fn(async (_text: string) => [1])
+    await generateCascade({
+      rootNoun: 'Company',
+      children: [{ noun: 'Team', count: 1, verb: 'partOf' }],
+      validate: { criteria: [{ name: 'good', description: 'Good' }], policy: 'all-pass' },
+      adapter: provider,
+      embedder,
+    } as never)
+    expect(prompts()).toHaveLength(3)
+    expect(prompts().join()).toContain('https://acme.example/a')
+    expect(prompts().join()).not.toMatch(/ann|pw/)
+    expect(embedder.mock.calls.join()).not.toMatch(/ann|pw/)
+    expect((await provider.list('Company'))[0]).toMatchObject({ links: [site] })
+  })
+
+  it('leaves out logins in what an embedding model gets', async () => {
+    const embedTexts = vi.fn(async (texts: string[]) => ({ embeddings: texts.map(() => [1, 0]) }))
+    const provider = createMemoryProvider({ embeddingProvider: { embedTexts } })
+    const site = 'https://ann:pw@acme.example/a'
+    await provider.create('Startup', 'acme', { name: 'Acme', site })
+    await provider.semanticSearch('Startup', `like ${site}`)
+    expect(embedTexts.mock.calls.length).toBeGreaterThan(1)
+    expect(JSON.stringify(embedTexts.mock.calls)).not.toMatch(/ann|pw/)
+    expect(await provider.get('Startup', 'acme')).toMatchObject({ site })
   })
 
   it('cannot be closed by the data', async () => {
