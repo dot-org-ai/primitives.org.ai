@@ -6703,3 +6703,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `c3e71d3f9ed28e721439098a6107ac038a32b031` / P `0f0ad67b171024204650db5696c782f7e2e30d63`, all 23 held files byte-identical vs `665ed0eb91e92b0d802ee8616e32d0c93078131a`. Independent archive Node/Bun **8/8** each four scoped files, no skips/broad.
 - Exact typed/erased/YAML per-lane pins; neutral/socketless actual scalar Call visits left and discards prior normal completion before acquiring right, then selects right. Normal [4]/4 seen7 or seen8; abrupt17 retains seen1 and cuts before discard/right/publication. Native confirms scalar effects separately; held private role order verified from actual phase events. Decoder and source restrict exact parenthesized terminal role and denied alternatives remain inert; no generic comma or property-reference/authority change.
+
+### Terminal comma broad provenance
+
+- Exact comma R `c3e71d3f9ed28e721439098a6107ac038a32b031` / P `0f0ad67b171024204650db5696c782f7e2e30d63` scoped broad **1606/1607** across 648 files (313.39s), sole historical authored-mock provenance classifier failure. No duplicate run.
