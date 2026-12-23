@@ -11,8 +11,9 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 
-/** Every variable that lets the packages reach, or choose, a hosted model. */
+/** Every variable that lets the packages reach, or choose, a hosted model or another service. */
 const MODEL_VARIABLES = [
+  'AI_BATCH_WEBHOOK_URL',
   'AI_GATEWAY_ID',
   'AI_GATEWAY_TOKEN',
   'AI_GATEWAY_URL',
@@ -25,18 +26,23 @@ const MODEL_VARIABLES = [
   'AWS_SESSION_TOKEN',
   'CF_ACCOUNT_ID',
   'CLOUDFLARE_ACCOUNT_ID',
+  'CLOUDFLARE_AI_GATEWAY',
   'CLOUDFLARE_AI_GATEWAY_ID',
   'CLOUDFLARE_API_TOKEN',
+  'DATABASE_URL',
   'DO_TOKEN',
   'GEMINI_API_KEY',
   'GOOGLE_AI_API_KEY',
   'GOOGLE_API_KEY',
   'GOOGLE_GENERATIVE_AI_API_KEY',
+  'IMAGE_GATEWAY_URL',
   'LLM_URL',
   'LLM_WEBSOCKET',
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'USE_LLM_WEBSOCKET',
+  'VIDEO_GATEWAY_URL',
+  'VIDEO_WORKER_URL',
 ]
 
 /** True when the run was started with `AI_LIVE_TESTS=true`. */
