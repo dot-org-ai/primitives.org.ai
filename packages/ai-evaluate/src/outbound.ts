@@ -210,12 +210,15 @@ export function facetInterceptorId(
 /** The interceptors that facets can use now, and how many evaluations use each */
 const lent = new Map<string, { interceptor: OutboundInterceptor; evaluations: number }>()
 
-/** Let a facet use the interceptor until the returned function is called */
+/** Let a facet use the interceptor until the returned function is called; a second call does nothing */
 export function lendInterceptor(facetId: string, interceptor: OutboundInterceptor): () => void {
   const entry = lent.get(facetId) ?? { interceptor, evaluations: 0 }
   entry.evaluations++
   lent.set(facetId, entry)
+  let released = false
   return () => {
+    if (released) return
+    released = true
     if (--entry.evaluations === 0) lent.delete(facetId)
   }
 }
