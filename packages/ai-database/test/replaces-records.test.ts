@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { DB } from '../src/index.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import { createRDBAdapter } from '../src/rdb-provider-adapter.js'
@@ -25,6 +25,12 @@ it('db.set() empties a field in a store that loses undefined', async () => {
   await db.set('Post', 'p', { title: 'a', draft: true })
   await db.set('Post', 'p', { title: 'b' })
   expect(await store.get('Post', 'p')).toMatchObject({ title: 'b', draft: null })
+
+  // Nothing is left to empty, so the next one writes once
+  const writes = vi.spyOn(store, 'update')
+  await db.set('Post', 'p', { title: 'c' })
+  expect(writes).toHaveBeenCalledTimes(1)
+  expect(await store.get('Post', 'p')).toMatchObject({ title: 'c', draft: null })
 })
 
 it('db.set() replaces a record that another caller creates in between', async () => {

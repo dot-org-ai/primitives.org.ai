@@ -143,6 +143,19 @@ it('code that is there still compiles', () => {
     await loose['Post']!.update('p', { other: null })
     await loose.db['Edge']!.list()
     await loose.db['Noun']!.list()
+    // A cast to any record
+    void (db as Record<string, unknown>)
+    void (DB({ Post: { title: 'string' } } as const, { provider }).db as Record<string, unknown>)
+    void (loose.db as Record<string, unknown>)
+    const rows: Record<string, unknown>[] = await loose.db['Noun']!.list()
+    const edges: Record<string, unknown>[] = await loose.db['Edge']!.list()
+    const verbs: Record<string, unknown>[] = await loose.db['Verb']!.list()
+    const noun: Record<string, unknown> | null = await loose.db['Noun']!.get('Post')
+    const verb = (await db.Verb.get('create')) as Record<string, unknown>
+    void [verbs, noun, verb, (await db.Edge.list()) as Record<string, unknown>[]]
+    rows.concat(edges).map((e: Record<string, unknown>) => e['name'])
+    ;(await loose.db['Edge']!.list()).map((e: Record<string, unknown>) => e['from'])
+    ;(await db.Noun.list()).map((e: Record<string, unknown>) => e['name'])
     const generic = async <T extends DatabaseSchema>(given: T) => DB(given).db.get('Post/p')
     await generic(schema)
   })

@@ -59,6 +59,10 @@ await db.Config.update('theme', { key: 'dark-theme' })
 
 `$id`, `$type`, `createdAt` and `updatedAt` are not yours to set, so they stay. TypeScript does not check the fields that you pass to `set()`.
 
+- References that you leave out are gone too: neither `related()` nor an `Edge` record of the store has them.
+- Two calls of `set()` for one record at the same time can leave a mix of both. Wait for the first.
+- A store that cannot remove a field gets `null` in it. That takes a second write, each time that a field with a value goes.
+
 ## Use Cases
 
 ```typescript

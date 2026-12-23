@@ -1,10 +1,13 @@
-/** The types of `db.Noun`, `db.Verb` and `db.Edge` */
+/**
+ * The types of `db.Noun`, `db.Verb` and `db.Edge`. Each is a `type`, because an interface is no
+ * `Record<string, unknown>` for TypeScript.
+ */
 import type { PipelineEntityOperations } from '../schema.js'
 import type { Noun, Verb } from '../types.js'
 import type { NLQueryFn } from './types.js'
 
 /** What `db.Noun` has for each type of the schema. Its id is the name of the type. */
-export interface NounEntity {
+export type NounEntity = {
   $id: string
   $type: 'Noun'
   /** `'BlogPost'` */
@@ -26,13 +29,10 @@ export interface NounEntity {
 }
 
 /** What `db.Verb` has for each standard verb. Its id is the action, such as `'create'`. */
-export interface VerbEntity extends Verb {
-  $id: string
-  $type: 'Verb'
-}
+export type VerbEntity = { [K in keyof Verb]: Verb[K] } & { $id: string; $type: 'Verb' }
 
 /** What `db.Edge` has for each relation of the schema. Its id is such as `'Post:author'`. */
-export interface EdgeEntity {
+export type EdgeEntity = {
   $id: string
   $type: 'Edge'
   /** The type that points: `'Post'` */
@@ -57,7 +57,7 @@ type ReadOperations<T> = Pick<
 > &
   NLQueryFn<T>
 
-export interface SystemEntities {
+export type SystemEntities = {
   /** The types of the schema */
   readonly Noun: ReadOperations<NounEntity>
   /** The standard verbs, with their forms */

@@ -10,3 +10,5 @@ Types of `DB()`:
 - `db.Noun`, `db.Verb` and `db.Edge` have types. They can only be read: `create()` on them always threw, and is now a type error for `DB<DatabaseSchema>()` too.
 
 `db.Noun.get()` and `db.Edge.get()` return `$id` and `$type`, as `list()` does.
+
+**Breaking** for TypeScript only: the handler of `db.on('Post.created', …)` gets a `DBEvent` and no longer `unknown`, so a cast to another type can need `as unknown as`. The records of `db.Noun`, `db.Verb` and `db.Edge` have only the fields of their types. A cast of what `create()` returns to a `Draft` needs `draftOnly: true` in the call.

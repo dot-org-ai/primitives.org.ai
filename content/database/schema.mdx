@@ -153,7 +153,7 @@ postNoun?.singular  // 'post'
 postNoun?.plural    // 'posts'
 
 // With the fields
-const post = await (db as any).Noun.get('Post')
+const post = await db.Noun.get('Post')
 post?.properties    // { title: { type: 'string', ... } }
 ```
 
@@ -165,4 +165,4 @@ post?.properties    // { title: { type: 'string', ... } }
 | `Verb` | Action definitions |
 | `Edge` | Relationships between types |
 
-Read them as any other type, such as `(db as any).Edge.find({ to: 'Author' })`: the types of `DB()` do not know them. They come from the schema, so you cannot change them.
+Read them as any other type, such as `db.Edge.find({ to: 'Author' })`. They come from the schema, so you cannot change them.

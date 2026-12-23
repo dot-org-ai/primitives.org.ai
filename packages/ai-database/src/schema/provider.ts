@@ -258,6 +258,17 @@ export function bindProvider(
   return get
 }
 
+/** Whether a handler of db.on() hears the default store, because setProvider() was not called before */
+let hasEarlyHandler = false
+const EARLY_HANDLER =
+  'setProvider() came after db.on() or events.on(), so those handlers hear the default store and never ' +
+  'this one. Call setProvider() before them, or use DB(schema, { provider }).'
+
+/** Remember that a handler of this schema subscribes now, so that setProvider() can warn */
+export function noteHandler(schema: ParsedSchema): void {
+  if (!injected.has(schema) && !given) hasEarlyHandler = true
+}
+
 /** The store that a schema uses, if that is known without waiting for one */
 export function knownProvider(schema: ParsedSchema): DBProvider | null {
   return injected.has(schema) ? injectedStores.get(schema) ?? null : given
@@ -284,6 +295,8 @@ const FILE_COUNT_THRESHOLD = 10_000
  * Pass null to reset the default and resolve DATABASE_URL on the next read.
  */
 export function setProvider(provider: DBProvider | null): void {
+  if (provider && hasEarlyHandler) logWarn(EARLY_HANDLER)
+  hasEarlyHandler = false
   if (provider !== given) {
     if (provider && given && wasUsed && !hasWarned) {
       hasWarned = true

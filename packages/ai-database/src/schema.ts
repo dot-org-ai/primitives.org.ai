@@ -211,6 +211,7 @@ import {
   hasEmbeddingsConfig,
   type DBProvider,
   knownProvider,
+  noteHandler,
 } from './schema/provider.js'
 import {
   createRelationHydrator,
@@ -1642,7 +1643,10 @@ export function DB<TSchema extends DatabaseSchema>(
   } as unknown as TypedDB<TSchema>
 
   // Create sub-APIs using extracted factory functions
-  const events = createEventsAPI(getProvider, () => knownProvider(parsedSchema))
+  const events = createEventsAPI(getProvider, () => {
+    noteHandler(parsedSchema)
+    return knownProvider(parsedSchema)
+  })
   const artifacts = createArtifactsAPI(getProvider)
   const nouns = createNounsAPI(nounDefinitions)
   const verbs = createVerbsAPI(verbDefinitions)

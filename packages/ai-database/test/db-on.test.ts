@@ -44,6 +44,59 @@ describe('db.on()', () => {
     expect(() => db.on(5 as never, () => {})).toThrow('Invalid pattern')
   })
 
+  it('takes names with digits', async () => {
+    const { db } = DB({ Post2: { title: 'string' } }, { provider: createMemoryProvider() })
+    const heard: string[] = []
+    for (const pattern of ['Post2.created', 'Post2.*', '*.created', 'Post2:step_1', '*.v2']) {
+      db.on(pattern, ({ event }) => void heard.push(`${pattern} ${event}`))
+    }
+    await db.Post2.create('p', { title: 'a' })
+    expect(heard).toEqual(
+      ['Post2.created', 'Post2.*', '*.created'].map((pattern) => `${pattern} Post2.created`)
+    )
+    // A digit is no start of a name
+    for (const pattern of ['2Post.created', 'Post.2', '*.2']) {
+      expect(() => db.on(pattern, () => {})).toThrow('Invalid pattern')
+    }
+  })
+
+  it('warns when the store of setProvider() comes after a handler', async () => {
+    const warn = vi.fn()
+    setLogger({ debug() {}, info() {}, warn, error() {} } as never)
+    const { db } = DB(schema)
+    db.on('draft', () => {})
+    // The handler of a DB() with its own store is right
+    DB(schema, { provider: async () => createMemoryProvider() }).db.on('Post.created', () => {})
+    setProvider(createMemoryProvider())
+    setProvider(null)
+    expect(warn).not.toHaveBeenCalled()
+
+    db.on('Post.created', () => {})
+    setProvider(createMemoryProvider())
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]!.join(' ')).toContain('Call setProvider() before')
+    db.on('Post.created', () => {})
+    setProvider(null)
+    setProvider(createMemoryProvider())
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  // As content/database/events.mdx says
+  it('takes the record of create() back if a handler throws, unless it has an id of yours', async () => {
+    const provider = createMemoryProvider()
+    const { db } = DB(schema, { provider })
+    db.on('Post.created', () => {
+      throw new Error('no mail')
+    })
+    await expect(db.Post.create({ title: 'a' })).rejects.toThrow('no mail')
+    expect(await provider.list('Post')).toEqual([])
+    const kept = 'no mail. Could not undo: Post/p'
+    await expect(db.Post.create('p', { title: 'a' })).rejects.toThrow(kept)
+    expect(await provider.get('Post', 'p')).toMatchObject({ title: 'a' })
+    await expect(db.set('Post', 'q', { title: 'a' })).rejects.toThrow('no mail')
+    expect(await provider.get('Post', 'q')).toMatchObject({ title: 'a' })
+  })
+
   it('logs an error when the store comes later and has no events, or fails', async () => {
     const error = vi.fn()
     setLogger({ debug() {}, info() {}, warn() {}, error } as never)

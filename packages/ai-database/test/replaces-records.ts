@@ -12,7 +12,10 @@ export async function replacesRecords(provider: DBProvider): Promise<void> {
         meta: 'json?',
         writer: '->Person?',
         owner: '->Person|Team?',
+        readers: ['->Person'],
+        topic: '~>Topic?',
       },
+      Topic: { name: 'string' },
       Person: { name: 'string' },
       Team: { name: 'string' },
     },
@@ -52,6 +55,20 @@ export async function replacesRecords(provider: DBProvider): Promise<void> {
   await db.set('Post', 'p', full)
   await db.set('Post', 'p', (await db.get('Post/p')) as Record<string, unknown>)
   expect(await fields()).toEqual({ ...full, owner$matchedType: 'Team' })
+
+  // Neither related() nor an Edge has what set() removed
+  await db.Topic.create('art', { name: 'Art' })
+  const linked = async () => ({
+    readers: (await provider.related('Post', 'r', 'readers')).map(({ $id }) => $id),
+    topic: (await provider.related('Post', 'r', 'topic')).map(({ $id }) => $id),
+    edges: (await provider.list('Edge'))
+      .filter(({ fromId }) => fromId === 'r')
+      .map(({ name }) => name),
+  })
+  await db.set('Post', 'r', { title: 'a', readers: ['ann'], topic: 'art' })
+  expect(await linked()).toEqual({ readers: ['ann'], topic: ['art'], edges: ['topic'] })
+  await db.set('Post', 'r', { title: 'a' })
+  expect(await linked()).toEqual({ readers: [], topic: [], edges: [] })
 
   // The others still merge
   await db.Post.update('p', { title: 'c' })

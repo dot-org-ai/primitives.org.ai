@@ -35,7 +35,8 @@ export async function replaceEntity(
     const isMerged = absent(written).some((field) => written[field] != null && !isWritten(field))
     return isMerged ? replaceEntity(provider, type, id, data, entity) : written
   }
-  const gone = removed.filter((field) => !isWritten(field))
+  // One that was null already has nothing to clear
+  const gone = removed.filter((field) => !isWritten(field) && existing[field] !== null)
   const { kept } = await clearKeptFields(provider, type, id, gone)
   return kept.length > 0 ? (await provider.get(type, id)) ?? written : written
 }
