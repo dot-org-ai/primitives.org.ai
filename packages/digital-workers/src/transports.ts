@@ -65,6 +65,12 @@ export interface MessagePayload {
   // Metadata
   type: 'notification' | 'question' | 'approval'
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /**
+   * The message to answer to, in the form of the transport: the `ts` of a message in Slack, or the
+   * Message-ID of an email. The transports of this package do not send if it has another form. A
+   * handler of your own, such as for Teams or Discord, must read it itself. `ask()` and `approve()`
+   * give the ID of their request here, which is also `metadata.requestId`.
+   */
   threadId?: string
   metadata?: Record<string, unknown>
 

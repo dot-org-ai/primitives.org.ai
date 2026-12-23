@@ -320,6 +320,22 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
 }
 
 // =============================================================================
+// Threads
+// =============================================================================
+
+const MESSAGE_ID = /^<[^<>\s]+@[^<>\s]+>$/
+const notAnEmail = (id: string) =>
+  `the threadId ${JSON.stringify(
+    id
+  )} is not the Message-ID of an email, such as <abc@mail.example.com>`
+
+/** The headers of an answer to an email: https://www.rfc-editor.org/rfc/rfc5322#section-3.6.4 */
+function threadHeaders(inReplyTo: string): Record<string, string> {
+  if (!MESSAGE_ID.test(inReplyTo)) throw new Error(notAnEmail(inReplyTo))
+  return { 'In-Reply-To': inReplyTo, References: inReplyTo }
+}
+
+// =============================================================================
 // Email Templates
 // =============================================================================
 
@@ -829,6 +845,8 @@ export class EmailTransport {
     metadata?: Record<string, unknown>
     from?: string
     replyTo?: string
+    /** The Message-ID of the email to answer to, such as `<abc@mail.example.com>` */
+    inReplyTo?: string
   }): Promise<DeliveryResult> {
     const templateOptions: {
       subject?: string
@@ -862,6 +880,7 @@ export class EmailTransport {
         { name: 'type', value: 'notification' },
         { name: 'priority', value: options.priority || 'normal' },
       ],
+      ...(options.inReplyTo !== undefined && { headers: threadHeaders(options.inReplyTo) }),
     }
 
     const replyTo = options.replyTo || this.config.replyTo
@@ -947,6 +966,8 @@ export class EmailTransport {
     callbackUrl?: string
     from?: string
     replyTo?: string
+    /** The Message-ID of the email to answer to, such as `<abc@mail.example.com>` */
+    inReplyTo?: string
   }): Promise<DeliveryResult> {
     const requestData: ApprovalRequestData = {
       requestId: options.requestId,
@@ -978,6 +999,7 @@ export class EmailTransport {
       text,
       headers: {
         'X-Approval-Request-Id': options.requestId,
+        ...(options.inReplyTo !== undefined && threadHeaders(options.inReplyTo)),
       },
       tags: [
         { name: 'type', value: 'approval' },
@@ -1064,10 +1086,26 @@ export class EmailTransport {
 
   /**
    * Create transport handler for registration
+   *
+   * `threadId` is the Message-ID of the email to answer to, such as `<abc@mail.example.com>`. Mail
+   * programs can also need its subject, so give `subject` as `Re: ` and that subject. An approval
+   * has a subject of its own.
    */
   createHandler(): TransportHandler {
     return async (payload: MessagePayload, _config: TransportConfig): Promise<DeliveryResult> => {
       const to = Array.isArray(payload.to) ? payload.to : [payload.to]
+
+      // ask() and approve() give the ID of their request, which is no email to answer to
+      const ofRequest =
+        payload.type !== 'notification' && payload.threadId === payload.metadata?.['requestId']
+      const inReplyTo = ofRequest ? undefined : payload.threadId
+      if (inReplyTo !== undefined && !MESSAGE_ID.test(inReplyTo)) {
+        return {
+          success: false,
+          transport: 'email',
+          error: `Not sent, because ${notAnEmail(inReplyTo)}`,
+        }
+      }
 
       if (payload.type === 'notification') {
         const notifyOptions: {
@@ -1078,6 +1116,7 @@ export class EmailTransport {
           metadata?: Record<string, unknown>
           from?: string
           replyTo?: string
+          inReplyTo?: string
         } = {
           to,
           message: payload.body,
@@ -1098,6 +1137,9 @@ export class EmailTransport {
         if (payload.replyTo) {
           notifyOptions.replyTo = payload.replyTo
         }
+        if (inReplyTo !== undefined) {
+          notifyOptions.inReplyTo = inReplyTo
+        }
 
         return this.sendNotification(notifyOptions)
       }
@@ -1112,6 +1154,7 @@ export class EmailTransport {
           context?: Record<string, unknown>
           from?: string
           replyTo?: string
+          inReplyTo?: string
         } = {
           to,
           request: payload.body,
@@ -1127,6 +1170,9 @@ export class EmailTransport {
         if (payload.replyTo) {
           approvalOptions.replyTo = payload.replyTo
         }
+        if (inReplyTo !== undefined) {
+          approvalOptions.inReplyTo = inReplyTo
+        }
 
         return this.sendApprovalRequest(approvalOptions)
       }
@@ -1139,6 +1185,7 @@ export class EmailTransport {
         metadata?: Record<string, unknown>
         from?: string
         replyTo?: string
+        inReplyTo?: string
       } = {
         to,
         message: payload.body,
@@ -1155,6 +1202,9 @@ export class EmailTransport {
       }
       if (payload.replyTo) {
         defaultOptions.replyTo = payload.replyTo
+      }
+      if (inReplyTo !== undefined) {
+        defaultOptions.inReplyTo = inReplyTo
       }
 
       return this.sendNotification(defaultOptions)
