@@ -42,11 +42,19 @@ function encode(text: string): string {
 
 /** A URL turns `a/../b` into `b`, so a key with such a part would reach another object. */
 function encodeKey(key: string): string {
+  if (!key) throw new Error('S3 key must not be empty') // That is the URL of the bucket itself
   const parts = key.split('/')
   if (parts.includes('.') || parts.includes('..')) {
     throw new Error(`S3 key "${key}" must not have a "." or ".." part`)
   }
   return parts.map(encode).join('/')
+}
+
+/** S3 signs its own encoding of the path, so `+` in the path of an endpoint must be sent as `%2B` */
+function encodeEndpoint(endpoint: string): string {
+  const { origin, pathname } = new URL(endpoint)
+  const path = pathname.replace(/\/+$/, '').split('/').map(decodeURIComponent).map(encode)
+  return origin + path.join('/')
 }
 
 function encodeQuery(params: Record<string, string>): string {
@@ -195,6 +203,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
   let endpoint: string
   let signer: AwsSignatureV4
 
+  const bucketUrl = () => new URL(`${endpoint}/`)
   const objectUrl = (key: string) => new URL(`${endpoint}/${encodeKey(key)}`)
 
   return {
@@ -206,13 +215,13 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
       secretAccessKey = cfg['secretAccessKey'] as string
       bucket = cfg['bucket'] as string
       region = cfg['region'] as string
-      endpoint = (
-        (cfg['endpoint'] as string) || `https://${bucket}.s3.${region}.amazonaws.com`
-      ).replace(/\/+$/, '')
 
       if (!accessKeyId || !secretAccessKey || !bucket || !region) {
         throw new Error('S3 requires accessKeyId, secretAccessKey, bucket, and region')
       }
+      endpoint = encodeEndpoint(
+        (cfg['endpoint'] as string) || `https://${bucket}.s3.${region}.amazonaws.com`
+      )
 
       signer = new AwsSignatureV4(
         accessKeyId,
@@ -225,7 +234,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
     async healthCheck(): Promise<ProviderHealth> {
       const start = Date.now()
       try {
-        const url = objectUrl('')
+        const url = bucketUrl()
         const headers = await signer.sign('HEAD', url)
 
         const response = await fetch(url.href, {
@@ -374,7 +383,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
           queryParams['continuation-token'] = options.cursor
         }
 
-        const url = objectUrl('')
+        const url = bucketUrl()
         url.search = encodeQuery(queryParams)
         const headers = await signer.sign('GET', url)
 
@@ -547,6 +556,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
     async createFolder(path: string): Promise<boolean> {
       try {
         // S3 doesn't have real folders, but we can create an empty object with trailing slash
+        if (!path) throw new Error('S3 key must not be empty')
         const folderPath = path.endsWith('/') ? path : `${path}/`
         await this.upload(folderPath, Buffer.from(''), { contentType: 'application/x-directory' })
         return true
