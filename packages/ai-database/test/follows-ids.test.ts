@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDigitalObjectsProvider, createMemoryProvider } from '../src/index.js'
 import type { DBProvider } from '../src/schema/provider.js'
-import { followsIds, openPosts } from './follows-ids.suite.js'
+import { followsIds, followsTheTypeOfAnId, openPosts } from './follows-ids.suite.js'
 
 describe.each<[string, () => DBProvider]>([
   ['memory', () => createMemoryProvider()],
@@ -9,6 +9,8 @@ describe.each<[string, () => DBProvider]>([
 ])('the %s provider', (_name, open) => {
   it.each(followsIds)('%s', (_check, check) => check(async () => open()))
 })
+
+it('a relation follows the type of the same id', () => followsTheTypeOfAnId(createMemoryProvider()))
 
 it('an update without a reference reads nothing more', async () => {
   const store = createMemoryProvider() as DBProvider

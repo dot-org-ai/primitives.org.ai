@@ -188,6 +188,33 @@ async function takesARelationBack(open: () => Promise<DBProvider>): Promise<void
   }
 }
 
+/** For the memory provider and ClickHouse. The others refuse an id that another type has. */
+export async function followsTheTypeOfAnId(store: DBProvider): Promise<void> {
+  const { posts, all } = await openPosts(store, 'standalone')
+  await store.create('Topic', 'same', { name: 'topic' })
+  await store.create('Team', 'same', { name: 'team' })
+  const write = (...types: string[]) => ({
+    about: types.map(() => 'same'),
+    about$matchedTypes: types,
+  })
+  const related = async () => {
+    const { about, edges } = await all('p')
+    return { about, edges }
+  }
+  const expected = (...types: string[]) => ({
+    about: types.map((type) => `${type}/same`),
+    edges: types.map((type) => `about ${type}/same`),
+  })
+  await posts.create('p', { title: 'P', ...write('Topic') })
+  expect(await related()).toEqual(expected('Topic'))
+  await posts.update('p', write('Team'))
+  expect(await related()).toEqual(expected('Team'))
+  await posts.update('p', write('Topic', 'Team'))
+  expect(await related()).toEqual(expected('Team', 'Topic'))
+  await posts.update('p', write('Topic'))
+  expect(await related()).toEqual(expected('Topic'))
+}
+
 type Open = () => Promise<DBProvider>
 const once = (check: (store: DBProvider) => Promise<void>) => async (open: Open) =>
   check(await open())
