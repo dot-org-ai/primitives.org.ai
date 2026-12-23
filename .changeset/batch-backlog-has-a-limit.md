@@ -6,4 +6,4 @@
 
 `send` gets at most `batchSize` events in each call, so `flush()` can call it several times. It got the whole backlog at once.
 
-After a failure, a new event no longer sends the backlog again at once, but only after a wait that grows from a second to a minute. `flush()` still sends at once, and still does not reject if that fails.
+After a failure, a new event no longer sends the backlog again at once, but only after a wait that grows from a second to a minute. With a `flushInterval`, the timer sends it again after that wait, also without a new event. `flush()` still sends at once, and still does not reject if that fails. It now also waits for the requests that are under way, so `process.exit()` after it loses none of them.

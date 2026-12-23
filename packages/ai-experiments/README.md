@@ -158,7 +158,8 @@ track({
 - `createConsoleBackend()` - Log to console (default)
 - `createMemoryBackend()` - Store events in memory
 - `createBatchBackend()` - Batch events before sending. While that fails, up to
-  `maxBacklog` events wait (default: 10,000), and the oldest are dropped
+  `maxBacklog` events wait (default: 10,000), and the oldest are dropped. Await
+  `flush()` before the process exits: it waits for all requests
 - `createFileBackend()` - Write to JSONL file
 
 ## Usage Patterns
