@@ -7031,3 +7031,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `4f0af70e4926cb113d2886dac59e5114b8cccd68` / unchanged P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a`. Independently archived Node/Bun **4/4** each across three files, zero skips/no broad.
 - Seven original pinned authored receipts compare full normalized neutral/socketless before deriving actual custody positions, counter write, pending/cleanup/selected ownership and public completion; actual labeled partitions match the independent quotient. Old abrupt and new normal-throw remain equal only under that projection, despite different source/pins and private parameter-vs-total branch predicates. Late-close mutant is pure model only. No new input, runtime, general observational or global minimality claim.
+
+### Native strict unmapped arguments, both write directions
+
+- Exact R `58a1ebdd4cc9c2ded79e0055b67d18765b49d477` / unchanged P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a`: all ten held files match `83d4b13f888580fc5b1e9eda4f96456ee36cd459`. Independently archived Node/Bun **2/2** each, one native file, zero skips/no broad.
+- Exact authored strict TS5.9.3 emit and true erasure show [6,4,1,4] for formal write and [4,6,1,4] for index write at actual4, with same latest4. Formal vs argument index and own length are modeled roles, not native pointer observations. No portable admission, argument object exposure or sloppy/mapped claim.
