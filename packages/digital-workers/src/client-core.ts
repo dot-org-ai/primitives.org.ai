@@ -83,7 +83,7 @@ interface CoordinationTask<T = unknown> {
 /** Consensus options */
 interface ConsensusOptions {
   /**
-   * How many workers must agree, from 1 to all of them. The task records it for whoever
+   * How many different workers must agree, from 1 to all of them. The task records it for whoever
    * counts the votes, because the service does not count them.
    */
   quorum?: number
