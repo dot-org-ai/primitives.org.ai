@@ -2155,11 +2155,10 @@ function createSchemaOperations(
       const resolved: Resolved<Row> = { ...draft, $phase: 'resolved' }
       const errors: Array<{ field: string; error: string }> = []
 
-      // Inject $instructions from entity schema into resolved context for reference resolution
-      const entityInstructions = entity.schema?.['$instructions']
-      if (entityInstructions && typeof entityInstructions === 'string') {
-        resolved['$instructions'] = entityInstructions
-      }
+      // The placeholder text of a referenced record follows the $instructions of this type
+      const instructions = entity.schema?.['$instructions']
+      const withInstructions = (spec: ReferenceSpec): ReferenceSpec =>
+        typeof instructions === 'string' ? { ...spec, sourceInstructions: instructions } : spec
 
       // Remove draft markers
       delete resolved['$refs']
@@ -2176,7 +2175,7 @@ function createSchemaOperations(
             const resolvedIds: string[] = []
             for (const spec of refSpec) {
               const resolvedId = await resolveReferenceSpec(
-                spec,
+                withInstructions(spec),
                 resolved,
                 schema,
                 provider,
@@ -2191,7 +2190,7 @@ function createSchemaOperations(
           } else {
             // Single reference
             const resolvedId = await resolveReferenceSpec(
-              refSpec,
+              withInstructions(refSpec),
               resolved,
               schema,
               provider,

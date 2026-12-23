@@ -463,9 +463,8 @@ export async function resolveReferenceSpec(
   // Build context for generation from contextData
   const genCtxParts: string[] = []
   // Include $instructions of the record that refers to this one
-  const sourceInstructions = contextData['$instructions'] ?? spec.sourceInstructions
-  if (typeof sourceInstructions === 'string') {
-    genCtxParts.push(sourceInstructions)
+  if (spec.sourceInstructions) {
+    genCtxParts.push(spec.sourceInstructions)
   }
   // Include target entity's $instructions
   const tgtInstructions = targetEntity.schema?.['$instructions']
