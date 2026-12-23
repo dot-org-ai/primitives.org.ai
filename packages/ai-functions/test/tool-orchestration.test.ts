@@ -1071,4 +1071,12 @@ describe('AgenticLoop with an answer that was cut off', () => {
       expect(events.at(-1)).toMatchObject({ type: 'end', stopReason: finishReason })
     }
   )
+
+  it('counts a full context window too', async () => {
+    const rawFinishReason = 'model_context_window_exceeded'
+    const generate = async () => ({ text: 'Once', finishReason: 'stop' as const, rawFinishReason })
+    const loop = new AgenticLoop({ tools: [], maxSteps: 3 })
+    const result = await loop.run({ model: { generate }, prompt: 'A story' })
+    expect(result.stopReason).toBe('length')
+  })
 })

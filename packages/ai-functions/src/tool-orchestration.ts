@@ -13,6 +13,7 @@
 
 import { z, type ZodTypeAny } from 'zod'
 import { toolNamesForModel, type ToolNames } from './model-tools.js'
+import { cutOffReason } from './output-limit.js'
 
 // ============================================================================
 // Types
@@ -96,6 +97,8 @@ export interface ModelResponse {
   toolCalls?: ToolCall[]
   /** Why generation stopped */
   finishReason: 'stop' | 'tool_call' | 'length' | 'content_filter' | 'error'
+  /** What the provider said. Claude ends with `model_context_window_exceeded` when it has no room. */
+  rawFinishReason?: string
   /** Token usage */
   usage?: {
     promptTokens: number
@@ -230,7 +233,10 @@ export interface LoopResult {
   toolCalls: ToolCallResult[]
   /** Tool results in SDK format */
   toolResults: SDKToolResult[]
-  /** Why the loop stopped. `length`: the model reached its limit, so `text` is only a part. */
+  /**
+   * Why the loop stopped. `length`: the model reached its limit of output tokens or the end of its
+   * context window, so `text` is only a part.
+   */
   stopReason: 'stop' | 'length' | 'max_steps' | 'error' | 'aborted'
   /** Token usage if tracked */
   usage?: {
@@ -704,7 +710,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = response.finishReason === 'length' ? 'length' : 'stop'
+          stopReason = cutOffReason(response) ? 'length' : 'stop'
 
           if (onStep) {
             onStep({
@@ -826,7 +832,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = response.finishReason === 'length' ? 'length' : 'stop'
+          stopReason = cutOffReason(response) ? 'length' : 'stop'
           yield { type: 'text', text: finalText, stepNumber: steps, timestamp: Date.now() }
           yield { type: 'step_end', stepNumber: steps, hasToolCalls: false, timestamp: Date.now() }
           break
