@@ -6,6 +6,7 @@
 
 import { ALIASES, get, list, modelsFor, type ModelInfo } from 'language-models'
 import type { LongPromptPricing, ModelPricing } from './budget.js'
+import { WORKERS_AI_PRICES } from './workers-ai-pricing.js'
 
 /**
  * Models that the `language-models` catalog may lack, by the name their provider gave them. The
@@ -46,12 +47,20 @@ export const OTHER_PRICING: Record<string, ModelPricing> = {
 const MAKER_PRICING = new Map<string, ModelPricing>([
   // The price at peak hours, twice the other: https://api-docs.deepseek.com/quick_start/pricing
   ['deepseek-flash', { inputPricePerMillion: 0.3, outputPricePerMillion: 1.2 }],
-  // Workers AI: https://developers.cloudflare.com/workers-ai/platform/pricing/
-  ['-cf/openai/gpt-oss-120b', { inputPricePerMillion: 0.35, outputPricePerMillion: 0.75 }],
+  ...WORKERS_AI_PRICES.map(([model, input, output, cached]): [string, ModelPricing] => [
+    spell(model),
+    {
+      inputPricePerMillion: input,
+      ...(cached !== undefined && { cachedInputPricePerMillion: cached }),
+      outputPricePerMillion: output,
+    },
+  ]),
 ])
 
 /** `Claude-Opus-4.5` -> `claude-opus-4-5` */
-const spell = (model: string): string => model.trim().toLowerCase().replace(/[.@]/g, '-')
+function spell(model: string): string {
+  return model.trim().toLowerCase().replace(/[.@]/g, '-')
+}
 
 /** One spelling for all forms of a model name: `Anthropic:claude-opus-4.5` -> `anthropic/claude-opus-4-5` */
 const normalize = (model: string): string => spell(model).replace(/^([^/:]+):/, '$1/')
@@ -103,6 +112,9 @@ const bedrock = new Map(BEDROCK_PRICING)
 
 /** Normalized: `gpt-5-6` -> `openai/gpt-5-6-sol` */
 const aliases = new Map(Object.entries(ALIASES).map(([name, id]) => [spell(name), normalize(id)]))
+
+/** The prices of models whose batches have a price for cached tokens in the catalog */
+const cachedInBatch = new WeakSet<ModelPricing>()
 
 /** The catalog has dollars per token */
 const perMillion = (price: string): number => Number(price) * 1_000_000
@@ -162,6 +174,7 @@ function readCatalog(): Map<string, ModelPricing> {
       outputPricePerMillion: perMillion(pricing.completion),
       ...(long.length > 0 && { longPrompts: long }),
     }
+    if (Number(get(`${id}:batch`)?.pricing.input_cache_read) > 0) cachedInBatch.add(price)
     const name = normalize(id)
     prices.set(name, price)
     if (!prices.has(withoutProvider(name))) prices.set(withoutProvider(name), price)
@@ -233,30 +246,56 @@ export function findModelPricing(model: string): ModelPricing | undefined {
   const price = listPrice(
     `${vendor}/${vendor === 'anthropic' ? id.replace(/(\d)-v\d+$/, '$1') : id}`
   )
-  const factor = regionFactor(region, id)
-  return (
-    price && {
-      ...timesFactor(price, factor),
-      ...(price.longPrompts && {
-        longPrompts: price.longPrompts.map((long) => ({
-          aboveTokens: long.aboveTokens,
-          ...timesFactor(long, factor),
-        })),
-      }),
-    }
-  )
+  return price && wholeTimesFactor(price, regionFactor(region, id))
 }
 
-const timesFactor = (price: ModelPricing | LongPromptPricing, factor: number) => ({
-  inputPricePerMillion: price.inputPricePerMillion * factor,
-  ...(price.cachedInputPricePerMillion !== undefined && {
-    cachedInputPricePerMillion: price.cachedInputPricePerMillion * factor,
+/** With the prices for long prompts */
+export const wholeTimesFactor = (price: ModelPricing, factor: number): ModelPricing => ({
+  ...timesFactor(price, factor),
+  ...(price.longPrompts && {
+    longPrompts: price.longPrompts.map((long) => timesFactor(long, factor)),
   }),
-  ...(price.cacheWriteInputPricePerMillion !== undefined && {
-    cacheWriteInputPricePerMillion: price.cacheWriteInputPricePerMillion * factor,
-  }),
-  outputPricePerMillion: price.outputPricePerMillion * factor,
 })
+
+/** The models that the API of a vendor has under its own names */
+const OWN_MODELS = {
+  anthropic: /^(anthropic[/:])?claude-/i,
+  openai: /^(openai[/:])?(gpt-|chatgpt-|codex-|o\d)/i,
+}
+
+/**
+ * The price of a model in the batches of its vendor, or `undefined` if none is documented: half of the list price.
+ *
+ * - Anthropic: for all usage, that of the cache too. https://platform.claude.com/docs/en/build-with-claude/batch-processing#pricing
+ * - OpenAI: for input and output, and for the cache where the price list has it for batches. It has none for
+ *   GPT-4o and GPT-4.1, so there cached tokens have the price of the input in a batch.
+ *   https://developers.openai.com/api/docs/guides/batch and https://developers.openai.com/api/docs/pricing
+ */
+export function batchPricing(
+  vendor: keyof typeof OWN_MODELS,
+  model: string
+): ModelPricing | undefined {
+  // The catalog has the price of a batch under such a name
+  if (/:batch$/i.test(model.trim())) return undefined
+  const price = OWN_MODELS[vendor].test(model.trim()) ? findModelPricing(model) : undefined
+  // The price of another model says nothing about this one
+  if (!price || price.assumedModel) return undefined
+  const half = wholeTimesFactor(price, 0.5)
+  // The price list has $0.13, not half of $0.25
+  if (price === findModelPricing('openai/gpt-5.4')) half.cachedInputPricePerMillion = 0.13
+  if (vendor === 'anthropic' || cachedInBatch.has(price)) return half
+  for (const each of [half, ...(half.longPrompts ?? [])]) delete each.cachedInputPricePerMillion
+  return half
+}
+
+/** Every field of a price ends like this, so a new one cannot be forgotten here */
+const timesFactor = <P extends ModelPricing | LongPromptPricing>(price: P, factor: number): P =>
+  Object.fromEntries(
+    Object.entries(price).map(([field, value]) => [
+      field,
+      field.endsWith('PricePerMillion') && typeof value === 'number' ? value * factor : value,
+    ])
+  ) as unknown as P
 
 const isFree = (price: ModelPricing): boolean =>
   price.inputPricePerMillion === 0 && price.outputPricePerMillion === 0

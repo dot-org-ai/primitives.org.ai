@@ -1,8 +1,8 @@
 /**
  * BatchQueue - Deferred execution queue for batch processing
  *
- * Collects AI operations and submits them to provider batch APIs
- * for cost-effective processing (typically 50% discount, 24hr turnaround).
+ * Collects AI operations and submits them to the batch APIs of OpenAI and Anthropic (50% discount, 24hr
+ * turnaround). The adapters of the other providers send one ordinary request for each item, at the full price.
  *
  * @example
  * ```ts
@@ -27,6 +27,7 @@
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled } from './prompt.js'
+import type { ModelPricing } from './budget.js'
 import { countGroup } from './budget-calls.js'
 import { getLogger } from './logger.js'
 import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
@@ -50,10 +51,8 @@ export type BatchMode = 'sync' | 'async' | 'background'
  * Supported batch providers
  *
  * - `openai`: OpenAI Batch API with 50% discount, up to 24hr turnaround
- * - `anthropic`: Anthropic Message Batches API
- * - `google`: Google AI batch processing
- * - `bedrock`: AWS Bedrock batch inference
- * - `cloudflare`: Cloudflare Workers AI batch processing
+ * - `anthropic`: Anthropic Message Batches API with 50% discount, up to 24hr turnaround
+ * - `google`, `bedrock`, `cloudflare`: one ordinary request for each item, at the full price
  */
 export type BatchProvider = 'openai' | 'anthropic' | 'google' | 'bedrock' | 'cloudflare'
 
@@ -184,6 +183,12 @@ export interface BatchResult<T = unknown> {
     cachedInputTokens?: number
     /** Those of `promptTokens` that the provider wrote to its cache, if there are any */
     cacheWriteInputTokens?: number
+    /** Those of `cacheWriteInputTokens` that stay in the cache for an hour, if there are any */
+    cacheWrite1hInputTokens?: number
+    /** A faster tier for which the provider charges more, such as `priority` */
+    serviceTier?: string | undefined
+    /** Whether it charges more because it did the work in one region */
+    isRegional?: boolean | undefined
   }
 }
 
@@ -517,7 +522,7 @@ export class BatchQueue {
 
     // Throws if the budget has nothing left
     const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
-    const budget = countGroup(model)
+    const budget = countGroup(model, () => getBatchAdapter(provider).pricing?.(model))
     this.budget = budget
     this.submitted = true
 
@@ -664,6 +669,14 @@ export interface BatchAdapter {
    * the flag `g` or `y`, with which a regular expression gives changing answers for the same text.
    */
   acceptedId?: RegExp
+  /**
+   * The price of a model in a batch of this provider, for the budget. Without it, or if it gives nothing, the
+   * list price counts, so leave it out if there is no discount. It is asked before the batch is sent.
+   *
+   * A copy of an adapter, such as `{ ...openaiAdapter, submit }`, has the discount of that adapter too. Set
+   * `pricing: undefined` if your `submit` sends ordinary requests.
+   */
+  pricing?: ((model: string) => ModelPricing | undefined) | undefined
   /** Submit a batch to the provider */
   submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>
   /** Get the status of a batch */
@@ -677,16 +690,15 @@ export interface BatchAdapter {
 }
 
 /**
- * Interface for flex processing (faster than batch, ~50% discount)
+ * Interface for flex processing: minutes instead of the hours of a batch
  *
- * Flex processing provides the same cost savings as batch processing
- * but with faster turnaround (minutes instead of hours).
- * Currently available for OpenAI and AWS Bedrock only.
+ * The adapters here send one ordinary request for each item, at the full price. They do not ask for the flex
+ * tier of the provider, which OpenAI and Bedrock have at half the price.
  */
 export interface FlexAdapter {
   /**
    * Submit items for flex processing
-   * Flex is faster than batch (minutes vs hours) but has same discount
+   * Flex is faster than batch (minutes vs hours), without its discount
    *
    * @param items - Items to process
    * @param options - Processing options
@@ -737,7 +749,7 @@ export function registerBatchAdapter(provider: BatchProvider, adapter: BatchAdap
 /**
  * Register a flex adapter for a provider
  *
- * Flex adapters provide faster-than-batch processing with the same cost savings.
+ * Flex adapters provide faster-than-batch processing. Those of this package have no discount.
  * Only OpenAI and AWS Bedrock currently support flex processing.
  *
  * @param provider - The provider to register the adapter for

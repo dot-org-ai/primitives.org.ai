@@ -67,7 +67,7 @@ describe('Dependency Graph Adapter', () => {
       const graph = buildDependencyGraph(schema)
 
       expect(graph.nodes['Company']).toBeDefined()
-      expect(graph.nodes['Company']!.dependsOn).toContain('Department')
+      expect(graph.nodes['Company']!.softDependsOn).toContain('Department')
     })
 
     it('should handle schema with all relationship operators', () => {
