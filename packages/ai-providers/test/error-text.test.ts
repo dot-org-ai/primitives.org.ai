@@ -50,6 +50,8 @@ describe('the text of an error', () => {
     ['{\\"url\\":\\"https://me:12",s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
     // A password after git@, which is no path
     ['ssh://git@x.com:s3cret@h/a', 'ssh://h/a'],
+    ['{"url":"https://\\",s3cret@h"}', '{"url":"https://h"}'],
+    ['"https://"",s3cret@h"', '"https://h"'],
     ['git+ssh://git@x.com:s3/cret@h', 'git+ssh://h'],
     ['git+ssh://git@x.com:a/b s3cret@h', 'git+ssh://h'],
     ['ssh://git@x.com:s3 cret@h', 'ssh://h'],
