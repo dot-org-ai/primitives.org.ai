@@ -76,7 +76,8 @@ ways, and `packages/config/test/offline-law.test.mjs` checks every suite of the 
    `packages/ai-functions/test/support/model-environment.ts`, which removes model credentials from the
    environment. So a run gives the same result on every machine.
 2. Its setup file `test/support/offline.ts` turns on the guard
-   `packages/config/testing/refuse-network.ts`. It refuses `fetch()` and `WebSocket` to other machines.
+   `packages/config/testing/refuse-network.ts`. It refuses `fetch()`, `WebSocket` and `EventSource` to other
+   machines, also a `fetch()` that a local server redirects there.
 
 Tests of our own logic use a stub or a fixture model. A test that judges a real model is skipped, and
 its name says why. Use `liveSkipReason()` for that, never a check for a key:
@@ -90,10 +91,12 @@ does not wait for the answer. A call that starts after its test has ended, such 
 refused too, but it fails the test that runs then, or none after the last test of a file. So wait in a
 test for the work that it starts.
 
-The guard does not see `node:http`, other programs that a test starts, or the bindings of a Worker. A
-Workers AI binding calls the Cloudflare account of the machine even in a test, and that is billed. So
+The guard does not see `node:http`, `node:net`, a thread of `node:worker_threads`, which has a `fetch()`
+of its own, `connect()` of `cloudflare:sockets`, other programs that a test starts, or the bindings of a
+Worker. A Workers AI binding calls the Cloudflare account of the machine even in a test, and that is billed. So
 the Vitest config of a Workers suite must not load a `wrangler.jsonc` that has one. Pass a stub instead:
-`{ ...env, AI: { run: async () => answer } }`.
+`{ ...env, AI: { run: async () => answer } }`. Wrangler also loads `.dev.vars` and `.env` next to its file,
+so a suite names no Wrangler file of the package: use one in `test/`, or the `miniflare` options.
 
 #### Trap: parallel `import()` of a mocked module
 
@@ -134,8 +137,8 @@ pnpm --filter ai-database test:live
 pnpm --filter ai-primitives test:live
 pnpm --filter ai-props test:live                               # Only the live tests, in workerd
 pnpm --filter digital-workers test:live test/do.test.ts        # In workerd, without the guard above
-pnpm --filter autonomous-agents test:live                      # Only the live tests, in workerd
-pnpm --filter ai-providers test:live                           # The same, Cloudflare embeddings only
+pnpm --filter autonomous-agents test:live                      # The file with the live tests and 14 offline ones, in workerd
+pnpm --filter ai-providers test:live                           # Only the file with the live tests: Cloudflare embeddings
 ```
 
 Suites whose credentials are missing stay skipped and name the variables they need. Run live tests

@@ -13,7 +13,7 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.sm.jsonc' },
+        wrangler: { configPath: './test/worker/wrangler.sm.jsonc' },
         // Non-isolated storage so the DO's state.storage + alarms persist
         // across requests within a test (mirrors the SQLite-DO config).
         isolatedStorage: false,
