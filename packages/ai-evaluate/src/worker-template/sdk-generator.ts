@@ -793,6 +793,35 @@ const __noAnswer__ = (text) =>
 
 function getAiMethodsTemplate(): string {
   return `
+// The labels that an answer names: the label that is the answer, or else those in it as whole words
+const __labelsIn__ = (text, labels) => {
+  const answer = text.trim();
+  if (labels.includes(answer)) return [answer];
+  const fold = (value) => value.trim().toLowerCase();
+  // Without quotes or the marks of Markdown around it
+  const bare = answer.replace(/^[\\s*_\`"']+|[\\s*_\`"'.!]+$/g, '');
+  const same = labels.filter((label) => [fold(answer), fold(bare)].includes(fold(label)));
+  if (same.length > 0) return same;
+
+  // Labels that differ only in case, together. Long ones first, as "customer support" has "support" in it.
+  const groups = new Map();
+  for (const label of labels) {
+    if (fold(label)) groups.set(fold(label), [...(groups.get(fold(label)) || []), label]);
+  }
+  const wordsOf = (label, flags) =>
+    new RegExp('(?<![\\\\p{L}\\\\p{N}_-])' + label.replace(/[\\\\^$.*+?()[\\]{}|]/g, '\\\\$&') + '(?![\\\\p{L}\\\\p{N}_-])', flags);
+  const found = new Set();
+  let rest = answer;
+  for (const key of [...groups.keys()].sort((a, b) => b.length - a.length)) {
+    if (!wordsOf(key, 'iu').test(rest)) continue;
+    const group = groups.get(key);
+    const exact = group.filter((label) => wordsOf(label.trim(), 'u').test(rest));
+    for (const label of exact.length > 0 ? exact : group) found.add(label);
+    rest = rest.replace(wordsOf(key, 'giu'), ' ');
+  }
+  return labels.filter((label) => found.has(label));
+};
+
 // AI implementation - callable as function or via methods
 const __aiMethods__ = {
   async generate(prompt, options = {}) {
@@ -829,9 +858,12 @@ const __aiMethods__ = {
   async classify(text, labels, options = {}) {
     const prompt = 'Classify the following text into one of these categories: ' + labels.join(', ') + '\\n\\nText: ' + text + '\\n\\nRespond with just the category name.';
     const result = await ai.generate(prompt, { ...options, maxTokens: 50 });
-    const label = labels.find(l => result.text.toLowerCase().includes(l.toLowerCase()));
-    if (label === undefined) throw new Error('The model answered with none of the labels: ' + result.text);
-    return { label };
+    const found = __labelsIn__(result.text, [...new Set(labels)]);
+    if (found.length === 0) throw new Error('The model answered with none of the labels: ' + result.text);
+    if (found.length > 1) {
+      throw new Error('The model answered with more than one of the labels (' + found.join(', ') + '): ' + result.text);
+    }
+    return { label: found[0] };
   },
   async extract(text, schema, options = {}) {
     const prompt = 'Extract the following information from the text and return as JSON:\\n\\nSchema: ' + JSON.stringify(schema) + '\\n\\nText: ' + text + '\\n\\nRespond with valid JSON only.';

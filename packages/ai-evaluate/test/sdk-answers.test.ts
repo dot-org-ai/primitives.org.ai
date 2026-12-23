@@ -90,6 +90,38 @@ describe('with aiGatewayUrl', () => {
     expect((await ask(script, 'I cannot say')).error).toMatch(/none of the labels.*I cannot say/)
   })
 
+  it.each([
+    [['happy', 'unhappy'], 'unhappy', 'unhappy'],
+    [['happy', 'unhappy'], 'The text is unhappy.', 'unhappy'],
+    [['happy', 'unhappy'], '**Happy**', 'happy'],
+    [['support', 'customer support'], 'customer support', 'customer support'],
+    [['support', 'customer support'], 'It is about customer support', 'customer support'],
+    [['US', 'us'], 'us', 'us'],
+    [['C', 'C++', 'c.'], 'c++', 'C++'],
+    [['très bien', 'bien'], 'Très bien !', 'très bien'],
+    [['yes', 'yes'], 'Yes, it is', 'yes'],
+    [['US', 'us'], 'It is us', 'us'],
+    [['fiction', 'non-fiction', 'a/b (c) [d]'], 'It is non-fiction', 'non-fiction'],
+    [['fiction', 'non-fiction', 'a/b (c) [d]'], 'So: a/b (c) [d].', 'a/b (c) [d]'],
+    [['in_stock', 'sold'], '_`in_stock`_', 'in_stock'],
+  ])('classify() of %j with the answer %j', async (labels, text, label) => {
+    const result = await ask(`return ai.classify('A text', ${JSON.stringify(labels)})`, text)
+    expect(result.value).toEqual({ label })
+  })
+
+  it.each([
+    [['happy', 'sad'], 'Either happy or sad', /more than one.*happy, sad.*Either happy or sad/],
+    [['US', 'us'], 'Us', /more than one.*US, us/],
+    [['happy', 'sad'], 'Sad, not happy', /more than one.*happy, sad/],
+    [['support', 'customer support'], 'support, or customer support', /more than one/],
+    [['happy', 'sad'], 'unhappy', /none of the labels/],
+    [['happy', 'sad'], 'non-happy', /none of the labels/],
+    [['happy', ''], '?', /none of the labels/],
+  ])('classify() of %j does not guess for the answer %j', async (labels, text, error) => {
+    const result = await ask(`return ai.classify('A text', ${JSON.stringify(labels)})`, text)
+    expect(result.error).toMatch(error)
+  })
+
   it('extract() returns the JSON of the model, or throws', async () => {
     const script = "return ai.extract('Ann is 40', { age: 'number' })"
     expect((await ask(script, '{"age":40}')).value).toEqual({ age: 40 })
