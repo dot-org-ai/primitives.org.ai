@@ -532,7 +532,9 @@ const { value } = await generateAndRunCode(
 )
 ```
 
-`define(name, args)` can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
+`define(name, args)` lets a model choose the kind. It can choose wrongly: if it takes `approveRefund` for `generative`, a model writes the approval. Define a function that needs a person with `define.human()`.
+
+It can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
 
 ```typescript
 const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
@@ -543,6 +545,8 @@ If `addTax` is already defined as a code function with another `fetch`, this thr
 A `handler` is your own function: it does not run in the sandbox, and `fetch` has no effect on it.
 
 `createDigitalObjectsRegistry()` stores `fetch` with the function. When you store a function again, the new definition counts, also after a restart: without `fetch`, the code can reach the network, even if the older definition had `fetch: false`.
+
+A name has one function there. When you store it as another kind, such as `human` instead of `code`, the new one replaces the old one, also after a restart.
 
 ## API Reference
 
