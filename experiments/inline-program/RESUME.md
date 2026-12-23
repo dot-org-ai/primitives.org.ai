@@ -7080,3 +7080,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `c7035171bb6af9476ebceda5ed8b7fd5b58f6fa9` / same P, all five files byte-match `df1f035f5c931ba92c1594824c70a95cd41f2b4e`. Independent archived Node/Bun **2/2** each one native scope, zero skips/no broad.
 - Strict authored .mjs only. Inner block function ready before textual declaration, then restored outer role: [1,6,4,6]/6. Inner const foil [1]/ReferenceError with no module publication. Fixed literal local imports; no Annex B/TS/portable claim and no native cell IDs inferred.
+
+### Exact portable strict block function instantiation
+
+- R `4085e199c2bfdd48f30679fc8772cdc518dd3cba` / P `91c056c32f16d2af0a8a62784094b59f2805015e`, inert red `7113c2b9`; all five held files byte-match `df1f035f5c931ba92c1594824c70a95cd41f2b4e`. Independent archived Node/Bun **4/4** each across two files, zero skips/no broad.
+- Exact source `d56a5dcc…` and canonical private carrier `046bdc8f…`. Actual paired prelude initializes one distinct inner cell before observe1, keeps textual declaration index inert (no late second init), uses ordinary actual [] on both calls, closes child scope then restores original outer function cell. No exported function/cell. Generic decoder/arity unchanged; const-arrow TDZ remains native-only and source/checked position/scope/target/owner/arity foils inert. No generic hoisting or Annex B claim.
