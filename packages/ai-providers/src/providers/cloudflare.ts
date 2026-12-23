@@ -11,6 +11,7 @@
  */
 
 import type { EmbeddingModel, LanguageModel } from 'ai'
+import { sameHostFetch } from '../same-host-fetch.js'
 
 /**
  * Default Cloudflare embedding model
@@ -30,6 +31,8 @@ export interface CloudflareConfig {
   gateway?: string | undefined
   /** Base URL override */
   baseUrl?: string | undefined
+  /** Token of an AI Gateway with authentication, for an embedding model */
+  gatewayToken?: string | undefined
 }
 
 /**
@@ -119,9 +122,9 @@ class CloudflareEmbeddingModel {
     usage?: { tokens: number } | undefined
     response?: { headers?: Record<string, string> | undefined; body?: unknown } | undefined
   }> {
-    const { accountId, apiToken, gateway, baseUrl } = this.config
+    const { accountId, apiToken, gateway, baseUrl, gatewayToken } = this.config
 
-    if (!accountId || !apiToken) {
+    if (!accountId || !apiToken?.trim()) {
       throw new Error(
         'Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables.'
       )
@@ -137,10 +140,11 @@ class CloudflareEmbeddingModel {
 
     // Process in batches (some models have limits)
     for (const text of values) {
-      const response = await fetch(url, {
+      const response = await sameHostFetch(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiToken}`,
+          ...(gatewayToken && { 'cf-aig-authorization': `Bearer ${gatewayToken}` }),
           'Content-Type': 'application/json',
           ...headers,
         },
@@ -215,7 +219,7 @@ export async function cloudflareLanguageModel(
   const mergedConfig = { ...getCloudflareConfig(), ...config }
   const { accountId, apiToken, gateway } = mergedConfig
 
-  if (!accountId || !apiToken) {
+  if (!accountId || !apiToken?.trim()) {
     throw new Error(
       'Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables.'
     )
