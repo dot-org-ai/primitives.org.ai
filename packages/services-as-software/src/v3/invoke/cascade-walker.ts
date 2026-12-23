@@ -100,8 +100,8 @@ export interface RunCascadeOpts<TIn, TOut> {
  *                     `handle.clarify(response)`. The response payload
  *                     becomes the next step's `carry`. `mode: 'autonomous'`
  *                     human steps (rare — declared via `oversight.mode`)
- *                     skip the prompt and emit an advisory sign-off
- *                     instead, leaving `carry` unchanged. Dwell capped at
+ *                     are skipped: nobody is asked, `carry` is unchanged and
+ *                     the `cascade-progress` event has `skipped: true`. Dwell capped at
  *                     30s per ADR-0008 (mock walker tunable).
  *
  * Errors throw; `runtime.ts` catches and emits the typed `'failed'` event,
@@ -129,7 +129,9 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
     const fn = cascade[i]!
     const pct = ((i + 1) / cascade.length) * 100
 
-    emit({ kind: 'cascade-progress', functionRef: fn.name, pct })
+    // A human step in autonomous mode asks nobody, so there is no review to report
+    const skipped = fn.kind === 'human' && fn.oversight?.mode === 'autonomous'
+    emit({ kind: 'cascade-progress', functionRef: fn.name, pct, ...(skipped && { skipped }) })
 
     switch (fn.kind) {
       case 'code': {
@@ -220,19 +222,8 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
       }
 
       case 'human': {
-        // Autonomous-mode human step (rare, but legal per the FunctionRef
-        // shape — `oversight.mode === 'autonomous'`): skip the clarification
-        // prompt entirely, emit an advisory sign-off so observers know the
-        // step ran, and continue with `carry` unchanged. The semantics
-        // mirror agentic supervised-mode: informational only, not load-
-        // bearing.
-        if (fn.oversight?.mode === 'autonomous') {
-          emit({
-            kind: 'evaluator-signoff',
-            reviewer: fn.name,
-            verdict: 'advisory',
-            rationale: 'human step in autonomous mode — clarification skipped',
-          })
+        // Its `cascade-progress` event says that it was skipped. `current` stays unchanged.
+        if (skipped) {
           emit({
             kind: 'cost-incurred',
             cost: { amount: 0n, currency: 'USD' } satisfies Money,
