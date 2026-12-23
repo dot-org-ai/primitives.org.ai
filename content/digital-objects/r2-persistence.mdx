@@ -230,7 +230,7 @@ import { replayWAL } from 'digital-objects'
 const count = await replayWAL(provider, r2, 'my-namespace')
 console.log(`Replayed ${count} entries`)
 
-// Replay what a snapshot does not cover: pass the snapshot, or its timestamp
+// Replay what a snapshot does not cover: pass the snapshot, or the result of createSnapshot()
 const count = await replayWAL(provider, r2, 'my-namespace', snapshot)
 
 // Replay entries after any other time
@@ -239,6 +239,10 @@ const count = await replayWAL(provider, r2, 'my-namespace', Date.now() - 60_000)
 
 Pass the snapshot that you restored, while it is still stored: the replay looks in it for actions
 that it holds already. A snapshot of another namespace is refused.
+
+Do not pass only the timestamp of a snapshot. Two processes can make snapshots in the same
+millisecond, and the replay could then start at the wrong entry without an error. Snapshots of one
+process never have the same timestamp: the later one gets the next free millisecond.
 
 A snapshot does not hold a record that was changed and then deleted while it ran, so the replay skips
 that change. If an update has no record, and no later entry deletes or replaces it, an entry is lost.
@@ -256,6 +260,10 @@ try {
   console.error('The WAL has a gap', error.missing)
 }
 ```
+
+The error can be false: a replay cannot know that the action with the same content is another one.
+Every replay of the same entries then throws it again, until you make a new snapshot and replay from
+that. Check the records in `missing`, make the snapshot, and go on.
 
 ### Compacting WAL
 

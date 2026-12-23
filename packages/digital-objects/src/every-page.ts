@@ -98,26 +98,92 @@ const stored = (data: unknown): string =>
       : value
   )
 
-/** One of the actions with exactly this subject, verb, object and data */
-export async function findAction(
-  provider: DigitalObjectsProvider,
-  action: Relation & { data?: unknown }
-): Promise<Action<unknown> | undefined> {
-  const data = stored(action.data)
-  const equal = (other: Action<unknown>) =>
-    sameRelation(other, action) && stored(other.data) === data
-  const filter = {
-    verb: action.verb,
-    ...(action.subject && { subject: action.subject }),
-    ...(action.object && { object: action.object }),
+interface Found {
+  /** The IDs, oldest first, by what `stored()` gives for the data */
+  ids: Map<string, string[]>
+  /** False if only the first page is read */
+  complete: boolean
+}
+
+/**
+ * Finds actions by their content, for a caller that deletes many. It keeps what it has read, so the
+ * caller must tell it what it performs and deletes.
+ */
+export class ActionFinder {
+  readonly #provider: DigitalObjectsProvider
+  readonly #relations = new Map<string, Found>()
+
+  constructor(provider: DigitalObjectsProvider) {
+    this.#provider = provider
   }
-  const page = await provider.listActions<unknown>({ ...filter, limit: MAX_LIMIT })
-  const found = page.find(equal)
-  // A page of 100 or more can be the most that a provider gives, and not the last one
-  if (found || page.length < DEFAULT_LIMIT) return found
-  for await (const other of listed((page) => provider.listActions<unknown>({ ...filter, ...page })))
-    if (equal(other)) return other
-  return undefined
+
+  #key({ subject, verb, object }: Relation): string {
+    return JSON.stringify([verb, subject ?? null, object ?? null])
+  }
+
+  #add({ ids }: Found, { id, data }: { id: string; data?: unknown }): void {
+    const key = stored(data)
+    const equal = ids.get(key)
+    if (equal) equal.push(id)
+    else ids.set(key, [id])
+  }
+
+  async #read(relation: Relation, complete: boolean): Promise<Found> {
+    const { subject, verb, object } = relation
+    const filter = { verb, ...(subject && { subject }), ...(object && { object }) }
+    const read = (page: { limit: number; offset?: number }) =>
+      this.#provider.listActions<unknown>({ ...filter, ...page })
+    const found: Found = { ids: new Map(), complete }
+    const add = (action: Action<unknown>) => {
+      if (sameRelation(action, relation)) this.#add(found, action)
+    }
+    if (complete) {
+      for await (const action of listed(read)) add(action)
+    } else {
+      const page = await read({ limit: MAX_LIMIT })
+      page.forEach(add)
+      // A page of 100 or more can be the most that a provider gives, and not the last one
+      found.complete = page.length < DEFAULT_LIMIT
+    }
+    this.#relations.set(this.#key(relation), found)
+    return found
+  }
+
+  /** The ID of one of the actions with exactly this subject, verb, object and data */
+  async find(action: Relation & { data?: unknown }): Promise<string | undefined> {
+    const data = stored(action.data)
+    const found = this.#relations.get(this.#key(action)) ?? (await this.#read(action, false))
+    const id = found.ids.get(data)?.[0]
+    if (id !== undefined || found.complete) return id
+    return (await this.#read(action, true)).ids.get(data)?.[0]
+  }
+
+  /** Deletes one of these actions. False if there is none. */
+  async delete(action: Relation & { data?: unknown }): Promise<boolean> {
+    for (;;) {
+      const id = await this.find(action)
+      if (id === undefined) return false
+      this.deleted(action, id)
+      // False if somebody else has deleted it
+      if (await this.#provider.deleteAction(id)) return true
+    }
+  }
+
+  performed(relation: Relation, action: { id: string; data?: unknown }): void {
+    const found = this.#relations.get(this.#key(relation))
+    if (found?.complete) this.#add(found, action)
+  }
+
+  deleted(action: Relation & { data?: unknown }, id: string): void {
+    const ids = this.#relations.get(this.#key(action))?.ids.get(stored(action.data))
+    const index = ids?.indexOf(id) ?? -1
+    if (index >= 0) ids!.splice(index, 1)
+  }
+
+  /** Every action with exactly this subject, verb and object is deleted */
+  forget(relation: Relation): void {
+    this.#relations.delete(this.#key(relation))
+  }
 }
 
 /**

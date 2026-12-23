@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from 'crypto'
+import { findModelPricing } from './model-pricing.js'
 
 // ============================================================================
 // Types
@@ -40,7 +41,7 @@ export interface BudgetConfig {
   alertThresholds?: number[]
   /** Callback when threshold is reached */
   onAlert?: (alert: BudgetAlert) => void
-  /** Custom pricing for models not in default pricing table */
+  /** Prices by exact model name, before those of `findModelPricing`. Unknown models cost $1/$3. */
   customPricing?: Record<string, ModelPricing>
   /** Maximum number of requests to keep in history */
   maxRequestHistory?: number
@@ -113,39 +114,8 @@ export interface IRequestContext {
   toTraceparent(): string
 }
 
-// ============================================================================
-// Default Model Pricing (per million tokens, USD)
-// ============================================================================
-
-const DEFAULT_MODEL_PRICING: Record<string, ModelPricing> = {
-  // OpenAI models
-  'gpt-4o': { inputPricePerMillion: 2.5, outputPricePerMillion: 10 },
-  'gpt-4o-mini': { inputPricePerMillion: 0.15, outputPricePerMillion: 0.6 },
-  'gpt-4-turbo': { inputPricePerMillion: 10, outputPricePerMillion: 30 },
-  'gpt-4': { inputPricePerMillion: 30, outputPricePerMillion: 60 },
-  'gpt-3.5-turbo': { inputPricePerMillion: 0.5, outputPricePerMillion: 1.5 },
-  o1: { inputPricePerMillion: 15, outputPricePerMillion: 60 },
-  'o1-mini': { inputPricePerMillion: 3, outputPricePerMillion: 12 },
-  'o1-preview': { inputPricePerMillion: 15, outputPricePerMillion: 60 },
-  'o3-mini': { inputPricePerMillion: 1.1, outputPricePerMillion: 4.4 },
-
-  // Anthropic models
-  'claude-opus-4-20250514': { inputPricePerMillion: 15, outputPricePerMillion: 75 },
-  'claude-sonnet-4-20250514': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-5-sonnet-latest': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-5-haiku-latest': { inputPricePerMillion: 0.25, outputPricePerMillion: 1.25 },
-  'claude-3-opus-20240229': { inputPricePerMillion: 15, outputPricePerMillion: 75 },
-  'claude-3-sonnet-20240229': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-haiku-20240307': { inputPricePerMillion: 0.25, outputPricePerMillion: 1.25 },
-
-  // Google models
-  'gemini-2.0-flash': { inputPricePerMillion: 0.1, outputPricePerMillion: 0.4 },
-  'gemini-1.5-pro': { inputPricePerMillion: 1.25, outputPricePerMillion: 5 },
-  'gemini-1.5-flash': { inputPricePerMillion: 0.075, outputPricePerMillion: 0.3 },
-
-  // Default fallback
-  default: { inputPricePerMillion: 1, outputPricePerMillion: 3 },
-}
+/** The price of a model that neither the caller nor the catalog knows. */
+const DEFAULT_PRICING: ModelPricing = { inputPricePerMillion: 1, outputPricePerMillion: 3 }
 
 // ============================================================================
 // Token Counter
@@ -549,13 +519,7 @@ export class BudgetTracker {
       return customPricing[model]!
     }
 
-    // Check default pricing
-    if (Object.hasOwn(DEFAULT_MODEL_PRICING, model)) {
-      return DEFAULT_MODEL_PRICING[model]!
-    }
-
-    // Fallback to default (always defined)
-    return DEFAULT_MODEL_PRICING['default']!
+    return findModelPricing(model) ?? DEFAULT_PRICING
   }
 
   /**

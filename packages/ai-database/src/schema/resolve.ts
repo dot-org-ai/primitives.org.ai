@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { refuseRequiredCycle } from './required-cycle.js'
 import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
@@ -386,6 +387,7 @@ export async function resolveReferenceSpec(
   }
 
   // Create a new entity
+  refuseRequiredCycle(spec.type, schema)
   let generatedData: Record<string, unknown> = {}
   const hint = spec.generatedText || spec.prompt || spec.field
   const parentType = contextData['$type'] as string | undefined
@@ -541,6 +543,32 @@ async function* eachRecord(provider: DBProvider, type: string) {
   for (const row of await provider.list(type)) if (!seen.has(idOf(row))) yield row
 }
 
+/**
+ * The fields that store the ids of `entity` and name `field` as their back reference. A back
+ * reference that the schema spells out holds only the types it declares.
+ */
+function linksBehind(schema: ParsedSchema, entity: ParsedEntity, field: ParsedField) {
+  if (!field.backref) return []
+  const isDeclared = (owner: ParsedEntity, name: string) => !owner.schema || name in owner.schema
+  const types = field.unionTypes ?? [field.relatedType]
+  const links: Array<{ target: ParsedEntity; link: string }> = []
+  for (const target of schema.entities.values()) {
+    const isType = types.includes(target.name)
+    if (!isType && isDeclared(entity, field.name)) continue
+    for (const [link, other] of target.fields) {
+      const members = other.unionTypes ?? [other.relatedType]
+      if (!other.isRelation || !members.includes(entity.name)) continue
+      // A field that only stands for the other side stores nothing
+      if (other.direction === 'backward' || !isDeclared(target, link)) continue
+      if (other.backref === field.name || (isType && link === field.backref)) {
+        links.push({ target, link })
+      }
+    }
+  }
+  return links
+}
+
+/** The records of `target` that have `id`, a record of `type`, in their field `backref` */
 async function inverseRows(
   provider: DBProvider,
   target: ParsedEntity,
@@ -548,8 +576,19 @@ async function inverseRows(
   type: string,
   id: string
 ) {
+  const field = target.fields.get(backref)
+  const members = field?.unionTypes
+  if (field?.isArray) {
+    // Providers cannot filter by an item of a list, so try each record. Without a limit, list()
+    // returns them all, and the provider pages as suits it best.
+    const holds = (row: Row) => (key: unknown, index: number) =>
+      key === id && (!members || (matchedType(row, backref, members, index) ?? type) === type)
+    return (await provider.list(target.name)).filter((row) => {
+      const ids = row[backref]
+      return Array.isArray(ids) && ids.some(holds(row))
+    })
+  }
   const rows = await provider.list(target.name, { where: { [backref]: id } })
-  const members = target.fields.get(backref)?.unionTypes
   if (!members) return rows
 
   // Every backref points at the same ID. A legacy row can only resolve to
@@ -580,6 +619,17 @@ export function createRelationHydrator(
     if (union || arrayItems === 'ids') result['$matchedType'] = type
     return result
   }
+}
+
+/** A promise whose work starts when it is first awaited, so that copying a record reads nothing */
+function whenAwaited<T>(load: () => Promise<T>): Promise<T> {
+  let result: Promise<T> | undefined
+  // catch() and finally() of a promise call then()
+  return Object.create(Promise.prototype, {
+    then: {
+      value: (...handlers: Parameters<Promise<T>['then']>) => (result ??= load()).then(...handlers),
+    },
+  }) as Promise<T>
 }
 
 // References behave like IDs until awaited. Keep their implementation details
@@ -656,7 +706,11 @@ export function hydrateEntity(
         return results.filter((row) => row !== null)
       }
       if (backward) {
-        Object.defineProperty(hydrated, name, { enumerable: true, configurable: true, get: load })
+        Object.defineProperty(hydrated, name, {
+          enumerable: true,
+          configurable: true,
+          get: () => whenAwaited(load),
+        })
       } else {
         const entries =
           arrayItems === 'ids'
@@ -678,55 +732,64 @@ export function hydrateEntity(
 
     // Without stored IDs, only exact inverse links and explicit forward
     // relation lists need a lookup. Fuzzy matches were resolved at creation.
-    Object.defineProperty(hydrated, name, {
-      enumerable: true,
-      configurable: true,
-      async get() {
-        if (!backward) {
-          if (!field.isArray) return null
-          const rows = await (await resolveProvider()).related(entity.name, id, name)
-          return rows
-            .map((row) => {
-              const type = edgeType(row, types)
-              return type ? hydrateRelated(row, type, !!union) : null
-            })
-            .filter((row) => row !== null)
-        }
-        if (union && field.operator === '<~') return field.isArray ? [] : null
+    const find = async () => {
+      if (!backward) {
+        if (!field.isArray) return null
         const provider = await resolveProvider()
-        const results: Row[] = []
-        for (const type of types) {
-          const target = schema.entities.get(type)
-          if (!target) continue
-          const inverse = [...target.fields].filter(
-            ([, other]) =>
-              other.isRelation &&
-              (other.relatedType === entity.name || other.unionTypes?.includes(entity.name)) &&
-              other.direction !== 'backward' &&
-              other.isArray !== field.isArray
-          )
-          if (field.isArray) {
-            const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
-            const rows = await inverseRows(provider, target, backref, entity.name, id)
-            for (const row of rows) results.push(hydrateRelated(row, target.name, !!union)!)
-          } else {
-            for (const [link, forward] of inverse) {
-              const targets = forward.unionTypes ?? [entity.name]
-              // Providers cannot look up a link from its target, so try each record
-              for await (const candidate of eachRecord(provider, type)) {
-                const from = (candidate['$id'] || candidate['id']) as string
-                const rows = await provider.related(type, from, link)
-                const matches = rows.some(
-                  (row) =>
-                    (row['$id'] || row['id']) === id && edgeType(row, targets) === entity.name
-                )
-                if (matches) return hydrateRelated(candidate, target.name, !!union)
-              }
+        const found = new Map<string, Row>()
+        const add = (row: Row, type: string) => {
+          const key = JSON.stringify([type, idOf(row)])
+          if (!found.has(key)) found.set(key, hydrateRelated(row, type, !!union)!)
+        }
+        for (const row of await provider.related(entity.name, id, name)) {
+          const type = edgeType(row, types)
+          if (type && schema.entities.has(type)) add(row, type)
+        }
+        // The other side of `author: 'Author.posts'` stores the ids
+        for (const { target, link } of linksBehind(schema, entity, field)) {
+          const rows = await inverseRows(provider, target, link, entity.name, id)
+          for (const row of rows) add(row, target.name)
+        }
+        return [...found.values()]
+      }
+      if (union && field.operator === '<~') return field.isArray ? [] : null
+      const provider = await resolveProvider()
+      const results: Row[] = []
+      for (const type of types) {
+        const target = schema.entities.get(type)
+        if (!target) continue
+        const inverse = [...target.fields].filter(
+          ([, other]) =>
+            other.isRelation &&
+            (other.relatedType === entity.name || other.unionTypes?.includes(entity.name)) &&
+            other.direction !== 'backward' &&
+            other.isArray !== field.isArray
+        )
+        if (field.isArray) {
+          const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
+          const rows = await inverseRows(provider, target, backref, entity.name, id)
+          for (const row of rows) results.push(hydrateRelated(row, target.name, !!union)!)
+        } else {
+          for (const [link, forward] of inverse) {
+            const targets = forward.unionTypes ?? [entity.name]
+            // Providers cannot look up a link from its target, so try each record
+            for await (const candidate of eachRecord(provider, type)) {
+              const from = (candidate['$id'] || candidate['id']) as string
+              const rows = await provider.related(type, from, link)
+              const matches = rows.some(
+                (row) => (row['$id'] || row['id']) === id && edgeType(row, targets) === entity.name
+              )
+              if (matches) return hydrateRelated(candidate, target.name, !!union)
             }
           }
         }
-        return field.isArray ? results : null
-      },
+      }
+      return field.isArray ? results : null
+    }
+    Object.defineProperty(hydrated, name, {
+      enumerable: true,
+      configurable: true,
+      get: () => whenAwaited(find),
     })
   }
   return hydrated

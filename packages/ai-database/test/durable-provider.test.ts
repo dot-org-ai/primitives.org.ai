@@ -1,4 +1,5 @@
 import { assert, describe, expect, test, vi } from 'vitest'
+import { sortsRecords } from './sort-order.js'
 import { createUndoSuite } from './undo-suite.js'
 import { DB, createEntityOperations, createMemoryProvider, setProvider } from '../src/index.js'
 import { createRequestLoader, clearRequestLoader, loadEntity } from '../src/dataloader.js'
@@ -1093,10 +1094,26 @@ function journal() {
         }
       },
     }),
-    query: () => Promise.reject(Error('unused')),
+    async query(_scopes, query) {
+      const all = [...versions.values()]
+      const heads = all.filter(({ digest }) => digest === head)
+      return {
+        pins: [{ scope, commit: 'v1', heads }],
+        rows: all.filter(({ type, deleted }) => type === query.type && !deleted),
+      }
+    },
   }
   return { client, links }
 }
+
+test('sorts as every provider does', () => {
+  const { client } = journal()
+  const provider = createDurableProvider({ client, scope, route: () => 'one' })
+  return sortsRecords({
+    create: (...record) => provider.create(...record),
+    list: (...query) => provider.snapshot().list(...query),
+  })
+})
 
 describe('timestamps', () => {
   const open = () => {

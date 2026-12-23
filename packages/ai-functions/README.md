@@ -126,12 +126,12 @@ console.log(job.id) // batch_abc123
 const results = await batch.wait()
 ```
 
-Or use the `withBatch` helper:
+Or use the `withBatchQueue` helper, which returns the results of the items you return:
 
 ```typescript
-import { withBatch } from 'ai-functions'
+import { withBatchQueue } from 'ai-functions'
 
-const results = await withBatch(async (batch) => {
+const results = await withBatchQueue(async (batch) => {
   return ['TypeScript', 'React', 'Next.js'].map(topic =>
     batch.add(`Write tutorial about ${topic}`)
   )
@@ -446,7 +446,7 @@ await calculateTax.call({ amount: 100, rate: 0.2 }) // => 20
 | Export | Description |
 |--------|-------------|
 | `createBatch()` | Create a batch queue for deferred execution |
-| `withBatch()` | Execute operations in batch mode |
+| `withBatchQueue()` | Execute operations in batch mode |
 | `BatchQueue` | Class for managing batch jobs |
 
 ### Resilience

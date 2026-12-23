@@ -419,20 +419,22 @@ function fieldText(field: string, bind: Bind): string {
 }
 
 /**
- * Sorts as JavaScript does: numbers by value and text by code point, whatever the collation of the
- * database. A missing or null field comes last, or first when descending.
+ * Sorts as DatabaseDO does: numbers by value, with true and false as 1 and 0, then text by code
+ * point, whatever the collation of the database. A missing or null field comes last. Descending is
+ * the reverse.
  */
 function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[] {
   if (!orderBy) return []
   const direction = order === 'desc' ? 'DESC' : 'ASC'
   const text = fieldText(orderBy, bind)
   if (orderBy === '$id' || orderBy === '$type') return [`${text} COLLATE "C" ${direction}`]
-  const kind = `jsonb_typeof(data->${bind(orderBy)}::text)`
+  const kind = `COALESCE(jsonb_typeof(data->${bind(orderBy)}::text), 'null')`
+  const number = `CASE ${kind} WHEN 'number' THEN ${text}::numeric WHEN 'boolean' THEN ${text}::boolean::int END`
   return [
     `(${text} IS NULL) ${direction}`,
-    `${kind} COLLATE "C" ${direction}`,
-    `CASE WHEN ${kind} = 'number' THEN ${text}::numeric END ${direction}`,
-    `${text} COLLATE "C" ${direction}`,
+    `(${kind} NOT IN ('number', 'boolean')) ${direction}`,
+    `${number} ${direction}`,
+    `CASE WHEN ${kind} NOT IN ('number', 'boolean') THEN ${text} END COLLATE "C" ${direction}`,
   ]
 }
 
