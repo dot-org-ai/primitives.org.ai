@@ -773,8 +773,11 @@ const __aiGateway__ = {
 
 function getAiMethodsTemplate(): string {
   return `
-// Without maxTokens, the limit is the largest that the model allows
+// Without maxTokens, the default of the model counts
 const __complete__ = (result) => {
+  if (result.stopReason === 'model_context_window_exceeded') {
+    throw new Error('The answer was cut off: the context window of the model is full. Send a shorter prompt.');
+  }
   if (result.stopReason === 'max_tokens') {
     throw new Error('The answer was cut off: the model reached its limit of output tokens. Allow more with maxTokens.');
   }

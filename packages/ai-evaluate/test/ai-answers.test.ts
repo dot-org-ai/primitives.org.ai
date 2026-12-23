@@ -28,5 +28,7 @@ it.each([
   expect(fetch.mock.calls[0]![2]).not.toHaveProperty('inferenceConfig')
   await ai[name]!(...args, { maxTokens: 9 })
   expect(fetch.mock.calls[1]![2]).toMatchObject({ inferenceConfig: { maxTokens: 9 } })
-  await expect(sandboxAi('max_tokens').ai[name]!(...args)).rejects.toThrow('cut off')
+  for (const reason of ['max_tokens', 'model_context_window_exceeded']) {
+    await expect(sandboxAi(reason).ai[name]!(...args)).rejects.toThrow('cut off')
+  }
 })
