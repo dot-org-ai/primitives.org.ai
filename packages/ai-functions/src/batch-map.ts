@@ -502,9 +502,12 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
 
 /** The error of a run, with the results of the other items in their places */
 function withResults(error: unknown, results: unknown[]): unknown {
-  return error instanceof Error && Object.isExtensible(error)
-    ? Object.assign(error, { results })
-    : error
+  try {
+    return error instanceof Error ? Object.assign(error, { results }) : error
+  } catch {
+    // It takes no new field. What went wrong matters more than the results.
+    return error
+  }
 }
 
 // ============================================================================

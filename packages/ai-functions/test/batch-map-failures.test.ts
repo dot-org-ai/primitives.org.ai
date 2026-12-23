@@ -147,6 +147,20 @@ it('keeps the answers until a failure when each one is asked for immediately', a
   expect(generateObject).toHaveBeenCalledTimes(2)
 })
 
+it('keeps an error that takes no new field', async () => {
+  class Closed extends Error {
+    get results() {
+      return 'own'
+    }
+  }
+  for (const down of [new Closed('down'), Object.freeze(new Error('down'))]) {
+    vi.mocked(generateObject).mockRejectedValueOnce(down)
+    const ask = (name: string) => list(`About <${name}>`)
+    const { error } = await outcome(createBatchMap(names, ask, { immediate: true }))
+    expect(error).toBe(down)
+  }
+})
+
 it('passes the limit on when each one is asked for immediately', async () => {
   const ask = (name: string) => list(`About <${name}>`, { maxTokens: 9 })
   await createBatchMap(names, ask, { immediate: true })
