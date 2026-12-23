@@ -385,25 +385,35 @@ const DAY_MS = 24 * HOUR_MS
 // Two leap days can be eight years apart, as around 2100.
 const MAX_ZONE_SEARCH_MS = (8 * 366 + 1) * DAY_MS
 
-/**
- * Tells how far the clocks of a timezone have just moved: by how much they went forward or back
- * (negative), for as long after that as the move itself, and otherwise 0. So just after 02:00 became
- * 03:00 this is one hour, until 04:00.
- */
-function clockChanges(format: Intl.DateTimeFormat): (time: number) => number {
+/** A moment at which the clocks of a timezone move forward, or back (negative) */
+interface ClockChange {
+  at: number
+  moved: number
+}
+
+/** Finds the clock change of a timezone that still counts at a time, or that is the next within an hour */
+function clockChanges(format: Intl.DateTimeFormat): (time: number) => ClockChange | null {
   const offset = (time: number) => toWallClock(time, format).getTime() - time
   let day = NaN
-  let changes = false
+  let change: ClockChange | null = null
   return (time) => {
     // Most days have no change, and reading a clock is slow
     const today = Math.floor(time / DAY_MS)
-    if (today !== day) {
-      day = today
-      changes = offset((day - 1) * DAY_MS) !== offset((day + 1) * DAY_MS)
+    if (today === day) return change
+    day = today
+    change = null
+    // The clocks move by a day at most, so a change counts for a day at most
+    let before = (day - 1) * DAY_MS
+    let at = (day + 1) * DAY_MS + HOUR_MS
+    const old = offset(before)
+    if (offset(at) === old) return null
+    while (at - before > 1000) {
+      const middle = Math.floor((before + at) / 2000) * 1000
+      if (offset(middle) === old) before = middle
+      else at = middle
     }
-    if (!changes) return 0
-    const moved = offset(time) - offset(time - DAY_MS)
-    return offset(time) - offset(time - Math.abs(moved)) === moved ? moved : 0
+    change = { at, moved: offset(at) - old }
+    return change
   }
 }
 
@@ -429,28 +439,35 @@ export function getNextCronDateInZone(
   const end = time + MAX_ZONE_SEARCH_MS
 
   while (time < end) {
+    const change = clockChange(time)
     const wall = toWallClock(time, format)
-    const change = everyHour ? 0 : clockChange(time)
     // The times of the schedule that are now: none when this one repeats, and also the skipped one
-    const clocks = change < 0 ? [] : [wall]
-    if (change > 0) clocks.push(new Date(wall.getTime() - change))
-
-    const due = clocks.filter(
-      (clock) =>
-        cron.hours.includes(clock.getUTCHours()) &&
-        matchesDay(cron, clock.getUTCDate(), clock.getUTCMonth() + 1, clock.getUTCDay())
-    )
-    if (due.length === 0) {
-      time += Math.min(...[wall, ...clocks].map((clock) => HOUR_MS - (clock.getTime() % HOUR_MS)))
-    } else if (!due.some((clock) => cron.minutes.includes(clock.getUTCMinutes()))) {
-      time += 60_000 - (wall.getTime() % 60_000)
-    } else if (!cron.seconds.includes(wall.getUTCSeconds())) {
-      time += 1000
-    } else {
-      return new Date(time)
+    let clocks = [wall]
+    if (change && !everyHour && time >= change.at && time < change.at + Math.abs(change.moved)) {
+      clocks = change.moved < 0 ? [] : [wall, new Date(wall.getTime() - change.moved)]
     }
+    const steps = clocks.map((clock) => timeToNext(cron, clock))
+    if (steps.includes(0)) return new Date(time)
+
+    // Neither the change nor the end of what it repeats or skips may be passed over
+    if (change) {
+      for (const stop of [change.at, change.at + Math.abs(change.moved)]) {
+        if (stop > time) steps.push(stop - time)
+      }
+    }
+    time += Math.min(...steps)
   }
   return null
+}
+
+/** How long a clock can run on without a match, up to its next hour, minute or second. 0 is a match. */
+function timeToNext(cron: ParsedCron, clock: Date): number {
+  const isDue =
+    cron.hours.includes(clock.getUTCHours()) &&
+    matchesDay(cron, clock.getUTCDate(), clock.getUTCMonth() + 1, clock.getUTCDay())
+  if (!isDue) return HOUR_MS - (clock.getTime() % HOUR_MS)
+  if (!cron.minutes.includes(clock.getUTCMinutes())) return 60_000 - (clock.getTime() % 60_000)
+  return cron.seconds.includes(clock.getUTCSeconds()) ? 0 : 1000
 }
 
 /**

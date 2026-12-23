@@ -389,6 +389,21 @@ describe('getNextCronDateInZone', () => {
     expect(lordHowe('0 2 * * *', '2026-04-04T12:00:00Z')).toBe('2026-04-04T15:30:00.000Z')
   })
 
+  it('stops at a change that is not at a full hour', () => {
+    // Chatham goes from 03:45 to 02:45, and from 02:45 to 03:45, at 14:00 UTC
+    const chatham = (expression: string, from: string) => next(expression, from, 'Pacific/Chatham')
+    expect(chatham('50 3 * * *', '2026-04-04T12:00:00Z')).toBe('2026-04-04T15:05:00.000Z')
+    expect(chatham('50 2 * * *', '2026-04-04T12:00:00Z')).toBe('2026-04-04T13:05:00.000Z')
+    expect(chatham('50 2 * * *', '2026-04-04T13:05:00Z')).toBe('2026-04-05T14:05:00.000Z')
+    expect(chatham('50 3 * * *', '2026-09-26T12:00:00Z')).toBe('2026-09-26T14:05:00.000Z')
+    // Pyongyang went from 23:30 to 00:00 of 5 May 2018, at 15:00 UTC
+    const pyongyang = (expression: string) =>
+      next(expression, '2018-05-04T12:00:00Z', 'Asia/Pyongyang')
+    expect(pyongyang('0 0 * * *')).toBe('2018-05-04T15:00:00.000Z')
+    expect(pyongyang('45 23 4 5 *')).toBe('2018-05-04T15:15:00.000Z')
+    expect(pyongyang('0 * 5 5 *')).toBe('2018-05-04T15:00:00.000Z')
+  })
+
   it('takes the day of a skipped time from before the clocks go forward', () => {
     // Nuuk goes from Saturday 23:00 to Sunday 00:00, at 01:00 UTC
     const nuuk = (expression: string, from: string) => next(expression, from, 'America/Nuuk')
