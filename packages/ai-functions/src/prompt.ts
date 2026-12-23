@@ -117,8 +117,11 @@ export function promisesIn(value: unknown, seen = new Set<unknown>()): PromiseLi
   return childrenOf(value).flatMap((child) => promisesIn(child, seen))
 }
 
-/** The value with all its promises resolved. Throws if an AIPromise has no value. */
-export async function settle(value: unknown): Promise<unknown> {
+/**
+ * The value with all its promises resolved. Throws if an AIPromise has no value, or if an object
+ * with a promise in it contains itself. `parents` are the objects that the value is in.
+ */
+export async function settle(value: unknown, parents: unknown[] = []): Promise<unknown> {
   if (isThenable(value)) {
     if (!isResolvable(value)) return value
     // Not then(), which keeps a failure. This tries again.
@@ -132,10 +135,16 @@ export async function settle(value: unknown): Promise<unknown> {
     return result
   }
   if (promisesIn(value).length === 0) return value
-  if (Array.isArray(value)) return Promise.all(value.map(settle))
+  if (parents.includes(value)) {
+    throw new TypeError(
+      'An object with a promise in it contains itself, so it cannot go into a prompt'
+    )
+  }
+  const inside = [...parents, value]
+  if (Array.isArray(value)) return Promise.all(value.map((child) => settle(child, inside)))
   const entries = Object.entries(value as object)
   return Object.fromEntries(
-    await Promise.all(entries.map(async ([key, child]) => [key, await settle(child)]))
+    await Promise.all(entries.map(async ([key, child]) => [key, await settle(child, inside)]))
   )
 }
 

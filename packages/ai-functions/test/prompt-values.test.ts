@@ -124,6 +124,32 @@ describe('a value with a text of its own', () => {
   })
 })
 
+describe('an object that contains itself', () => {
+  const cyclic = (extra: object) => {
+    const value: Record<string, unknown> = { name: 'loop', ...extra }
+    value['list'] = [value]
+    return value
+  }
+
+  it('is an error when a promise is in it', async () => {
+    const value = cyclic({ title: book().title })
+    await expect(ai`about ${value}`.resolve()).rejects.toThrow(/contains itself/)
+    await expect(decide`fits`(value, 'b').resolve()).rejects.toThrow(/contains itself/)
+    expect(prompts().filter((prompt) => prompt !== 'a book')).toEqual([])
+  })
+
+  it('has a text without one', async () => {
+    await ai`about ${cyclic({})}`
+    expect(prompts()).toEqual(['about \n&a1\nname: loop\nlist:\n  - *a1'])
+  })
+
+  it('is not one that has the same object twice', async () => {
+    const same = { title: book().title }
+    await ai`about ${[same, same]}`
+    expect(prompts().at(-1)).toBe('about \n- title: Dune\n- title: Dune')
+  })
+})
+
 describe('what libraries read of every object', () => {
   it('does not change the schema', async () => {
     const b = book()

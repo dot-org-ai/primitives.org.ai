@@ -8,6 +8,7 @@ A field of an AI result works in the template of another function. `` ai`why ${b
 - **Schema:** `book.author.name` asks the model for an author with a name, and `ideas[0]` of `list` asks for a list. Before, the first asked for a text and the second for a field with the name "0".
 - **Arrays and plain objects** in a prompt are YAML. A plain object was `[object Object]`, and an array was its items with commas. This is also so for the items of `.map()`.
 - **Objects with a text of their own**, such as a URL or an instance of a class with `toString()`, are still that text, now also inside an array or an object. A `Date` is its ISO text. An `Error` is only its name and message, whatever its `toString()` gives.
+- **An object that contains itself** gives a clear error if it has a promise in it.
 - **`.map()`:** `do` and `decide` work in the callback. They gave no result.
 - **`stream()` of a field** gives that field.
 - **Memory:** a field that was read is freed after use. Each one stayed in memory, about 1.2 KB.
