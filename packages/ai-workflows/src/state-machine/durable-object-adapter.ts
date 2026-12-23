@@ -164,11 +164,12 @@ async function writeCheckpoint(
       }
       await putEntries(
         tx,
-        added.map((entry) => [eventKey(machineId, entry.seq), entry])
+        added.map((entry) => [eventKey(machineId, entry.seq), entry]),
+        storage
       )
       await tx.put({ [eventCountKey(machineId)]: seq })
     }
-    await putEntries(tx, [[snapshotKey(machineId), { snapshot, timers }]])
+    await putEntries(tx, [[snapshotKey(machineId), { snapshot, timers }]], storage)
     if (unmoved) for (const key of oldKeys(machineId)) await tx.delete(key)
     return added
   })
