@@ -6501,3 +6501,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `80a24f9f97f542b91d1a0b935f6375a8605ed730` / P unchanged `d011877db90f7b95f757cabf5236137584d98080`. Independent Node/Bun **5/5** each, same three immutable archived scopes, no skips/broad.
 - Selected fixed original templates: **46** source/checked cohort, all agree with independent emission and admit; **1116** explicitly outside before intake, not denied. **69** histories and **115** stable exposed checkpoints each against raw paired snapshots, pinned digest `5b0977dbba4bfaa9bc9a2cb5231444c9d652b5b299124299db51c3bc77dcc018`. External importer observed after component commit; forged early importer start rejected. Model-only precommit states not represented as exposed runtime frames. No full /1, general SCC or native equivalence claim.
+
+### Independent tagged-template private cache audit
+
+- Exact P `5ff2828ea602d68dcd99adc16509a2737248cc13` / R `1a9371fd28d3ab34f93937a41b36602ef9aed158`; three held paths byte-identical to `e569397e7401a7502dc87dc16be78e7c3f19a9f3`. Independent scoped Node/Bun **3/3** same two archived files, no skips; no broad.
+- Exact source/emit/erased narrow capsule only. Two actual lexical token keys drive real object equality and separate frozen cooked/raw pair cache, with immutable nonenumerable own raw property. Repeated same realm reuses objects; separate freshly opened realm does not. Prior tag comparator resets independently. Wire neutral/socketless scalar phases only; altered role/raw ordering denied, no generic Call/evaluation/registration or user template object surface.
