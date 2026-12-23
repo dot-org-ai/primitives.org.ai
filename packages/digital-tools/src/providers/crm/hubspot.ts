@@ -6,7 +6,6 @@
  * @packageDocumentation
  */
 
-import { thrownError } from '@org.ai/types'
 import type {
   CRMProvider,
   ProviderConfig,
@@ -105,6 +104,16 @@ const ACTIVITIES = {
   task: { objects: 'tasks', subject: 'hs_task_subject', body: 'hs_task_body', toContact: 204 },
 } as const
 type ActivityType = keyof typeof ACTIVITIES
+
+// The IDs of the associations from a deal
+const DEAL_TO_CONTACT = 3
+const DEAL_TO_PRIMARY_COMPANY = 5
+
+/** Links a new record to one that exists, in the request that creates it */
+const linkTo = (id: string, associationTypeId: number) => ({
+  to: { id },
+  types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId }],
+})
 
 /** The most records that HubSpot reads at once */
 const BATCH_SIZE = 100
@@ -219,32 +228,6 @@ function mapActivityFromHubSpot(
 export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
   let accessToken: string
   let baseUrl: string
-
-  /** Links a deal to a contact or a company. Gives the reason if HubSpot does not. */
-  async function linkDeal(
-    dealId: string,
-    type: 'contact' | 'company',
-    id: string
-  ): Promise<string | undefined> {
-    const path = type === 'contact' ? 'contacts' : 'companies'
-    try {
-      const response = await fetch(
-        `${baseUrl}/objects/deals/${dealId}/associations/${path}/${id}/deal_to_${type}`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      )
-      if (response.ok) return undefined
-      const { message } = (await response.json().catch(() => ({}))) as HubSpotErrorResponse
-      return `${type} ${id} (${message || `HTTP ${response.status}`})`
-    } catch (error) {
-      return `${type} ${id} (${thrownError(error, 'The request').message})`
-    }
-  }
 
   /** Asks for JSON. Any error is thrown, with the message of HubSpot. */
   async function requestJson<T>(url: string, body?: object): Promise<T> {
@@ -550,7 +533,11 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       if (deal.probability !== undefined)
         properties['hs_deal_stage_probability'] = String(deal.probability)
 
-      let dealData: DealData
+      const associations = [
+        ...(deal.contactId ? [linkTo(deal.contactId, DEAL_TO_CONTACT)] : []),
+        ...(deal.companyId ? [linkTo(deal.companyId, DEAL_TO_PRIMARY_COMPANY)] : []),
+      ]
+
       try {
         const response = await fetch(`${baseUrl}/objects/deals`, {
           method: 'POST',
@@ -558,7 +545,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ properties }),
+          body: JSON.stringify({ properties, ...(associations.length > 0 && { associations }) }),
         })
 
         if (!response.ok) {
@@ -567,25 +554,12 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         }
 
         const data = (await response.json()) as HubSpotDeal
-        dealData = mapDealFromHubSpot(data)
+        return mapDealFromHubSpot(data)
       } catch (error) {
         throw new Error(
           `Failed to create deal: ${error instanceof Error ? error.message : 'Unknown error'}`
         )
       }
-
-      const failed = [
-        deal.contactId && (await linkDeal(dealData.id, 'contact', deal.contactId)),
-        deal.companyId && (await linkDeal(dealData.id, 'company', deal.companyId)),
-      ].filter(Boolean)
-      if (failed.length > 0) {
-        throw new Error(
-          `HubSpot created the deal ${dealData.id}, but did not link it to ${failed.join(
-            ' and '
-          )}. ` + 'Add the link at HubSpot. Another createDeal() would make a second deal.'
-        )
-      }
-      return dealData
     },
 
     async getDeal(dealId: string): Promise<DealData | null> {
@@ -725,14 +699,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
             ...(names.subject && { [names.subject]: subject }),
             ...(text && { [names.body]: text }),
           },
-          associations: [
-            {
-              to: { id: contactId },
-              types: [
-                { associationCategory: 'HUBSPOT_DEFINED', associationTypeId: names.toContact },
-              ],
-            },
-          ],
+          associations: [linkTo(contactId, names.toContact)],
         })
         return mapActivityFromHubSpot(type, logged, contactId)
       } catch (error) {

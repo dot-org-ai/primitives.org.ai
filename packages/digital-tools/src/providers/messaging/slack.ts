@@ -26,6 +26,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
+import { createdInPart } from '../created-in-part.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const SLACK_API_URL = 'https://slack.com/api'
@@ -561,26 +562,29 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
       const channel = mapSlackChannel(data.channel)
 
-      /** Gives the reason if Slack does not set it */
+      const failed: string[] = []
+      const causes: unknown[] = []
       const set = async (name: string, method: string, text: Record<string, string>) => {
-        const { ok, error } = await slackApi<SlackApiResponse>(method, {
-          channel: channel.id,
-          ...text,
-        }).catch((error: unknown) => ({
-          ok: false,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        }))
-        return ok ? undefined : `${name} (${error})`
+        try {
+          const body = { channel: channel.id, ...text }
+          const { ok, error } = await slackApi<SlackApiResponse>(method, body)
+          if (!ok) throw new Error(error)
+        } catch (error) {
+          failed.push(`${name} (${error instanceof Error ? error.message : 'Unknown error'})`)
+          causes.push(error)
+        }
       }
-      const failed = [
-        options?.topic && (await set('topic', 'conversations.setTopic', { topic: options.topic })),
-        options?.description &&
-          (await set('description', 'conversations.setPurpose', { purpose: options.description })),
-      ].filter(Boolean)
+      if (options?.topic) await set('topic', 'conversations.setTopic', { topic: options.topic })
+      if (options?.description) {
+        await set('description', 'conversations.setPurpose', { purpose: options.description })
+      }
       if (failed.length > 0) {
-        throw new Error(
+        throw createdInPart(
           `Slack created the channel ${channel.id}, but did not set its ${failed.join(' and ')}. ` +
-            'Set it at Slack. Another createChannel() would find the name taken.'
+            'Set it at Slack. Another createChannel() would find the name taken.',
+          { channelId: channel.id },
+          // The text has the reasons of both
+          causes[0]
         )
       }
 

@@ -219,7 +219,7 @@ export async function storesTheTypeOfAGivenId(store: DBProvider): Promise<void> 
   const job = await store.get('Job', 'j')
   expect(job).toMatchObject({ main$matchedType: 'Tool', needs$matchedTypes: ['Tool', null] })
   const edges = (await store.list('Edge')).map((edge) => `${edge['name']} ${edge['to']}`)
-  expect(edges.sort()).toEqual(['main Tool', 'needs Skill', 'needs Tool'])
+  expect(edges.sort()).toEqual(['main Tool', 'needs Tool'])
   expect(await relatedTo(store, 'j', 'main')).toEqual(['Tool/t'])
 
   // No record has the id yet, so the type stays open

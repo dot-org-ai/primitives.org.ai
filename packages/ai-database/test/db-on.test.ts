@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DB, setProvider } from '../src/index.js'
 import { setLogger } from '../src/logger.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
+import { recordWrites } from '../src/schema/recorded-writes.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import { DatabaseServiceCore } from '../src/worker.js'
 import { createWorkerProvider } from '../src/worker/db-provider.js'
@@ -95,6 +96,41 @@ describe('db.on()', () => {
     expect(await provider.get('Post', 'p')).toMatchObject({ title: 'a' })
     await expect(db.set('Post', 'q', { title: 'a' })).rejects.toThrow('no mail')
     expect(await provider.get('Post', 'q')).toMatchObject({ title: 'a' })
+  })
+
+  it('names no record that is gone if the handler also throws for the deletion', async () => {
+    for (const pattern of ['Post.*', '*']) {
+      const provider = createMemoryProvider()
+      const { db } = DB(schema, { provider })
+      db.on(pattern, () => {
+        throw new Error('no mail')
+      })
+      await expect(db.Post.create({ title: 'a' })).rejects.toThrow(/: no mail$/)
+      expect(await provider.list('Post')).toEqual([])
+    }
+    // A record that was created without an error, and is taken back for that of a later one
+    const provider = createMemoryProvider()
+    provider.on('Post.deleted', () => {
+      throw new Error('no mail')
+    })
+    const { provider: recorded, undo } = recordWrites(provider)
+    await recorded.create('Post', 'p', { title: 'a' })
+    expect((await undo(new Error('disk full'))).message).toBe('disk full')
+    expect(await provider.get('Post', 'p')).toBeNull()
+  })
+
+  it('deletes the relations of a record also if a handler of its deletion throws', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Post', 'p', {})
+    await provider.create('Tag', 't', {})
+    await provider.relate('Post', 'p', 'tags', 'Tag', 't')
+    const stop = provider.on('Post.deleted', () => {
+      throw new Error('no mail')
+    })
+    await expect(provider.delete('Post', 'p')).rejects.toThrow('no mail')
+    stop()
+    await provider.create('Post', 'p', {})
+    expect(await provider.related('Post', 'p', 'tags')).toEqual([])
   })
 
   it('logs an error when the store comes later and has no events, or fails', async () => {

@@ -71,7 +71,7 @@ export function buildNLQueryContext(schema: ParsedSchema, targetType?: string): 
       if (field.isRelation && field.relatedType) {
         relationships.push({
           name: fieldName,
-          to: field.relatedType,
+          to: (field.unionTypes?.length ? field.unionTypes : [field.relatedType]).join('|'),
           cardinality: field.isArray ? 'many' : 'one',
         })
       } else {
