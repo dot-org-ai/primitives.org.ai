@@ -6943,3 +6943,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `c4b39a37aa5f323e8d387d80c00ca3c6d07c816c` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all 12 held files match `94cc5a5de30d457925198aa60154130d24252b50`. Independent archived Node/Bun **3/3** each across two files, zero skips; no broad.
 - Exact strict real emit and archived hand-erased forms converge on existing checked /2 bytes and distinguish choose/live from twin/spare. Authored satisfies original remains refused at scalar front-end; no portable artifact executed in this evidence lane. Native exact positives [7]/7, live5/spare4; incompatible/wider checker-only and literal4 vs number measurement remain separate. No source/decoder/runtime admission change in this revision.
+
+### Exact portable numeric satisfies readonly initializer
+
+- R `a48416eea2bb60ae0cacb9672a2a2fea5c6b684c` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all earlier 12 held files unchanged from `94cc5a5de30d457925198aa60154130d24252b50`. Independent archived Node/Bun **3/3** each across two files, zero skips; no broad.
+- Exact authored wrapper now accepted only at first readonly numeric initializer of the named mixed-branch choose role. Strict actual emit, archived erasure and typed authored inputs preserve the old /2 bytes. Actual neutral/socketless read provider live4, install readonly prior and match native [7]/7 with live5/spare4; twin remains spare. Wider targets, wrong positions/owners and mutable slot inert exclusions. Source-only guard, no new instruction, decoder/runtime/typechecker claim.
