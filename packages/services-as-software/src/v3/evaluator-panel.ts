@@ -55,7 +55,7 @@ import {
 } from 'digital-workers'
 import { z } from 'zod'
 
-import { estimateCostFromUsage } from './invoke/cost-estimate.js'
+import { estimateCostFromUsage, isEstimated } from './invoke/cost-estimate.js'
 
 // ============================================================================
 // Persona shape
@@ -178,6 +178,8 @@ export interface PanelVerdict {
    * warn). Always >= 0; `0` for the defensive no-personas case.
    */
   costUsd: number
+  /** A call reported neither its cost nor its tokens, so that `costUsd` has a guess for it. */
+  estimated?: true
 }
 
 // ============================================================================
@@ -408,7 +410,7 @@ function synthesizeAgentWorker(
   persona: AgenticPersona,
   resolvedModel: string | LanguageModelV3,
   costModelId: string,
-  onCost: (usd: number) => void
+  onCost: (usd: number, estimated: boolean) => void
 ): DigitalWorker {
   const dispatch: WorkerDispatcher = {
     async ask<T = string>(input: WorkerAskInput): Promise<WorkerAskOutput<T>> {
@@ -417,7 +419,10 @@ function synthesizeAgentWorker(
         schema: input.schema ?? VerdictSchema,
         prompt: input.question,
       })
-      onCost(estimateCostFromUsage(result.usage, costModelId, result.providerMetadata))
+      onCost(
+        estimateCostFromUsage(result.usage, costModelId, result.providerMetadata),
+        isEstimated(result)
+      )
       return {
         answer: result.object as T,
         answeredBy: { id: `persona_${persona.name}`, type: 'agent', name: persona.name },
@@ -488,7 +493,12 @@ async function runPersonaCall(
   target: unknown,
   round: number,
   panelModel: string | LanguageModelV3 | undefined
-): Promise<{ approval?: PanelApproval; rejection?: PanelRejection; costUsd: number }> {
+): Promise<{
+  approval?: PanelApproval
+  rejection?: PanelRejection
+  costUsd: number
+  estimated: boolean
+}> {
   const prompt = buildPersonaPrompt(persona, target, round)
 
   // Resolution order: persona.config.modelHint > panelModel > 'sonnet'.
@@ -504,10 +514,12 @@ async function runPersonaCall(
   // External workers (Person, custom Agent) leave this at 0; the synthesized
   // worker updates it from `generateObject`'s usage report.
   let costUsd = 0
+  let estimated = false
   const worker =
     persona.worker ??
-    synthesizeAgentWorker(persona, resolvedModel, costModelId, (usd) => {
+    synthesizeAgentWorker(persona, resolvedModel, costModelId, (usd, guessed) => {
       costUsd = usd
+      estimated = guessed
     })
 
   // Dispatch via the unified Worker action surface — for the synthesized
@@ -523,11 +535,13 @@ async function runPersonaCall(
     return {
       approval: { reviewer: persona.name, rationale: verdict.rationale },
       costUsd,
+      estimated,
     }
   }
   return {
     rejection: { reviewer: persona.name, rationale: verdict.rationale },
     costUsd,
+    estimated,
   }
 }
 
@@ -541,7 +555,12 @@ async function runAggregateCall(
   target: unknown,
   round: number,
   resolvedModel: string | LanguageModelV3
-): Promise<{ approvals: PanelApproval[]; rejections: PanelRejection[]; costUsd: number }> {
+): Promise<{
+  approvals: PanelApproval[]
+  rejections: PanelRejection[]
+  costUsd: number
+  estimated: boolean
+}> {
   // Build a per-persona schema slot keyed by name. Zod accepts a record-like
   // shape via z.object on a literal — we construct it dynamically from the
   // persona list.
@@ -606,7 +625,7 @@ async function runAggregateCall(
       rejections.push({ reviewer: p.name, rationale: slot.rationale })
     }
   }
-  return { approvals, rejections, costUsd }
+  return { approvals, rejections, costUsd, estimated: isEstimated(result) }
 }
 
 // ============================================================================
@@ -721,12 +740,14 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
       let approvals: PanelApproval[]
       let rejections: PanelRejection[]
       let costUsd: number
+      let estimated = false
 
       if (mode === 'aggregate-single-call') {
         const agg = await runAggregateCall(spec.personas, target, round, runModel ?? 'sonnet')
         approvals = agg.approvals
         rejections = agg.rejections
         costUsd = agg.costUsd
+        estimated = agg.estimated
       } else {
         // 'parallel-multi-call' — N independent LLM calls in parallel.
         const results = await Promise.all(
@@ -739,6 +760,7 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
           if (r.approval) approvals.push(r.approval)
           if (r.rejection) rejections.push(r.rejection)
           costUsd += r.costUsd
+          estimated ||= r.estimated
         }
       }
 
@@ -757,6 +779,7 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
         approvals,
         rounds: round,
         costUsd,
+        ...(estimated && { estimated: true as const }),
       }
     },
   }

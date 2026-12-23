@@ -93,8 +93,9 @@ export const PRICING_TABLE: readonly ModelPricing[] = [
     outputPer1M: 0.75,
   },
 
-  // gemini-3-pro-preview — placeholder pricing using 3.1 sibling rates
-  // (Vertex hasn't published separate 3.0 list prices as of 2026-05-07)
+  // gemini-3-pro-preview: the rates of 3.1 Pro. The standard rate up to 200K is also the last one that
+  // OpenRouter had (data/models.js). The others are not confirmed: on 2026-12-23, Vertex no longer
+  // lists the model.
   {
     provider: 'vertex',
     slug: 'vertex/gemini-3-pro',
@@ -114,20 +115,21 @@ export const PRICING_TABLE: readonly ModelPricing[] = [
     contextTierAbove: { inputPer1M: 2.0, outputPer1M: 9.0 },
   },
 
-  // gemini-3-flash-preview — placeholder using 3.1 flash-lite sibling rates
+  // gemini-3-flash-preview (Vertex list prices of 2026-12-23, and OpenRouter for the standard output)
+  // Flat: $0.50/M in, $3/M out; flex/batch $0.25/M in, $1.50/M out
   {
     provider: 'vertex',
     slug: 'vertex/gemini-3-flash',
     tier: 'standard',
-    inputPer1M: 0.25,
-    outputPer1M: 1.5,
+    inputPer1M: 0.5,
+    outputPer1M: 3.0,
   },
   {
     provider: 'vertex',
     slug: 'vertex/gemini-3-flash',
     tier: 'batch',
-    inputPer1M: 0.13,
-    outputPer1M: 0.75,
+    inputPer1M: 0.25,
+    outputPer1M: 1.5,
   },
 
   // ---------------------------------------------------------------------

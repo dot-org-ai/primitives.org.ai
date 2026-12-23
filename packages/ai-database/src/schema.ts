@@ -1071,7 +1071,13 @@ export type TypedDB<TSchema extends DatabaseSchema> = {
   /** Set entity data by ID (creates or replaces) */
   set(type: string, id: string, data: Record<string, unknown>): Promise<unknown>
 
-  /** Generate entities using AI */
+  /**
+   * Create one record, or an array of `count` records if that is more than 1. A model gives the fields
+   * that `data` leaves out, as in `db.Post.create()`. Throws if it cannot.
+   *
+   * With `mode: 'background'`, this stores a pending `generate` action and returns it. Nothing in this
+   * package runs that action: a worker of the host must.
+   */
   generate(options: GenerateOptions): Promise<unknown | { id: string }>
 
   /**
@@ -1505,8 +1511,14 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async generate(options: GenerateOptions) {
-      // Placeholder - actual AI generation would be implemented here
-      // For now, just create with provided data
+      const { type, data = {}, count = 1 } = options
+      const operations = parsedSchema.entities.has(type)
+        ? (entityOperations[type] as EntityOperations<Record<string, unknown>>)
+        : undefined
+      if (!operations) throw new Error(`Cannot generate '${type}': the schema has no such type`)
+      if (!Number.isSafeInteger(count) || count < 1) {
+        throw new RangeError(`count must be a whole number from 1, but is ${count}`)
+      }
       const provider = await getProvider()
       if (options.mode === 'background') {
         // Return action ID for tracking
@@ -1514,12 +1526,13 @@ export function DB<TSchema extends DatabaseSchema>(
           return provider.createAction({
             type: 'generate',
             data: options,
-            total: options.count ?? 1,
+            total: count,
           })
         }
       }
-      // Sync mode - create single entity
-      return provider.create(options.type, undefined, options.data ?? {})
+      const created: unknown[] = []
+      while (created.length < count) created.push(await operations.create({ ...data }))
+      return count === 1 ? created[0] : created
     },
 
     ask: createNLQueryFn(parsedSchema),

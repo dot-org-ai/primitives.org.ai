@@ -434,16 +434,16 @@ This is for you if you use version 0.1.0.
 
 ### services-as-software
 
-| Search for                                            | Now                                                                                                                                                             |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `asRPC(`                                              | It throws.                                                                                                                                                      |
-| `signOffPolicy: 'weighted'`                           | It throws. Use `'majority'`.                                                                                                                                    |
-| `mode: 'aggregate-single-call'`                       | Set `modelHint` or `model`.                                                                                                                                     |
-| `evaluators`, `evaluator-signoff`                     | `invoke()` asks no evaluators and sends no such event for them. Run the panel yourself. A human step in `autonomous` mode sends none either.                    |
-| `dispute(`                                            | The dispute stays open until somebody decides. Call `configureDisputeAuthority()` and `decideDispute()`, and wait for `CLOSED` or `REFUNDED`, not for `failed`. |
-| a `Code` step with the name of an action as `handler` | The invocation fails. Pass a function.                                                                                                                          |
-| `Agentic` steps                                       | The step and the invocation fail when the model still asks for tools after 10 calls, or ends without a text or with only a part of one.                         |
-| listings for several audiences                        | Publish them again, so that each audience finds them.                                                                                                           |
+| Search for                                            | Now                                                                                                                                                                                  |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `asRPC(`                                              | It throws.                                                                                                                                                                           |
+| `signOffPolicy: 'weighted'`                           | It throws. Use `'majority'`.                                                                                                                                                         |
+| `mode: 'aggregate-single-call'`                       | Set `modelHint` or `model`.                                                                                                                                                          |
+| `evaluators`, `evaluator-signoff`                     | `invoke()` asks no evaluators and sends no such event for them. Run the panel yourself. A human step in `autonomous` mode and an agentic step in `supervised` mode send none either. |
+| `dispute(`                                            | The dispute stays open until somebody decides. Call `configureDisputeAuthority()` and `decideDispute()`, and wait for `CLOSED` or `REFUNDED`, not for `failed`.                      |
+| a `Code` step with the name of an action as `handler` | The invocation fails. Pass a function.                                                                                                                                               |
+| `Agentic` steps                                       | The step and the invocation fail when the model still asks for tools after 10 calls, or ends without a text or with only a part of one.                                              |
+| listings for several audiences                        | Publish them again, so that each audience finds them.                                                                                                                                |
 
 ### digital-tools
 

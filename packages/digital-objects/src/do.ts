@@ -175,14 +175,15 @@ export interface DOContext {
   put: (id: string, data: Record<string, unknown>) => DOInstance
   delete: (id: string) => boolean
 
-  // Cascade operations
+  /** Not supported yet: always rejects */
   cascade: (instance: DOInstance, field: string) => Promise<void>
+  /** Not supported yet: always rejects */
   search: (instance: DOInstance, field: string) => Promise<void>
 
   // Function execution
   call: (name: string, ...args: unknown[]) => Promise<unknown>
 
-  // Event emission
+  /** Not supported yet: always throws */
   emit: (event: string, payload: unknown) => void
 
   // Storage access
@@ -602,22 +603,23 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       delete: (id) => this.delete(id),
 
       cascade: async (instance, field) => {
-        // TODO: Implement cascade generation
-        console.log(`Cascade ${field} for ${instance.$id}`)
+        throw new Error(
+          `$.cascade() is not supported yet, so nothing was generated for '${field}' of ${instance.$id}`
+        )
       },
 
       search: async (instance, field) => {
-        // TODO: Implement semantic search
-        console.log(`Search ${field} for ${instance.$id}`)
+        throw new Error(
+          `$.search() is not supported yet, so nothing was looked for in '${field}' of ${instance.$id}`
+        )
       },
 
       call: async (name, ...args) => {
         return this.call(name, ...args)
       },
 
-      emit: (event, payload) => {
-        // TODO: Implement event emission
-        console.log(`Emit ${event}`, payload)
+      emit: (event) => {
+        throw new Error(`$.emit() is not supported yet, so '${event}' was not sent`)
       },
 
       storage: this._storage!,
@@ -758,7 +760,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     if (this._parsed.events[eventName]) {
       // Create context if not exists (for in-memory mode)
       const ctx = this._context || this._createContext()
-      this._parsed.events[eventName](instance, ctx)
+      this._handle(eventName, instance, ctx)
     }
 
     return instance
@@ -783,7 +785,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     // Trigger onUpdate event if exists
     const eventName = `on${this.$type}Updated`
     if (this._parsed.events[eventName] && this._context) {
-      this._parsed.events[eventName]({ previous: existing, current: instance }, this._context)
+      this._handle(eventName, { previous: existing, current: instance }, this._context)
     }
 
     return instance
@@ -803,17 +805,35 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     // Trigger onDelete event if exists
     const eventName = `on${this.$type}Deleted`
     if (this._parsed.events[eventName] && this._context) {
-      this._parsed.events[eventName](instance, this._context)
+      this._handle(eventName, instance, this._context)
     }
 
     return true
+  }
+
+  /** Run an event handler. The change is stored already, so one that cannot run only gives a warning. */
+  private _handle(eventName: string, payload: unknown, ctx: DOContext): void {
+    const handler = this._parsed.events[eventName]!
+    if (textHandlers.has(handler)) {
+      console.warn(
+        `[digital-objects] '${eventName}' of ${this.$type} was not run: it was parsed from text`
+      )
+      return
+    }
+    handler(payload, ctx)
   }
 
   // ========================================
   // Function Execution
   // ========================================
 
-  /** Call a function by name */
+  /**
+   * Call a code function by name.
+   *
+   * Rejects for a generative function, because nothing here asks a model. Read its definition from
+   * {@link functions} to do that yourself. Rejects also for a function that
+   * {@link DigitalObjectDefinition.parse} read from text, which is not run.
+   */
   async call(name: string, ...args: unknown[]): Promise<unknown> {
     const fn = this._parsed.functions[name]
     if (!fn) {
@@ -827,14 +847,10 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
 
     // Generative function (MDX)
     if ('mdx' in fn) {
-      // TODO: Execute via AI service
-      return {
-        _generate: true,
-        mdx: fn.mdx,
-        args,
-        schema: fn.schema,
-        model: fn.model,
-      }
+      throw new Error(
+        `'${name}' is a generative function, which is not supported by call() yet. ` +
+          `Give its definition in functions['${name}'] to a model yourself.`
+      )
     }
 
     throw new Error(`Unknown function type for '${name}'`)
@@ -886,7 +902,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     const def: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(obj)) {
       if (typeof value === 'string' && isFunctionString(value)) {
-        def[key] = parseFunction(value)
+        def[key] = parseFunction(key, value)
       } else {
         def[key] = value
       }
@@ -911,16 +927,20 @@ function isFunctionString(str: string): boolean {
   )
 }
 
-function parseFunction(str: string): (...args: unknown[]) => unknown {
-  // For safety, we don't eval - we store the string and execute via ai-evaluate
-  // Return a placeholder that stores the original code
-  const fn = (...args: unknown[]) => ({
-    _execute: true,
-    code: str,
-    args,
-  })
-  ;(fn as { _code?: string })._code = str
-  return fn
+/** The functions that `parse()` read from text */
+const textHandlers = new WeakSet<object>()
+
+/** A stand-in for a function that is only known as text. For safety, the text is never run. */
+function parseFunction(name: string, code: string): () => never {
+  const fn = (): never => {
+    throw new Error(
+      `'${name}' was parsed from text, and to run such a function is not supported. Define it in code.`
+    )
+  }
+  textHandlers.add(fn)
+  // toJSON() writes this
+  fn.toString = () => code
+  return Object.assign(fn, { _code: code })
 }
 
 // ============================================
