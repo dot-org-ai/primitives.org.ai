@@ -332,14 +332,7 @@ async function processBedrockItemViaGateway(
   const amazonUrl = `https://bedrock-runtime.${config.region}.amazonaws.com/${path}`
   const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/${path}`
 
-  const body: Record<string, unknown> = {
-    anthropic_version: 'bedrock-2023-05-31',
-    max_tokens: item.options?.maxTokens || 4096,
-    messages: [{ role: 'user', content: promptWithSchema(item) }],
-    ...(item.options?.system !== undefined && { system: item.options.system }),
-    ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
-  }
-
+  const body = buildBedrockRequestBody(item, model)
   const bodyStr = JSON.stringify(body)
 
   if (!config.accessKeyId || !config.secretAccessKey) {
@@ -361,46 +354,56 @@ async function processBedrockItemViaGateway(
   return parseBedrockResponse(item, await response.json())
 }
 
-/** Build the Bedrock invoke body for the model family. */
+/** The prompt in the form of Llama 3, for a system prompt before it */
+const llamaPrompt = (system: string, prompt: string): string =>
+  [
+    '<|begin_of_text|><|start_header_id|>system<|end_header_id|>',
+    `${system}<|eot_id|><|start_header_id|>user<|end_header_id|>`,
+    `${prompt}<|eot_id|><|start_header_id|>assistant<|end_header_id|>`,
+    '',
+  ].join('\n\n')
+
+/**
+ * Build the Bedrock invoke body for the model family. Titan and the text completion of Mistral have
+ * no place for a system prompt, so it goes in front of the prompt.
+ * @see https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters.html
+ */
 function buildBedrockRequestBody(item: BatchItem, model: string): Record<string, unknown> {
-  if (model.includes('anthropic')) {
-    return {
-      anthropic_version: 'bedrock-2023-05-31',
-      max_tokens: item.options?.maxTokens || 4096,
-      messages: [{ role: 'user', content: promptWithSchema(item) }],
-      ...(item.options?.system !== undefined && { system: item.options.system }),
-      ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
+  const prompt = promptWithSchema(item)
+  const { system, temperature } = item.options ?? {}
+  const maxTokens = item.options?.maxTokens || 4096
+  const together = system ? `${system}\n\n${prompt}` : prompt
+
+  // Before the other families, because an id can have the names of two
+  if (!model.includes('anthropic')) {
+    if (model.includes('amazon')) {
+      return {
+        inputText: together,
+        textGenerationConfig: { maxTokenCount: maxTokens, temperature: temperature || 0.7 },
+      }
+    }
+    if (model.includes('meta')) {
+      return {
+        prompt: system ? llamaPrompt(system, prompt) : prompt,
+        max_gen_len: maxTokens,
+        temperature: temperature || 0.7,
+      }
+    }
+    if (model.includes('mistral')) {
+      return {
+        prompt: `<s>[INST] ${together} [/INST]`,
+        max_tokens: maxTokens,
+        temperature: temperature || 0.7,
+      }
     }
   }
-  if (model.includes('amazon')) {
-    return {
-      inputText: promptWithSchema(item),
-      textGenerationConfig: {
-        maxTokenCount: item.options?.maxTokens || 4096,
-        temperature: item.options?.temperature || 0.7,
-      },
-    }
-  }
-  if (model.includes('meta')) {
-    return {
-      prompt: promptWithSchema(item),
-      max_gen_len: item.options?.maxTokens || 4096,
-      temperature: item.options?.temperature || 0.7,
-    }
-  }
-  if (model.includes('mistral')) {
-    return {
-      prompt: `<s>[INST] ${promptWithSchema(item)} [/INST]`,
-      max_tokens: item.options?.maxTokens || 4096,
-      temperature: item.options?.temperature || 0.7,
-    }
-  }
-  // Default: Claude-style.
+  // Claude, also for an id that does not tell the family
   return {
     anthropic_version: 'bedrock-2023-05-31',
-    max_tokens: item.options?.maxTokens || 4096,
-    messages: [{ role: 'user', content: promptWithSchema(item) }],
-    ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
+    max_tokens: maxTokens,
+    messages: [{ role: 'user', content: prompt }],
+    ...(system !== undefined && { system }),
+    ...(temperature !== undefined && { temperature }),
   }
 }
 
