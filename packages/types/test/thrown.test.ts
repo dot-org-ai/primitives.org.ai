@@ -37,6 +37,9 @@ describe('a login in an address', () => {
     ['https://u:s3/cret@h', 'https://h'],
     ['https://u:s3 cr#et@h: refused', 'https://h: refused'],
     ['https://u:/s3cret@h', 'https://h'],
+    // The usual form of an address for git has a path after the colon
+    ['git+ssh://git@h:org/repo.git from a@b.c', 'git+ssh://h:org/repo.git from a@b.c'],
+    ['https://git@x.com:s3/cret@h', 'https://h'],
     // In the query of another address
     ['https://h/?to=https%3A%2F%2Fu%3As3cret%40h2%2Fx', 'https://h/?to=https%3A%2F%2Fh2%2Fx'],
   ])('is not in the text of %s', (message, text) => {
@@ -223,10 +226,67 @@ describe('printableValue()', () => {
     expect(performance.now() - start).toBeLessThan(10_000)
     expect(copy.rows.length).toBeLessThan(10_000)
     expect(copy.rows.at(-1)).toMatch(/^\d+ more left out$/)
-    expect(copy.error).toBe('[left out]')
+    expect(copy.error).toMatchObject({ message: 'refused' })
 
     const few = Array.from({ length: 9_000 }, (_, i) => i)
     expect(printableValue(few)).toBe(few)
+  })
+
+  describe('prints an error at the upper levels beside', () => {
+    const rows = (count: number) =>
+      Array.from({ length: count }, (_, id) =>
+        Object.fromEntries(Array.from({ length: 10 }, (_, column) => [`c${column}`, id]))
+      )
+    const deep = () => {
+      let value: unknown = rows(1_000)
+      for (let i = 0; i < 20; i++) value = { value, rows: rows(100) }
+      return value
+    }
+    const byId = Object.fromEntries(rows(20_000).map((row, id) => [`id${id}`, row]))
+    it.each<[string, () => Record<string, unknown>]>([
+      ['a list', () => ({ rows: rows(1_000) })],
+      ['many lists', () => Object.fromEntries(rows(50).map((_, i) => [`l${i}`, rows(1_000)]))],
+      ['a deep value', () => ({ deep: deep() })],
+      ['lists of lists', () => ({ grid: Array.from({ length: 200 }, () => [rows(200), rows(9)]) })],
+      ['an object with many fields', () => ({ byId })],
+      ['many fields of its own', () => byId],
+    ])('%s, in any order', (_, create) => {
+      const last = {
+        error: failure(),
+        ctx: { inner: { error: failure() } },
+        errors: [failure()],
+        jobId: 7,
+      }
+      const refused = { message: 'refused' }
+      const { jobId, ...errors } = {
+        error: refused,
+        ctx: { inner: { error: refused } },
+        errors: [refused],
+        jobId: 7,
+      }
+      for (const value of [
+        { ...create(), ...last },
+        { ...last, ...create() },
+      ]) {
+        const copy = printableValue(value) as Record<string, unknown>
+        if (create() === byId) expect(copy).toMatchObject({ error: refused })
+        else expect(copy).toMatchObject({ ...errors, jobId })
+        expect(inspect(copy, { depth: 30, maxArrayLength: null })).not.toContain('hidden')
+      }
+    })
+  })
+
+  it('keeps 100 items of a list and 1,000 fields of an object with an error, in their order', () => {
+    const list = Array.from({ length: 500 }, (_, i) => i)
+    const fields = Object.fromEntries(
+      list.concat(list.map((i) => i + 500)).map((i) => [`f${i}`, i])
+    )
+    const value = { list, fields: { ...fields, last: 1, error: failure() } }
+    const copy = printableValue(value) as typeof value
+    expect(copy.list).toHaveLength(101)
+    expect(copy.list.at(-1)).toBe('400 more left out')
+    expect(Object.keys(copy.fields)).toEqual([...Object.keys(fields).slice(0, 999), 'error', '…'])
+    expect(copy.fields).toMatchObject({ '…': '2 more left out' })
   })
 
   it('says that a value cannot be read', () => {
