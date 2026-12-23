@@ -6895,3 +6895,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `e9cb670bdaa274726fb25c88ae226c2b5943b46d` / P `94631873d0b1022295afb098c8ff3faac95d6964`: all 17 held files byte-match `858f0d91b0c7b8b34bb9f17b68f2be2f18ed36f7`. Independent archive Node/Bun **8/8** each across four named files, zero skips; no broad.
 - Actual paired typed/erased/YAML artifact pins and held roles agree on original left4 vs selected right4 then readonly install plus suffix, seen10/11; Throw17 cuts install/suffix/publication and keeps seen1. No property Reference, Get or Put for the expression; explicit module writes are separate. Exact helper/operand/placement reject inertly even dormant, original logical-assignment and conditional paths unchanged. No general logical expression admission.
+
+### Logical value initializer broad provenance
+
+- Exact R `e9cb670bdaa274726fb25c88ae226c2b5943b46d` / P `94631873d0b1022295afb098c8ff3faac95d6964` scoped broad **1697/1698** across 696 files (484.51s), sole historical authored-mock provenance classifier failure. No rerun.
