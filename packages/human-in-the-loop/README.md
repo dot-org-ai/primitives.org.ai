@@ -687,6 +687,22 @@ A request that is approved, rejected, cancelled or timed out is closed: it canno
 decided, assigned, escalated or reopened. A `timeout` in milliseconds closes it at
 that time, also after an escalation.
 
+All requests are kept unless you set the variable `HUMAN_REVIEW_RETENTION_DAYS`. Then a closed request
+is deleted with its decision and feedback once it has been closed for that many days, or up to a day
+later. An open request is never deleted. When you set or change the variable, it applies to a scope
+from the next call to it.
+
+- The decisions are the record of who approved what, so copy what you must keep first.
+- Nobody can decide a deleted request. `getRequest()` returns `null` for it, as for an ID that never
+  existed. `getDecision()` returns `null` for an open request too, so ask `getRequest()` to tell them
+  apart.
+- `getQueueStats()` no longer counts deleted requests.
+- The value must be a number above 0, or a text with one. With any other value, every call to the scope
+  fails, `approve()` too. To turn deletion off, remove the variable: `0` is an error.
+- A Durable Object has one alarm. If your subclass of `HumanReviewStateDO` has an `alarm()` of its own,
+  it shares the alarm with this one: call `super.alarm()` in it, and expect it to run at other times
+  than those you set.
+
 The service trusts the host to check that `decidedBy` names the authenticated person,
 and to choose who may call `assign()`, `escalate()` and `updateStatus()`.
 

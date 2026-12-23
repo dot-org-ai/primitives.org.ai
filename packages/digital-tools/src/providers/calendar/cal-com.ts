@@ -22,6 +22,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { withoutKey } from '../key-hosts.js'
 
 const DEFAULT_BASE_URL = 'https://api.cal.com/v1'
 
@@ -123,13 +124,14 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       return {
         ok: false,
         status: response.status,
-        error: (errorData as any)?.message || response.statusText,
+        error: withoutKey(String((errorData as any)?.message || response.statusText), apiKey),
       }
     } catch (error) {
       return {
         ok: false,
         status: 0,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        // It can quote the address, which has the key
+        error: error instanceof Error ? withoutKey(error.message, apiKey) : 'Unknown error',
       }
     }
   }
