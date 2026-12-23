@@ -6881,3 +6881,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `860454003847b37076523e6838e7b724d217c1ca` / P `9a7315f14e15b874bdac25fa650a83a59090c4b1`: all 22 held files byte-match `2f8f2a66f9c2e6f6d4375e89c92f7ffeac7559d1`. Independent archive Node/Bun **6/6** each across three named files, zero skips; no broad.
 - Four typed/erased/YAML byte pins; both actual neutral/socketless receipts check chosen branch value, readonly installation then suffix write, versus true statement Return cutoff. All public6; only statement-zero seen0. Statement-block completion and addition are held-only phases where raw events do not expose them. Both arms checked statically, dormant wrong operands and other placements inert denied; no general conditional intake.
+
+### Branch expression-use broad provenance
+
+- Exact R `860454003847b37076523e6838e7b724d217c1ca` / P `9a7315f14e15b874bdac25fa650a83a59090c4b1` scoped broad **1690/1691** across 692 files (378.66s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Finite inert aggregate countdown budget
+
+- Exact R `834e18ff74bf72316a73192a9927ff66fee69d8d` / unchanged P `9a7315f14e15b874bdac25fa650a83a59090c4b1`, both held files byte-match `97b0b1d79db9d66a5c859e47775d047be8699323`. Independent archive Node/Bun **3/3** each across two files, zero skips; no broad.
+- Across 512 typed originals and independently formed inert carriers, both intake paths agree: 132 admitted with exact matching bytes (62 at charge48), 380 refused under existing guard. Accepted checked plans keep the same owner and four syntactic sites; selector changes only two selected sites, not admission. No matrix input runs. No runtime exhaustion/termination or budget-change claim.
