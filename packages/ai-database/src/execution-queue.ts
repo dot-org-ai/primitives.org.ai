@@ -73,6 +73,10 @@ export interface BatchSubmission {
 
 /**
  * Provider interface for batch submission
+ *
+ * Not finished: the queue submits the requests without their arguments and does not read the results
+ * back, so the promises of a submitted batch stay pending. Without a provider for their method, or if
+ * it refuses the batch, the queue does the work itself.
  */
 export interface BatchProvider {
   /** Provider name */
@@ -344,7 +348,8 @@ export class ExecutionQueue implements BatchScheduler {
   // ===========================================================================
 
   /**
-   * Flush all pending batch operations
+   * Do the work of all promises in the batch, or submit it to their batch provider. Returns when the
+   * work is done or submitted.
    */
   async flush(): Promise<void> {
     // Clear the timer
@@ -431,11 +436,15 @@ export class ExecutionQueue implements BatchScheduler {
   }
 
   private async executeFallback(items: QueueItem[]): Promise<void> {
-    // Execute as standard priority
-    for (const item of items) {
-      this.queues.standard.push(item)
-    }
-    await this.processQueue('standard')
+    await Promise.all(
+      items.map(async ({ promise }) => {
+        await promise.run((work) => this.semaphores.standard.run(work))
+        await promise.then(
+          () => this.completedCount++,
+          () => this.failedCount++
+        )
+      })
+    )
   }
 
   private async pollBatchCompletion(submission: BatchSubmission): Promise<void> {

@@ -1,0 +1,10 @@
+---
+'ai-database': minor
+---
+
+A `DurablePromise` with the priority `batch` does its work when an `ExecutionQueue` or a `ClickHouseDurableProvider` is the scheduler. It stayed pending forever. The work now starts when the batch window ends, when the batch is full, or when you call `flush()`.
+
+- **`flush()` returns when the work is done**, so it can take longer than before. This also holds for `close()` of `ClickHouseDurableProvider`, and for the flush at the end of the process.
+- **A scheduler of your own** must call the new `promise.run()` when the promise is due.
+- With `ClickHouseDurableProvider` as the store, a promise is in the batch of that provider, not of the one that was made last. The row of its action keeps all its columns when the batch is recorded.
+- Not changed: if you register a `BatchProvider` and it accepts the batch, the queue does not read the results back, and these promises stay pending.

@@ -465,33 +465,31 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
     for (const [provider, batch] of groups) {
       const batchId = crypto.randomUUID()
 
-      for (let i = 0; i < batch.length; i++) {
-        await this.executor.insert('Actions', [
-          {
-            id: batch[i]!.actionId,
-            ns: this.namespace,
-            batch: batchId,
-            batchIndex: i,
-            batchTotal: batch.length,
-            updatedAt: new Date().toISOString(),
-          },
-        ])
+      try {
+        for (let i = 0; i < batch.length; i++) {
+          // The new row replaces the old one, so it needs every column
+          const action = await this.getAction(batch[i]!.actionId)
+          // Its promise can have another store
+          if (!action) continue
+          await this.executor.insert('Actions', [
+            {
+              ...action,
+              batch: batchId,
+              batchIndex: i,
+              batchTotal: batch.length,
+              updatedAt: new Date().toISOString(),
+            },
+          ])
+        }
+        logInfo(`Batch ${batchId}: ${batch.length} ${provider} operations queued`)
+      } catch (error) {
+        // The work does not depend on it
+        logError(`Batch ${batchId} was not recorded:`, thrownError(error, 'The storage'))
       }
-
-      logInfo(`Batch ${batchId}: ${batch.length} ${provider} operations queued`)
     }
 
-    // Execute non-batch immediately with concurrency control
     await Promise.all(
-      promises.map(async (promise) => {
-        await this.semaphores.batch.run(async () => {
-          try {
-            await promise
-          } catch {
-            // Error is handled by the promise itself
-          }
-        })
-      })
+      promises.map((promise) => promise.run((work) => this.semaphores.batch.run(work)))
     )
   }
 

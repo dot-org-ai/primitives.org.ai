@@ -175,6 +175,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
   private cancelled = false
   /** Set if the work was due while cancel() still waited for the store */
   private wasHeld = false
+  private running: Promise<void> | undefined
   private creating: Promise<StoredAction> | undefined
 
   constructor(options: DurablePromiseOptions<T>) {
@@ -202,7 +203,13 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
   private async initializeAction(options: DurablePromiseOptions<T>, actor: string): Promise<void> {
     if (!this.provider) return
-    const scheduler = this.priority === 'batch' ? getBatchScheduler() : null
+    // A store that schedules batches itself takes its own, not the one that was made last
+    const scheduler =
+      this.priority !== 'batch'
+        ? null
+        : isScheduler(this.provider)
+        ? this.provider
+        : getBatchScheduler()
 
     try {
       // Create the action record
@@ -229,21 +236,34 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
       // Check if we should defer execution
       if (scheduler) {
-        // Register with the batch scheduler instead of executing immediately
+        // It calls run() when the batch is due
         scheduler.enqueue(this as DurablePromise<unknown>)
         return
       }
 
-      // Check dependencies
-      if (this.dependsOn.length > 0) {
-        await this.waitForDependencies()
-      }
-
-      // Execute
-      await this.execute()
+      await this.run()
     } catch (error) {
       this.reject(error as Error)
     }
+  }
+
+  /**
+   * Does the work, for a scheduler that got this promise in `enqueue()`. It returns when the work has
+   * ended, and does not throw: the promise itself has the result or the error. Another call waits for
+   * the same work.
+   *
+   * `limit` runs the work, and not the time before it in which the promise waits for its dependencies.
+   */
+  run(limit: (work: () => Promise<void>) => Promise<void> = (work) => work()): Promise<void> {
+    this.running ??= (async () => {
+      try {
+        if (this.dependsOn.length > 0) await this.waitForDependencies()
+        await limit(() => this.execute())
+      } catch (error) {
+        this.reject(error as Error)
+      }
+    })()
+    return this.running
   }
 
   private parseActionVerb(method: string): string {
@@ -572,12 +592,17 @@ export function setBatchScheduler(scheduler: BatchScheduler | null): void {
 // BatchScheduler Interface (implemented in execution-queue.ts)
 // =============================================================================
 
+/** Whether a store schedules its own batches, as ClickHouseDurableProvider does */
+function isScheduler(store: object): store is BatchScheduler {
+  return 'enqueue' in store && typeof store.enqueue === 'function'
+}
+
 /**
  * Interface for batch scheduling
  * Full implementation is in execution-queue.ts
  */
 export interface BatchScheduler {
-  /** Add a promise to the batch queue */
+  /** Add a promise to the batch queue. The scheduler must call `promise.run()` when it is due. */
   enqueue(promise: DurablePromise<unknown>): void
 
   /** Flush all pending batches */
