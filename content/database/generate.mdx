@@ -10,8 +10,10 @@ Generate entities using AI based on schema descriptions.
 ```typescript
 import { DB } from 'ai-database'
 
-const { db } = DB({
+const { db, actions } = DB({
   Post: {
+    $instructions: 'Write about {topic}.',
+    topic: 'string',
     title: 'Engaging blog post title',
     content: 'Full markdown article (1500-2500 words)',
     tags: ['3-5 relevant tags'],
@@ -28,6 +30,8 @@ const post = await db.generate({
 })
 ```
 
+`data` is stored in the record. A model writes the described fields that `data` leaves out.
+
 ## Schema as Prompt
 
 Schema descriptions guide AI generation:
@@ -35,53 +39,60 @@ Schema descriptions guide AI generation:
 ```typescript
 const { db } = DB({
   Post: {
+    $instructions: 'Write about {topic}.',       // AI sees the topic
+    topic: 'string',                             // you give this field
     title: 'Engaging blog post title',           // AI knows to be engaging
     content: 'Full markdown (1500-2500 words)',  // AI targets word count
     tags: ['3-5 relevant tags'],                 // AI generates 3-5 items
   },
 })
-
-// AI uses schema descriptions for generation
-const post = await db.generate({
-  type: 'Post',
-  data: { topic: 'AI trends' },
-})
 ```
+
+The model sees the descriptions and `$instructions`, but not the other fields of the record. Name each field that it needs in `$instructions`, in braces. `{author.name}` reads a field of a related record.
 
 ## Batch Generation
 
 ```typescript
-// Generate multiple at once
-await db.generate({
+// Generate several, one after the other
+const posts = await db.generate({
   type: 'Post',
   count: 10,
   data: { topic: 'AI trends' },
 })
 ```
 
+Each record is a model call of its own that does not see the others. If one fails, the earlier ones stay, and a `PartialGenerationError` has them in `created`.
+
 ## Background Generation
 
-For large batches, use background mode:
+`mode: 'background'` stores a pending [action](/database/actions) and returns it:
 
 ```typescript
-const action = await db.generate({
+await db.generate({
   type: 'Post',
   count: 100,
   data: { topic: 'AI trends' },
   mode: 'background',
 })
 
-// Check progress
-const status = await actions.get(action.id)
-console.log(`${status.progress}/${status.total}`)
-
-// Wait for completion
-const posts = await actions.result(action.id)
+const [action] = await actions.list({ status: 'pending', action: 'generate' })
+console.log(action?.total) // 100
 ```
+
+Not supported yet: nothing runs that action. Your own worker has to list the pending actions, generate the records and report the progress.
 
 ## With Relationships
 
 ```typescript
+const { db } = DB({
+  Persona: { name: 'string', interests: 'What do they read about?' },
+  Post: {
+    $instructions: 'Write for {persona.name}, who reads about {persona.interests}.',
+    persona: '->Persona',
+    title: 'Engaging blog post title',
+  },
+})
+
 // Generate posts for each persona
 const personas = await db.Persona.list()
 
@@ -97,7 +108,7 @@ for (const persona of personas) {
 ## forEach Pattern
 
 ```typescript
-await db.forEach({ type: 'Persona' }, async (persona) => {
+await db.Persona.forEach(async (persona) => {
   await db.generate({
     type: 'Post',
     count: 10,
@@ -111,10 +122,17 @@ await db.forEach({ type: 'Persona' }, async (persona) => {
 | Option | Type | Description |
 |--------|------|-------------|
 | `type` | string | Entity type to generate |
-| `data` | object | Context for generation |
+| `data` | object | Fields that you give |
 | `count` | number | Number to generate |
 | `mode` | string | `'sync'` or `'background'` |
-| `model` | string | AI model to use |
+
+To choose the model, use `configureAIGeneration()`, or the option `aiGeneration` of [`DB()`](/database/DB#options):
+
+```typescript
+import { configureAIGeneration } from 'ai-database'
+
+configureAIGeneration({ model: 'opus' })
+```
 
 ## Seeding Data
 
@@ -128,11 +146,11 @@ for (const name of ['Builder', 'Coder', 'Founder']) {
 }
 
 // Generate content for each
-await db.forEach({ type: 'Persona' }, async (persona) => {
+await db.Persona.forEach(async (persona) => {
   await db.generate({
     type: 'Post',
     count: 10,
-    data: { persona: persona.$id, topics: persona.interests },
+    data: { persona: persona.$id },
   })
 })
 ```

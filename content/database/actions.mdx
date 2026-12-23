@@ -3,7 +3,9 @@ title: actions
 description: Durable execution of long-running tasks
 ---
 
-Actions provide durable execution for long-running operations. They survive restarts, track progress, and support retries.
+Actions record long-running operations: what runs, how far it is, and what came of it. Your own code does the work and updates the action.
+
+Actions need a provider that stores them, such as the memory provider. They last as long as its data does.
 
 ## Import
 
@@ -19,24 +21,36 @@ const { db, actions } = DB({
 
 | Problem | Solution |
 |---------|----------|
-| Generate 1000 posts | Run in background, track progress |
-| Embed all content | Resume from checkpoint on restart |
-| Process failed jobs | Automatic retries with backoff |
-| Monitor progress | Real-time status updates |
+| Generate 1000 posts | Track progress, also from another process |
+| Work stops halfway | Continue with what is not done yet |
+| Process failed jobs | List them and set them to pending again |
+| Monitor progress | Status and progress in one place |
 
 ## Operations
 
-### start
+### create
 
-Start a new action:
+Store a new action:
 
 ```typescript
-const action = await actions.start('generatePosts', {
-  type: 'Post',
-  count: 100,
-  data: { topic: 'AI trends' },
+const action = await actions.create({
+  actor: 'system',
+  action: 'generate',
+  object: 'Post',
+  objectData: { topic: 'AI trends' },
+  total: 100,
 })
-// { id: 'action_abc', status: 'pending' }
+// { id: '...', status: 'pending', act: 'generates', activity: 'generating', progress: 0, total: 100, ... }
+```
+
+### update
+
+Report what your code does:
+
+```typescript
+await actions.update(action.id, { status: 'active' })
+await actions.update(action.id, { progress: 47 })
+await actions.update(action.id, { status: 'completed', result: { posts: 100 } })
 ```
 
 ### get
@@ -45,7 +59,7 @@ Check action status:
 
 ```typescript
 const status = await actions.get(action.id)
-// { status: 'active', progress: 47, total: 100 }
+console.log(`${status?.progress}/${status?.total}`)
 ```
 
 ### list
@@ -60,26 +74,20 @@ const failed = await actions.list({ status: 'failed' })
 
 ### retry
 
-Retry a failed action:
+Set a failed action to `pending` again:
 
 ```typescript
-await actions.retry(action.id)
+for (const { id } of await actions.list({ status: 'failed' })) {
+  await actions.retry(id)
+}
 ```
 
 ### cancel
 
-Cancel a running action:
+Set an action to `cancelled`. This does not stop code that is running, so let that code check the status:
 
 ```typescript
 await actions.cancel(action.id)
-```
-
-### result
-
-Wait for completion:
-
-```typescript
-const result = await actions.result(action.id)
 ```
 
 ## Action Status
@@ -95,35 +103,23 @@ pending → active → completed
 | `active` | Currently running |
 | `completed` | Finished successfully |
 | `failed` | Failed (can retry) |
+| `cancelled` | Cancelled |
 
-## Background Generation
+## Work That Survives a Restart
+
+[`forEach()`](/database/forEach) can keep its progress in an action. `resume` skips what is done:
 
 ```typescript
-// Start background generation
-const action = await db.generate({
-  type: 'Post',
-  count: 100,
-  data: { topic: 'AI trends' },
-  mode: 'background',
-})
+const result = await db.Post.forEach(processPost, { persist: 'process-posts' })
 
-// Check progress
-const status = await actions.get(action.id)
-console.log(`${status.progress}/${status.total}`)
-
-// Wait for completion
-const posts = await actions.result(action.id)
+// After a crash, find the action and go on
+const [stopped] = await actions.list({ action: 'process-posts', status: 'active' })
+if (stopped) await db.Post.forEach(processPost, { resume: stopped.id })
 ```
 
-## Action Features
+## Actions That Run by Themselves
 
-- **Durability** - Survives process restarts
-- **Progress** - Real-time progress tracking
-- **Retries** - Automatic retry with backoff
-- **Batching** - Group operations for efficiency
-- **Queuing** - Rate limiting and concurrency control
-
-## Custom Actions
+> Not supported yet: `actions` has no `start()`, `define()` and `result()`, and no queue runs actions. That also goes for `db.generate()` with `mode: 'background'`, which only stores a pending action. This section describes the plan.
 
 ```typescript
 await actions.define('processImages', async (input, context) => {
@@ -141,4 +137,13 @@ await actions.define('processImages', async (input, context) => {
 const action = await actions.start('processImages', {
   images: ['a.jpg', 'b.jpg', 'c.jpg'],
 })
+
+// Wait for completion
+const result = await actions.result(action.id)
 ```
+
+- **Durability** - Survives process restarts
+- **Progress** - Real-time progress tracking
+- **Retries** - Automatic retry with backoff
+- **Batching** - Group operations for efficiency
+- **Queuing** - Rate limiting and concurrency control

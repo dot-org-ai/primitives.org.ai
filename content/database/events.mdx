@@ -5,13 +5,15 @@ description: Immutable event log for reactivity
 
 Every mutation emits an immutable event. Build reactive systems, audit trails, and event-driven workflows.
 
+Events need a provider that has them, such as the memory provider. With another one, `on()` hears nothing and `list()` returns an empty list. `detectCapabilities()` tells you which one you have.
+
 ## Import
 
 ```typescript
 import { DB } from 'ai-database'
 
 const { db, events } = DB({
-  Post: { title: 'string' },
+  Post: { title: 'string', published: 'boolean' },
 })
 ```
 
@@ -20,13 +22,13 @@ const { db, events } = DB({
 All mutations emit events automatically:
 
 ```typescript
-await db.Post.create({ title: 'Hello' })
+await db.Post.create('hello-2', { title: 'Hello', published: false })
 // Emits: Post.created
 
-await db.Post.update('hello', { published: true })
+await db.Post.update('hello-2', { published: true })
 // Emits: Post.updated
 
-await db.Post.delete('hello')
+await db.Post.delete('hello-2')
 // Emits: Post.deleted
 ```
 
@@ -37,21 +39,26 @@ await db.Post.delete('hello')
 Subscribe to events:
 
 ```typescript
-events.on('Post.created', async (event) => {
-  console.log(`New post: ${event.data.title}`)
+events.on('Post.created', (event) => {
+  console.log(`New post: ${event.objectData?.title}`)
 })
 
 // Pattern matching
 events.on('Post.*', handler)      // all Post events
 events.on('*.created', handler)   // all creation events
+events.on('*', handler)           // everything
 ```
 
-### off
+A write waits for its handlers. If one throws, the write rejects, although the record is stored.
 
-Unsubscribe:
+### Unsubscribe
+
+`on()` returns a function that ends the subscription:
 
 ```typescript
-events.off('Post.created', handler)
+const off = events.on('Post.created', handler)
+
+off()
 ```
 
 ### emit
@@ -59,9 +66,11 @@ events.off('Post.created', handler)
 Emit custom events:
 
 ```typescript
-await events.emit('Post.published', {
-  url: post.$id,
-  data: { title: post.title },
+await events.emit({
+  actor: 'user:alice',
+  event: 'Post.published',
+  object: 'Post/hello',
+  objectData: { title: 'Hello' },
 })
 ```
 
@@ -71,7 +80,7 @@ Query the event log:
 
 ```typescript
 const changes = await events.list({
-  type: 'Post.*',
+  event: 'Post.*',
   since: lastWeek,
   limit: 100,
 })
@@ -83,7 +92,7 @@ Replay events for recovery:
 
 ```typescript
 await events.replay({
-  type: 'Post.*',
+  event: 'Post.*',
   since: checkpoint,
   handler: async (event) => {
     // Process each event
@@ -98,40 +107,56 @@ await events.replay({
 | `{Type}.created` | Entity created |
 | `{Type}.updated` | Entity updated |
 | `{Type}.deleted` | Entity deleted |
-| `{Type}.generated` | Entity AI-generated |
-| `Relation.created` | Relationship created |
-| `Relation.deleted` | Relationship deleted |
+| `Relation.created` | Two entities linked in the graph, such as by a `['->Tag']` field |
+| `Relation.deleted` | Such a link removed |
+| `Action.created` | Action stored |
 | `Action.started` | Action began |
 | `Action.completed` | Action succeeded |
 | `Action.failed` | Action failed |
+| `Action.retried` | Failed action set to pending again |
+| `Action.cancelled` | Action cancelled |
+
+Each change of an entity also emits `entity:created`, `entity:updated` or `entity:deleted`, for code that follows every type.
 
 ## Event Structure
 
 ```typescript
-interface Event {
+interface DBEvent {
   id: string
-  type: string          // 'Post.created'
-  url: string           // entity URL
-  data: unknown         // entity data or changes
+  actor: string                          // who triggered it, 'system' by default
+  event: string                          // 'Post.created'
+  object?: string                        // 'Post/hello'
+  objectData?: Record<string, unknown>   // the record
+  result?: string
+  resultData?: Record<string, unknown>
+  meta?: Record<string, unknown>
   timestamp: Date
-  actor?: string        // who triggered it
 }
 ```
 
 ## Use Cases
 
 ```typescript
+const { db, events } = DB({
+  Post: { title: 'string' },
+  SocialPost: {
+    $instructions: 'Announce the post "{title}".',
+    title: 'string',
+    text: 'One sentence that makes people want to read it',
+  },
+})
+
 // Generate social posts on creation
 events.on('Post.created', async (event) => {
   await db.generate({
     type: 'SocialPost',
-    data: { post: event.url },
+    data: { title: event.objectData?.title },
   })
 })
 
 // Send notifications
 events.on('Post.published', async (event) => {
-  await notify(event.data)
+  await notify(event.objectData)
 })
 
 // Audit trail

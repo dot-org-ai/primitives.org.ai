@@ -18,8 +18,7 @@ const { db } = DB({
 ## Syntax
 
 ```typescript
-db.Type.update(id, data)
-db.Type.update(id, data, options)
+db.Post.update('hello-world', { title: 'New Title' })
 ```
 
 ## Examples
@@ -48,8 +47,9 @@ const post = await db.Post.update('hello-world', {
 })
 
 console.log(post.published)   // true
-console.log(post.updatedAt)   // new Date
 ```
+
+The new time of the update is in `updatedAt`, which the inferred type does not include.
 
 ## Partial Updates
 
@@ -64,37 +64,45 @@ await db.Post.update('hello-world', {
 
 ## Events
 
-Update emits a `{Type}.updated` event:
+With the memory provider, update emits a `{Type}.updated` event:
 
 ```typescript
 await db.Post.update('hello', { published: true })
-// Emits: Post.updated { url, data, changes, timestamp }
+// Emits: Post.updated { object, objectData, timestamp }
 ```
+
+`objectData` is the whole record after the update.
 
 ## Artifacts
 
-When content changes, embeddings regenerate:
+With the memory provider, an update embeds the text of the record again, and removes the other [artifacts](/database/artifacts) of the record:
 
 ```typescript
 await db.Post.update('hello', {
   content: 'New content...',
 })
-// Embedding artifact is regenerated automatically
 ```
 
-## Validation
+## Errors
+
+A record that does not exist throws an `EntityNotFoundError`:
 
 ```typescript
-// Wrong type
-await db.Post.update('hello', { title: 123 })
-// Error: Expected string for 'title', got number
+import { isNotFoundError } from 'ai-database'
 
-// Non-existent entity
-await db.Post.update('missing', { title: 'Test' })
-// Error: Entity not found
+try {
+  await db.Post.update('missing', { title: 'Test' })
+} catch (error) {
+  if (!isNotFoundError(error)) throw error
+  console.log('No such post')
+}
 ```
 
+The types of the values are not checked at runtime. `update()` stores what it gets.
+
 ## Optimistic Updates
+
+> Not supported yet: `update()` takes no options, and records have no version. This section describes the plan. Today, the last update wins.
 
 ```typescript
 const post = await db.Post.get('hello')

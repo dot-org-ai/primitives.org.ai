@@ -11,7 +11,7 @@ Process each entity of a type with an async callback.
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Post: { title: 'string' },
+  Post: { title: 'string', slug: 'string', published: 'boolean' },
   Persona: { name: 'string' },
 })
 ```
@@ -19,25 +19,24 @@ const { db } = DB({
 ## Syntax
 
 ```typescript
-db.forEach(options, callback)
-db.forEach({ type: 'Type' }, callback)
-db.forEach({ type: 'Type', where: {} }, callback)
+db.Post.forEach(callback)
+db.Post.forEach(callback, { where: { published: true } })
 ```
 
 ## Examples
 
 ```typescript
 // Process all posts
-await db.forEach({ type: 'Post' }, async (post) => {
+await db.Post.forEach((post) => {
   console.log(post.title)
 })
 
 // With filtering
-await db.forEach(
-  { type: 'Post', where: { published: true } },
+await db.Post.forEach(
   async (post) => {
     await notifySubscribers(post)
-  }
+  },
+  { where: { published: true } }
 )
 ```
 
@@ -46,8 +45,17 @@ await db.forEach(
 ### Generate Content for Each Entity
 
 ```typescript
+const { db } = DB({
+  Persona: { name: 'string' },
+  Post: {
+    $instructions: 'Write for {persona.name}.',
+    persona: '->Persona',
+    title: 'Engaging blog post title',
+  },
+})
+
 // Generate posts for each persona
-await db.forEach({ type: 'Persona' }, async (persona) => {
+await db.Persona.forEach(async (persona) => {
   await db.generate({
     type: 'Post',
     count: 10,
@@ -60,9 +68,9 @@ await db.forEach({ type: 'Persona' }, async (persona) => {
 
 ```typescript
 // Update all posts
-await db.forEach({ type: 'Post' }, async (post) => {
+await db.Post.forEach(async (post) => {
   await db.Post.update(post.$id, {
-    slug: slugify(post.title),
+    slug: slugify(String(post.title)),
   })
 })
 ```
@@ -70,8 +78,12 @@ await db.forEach({ type: 'Post' }, async (post) => {
 ### Data Migration
 
 ```typescript
+const { db } = DB({
+  User: { name: 'string?', displayName: 'string' },
+})
+
 // Migrate old format to new
-await db.forEach({ type: 'User' }, async (user) => {
+await db.User.forEach(async (user) => {
   await db.User.update(user.$id, {
     displayName: user.name,  // rename field
     name: undefined,         // remove old field
@@ -83,47 +95,59 @@ await db.forEach({ type: 'User' }, async (user) => {
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `type` | string | Entity type to iterate |
 | `where` | object | Filter criteria |
 | `orderBy` | string | Sort field |
 | `order` | `'asc'` \| `'desc'` | Sort direction |
 | `limit` | number | Max entities to process |
+| `offset` | number | Skip entities |
 | `concurrency` | number | Parallel callbacks (default: 1) |
+| `maxRetries` | number | Retries per entity (default: 0) |
+| `retryDelay` | number or function | Milliseconds between retries (default: 1000) |
+| `timeout` | number | Milliseconds per entity |
+| `onProgress` | function | Called with `{ completed, failed, total, ... }` |
+| `onError` | string or function | `'continue'` (default), `'retry'`, `'skip'` or `'stop'` |
+| `persist` | boolean or string | Store the progress as an [action](/database/actions) |
+| `resume` | string | ID of an action to continue |
 
 ## Concurrency
 
 ```typescript
 // Process 5 at a time
-await db.forEach(
-  { type: 'Post', concurrency: 5 },
+await db.Post.forEach(
   async (post) => {
     await processPost(post)
-  }
+  },
+  { concurrency: 5 }
 )
 ```
 
 ## Progress Tracking
 
 ```typescript
-let processed = 0
-const total = await db.count('Post')
-
-await db.forEach({ type: 'Post' }, async (post) => {
-  await processPost(post)
-  processed++
-  console.log(`${processed}/${total}`)
+await db.Post.forEach(processPost, {
+  onProgress: ({ completed, total }) => console.log(`${completed}/${total}`),
 })
 ```
 
 ## Error Handling
 
+An entity whose callback throws does not stop the others. The result lists the errors:
+
 ```typescript
-await db.forEach({ type: 'Post' }, async (post) => {
-  try {
-    await processPost(post)
-  } catch (error) {
-    console.error(`Failed: ${post.$id}`, error)
-    // continues to next entity
-  }
+const result = await db.Post.forEach(processPost)
+
+console.log(`${result.completed} done, ${result.failed} failed`)
+for (const { error, index } of result.errors) {
+  console.error(`Post ${index} failed`, error)
+}
+```
+
+## Types Known at Runtime
+
+`db.forEach()` takes the name of the type. It has only the options `where` and `concurrency`, types the entity as `unknown`, and stops at the first error:
+
+```typescript
+await db.forEach({ type: 'Post', where: { published: true } }, async (post) => {
+  await processPost(post)
 })
 ```
