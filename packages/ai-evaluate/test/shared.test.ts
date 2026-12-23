@@ -545,66 +545,129 @@ describe('stableStringify', () => {
 
 describe('publicText', () => {
   it.each([
+    // Our own services, with an `@` in the path
     [
-      'at https://me:s3cret@npm.test:8080/a.tgz?token=s3cret#s3cret now',
-      'at https://npm.test:8080/a.tgz now',
+      'Failed to install lodash: Registry returned 503 Service Unavailable for "lodash" at https://registry.npmjs.org/lodash (package not found — check the name)',
+      'Failed to install lodash: Registry returned 503 Service Unavailable for "lodash" at https://registry.npmjs.org/lodash (package not found — check the name)',
     ],
-    ['//me:s3cret@npm.test/a', '//npm.test/a'],
-    ['git+ssh://git:s3cret@git.test/a.git#s3cret', 'git+ssh://git.test/a.git'],
-    ['ftp://me:s3cret@ftp.test/a', 'ftp://ftp.test/a'],
-    ['https%3A%2F%2Fme%3As3cret%40npm.test%2Fa%3Ftoken%3Ds3cret', 'https://npm.test/a'],
-    ['https%253A%252F%252Fme%253As3cret%2540npm.test%252Fa', 'https://npm.test/a'],
     [
-      'https://proxy.test/https%3A%2F%2Fme%3As3cret%40npm.test%2Fa',
-      'https://proxy.test/https://npm.test/a',
+      'for "@scope/name" at https://registry.npmjs.org/@scope%2Fname',
+      'for "@scope/name" at https://registry.npmjs.org/@scope/name',
     ],
-    ['https://me:s3cret%40npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3c@cret@npm.test/a now', 'https://(address) now'],
-    ['https://me:s3c@c"r et@npm.test/a now', 'https://(address) now'],
-    ['https://me:s3cret@npm.test/@scope/a', 'https://npm.test/@scope/a'],
-    ['https://me:s3/cret@npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3#cret@npm.test/a', 'https://npm.test/a'],
-    ['https:/me:s3cret@npm.test/a', 'https:/npm.test/a'],
-    ['https%3A%2Fme%3As3cret%40npm.test%2Fa', 'https:/npm.test/a'],
-    ['https:/s3cret@npm.test/a', 'https:/npm.test/a'],
-    ['https://me:s3"cret@npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3<cret@npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3>cret@npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3 cret@npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3%20c%22ret@npm.test/a', 'https://npm.test/a'],
-    ['https://me:12 34"5@npm.test/a', 'https://npm.test/a'],
-    ['https://me:12345@npm.test/a', 'https://npm.test/a'],
-    ['https://s3cret@npm.test/a', 'https://npm.test/a'],
-    ['https://npm.test/a?token=s3"cret end', 'https://npm.test/a end'],
-    ['https://npm.test:443: 404 for "@scope/name"', 'https://npm.test:443: 404 for "@scope/name"'],
-    ['https://npm.test/a: 404 for @scope/name', 'https://npm.test/a: 404 for @scope/name'],
-    ['at C:/a/b and file:///a/b.js:1:2', 'at C:/a/b and file:///a/b.js:1:2'],
-    ['https:\\\\me:s3cret@npm.test/a', 'https://npm.test/a'],
-    ['http://[::1]:80/a?s3cret', 'http://[::1]:80/a'],
     [
-      '(https://registry.npmjs.org/@scope%2Fname): 404',
-      '(https://registry.npmjs.org/@scope/name): 404',
+      'Failed to fetch tarball for @scope/name@1.0.0: 404 Not Found (https://registry.npmjs.org/@scope/name/-/name-1.0.0.tgz)',
+      'Failed to fetch tarball for @scope/name@1.0.0: 404 Not Found (https://registry.npmjs.org/@scope/name/-/name-1.0.0.tgz)',
     ],
-    ['no address: a/b, 1.0.0 // 50%', 'no address: a/b, 1.0.0 // 50%'],
+    [
+      'https://esm.sh/lodash@4.17.21: 404 for lodash@4.17.21',
+      'https://esm.sh/lodash@4.17.21: 404 for lodash@4.17.21',
+    ],
+    ['https://esm.sh/@scope/a@1?token=s3cret@x#s3cret end', 'https://esm.sh/@scope/a@1 end'],
+    // Not our own services, or not only
+    ['https://me:s3cret@registry.npmjs.org/a', '(address)'],
+    ['https://registry.npmjs.org@npm.test/s3cret', '(address)'],
+    ['https://registry.npmjs.org:s3cret@npm.test/a', '(address)'],
+    ['https://esm.sh/https://me:s3cret@npm.test/a', '(address)'],
+    ['https://esm.sh/https:me:s3 cret@npm.test/a', '(address)'],
+    ['https://esm.sh/?of=https%3A%2F%2Fme%3As3 cret@npm.test/a', '(address)'],
+    ['https://esm.sh/a%', '(address)'],
+    // With an `@`
+    ['https://me%40corp.io:s3%2Fcret@npm.test/a', '(address)'],
+    ['https://me%40corp.io:s3%23cret@npm.test/a', '(address)'],
+    ['https://me%40corp.io:s3%3Fcret@npm.test/a', '(address)'],
+    ['at https://me:s3cret@npm.test:8080/a.tgz?token=s3cret now', 'at (address) now'],
+    ['(https://me:s3cret@npm.test/a.tgz)', '((address)'],
+    ['//me:s3cret@npm.test/a', '(address)'],
+    ['//user:80/s3cret@npm.test', '(address)'],
+    ['git+ssh://git:s3cret@git.test/a.git#s3cret', '(address)'],
+    ['postgres://me:s3cret@db.test/a', '(address)'],
+    ['https:/me:s3cret@npm.test/a', '(address)'],
+    ['https:me:s3cret@npm.test/a', '(address)'],
+    ['https:\\\\me:s3cret@npm.test/a', '(address)'],
+    ['https%3A%2F%2Fme%3As3cret%40npm.test%2Fa', '(address)'],
+    ['https%253A%252F%252Fme%253As3cret%2540npm.test%252Fa', '(address)'],
+    ['https://proxy.test/https%3A%2F%2Fme%3As3cret%40npm.test%2Fa', '(address)'],
+    ['https://proxy.test/me%25%34%30s3cret', '(address)'],
+    ['https://npm.test/s3%cret', '(address)'],
+    // The `@` comes later
+    ['https://me:s3 c"r et@npm.test/a now', '(address) now'],
+    ['https://me:s3\ncret@npm.test/a now', '(address) now'],
+    ['https:\n//me:s3cret@npm.test/a now', '(address) now'],
+    ['https://npm.test/a: 404 for "@scope/name" now', '(address) now'],
+    // Without an `@`
+    ['at https://npm.test:443/a?token=s3"cret end', 'at https://npm.test:443/a end'],
+    ['https://npm.test/a%3Ftoken%3Ds3cret end', 'https://npm.test/a end'],
+    ['https://npm.test/a%0Ab', 'https://npm.test/a b'],
+    ['http://[::1]:80/a#s3cret', 'http://[::1]:80/a'],
     ['one\r\ntwo\u001b[31mred\u2028three\u202efour', 'one two [31mred three four'],
   ])('shows %j as %j', (text, shown) => expect(publicText(text)).toBe(shown))
+
+  it.each([
+    'at C:/a/b and file:///a.js:10:5',
+    'file:///a/node_modules/@scope/name/a.js:10:5',
+    'virtual:/a.js:3:4: ERROR: No matching export for import "x@y"',
+    'virtual:node_modules/@scope/name/a.js:3:4: ERROR: Could not resolve "@scope/other"',
+    'Could not resolve version for @scope/name@^1.0.0',
+    'Version 9.9.9 not found for @scope/name',
+    'Registry metadata for name@1.0.0 is missing `dist.tarball` — the registry response is malformed',
+    "Failed to resolve './a' from node_modules/@scope/name/index.js: Module not found",
+    'Could not resolve "node:fs/promises" from a@b',
+    'a comment // for @scope/name, and /* a@b */',
+    'the project allows: a@b, one digit: a@b',
+    'no address: a/b, 1.0.0 // 50%',
+  ])('shows %j as it is', (text) => expect(publicText(text)).toBe(text))
+
+  it('shows no part of a password, whatever is in it and wherever the address is', () => {
+    const users = ['me', '', 'me@corp.io', 'me%40corp.io', 'me%2540corp.io', '80']
+    const characters = [...'/?#@:%"\'<> \\[]{}|^`&=+\t']
+    const encode = encodeURIComponent
+    const encodings = [
+      (c: string) => c,
+      (c: string) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
+      (c: string) => `%25${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
+    ]
+    const places = [
+      (address: string) => address,
+      (address: string) => `(${address}): 404 for "@scope/name"`,
+      (address: string) => `https://proxy.test/${address}`,
+      (address: string) => `https://proxy.test/${encode(address)}`,
+      (address: string) => `https://esm.sh/${encode(encode(address))}`,
+      (address: string) => address.replace('//', ''),
+    ]
+    const texts = users.flatMap((user) =>
+      characters.flatMap((c) =>
+        encodings.flatMap((encoding) =>
+          places.map((place) => place(`https://${user}:s3${encoding(c)}cret@npm.test/a`))
+        )
+      )
+    )
+    expect(characters).toHaveLength(23)
+    expect(texts).toHaveLength(2484)
+    expect(texts.filter((text) => /s3|cret/.test(publicText(text)))).toEqual([])
+  })
 
   it.each([
     ['letters', 'a'],
     ['slashes', '/'],
     ['addresses', '//'],
     ['addresses in addresses', '//a'],
+    ['addresses with a space', '//a '],
+    ['addresses that cannot be decoded', '//% '],
+    ['schemes', 'a:/ '],
     ['user names', '//a:'],
     ['user names with a password', '//a:b@'],
     ['colons', ':/'],
     ['escapes', '%25'],
+    ['escaped percent signs', '25'],
     ['escaped addresses', '%2525252F'],
     ['line breaks', '\n'],
+    ['line breaks and letters', '\na'],
   ])('is quick with a megabyte of %s, and short', (_name, part) => {
+    const text = '//%' + part.repeat(2 ** 20 / part.length)
     const start = performance.now()
-    const shown = publicText(part.repeat(2 ** 20 / part.length))
-    expect(performance.now() - start).toBeLessThan(500)
-    expect(shown.length).toBeLessThanOrEqual(2100)
+    const shown = [publicText(text), publicText(text.slice(3))]
+    expect(performance.now() - start).toBeLessThan(1000)
+    for (const { length } of shown) expect(length).toBeLessThanOrEqual(2001)
   })
 
   it('shows no part of a secret, wherever it cuts the text', () => {
@@ -614,9 +677,11 @@ describe('publicText', () => {
       'https://user:s3cret "s3cret@npm.test/a',
       'https://user:12345678@npm.test/a',
       'https://user:123 45@npm.test/a',
-      'https://user:12"345@npm.test/a',
+      'https:user:12"345@npm.test/a',
       'https%3A%2F%2Fuser%3As3cret%40npm.test%2Fa',
+      'https://user:s3cret%25%34%30npm.test/a',
       'https://npm.test/a?token=s3cret-s3cret',
+      'https://esm.sh/https://user:s3cret s3cret@npm.test/a',
     ]) {
       for (let before = 1900; before < 2001; before++) {
         const shown = publicText('-'.repeat(before) + ' ' + address + ' '.repeat(2000))

@@ -167,104 +167,77 @@ export const START_LIMIT_HEADER = 'x-ai-evaluate-start-limit-ms'
 /** Characters that break a line or change how a terminal shows a text */
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu
 
-/** The most characters of a text to show. It also limits the work, because a package can choose the text. */
+/** The most characters of a text to show, because a package can choose the text */
 const MAX_PUBLIC_TEXT = 2000
 
 /**
- * A text that is safe to show: short, on one line, and without the user name, password, query and
- * fragment of each address in it. A registry can sign the address of a package archive.
- *
- * It cannot recognise a secret in the path of an address, nor a password that looks like a port with
- * a path, as in `//user:80/secret@host`.
+ * The start of an address: a scheme with a slash, a scheme of the network also without one, which
+ * `new URL()` accepts, or two slashes. All of it can be percent-encoded, more than once. The first
+ * part finds a local address, such as `file:///a.js:10:5`, which stays as it is.
  */
-export function publicText(text: string): string {
-  const isCut = text.length > MAX_PUBLIC_TEXT
-  const kept = decoded(isCut ? text.slice(0, MAX_PUBLIC_TEXT) : text)
-  return withoutUrlSecrets(kept, isCut).replace(CONTROL, ' ') + (isCut ? '…' : '')
-}
+const ADDRESS = (() => {
+  const colon = '(?::|%(?:25)*3a)'
+  const slash = '(?:[\\\\/]|%(?:25)*(?:2f|5c))'
+  const network = '[a-z\\d+.-]*(?:https?|ftp|ssh|(?<![a-z])(?:wss?|git))'
+  return new RegExp(
+    `(?<local>(?<![\\w+.-])(?:file|virtual):[\\\\/]*)|` +
+      `[a-z][a-z\\d+.-]+${colon}${slash}|${network}${colon}|${slash}{2}(?=\\S)`,
+    'gi'
+  )
+})()
 
-/** The slashes before a host: two, or one after a colon, which `new URL()` accepts too */
-const SLASHES = /:[\\/]+|[\\/]{2,}/g
+/** The text up to the last `@`, encoded or not, and the rest of its word */
+const UP_TO_LAST_AT = /^.*(?:@|%(?:25)*40)\S*/s
+
+/** An address of a service that this package calls, without another address in it */
+const OWN_ADDRESS = /^https:\/\/(?:registry\.npmjs\.org|esm\.sh)\/(?!.*(?:[:\\]|\/\/).*[^:),.'"])/s
 
 /**
- * The start of `user:password@`. A colon can also come before a port. Then the next `@`, if any, is
- * after a slash or after a space, as in `for @scope/name`.
+ * A text that is safe to show: short, on one line, and without the secrets of the addresses in it.
+ * A registry can sign the address of a package archive, or have a password in it.
+ *
+ * An address comes without its query and fragment. If an `@` is in it or anywhere after it, there can
+ * be a password up to there, so `(address)` stands for all of that. This hides too much rather than
+ * too little. Only the services that this package calls can have an `@` in the path.
+ *
+ * It cannot recognise a secret in the path of an address without an `@`.
  */
-const USER =
-  /[^\s\\/?#@:"<>[\]]*:(?!\d{0,5}(?:$|[\\/?#]|[\s"'<>(),;:.][^@\\/?#]*(?:$|[\\/?#])|(?:[\s"'<>(),;:.][^@\\/?#]*)?[\s"'(]@))/y
-
-/** The same for a text that is cut off, where the `@` can be missing: a port is one before a slash */
-const USER_IN_CUT_TEXT = new RegExp(USER.source.replaceAll('$|', ''), 'y')
-
-/** Not the `@` of a name such as `@scope/name` */
-const PASSWORD_END = /(?<![\s"'(\\/])@/g
-
-/** The rest of `user@`, also with an `@` in it */
-const UP_TO_AT = /[^\s\\/?#"<>]*@/y
-const HOST = /[^\s\\/?#"<>]*/y
-const PATH = /[^\s?#"<>]*/y
-const QUERY = /[?#]\S*/y
-
-/** `isCut` when the text ends too early, perhaps in the middle of a secret */
-function withoutUrlSecrets(text: string, isCut: boolean): string {
+export function publicText(text: string): string {
+  const line = text.replace(CONTROL, ' ')
+  const lastAt = UP_TO_LAST_AT.exec(line)?.[0].length ?? 0
   let shown = ''
   let index = 0
-  const take = (part: RegExp): string => {
-    part.lastIndex = index
-    const found = part.exec(text)?.[0] ?? ''
-    index += found.length
-    return found
+  for (const { index: start, 0: found, groups } of line
+    .slice(0, MAX_PUBLIC_TEXT)
+    .matchAll(ADDRESS)) {
+    if (start < index || groups?.['local']) continue
+    shown += line.slice(index, start)
+    const length = line.slice(start).search(/\s|$/)
+    index = start + Math.max(length, found.length)
+    const address = decoded(line.slice(start, Math.min(index, MAX_PUBLIC_TEXT)))
+    const isOwn = OWN_ADDRESS.test(address ?? '') && line.startsWith('https://', start)
+    if (!isOwn && start < lastAt) index = Math.max(index, lastAt)
+    const isHidden =
+      address === undefined ||
+      (!isOwn && (start < lastAt || address.includes('@') || index > MAX_PUBLIC_TEXT))
+    shown += isHidden ? '(address)' : address.replace(/[?#].*/s, '').replace(CONTROL, ' ')
   }
-  for (;;) {
-    SLASHES.lastIndex = index
-    const slashes = SLASHES.exec(text)
-    if (!slashes) return shown + text.slice(index)
-    shown += text.slice(index, slashes.index) + slashes[0].replaceAll('\\', '/')
-    index = slashes.index + slashes[0].length
-
-    if (take(isCut ? USER_IN_CUT_TEXT : USER)) {
-      SLASHES.lastIndex = index
-      const next = SLASHES.exec(text)?.index ?? text.length
-      const at = [...text.slice(index, next).matchAll(PASSWORD_END)].map((end) => index + end.index)
-      // No password, one whose end can be cut off, or one with an `@` in it, or an `@` in the path
-      if (at.length !== 1 || (isCut && next === text.length)) {
-        shown += '(address)'
-        if (isCut && next === text.length) return shown
-        index = at.at(-1) ?? index
-        take(/\S*/y)
-        continue
-      }
-      index = at[0]! + 1
-    }
-    take(UP_TO_AT)
-    const host = take(HOST)
-    // Perhaps a user name, or a password that looks like a port
-    if (isCut && index === text.length) return `${shown}(address)`
-    shown += host
-
-    // An address can have another one in its path
-    const start = index
-    const path = take(PATH)
-    const inner = path.search(/:[\\/]|[\\/]{2}/)
-    if (inner >= 0) {
-      shown += path.slice(0, inner)
-      index = start + inner
-    } else {
-      shown += path
-      take(QUERY)
-    }
-  }
+  shown += line.slice(index, Math.max(index, MAX_PUBLIC_TEXT))
+  const isCut = Math.max(line.length, shown.length) > MAX_PUBLIC_TEXT
+  return isCut ? shown.slice(0, MAX_PUBLIC_TEXT) + '…' : shown
 }
 
-/** Without the percent-encoding of what an address is made of, however often it was applied */
-function decoded(text: string): string {
-  for (let previous = ''; previous !== text; ) {
-    previous = text
-    text = text
-      .replace(/%(?:25)+/g, '%')
-      .replace(/%(?!20|22|3[ce])[2-7][0-9a-f]/gi, (code) => decodeURIComponent(code))
+/** Without percent-encoding, however often it was applied, or `undefined` if that is not possible */
+function decoded(text: string): string | undefined {
+  try {
+    for (;;) {
+      const once = decodeURIComponent(text)
+      if (once === text) return text
+      text = once
+    }
+  } catch {
+    return undefined
   }
-  return text
 }
 
 /** The first 32 bits of the fractional parts of `root` of the first `count` primes */

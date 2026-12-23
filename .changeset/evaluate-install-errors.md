@@ -6,5 +6,5 @@
 
 - **`error`:** has the reason below the name of the missing module, such as `Failed to install lodash: Registry returned 503`.
 - **`logs`:** has the warnings about packages also when the evaluation fails, so a failed evaluation can now have entries there.
-- **Addresses in these warnings:** come without user name, password, query and fragment. Line breaks and control characters become spaces. A secret in the path of an address stays, because nothing marks it.
+- **Addresses in these warnings:** come without query and fragment. If there is an `@` in an address or after it, there can be a password up to there, so the warning shows `(address)` for all of that. Only addresses at `https://registry.npmjs.org/` and `https://esm.sh/` are shown with an `@` in the path. A secret in the path of an address without an `@` stays, because nothing marks it. Line breaks and control characters become spaces.
 - **Length:** each of these warnings has at most about 2,000 characters.
