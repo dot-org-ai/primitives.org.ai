@@ -342,3 +342,25 @@ describe('changes of one record that overlap', () => {
     }
   )
 })
+
+describe('a record without text', () => {
+  const embeddingProvider = {
+    embedTexts: async (texts: string[]) => ({ embeddings: texts.map(() => [1, 0]) }),
+  } as EmbeddingProvider
+
+  it('has no embedding of the text that it had', async () => {
+    const store = createMemoryProvider({ embeddingProvider })
+    await store.create('Post', 'a', { title: 'Cooking pasta' })
+    await store.update('Post', 'a', { title: '' })
+    expect(await store.getArtifact('Post/a', 'embedding')).toBeNull()
+    expect(await store.semanticSearch('Post', 'Cooking pasta')).toEqual([])
+  })
+
+  it('keeps the embedding that the caller stored', async () => {
+    const store = createMemoryProvider({ embeddingProvider })
+    await store.create('Image', 'a', { width: 5 })
+    await store.setArtifact('Image/a', 'embedding', { content: [0, 1], sourceHash: 'pixels' })
+    await store.update('Image', 'a', { width: 6 })
+    expect((await store.getArtifact('Image/a', 'embedding'))?.content).toEqual([0, 1])
+  })
+})

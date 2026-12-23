@@ -840,9 +840,14 @@ export class MemoryProvider implements DBProvider {
 
     // Extract embeddable text
     const { text, fields: embeddedFields } = extractEmbeddableText(data, fields)
-    if (!text.trim()) return
-
     const url = `${type}/${id}`
+    if (!text.trim()) {
+      // One that was made from a text is of the old text. Without it, the caller stored the embedding.
+      const stored = await this.getArtifact(url, 'embedding')
+      if (stored?.metadata?.['text'] !== undefined) await this.deleteArtifact(url, 'embedding')
+      return
+    }
+
     let embedded: { embedding: number[]; source: string }
     try {
       embedded = await this.embed(text)

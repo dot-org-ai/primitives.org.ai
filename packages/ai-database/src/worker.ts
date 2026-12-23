@@ -140,6 +140,14 @@ export interface CountRow {
   count: number
 }
 
+/** A vector and where it is from */
+interface QueryableEmbedding {
+  vector: number[]
+  /** `ai` or `mock`, as in EmbeddingRow */
+  source: string
+  model: string
+}
+
 /**
  * Environment with AI binding for Cloudflare AI
  */
@@ -1175,8 +1183,10 @@ export class DatabaseDO extends DurableObjectBase {
   // Embeddings configuration
   private embeddingsConfig: { model: string } = { model: '@cf/baai/bge-base-en-v1.5' }
   private embeddingsCacheStats = { cacheHits: 0, cacheMisses: 0 }
-  /** The types without vectors of the word table, now that there is an `AI` binding */
-  private typesWithoutWordVectors = new Set<string>()
+  /** The types that checkSources() went through, each with whether there was an `AI` binding */
+  private typesWithKnownSources = new Set<string>()
+  /** The types for which a search warned that it leaves out vectors of an earlier model */
+  private typesWithOutdatedWarning = new Set<string>()
   private batchJobs = new Map<
     string,
     { status: string; total: number; processed: number; errors: number }
@@ -1291,6 +1301,11 @@ export class DatabaseDO extends DurableObjectBase {
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_embeddings_type ON _embeddings(entity_type)`)
 
     this.schemas.createTables()
+
+    const [model] = this.sql
+      .exec(`SELECT value FROM _meta WHERE key = 'embeddings_model'`)
+      .toArray() as { value: string }[]
+    if (model) this.embeddingsConfig.model = model.value
 
     this.initialized = true
   }
@@ -3224,8 +3239,17 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    if (body['model']) {
-      this.embeddingsConfig.model = body['model'] as string
+    const { model } = body
+    if (model) {
+      if (typeof model !== 'string') {
+        return Response.json({ error: 'model must be a string' }, { status: 400 })
+      }
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _meta (key, value) VALUES ('embeddings_model', ?)`,
+        model
+      )
+      this.embeddingsConfig.model = model
+      this.typesWithOutdatedWarning.clear()
     }
 
     return Response.json(this.embeddingsConfig)
@@ -3245,7 +3269,7 @@ export class DatabaseDO extends DurableObjectBase {
           .exec('SELECT DISTINCT entity_type FROM _embeddings')
           .toArray()
           .map((row) => (row as EmbeddingRow).entity_type)
-    for (const type of types) this.dropWordVectors(type)
+    for (const type of types) this.checkSources(type)
 
     // If type is specified, generate embeddings for entities without them (lazy generation)
     if (entityType) {
@@ -3326,20 +3350,20 @@ export class DatabaseDO extends DurableObjectBase {
     const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
     let warmed = 0
     let errors = 0
-    this.dropWordVectors(type)
+    this.checkSources(type)
 
     for (const row of entities) {
       const entity = this.deserializeDataRow(row)
       // Check if embedding already exists
       const existing = this.sql
         .exec(
-          'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
+          'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
           type,
           entity['id']
         )
-        .toArray()
+        .toArray() as EmbeddingRow[]
 
-      if (existing.length === 0) {
+      if (!existing[0] || this.isOutdated(existing[0])) {
         const done = await this.tryToEmbed(
           type,
           entity['id'] as string,
@@ -3411,7 +3435,7 @@ export class DatabaseDO extends DurableObjectBase {
     let processed = 0
     let skipped = 0
     let errors = 0
-    this.dropWordVectors(type)
+    this.checkSources(type)
 
     for (const id of ids) {
       // Check if entity exists
@@ -3426,9 +3450,9 @@ export class DatabaseDO extends DurableObjectBase {
       // Check if should skip existing
       if (skipExisting) {
         const existing = this.sql
-          .exec('SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
-          .toArray()
-        if (existing.length > 0) {
+          .exec('SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
+          .toArray() as EmbeddingRow[]
+        if (existing[0] && !this.isOutdated(existing[0])) {
           skipped++
           continue
         }
@@ -3550,19 +3574,19 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Check if embedding exists
-    this.dropWordVectors(entityType)
+    this.checkSources(entityType)
     const embeddingRows = this.sql
       .exec(
         'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
         entityType,
         entityId
       )
-      .toArray()
+      .toArray() as EmbeddingRow[]
 
-    if (embeddingRows.length > 0) {
+    const embRow = embeddingRows[0]
+    if (embRow && !this.isOutdated(embRow)) {
       // Cache hit
       this.embeddingsCacheStats.cacheHits++
-      const embRow = embeddingRows[0] as EmbeddingRow
       return Response.json({
         entity_type: embRow.entity_type,
         entity_id: embRow.entity_id,
@@ -3627,11 +3651,11 @@ export class DatabaseDO extends DurableObjectBase {
     const wanted = new Set(entities.map(({ id }) => id))
 
     // Generate embedding for query
-    const { vector: queryEmbedding } = await this.generateEmbedding(query)
+    const queryEmbedding = await this.generateEmbedding(query)
 
     // Generate embeddings for entities that don't have them yet (lazy generation). One that the
     // model cannot embed is not found.
-    this.dropWordVectors(type)
+    this.checkSources(type)
     for (const entity of entities) {
       const existingEmbedding = this.sql
         .exec(
@@ -3650,22 +3674,18 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Get all embeddings for this type
-    const embeddingRows = this.sql
-      .exec('SELECT * FROM _embeddings WHERE entity_type = ?', type)
-      .toArray()
+    const embeddingRows = this.searchableRows(type, wanted, queryEmbedding)
 
     // Calculate similarity scores
     const results: Array<{ entityId: string; score: number }> = []
 
-    for (const row of embeddingRows) {
-      const embeddingRow = row as EmbeddingRow
-      if (!wanted.has(embeddingRow.entity_id)) continue
+    for (const embeddingRow of embeddingRows) {
       const vector =
         typeof embeddingRow.vector === 'string'
           ? JSON.parse(embeddingRow.vector)
           : embeddingRow.vector
 
-      const score = this.cosineSimilarity(queryEmbedding, vector)
+      const score = this.cosineSimilarity(queryEmbedding.vector, vector)
 
       if (score >= minScore) {
         results.push({ entityId: embeddingRow.entity_id, score })
@@ -3764,10 +3784,10 @@ export class DatabaseDO extends DurableObjectBase {
     const semanticScores = new Map<string, number>()
 
     // Before the records, which would each fail too
-    const { vector: queryEmbedding } = await this.generateEmbedding(query)
+    const queryEmbedding = await this.generateEmbedding(query)
 
     // Ensure embeddings exist for all entities (lazy generation)
-    this.dropWordVectors(type)
+    this.checkSources(type)
     for (const entity of entities) {
       const existingEmbedding = this.sql
         .exec(
@@ -3785,21 +3805,17 @@ export class DatabaseDO extends DurableObjectBase {
       }
     }
 
-    const embeddingRows = this.sql
-      .exec('SELECT * FROM _embeddings WHERE entity_type = ?', type)
-      .toArray()
+    const embeddingRows = this.searchableRows(type, wanted, queryEmbedding)
 
     const semanticResults: Array<{ entityId: string; score: number }> = []
 
-    for (const row of embeddingRows) {
-      const embeddingRow = row as EmbeddingRow
-      if (!wanted.has(embeddingRow.entity_id)) continue
+    for (const embeddingRow of embeddingRows) {
       const vector =
         typeof embeddingRow.vector === 'string'
           ? JSON.parse(embeddingRow.vector)
           : embeddingRow.vector
 
-      const score = this.cosineSimilarity(queryEmbedding, vector)
+      const score = this.cosineSimilarity(queryEmbedding.vector, vector)
       semanticResults.push({ entityId: embeddingRow.entity_id, score })
       semanticScores.set(embeddingRow.entity_id, score)
     }
@@ -3893,7 +3909,6 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     const contentHash = this.hashContent(text)
-    const { model } = this.embeddingsConfig
     const isCurrent = () => this.textOf(entityType, entityId) === text
     const readRow = () =>
       this.sql
@@ -3904,7 +3919,7 @@ export class DatabaseDO extends DurableObjectBase {
         )
         .toArray()[0] as EmbeddingRow | undefined
 
-    let made: { vector: number[]; source: string }
+    let made: QueryableEmbedding
     try {
       made = await this.generateEmbedding(text)
     } catch (error) {
@@ -3917,9 +3932,18 @@ export class DatabaseDO extends DurableObjectBase {
     }
     if (!isCurrent()) return null
 
-    const { vector, source } = made
+    const { vector, source, model } = made
     const now = new Date().toISOString()
     const existing = readRow()
+    // The model was changed meanwhile, and the record already has a vector of the new one
+    if (
+      existing &&
+      model !== this.embeddingsConfig.model &&
+      existing.model === this.embeddingsConfig.model &&
+      existing.content_hash === contentHash
+    ) {
+      return null
+    }
     const createdAt = existing?.created_at ?? now
     const vectorJson = JSON.stringify(vector)
 
@@ -4017,14 +4041,59 @@ export class DatabaseDO extends DurableObjectBase {
     )
   }
 
+  /** Whether a vector is of another model than the configured one. The word table has no model. */
+  private isOutdated({ source, model }: EmbeddingRow): boolean {
+    return source === 'ai' && model !== this.embeddingsConfig.model
+  }
+
   /**
-   * With an `AI` binding, delete the vectors of the word table, which are no measure of similarity
-   * with those of the model. Whatever needs an embedding then makes it again. Once for each type, as
-   * no new ones come. A vector without a source whose record has another text now goes too, because
-   * nothing tells where it is from.
+   * The stored vectors of these records that can be compared with that of the query. Leaves out those
+   * of an earlier model, with a warning: making them all again is for the caller to decide.
+   *
+   * Throws if there are vectors of a model, but no `AI` binding any more to embed the query.
    */
-  private dropWordVectors(entityType: string): void {
-    if (!this.ai || this.typesWithoutWordVectors.has(entityType)) return
+  private searchableRows(
+    entityType: string,
+    ids: Set<string>,
+    query: QueryableEmbedding
+  ): EmbeddingRow[] {
+    const rows = (
+      this.sql
+        .exec('SELECT * FROM _embeddings WHERE entity_type = ?', entityType)
+        .toArray() as EmbeddingRow[]
+    ).filter(({ entity_id }) => ids.has(entity_id))
+
+    if (query.source === 'mock') {
+      const real = rows.find(({ source }) => source === 'ai')
+      if (!real) return rows
+      throw new Error(
+        `Cannot search ${entityType}: its embeddings are of the model ${real.model}, and there is no AI binding to embed the query. Add the binding again, or replace the embeddings with POST /embeddings/generate.`
+      )
+    }
+
+    const searchable = rows.filter(({ source, model }) => source === 'ai' && model === query.model)
+    const left = rows.length - searchable.length
+    if (left > 0 && !this.typesWithOutdatedWarning.has(entityType)) {
+      this.typesWithOutdatedWarning.add(entityType)
+      logWarn(
+        `${left} embeddings of ${entityType} are left out of searches, because they are not of the model ${query.model}. POST /embeddings/warmup makes them again.`
+      )
+    }
+    return searchable
+  }
+
+  /**
+   * Find out where each vector of a type is from that an older version stored without a source.
+   *
+   * With an `AI` binding, also delete the vectors of the word table, which are no measure of
+   * similarity with those of the model. Whatever needs an embedding then makes it again. Once for
+   * each type, as no new ones come. A vector without a source whose record has another text now goes
+   * too, because nothing tells where it is from.
+   */
+  private checkSources(entityType: string): void {
+    const hasAI = this.ai !== undefined
+    const key = `${hasAI}:${entityType}`
+    if (this.typesWithKnownSources.has(key)) return
     const ids = this.sql
       .exec(
         `SELECT entity_id FROM _embeddings WHERE entity_type = ? AND (source IS NULL OR source = 'mock')`,
@@ -4036,18 +4105,13 @@ export class DatabaseDO extends DurableObjectBase {
         .exec('SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?', entityType, id)
         .toArray() as EmbeddingRow[]
       const text = this.textOf(entityType, id)
-      if (
-        row &&
-        text !== undefined &&
-        row.content_hash === this.hashContent(text) &&
-        !this.isWordVector(row, text)
-      ) {
-        this.sql.exec(`UPDATE _embeddings SET source = 'ai' WHERE id = ?`, row.id)
-      } else {
-        this.deleteEmbedding(entityType, id)
-      }
+      const isKnown =
+        row && text !== undefined && (row.source || row.content_hash === this.hashContent(text))
+      const source = isKnown && (this.isWordVector(row, text) ? 'mock' : 'ai')
+      if (!source || (hasAI && source === 'mock')) this.deleteEmbedding(entityType, id)
+      else this.sql.exec('UPDATE _embeddings SET source = ? WHERE id = ?', source, row!.id)
     }
-    this.typesWithoutWordVectors.add(entityType)
+    this.typesWithKnownSources.add(key)
   }
 
   /**
@@ -4056,14 +4120,14 @@ export class DatabaseDO extends DurableObjectBase {
    * Throws if the binding fails. The word table never stands in for it, because its vectors are no
    * measure of similarity with those of the model.
    */
-  private async generateEmbedding(text: string): Promise<{ vector: number[]; source: string }> {
+  private async generateEmbedding(text: string): Promise<QueryableEmbedding> {
     const { ai } = this
-    if (!ai) return { vector: this.generateDeterministicEmbedding(text), source: 'mock' }
-
     const { model } = this.embeddingsConfig
+    if (!ai) return { vector: this.generateDeterministicEmbedding(text), source: 'mock', model }
+
     const vector = (await ai.run(model, { text: [text] }))?.data?.[0]
     if (!vector?.length) throw new Error(`The embedding model ${model} returned no embedding`)
-    return { vector, source: 'ai' }
+    return { vector, source: 'ai', model }
   }
 
   /**
