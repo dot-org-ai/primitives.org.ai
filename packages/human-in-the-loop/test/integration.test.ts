@@ -38,8 +38,10 @@ import { createWebhookRegistry } from '../src/webhooks.js'
 // which may not work in the Workers test environment
 // import { defineRole, defineTeam, defineGoals, approve, ask, decide, generate, is, notify } from '../src/helpers.js'
 
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+// A key alone does not turn them on
+const hasGateway =
+  process.env.AI_LIVE_TESTS === 'true' &&
+  !!(process.env.AI_GATEWAY_URL || process.env.ANTHROPIC_API_KEY)
 
 // Use haiku model for fast/cheap tests
 

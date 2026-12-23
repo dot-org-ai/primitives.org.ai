@@ -1,5 +1,8 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 endWorkerdOnExit()
 
@@ -35,6 +38,7 @@ export default defineWorkersConfig({
       },
     },
 
+    setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     testTimeout: 60000,
     hookTimeout: 30000,

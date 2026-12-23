@@ -26,8 +26,10 @@ import {
   type RoleType,
 } from '../src/index.js'
 
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+// A key alone does not turn them on
+const hasGateway =
+  process.env.AI_LIVE_TESTS === 'true' &&
+  !!(process.env.AI_GATEWAY_URL || process.env.ANTHROPIC_API_KEY)
 
 // Use haiku model for fast/cheap tests
 const TEST_MODEL = 'haiku'

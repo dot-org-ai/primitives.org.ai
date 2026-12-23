@@ -1,7 +1,7 @@
 /**
  * Integration tests for ai-providers
  *
- * These tests make real API calls and are skipped if credentials are not available.
+ * These tests make real API calls. They need AI_LIVE_TESTS=true and credentials.
  * Set AI_GATEWAY_URL and AI_GATEWAY_TOKEN (or individual provider keys) to run these tests.
  *
  * Tests cover:
@@ -14,15 +14,19 @@
 import { describe, it, expect } from 'vitest'
 import { model, embeddingModel, createRegistry } from '../src/index.js'
 
-// Skip tests if no credentials configured
-const hasGateway = !!(
-  process.env.AI_GATEWAY_URL ||
-  process.env.ANTHROPIC_API_KEY ||
-  process.env.OPENAI_API_KEY ||
-  process.env.OPENROUTER_API_KEY
-)
+// A key alone does not turn them on
+const isLive = process.env.AI_LIVE_TESTS === 'true'
+const hasGateway =
+  isLive &&
+  !!(
+    process.env.AI_GATEWAY_URL ||
+    process.env.ANTHROPIC_API_KEY ||
+    process.env.OPENAI_API_KEY ||
+    process.env.OPENROUTER_API_KEY
+  )
 
-const hasCloudflare = !!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)
+const hasCloudflare =
+  isLive && !!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)
 
 describe.skipIf(!hasGateway)('model() integration', () => {
   it('gets a language model from registry', async () => {

@@ -1,4 +1,7 @@
 import { defineConfig } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 /**
  * Tests that read very long emails. They use no Workers API, and in CI they kept

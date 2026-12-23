@@ -1,4 +1,7 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 // The value of miniflare's kCurrentWorker, which is not a direct dependency
 const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
@@ -41,6 +44,7 @@ export default defineWorkersConfig({
       },
     },
 
+    setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     testTimeout: 60000, // AI calls can take time
     hookTimeout: 30000,

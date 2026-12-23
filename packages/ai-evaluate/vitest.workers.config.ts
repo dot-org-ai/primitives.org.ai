@@ -14,6 +14,9 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { OFFLINE_WORKER, OFFLINE_WORKER_SOURCE } from './test/support/offline-worker.js'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url))
 
