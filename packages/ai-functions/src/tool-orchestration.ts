@@ -302,6 +302,13 @@ export class ToolValidator {
 // ToolRouter
 // ============================================================================
 
+/** What a tool threw, as a text that is never empty: an empty `error` would look like a success */
+function failureMessage(thrown: unknown): string {
+  const message =
+    typeof thrown === 'object' && thrown !== null && 'message' in thrown ? thrown.message : thrown
+  return String(message ?? '') || 'The tool failed without a message'
+}
+
 /**
  * Routes tool calls to registered handlers
  *
@@ -356,7 +363,7 @@ export class ToolRouter {
     } catch (error) {
       return {
         success: false,
-        error: (error as Error).message,
+        error: failureMessage(error),
         toolCall: call,
       }
     }
@@ -514,7 +521,7 @@ export class AgenticLoop {
         lastError = result.error
         retryCount = attempt + 1
       } catch (error) {
-        lastError = (error as Error).message
+        lastError = failureMessage(error)
         if (lastError === 'Aborted') throw error
         retryCount = attempt + 1
       }
@@ -627,7 +634,7 @@ export class AgenticLoop {
 
         // Call the model
         const response = await model.generate({
-          messages: this.buildMessages(system, messages.slice(1)),
+          messages: this.buildMessages(system, messages),
           tools: this.getToolsForSDK(),
         })
 
@@ -750,7 +757,7 @@ export class AgenticLoop {
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
         const response = await model.generate({
-          messages: this.buildMessages(system, messages.slice(1)),
+          messages: this.buildMessages(system, messages),
           tools: this.getToolsForSDK(),
         })
 

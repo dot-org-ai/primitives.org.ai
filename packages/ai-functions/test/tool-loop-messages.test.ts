@@ -38,11 +38,15 @@ const model = () => ({
     .mockResolvedValue({ text: 'done', finishReason: 'stop' }),
 })
 
-async function run(method: 'run' | 'stream', options: Partial<LoopOptions> = {}) {
+async function run(
+  method: 'run' | 'stream',
+  options: Partial<LoopOptions> = {},
+  { generate }: Pick<ReturnType<typeof model>, 'generate'> = model(),
+  system?: string
+) {
   const steps: StepInfo[] = []
   const loop = new AgenticLoop({ tools, maxSteps: 5, onStep: (s) => steps.push(s), ...options })
-  const { generate } = model()
-  const input = { model: { generate }, prompt: 'go' }
+  const input = { model: { generate }, prompt: 'go', ...(system !== undefined && { system }) }
   if (method === 'run') return { result: await loop.run(input), generate, steps, events: [] }
   const events: string[] = []
   const stream = loop.stream(input)
@@ -53,6 +57,7 @@ async function run(method: 'run' | 'stream', options: Partial<LoopOptions> = {})
   }
 }
 
+const prompt: Message = { role: 'user', content: 'go' }
 const turn: Message[] = [
   { role: 'assistant', content: 'Let me see', tool_calls: calls },
   { role: 'tool', content: '4', tool_call_id: 'call-1' },
@@ -63,12 +68,50 @@ const turn: Message[] = [
 describe.each(['run', 'stream'] as const)('AgenticLoop.%s()', (method) => {
   it('gives the model its tool calls before their results, linked by ID', async () => {
     const { result, generate } = await run(method)
-    expect(generate.mock.calls[1]![0].messages).toEqual(turn)
-    expect(result.messages).toEqual([
-      { role: 'user', content: 'go' },
-      ...turn,
-      { role: 'assistant', content: 'done' },
+    expect(generate.mock.calls[1]![0].messages).toEqual([prompt, ...turn])
+    expect(result.messages).toEqual([prompt, ...turn, { role: 'assistant', content: 'done' }])
+  })
+
+  it.each([
+    ['no system prompt', undefined, []],
+    ['a system prompt', 'Be brief', [{ role: 'system', content: 'Be brief' }]],
+  ])('sends the prompt at every step with %s', async (_, system, first) => {
+    const answer = { generate: vi.fn(async () => ({ text: 'done' })) }
+    await run(method, {}, answer as never, system)
+    const several = model()
+    await run(method, {}, several, system)
+    const requests = [answer, several].map(({ generate }) =>
+      (generate.mock.calls as unknown as [{ messages: Message[] }][]).map(([r]) => r.messages)
+    )
+    expect(requests).toEqual([
+      [[...first, prompt]],
+      [
+        [...first, prompt],
+        [...first, prompt, ...turn],
+      ],
     ])
+  })
+
+  it.each([
+    ['an empty message', new Error(''), 'The tool failed without a message'],
+    ['a string', 'out of paper', 'out of paper'],
+    ['an empty string', '', 'The tool failed without a message'],
+    ['nothing', undefined, 'The tool failed without a message'],
+    ['an object with a message', { message: 'odd' }, 'odd'],
+  ])('counts a tool that throws %s as failed', async (_, thrown, error) => {
+    const execute = async () => {
+      throw thrown
+    }
+    const fail = { ...tools[2]!, execute }
+    const { result, generate } = await run(method, { tools: [fail], continueOnError: false }, {
+      generate: vi.fn().mockResolvedValue({ toolCalls: [calls[1]] }),
+    } as never)
+    expect(generate).toHaveBeenCalledOnce()
+    expect(result).toMatchObject({ stopReason: 'error', toolCalls: [{ error }] })
+    expect(result.messages.at(-1)).toMatchObject({
+      isError: true,
+      content: JSON.stringify({ error }),
+    })
   })
 
   it.each([{}, { continueOnError: true }])('goes on after a failed tool with %j', async (o) => {
