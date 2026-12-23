@@ -19,7 +19,7 @@ import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
 import { BrokenStreamError, textOrError } from './broken-stream.js'
-import { completeText, cutOffMessage, cutOffReason, streamEnd } from './output-limit.js'
+import { completeText, cutOffMessage, cutOffReason, streamEnd, type End } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
 type ModelArg = string | LanguageModel
@@ -114,9 +114,15 @@ function toSdkOptions<T extends { maxTokens?: number; maxSteps?: number } & Call
 /** The limit that the caller gave, for an error */
 const limitOf = ({ maxOutputTokens, maxTokens }: GenerateOptions) => maxOutputTokens ?? maxTokens
 
-function warnIfCutOff(result: Parameters<typeof cutOffReason>[0], options: GenerateOptions): void {
+function warnIfCutOff(result: End, options: GenerateOptions): void {
   const reason = cutOffReason(result)
   if (reason) console.warn(cutOffMessage(limitOf(options), reason))
+}
+
+/** Also what a stream looks like when its connection closed too early, but without an error */
+function warnIfNoReason({ finishReason, rawFinishReason }: End): void {
+  if (finishReason !== 'other' || rawFinishReason !== undefined) return
+  console.warn('The provider did not say why the answer ended, so it may not be complete.')
 }
 
 /**
@@ -290,6 +296,10 @@ export async function streamObject<T>(
       failure ??= { cause: new Error('The time limit was reached') }
       return sdkOptions.onAbort?.(event)
     },
+    onFinish: (event) => {
+      warnIfNoReason(event)
+      return sdkOptions.onFinish?.(event)
+    },
   })
   async function* partialObjectStream(): AsyncGenerator<T> {
     try {
@@ -336,6 +346,7 @@ export async function streamText(
     ...sdkOptions,
     onFinish: (event) => {
       warnIfCutOff(event, options)
+      warnIfNoReason(event)
       return sdkOptions.onFinish?.(event)
     },
   })

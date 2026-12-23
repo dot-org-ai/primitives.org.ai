@@ -16,9 +16,17 @@ const usage = {
   outputTokens: { total: 1, text: 1, reasoning: 0 },
 }
 const lost = Object.assign(new Error('connection lost'), { statusCode: 503 })
+const overloaded = { type: 'overloaded_error', message: 'Overloaded' }
 const text = '{"a":"b'
 
-type Failure = 'refused' | 'error part' | 'error part and finish' | 'lost connection' | 'silence'
+type Failure =
+  | 'early end'
+  | 'plain error'
+  | 'refused'
+  | 'error part'
+  | 'error part and finish'
+  | 'lost connection'
+  | 'silence'
 
 /** A model that starts to answer, and then fails in this way */
 function failing(failure: Failure) {
@@ -31,6 +39,11 @@ function failing(failure: Failure) {
         { type: 'text-delta', id: '1', delta: text },
       ]
       if (failure.startsWith('error part')) parts.push({ type: 'error', error: lost })
+      if (failure === 'plain error') parts.push({ type: 'error', error: overloaded })
+      if (failure === 'early end') {
+        // As the packages of providers do when no reason came
+        parts.push({ type: 'finish', finishReason: { unified: 'other', raw: undefined }, usage })
+      }
       if (failure === 'error part and finish') {
         parts.push({ type: 'finish', finishReason: { unified: 'error', raw: 'error' }, usage })
       }
@@ -124,6 +137,20 @@ describe.each(names)('%s', (name) => {
     const { chunks, error } = await read((await streams[name](options)).stream)
     expect(chunks).toEqual([])
     expect(error).toMatchObject({ name: 'BrokenStreamError', text: '', cause: lost })
+  })
+
+  it('has the message of an error that is a plain object', async () => {
+    fixture.model = failing('plain error')
+    const { error } = await read((await streams[name]({})).stream)
+    expect(error).toMatchObject({ message: 'The stream broke off: Overloaded', cause: overloaded })
+  })
+
+  it('warns once when nobody said why it ended', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fixture.model = failing('early end')
+    const result = await read((await streams[name]({})).stream)
+    expect(result).toEqual({ chunks: [start] })
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('may not be complete')]])
   })
 
   it('ends without an error when the caller aborts it', async () => {

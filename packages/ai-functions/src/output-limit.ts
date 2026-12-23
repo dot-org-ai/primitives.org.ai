@@ -46,7 +46,7 @@ export class OutputLimitError extends NonRetryableError {
 }
 
 /** Why the AI SDK says that an answer ended */
-interface End {
+export interface End {
   finishReason?: string | undefined
   /** What the provider said, if its package tells */
   rawFinishReason?: string | undefined

@@ -4,8 +4,13 @@
  * @packageDocumentation
  */
 
-const messageOf = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : String(cause ?? 'unknown reason')
+/** Providers send errors as plain objects too, such as `{ type, message }` */
+function messageOf(cause: unknown): string {
+  const { message, type } = (cause ?? {}) as Record<string, unknown>
+  const text = message || type
+  if (typeof text === 'string') return text
+  return cause && typeof cause !== 'object' ? String(cause) : 'unknown reason'
+}
 
 /** A stream broke off before the end of the answer, for example because the connection was lost */
 export class BrokenStreamError extends Error {
