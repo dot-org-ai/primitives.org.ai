@@ -287,6 +287,45 @@ describe('with a gateway', () => {
     expect(destinations()).toEqual([`${key} > proxy.example.com`])
   })
 
+  // All accounts share this host
+  describe('of Cloudflare', () => {
+    const gatewayOf = (account: string, name = 'name') =>
+      `https://gateway.ai.cloudflare.com/v1/${account}/${name}`
+    const token = 'GATEWAY_TOKEN > gateway.ai.cloudflare.com'
+
+    it.each<[string, string, string]>([
+      ['the same account', gatewayOf('account'), token],
+      ['another gateway of the account', gatewayOf('account', 'other'), token],
+      ['another account', gatewayOf('account-2'), 'OPENAI_API_KEY > gateway.ai.cloudflare.com'],
+      [
+        'another account behind dots',
+        gatewayOf('account/../account-2'),
+        'OPENAI_API_KEY > gateway.ai.cloudflare.com',
+      ],
+      [
+        'no account',
+        'https://gateway.ai.cloudflare.com/account/name',
+        'OPENAI_API_KEY > gateway.ai.cloudflare.com',
+      ],
+    ])('a base URL of %s', async (_, address, expected) => {
+      await call('openai', 'chat', {
+        gatewayUrl: gatewayOf('account'),
+        gatewayToken: GATEWAY_TOKEN,
+        baseUrls: { openai: `${address}/openai` },
+      })
+      expect(destinations()).toEqual([expected])
+    })
+
+    it('an embedding of Workers AI does not go to the gateway of another account', async () => {
+      const gateway = (gatewayUrl: string) => ({ gatewayUrl, gatewayToken: GATEWAY_TOKEN })
+      await call('cloudflare', 'embedding', gateway(gatewayOf('account-2')))
+      expect(destinations()).toEqual(['CLOUDFLARE_API_TOKEN > api.cloudflare.com'])
+      sent = []
+      await call('cloudflare', 'embedding', gateway(gatewayOf('account')))
+      expect(destinations()).toEqual(['CLOUDFLARE_API_TOKEN > gateway.ai.cloudflare.com', token])
+    })
+  })
+
   it('a base URL on the host of the gateway gets the token', async () => {
     await call('openai', 'chat', {
       gatewayUrl: GATEWAY,

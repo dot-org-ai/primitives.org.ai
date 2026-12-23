@@ -15,6 +15,7 @@
  */
 
 import { errorText } from './error-text.js'
+import { CLOUDFLARE_GATEWAY, cloudflareGateway, isOfSameGateway } from './gateway-address.js'
 import { BLANK_TOKEN, firstKey, firstToken, isBlankToken, NO_KEY_HINT } from './keys.js'
 import {
   createProviderRegistry,
@@ -70,6 +71,7 @@ export interface ProviderConfig {
   /**
    * Custom base URLs (overrides gateway).
    * An address on another host than the gateway gets the provider's own key, never the gateway token.
+   * So does a gateway of another account at gateway.ai.cloudflare.com.
    */
   baseUrls?: Partial<Record<ProviderId, string>> | undefined
 }
@@ -210,20 +212,12 @@ function usesWebSocket(config: ProviderConfig): boolean {
 
 /**
  * Check if the gateway supplies the provider's key (token configured).
- * Not for a custom base URL on another host: that host must not get the gateway token.
+ * Not for a custom base URL of another host or account, which must not get the gateway token.
  */
 function usesGatewaySecrets(providerId: ProviderId, config: ProviderConfig): boolean {
   if (!config.gatewayUrl || !config.gatewayToken) return false
   const customUrl = config.baseUrls?.[providerId]
-  return !customUrl || usesWebSocket(config) || sameOrigin(customUrl, config.gatewayUrl)
-}
-
-function sameOrigin(a: string, b: string): boolean {
-  try {
-    return new URL(a).origin === new URL(b).origin
-  } catch {
-    return false
-  }
+  return !customUrl || usesWebSocket(config) || isOfSameGateway(customUrl, config.gatewayUrl)
 }
 
 /** Placeholder for a key that the gateway supplies - gatewayFetch strips it */
@@ -402,9 +396,7 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
  * Create Cloudflare Workers AI provider
  */
 async function createCloudflareProvider(config: ProviderConfig): Promise<unknown> {
-  const { cloudflare, cloudflareLanguageModel, CLOUDFLARE_GATEWAY } = await import(
-    './providers/cloudflare.js'
-  )
+  const { cloudflare, cloudflareLanguageModel } = await import('./providers/cloudflare.js')
 
   // Always the token of Cloudflare: its API needs it, also behind a gateway with a token
   const cloudflareConfig = {
@@ -426,6 +418,16 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
       })
     },
     textEmbeddingModel: (modelId: string) => {
+      // The gateway of another account must not get the token of this one
+      const gateway = cloudflareGateway(config.gatewayUrl)
+      if (
+        gateway &&
+        gateway.accountId !== config.cloudflareAccountId &&
+        !config.baseUrls?.cloudflare
+      ) {
+        return cloudflare.embedding(modelId, cloudflareConfig)
+      }
+
       // A custom base URL is the whole address, but the gateway needs the model in it
       const isGateway = config.gatewayUrl && !config.baseUrls?.cloudflare
       const baseUrl = getBaseUrl('cloudflare', config)
