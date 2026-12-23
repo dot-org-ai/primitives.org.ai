@@ -6,6 +6,7 @@ import { runMigrations } from '../../src/schema/migration.js'
 import { hydrateEntity } from '../../src/schema/resolve.js'
 import { parseSchema } from '../../src/schema/parse.js'
 import type { DBProvider } from '../../src/schema/provider.js'
+import { linksEqualText } from '../exact-references.js'
 
 /** With `old`, the NS ignores the names of removed fields, like one of an earlier version */
 function open(ns = { old: false }) {
@@ -49,6 +50,8 @@ describe.skipIf(!env.NS)('over NSClient', () => {
     expect(user!['ssn'] ?? null).toBeNull()
     expect(user!['userName'] ?? null).toBeNull()
   })
+
+  it('links equal text only', () => linksEqualText(open().provider))
 
   it('a migration that an earlier NS stopped finishes after the update of the NS', async () => {
     const ns = { old: true }

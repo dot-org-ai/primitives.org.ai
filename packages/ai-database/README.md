@@ -365,6 +365,8 @@ Startup: {
 }
 ```
 
+Thresholds apply only to a provider with semantic search.
+
 **Threshold values:**
 - `0.9` - Very strict: Only near-exact semantic matches
 - `0.7` - Default: Balanced matching
@@ -998,29 +1000,36 @@ When using a provider without semantic search support (e.g., RDB), some features
 
 | Feature | With Semantic Search | Without Semantic Search |
 |---------|---------------------|------------------------|
-| `~>` Forward Fuzzy | Matches via vector similarity, falls back to generation | Uses text search fallback, then generates if no match |
-| `<~` Backward Fuzzy | Matches via vector similarity | Uses text search fallback |
+| `~>` Forward Fuzzy | Matches via vector similarity, falls back to generation | Links a record with a name equal to the hint, or generates one |
+| `<~` Backward Fuzzy | Matches via vector similarity | Links a record with a name equal to the hint, or stays empty |
 | `db.Entity.semanticSearch()` | Vector similarity search | Throws `CapabilityNotSupportedError` |
 | `db.Entity.hybridSearch()` | Combined FTS + vector search | Throws `CapabilityNotSupportedError` |
 | `db.semanticSearch()` | Global vector search | Throws `CapabilityNotSupportedError` |
 
-**Fuzzy Operator Fallback**: When semantic search is unavailable, fuzzy operators (`~>` and `<~`) gracefully degrade to basic text search:
+**Fuzzy operators match equal names**: without semantic search, `~>` and `<~` link a record only if its `name`, `title` or `label` is equal to the hint. Case, space around the text and the way Unicode composes a letter do not matter:
 
 ```typescript
-// Without semantic search, these operators use text matching instead of embeddings
 const { db } = DB({
-  Article: {
-    category: '~>Category',  // Will use text search fallback
+  Trip: {
+    to: '~>Country?',
+    seen: '<~Country',
   },
-  Category: { name: 'string' }
+  Country: { name: 'string' },
 })
+await db.Country.create('io', { name: 'British Indian Ocean Territory' })
+await db.Country.create('in', { name: 'India' })
 
-// Forward fuzzy (~>) tries text search first, generates if no match found
-await db.Article.create({ categoryHint: 'Tech' })  // Searches for 'Tech' in categories
-
-// Backward fuzzy (<~) uses text search only - never generates
-await db.Article.create({ categoryHint: 'Tech' })  // Returns null if no text match
+await db.Trip.create({ toHint: 'india' })    // Links 'in'
+await db.Trip.create({ toHint: 'Indian' })   // No equal name: creates a Country
+await db.Trip.create({ seenHint: 'Indian' }) // No equal name: `seen` stays empty
 ```
+
+- If a type declares none of `name`, `title` and `label` as text, every text field that it declares counts. Text fields have the type `string`, `markdown` or `url`, or a prompt. Lists, `$` fields and fields that the schema does not declare never count.
+- So a hint with another text of a named record, such as the email address of a `Customer: { name, email }`, does not find it: `~>` creates a record and `<~` stays empty. Look it up with `find({ email })` and pass its id.
+- Without a hint, or with a blank one, nothing is looked for. The prompt of the field is not used.
+- Thresholds such as `~>Country(0.9)` and `$fuzzyThreshold` do not apply, and no `$score` is stored.
+- If several records match, the oldest is linked, or the one with the lowest id if the provider does not return `createdAt`. A union takes the first of its types that has a match. A type without a name field counts here too, with any of its texts, so put it last. A `<~` list takes every match of each hint, of all types.
+- Each hint costs one `search()` per type, and more if 100 or more records contain the hint, because all of them are read. No provider has an index for this. Postgres, ClickHouse, `DatabaseDO` and digital-objects scan the type and send the records that contain the hint, and the RDB adapter reads the whole type. A hint without a part that every provider can search for, such as `Ελλάδα`, reads the whole type everywhere.
 
 **Explicit Search Methods**: When you need semantic search but it's unavailable, the methods throw with helpful alternatives:
 
@@ -1077,7 +1086,7 @@ const post = await db.Post.create({ title: 'Hello', author: author.$id })
 
 When using RDB as a provider:
 
-- **No semantic search**: Fuzzy operators (`~>`, `<~`) require vector embeddings. Use exact operators (`->`, `<-`) instead, or use MemoryProvider for semantic matching.
+- **No semantic search**: Fuzzy operators (`~>`, `<~`) link only a record with a name equal to the hint. See [Features Requiring Semantic Search](#features-requiring-semantic-search). Use a provider with semantic search, such as MemoryProvider, to match by meaning.
 - **No events/actions API**: RDB focuses on core CRUD and relationships.
 - **Text search only**: The `search()` method performs text matching, not semantic similarity.
 - **Whole types are read**: `search()`, and `list()` with `where` or `orderBy`, read every record of the type and match in the adapter. Only `list({ limit, offset })` reads a single page.
@@ -1397,7 +1406,7 @@ const { db } = DB(schema, {
 
 When AI is disabled:
 - Generated fields hold deterministic placeholder text, and `$placeholderFields` on the record lists them
-- Fuzzy operators (`~>`, `<~`) fall back to text search
+- Fuzzy operators (`~>`, `<~`) search as before: by meaning, or for an equal name if the provider has no semantic search. A search by meaning can call an embedding model
 - No API calls are made to AI providers
 - Tests run faster and don't require API keys
 

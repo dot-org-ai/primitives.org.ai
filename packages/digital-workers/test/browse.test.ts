@@ -1,16 +1,8 @@
 /**
- * Tests for browse() - Browser automation primitive
- *
- * The browse() function routes browser automation tasks to appropriate Workers
- * (AI Agents or Humans) based on capability matching. It uses AI to plan and
- * execute browser actions with human fallback support.
- *
- * These tests verify the structure and exports of the browse module.
- * Integration tests with real browser automation are skipped unless
- * a browser automation environment is configured.
+ * Tests for browse(), which has no browser and must say so
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { browse } from '../src/index.js'
 import type {
   BrowseOptions,
@@ -23,7 +15,13 @@ import type {
   ScreenshotOptions,
   ExtractOptions,
 } from '../src/browse.js'
-import { hasGateway } from './support/live.js'
+import type * as AiFunctions from 'ai-functions'
+import { generateObject } from 'ai-functions'
+
+vi.mock('ai-functions', async (importOriginal) => ({
+  ...(await importOriginal<typeof AiFunctions>()),
+  generateObject: vi.fn(async () => ({ object: { success: true, title: 'Invented' } })),
+}))
 
 describe('browse() - Browser Automation Primitive', () => {
   describe('Structure Tests', () => {
@@ -255,105 +253,20 @@ describe('browse() - Browser Automation Primitive', () => {
     })
   })
 
-  describe.skipIf(!hasGateway)('Integration Tests (with AI)', () => {
-    it('should execute a simple browse task', async () => {
-      const result = await browse('https://example.com', 'Get the page title', {
-        timeout: 30000,
-      })
-
-      expect(result).toBeDefined()
-      expect(typeof result.success).toBe('boolean')
-      expect(Array.isArray(result.actions)).toBe(true)
-      expect(result.actions.length).toBeGreaterThan(0)
-      expect(result.actions[0].type).toBe('navigate')
-    })
-
-    it('should include duration in result', async () => {
-      const result = await browse('https://example.com', 'Check if page loaded', {
-        timeout: 30000,
-      })
-
-      expect(result.duration).toBeDefined()
-      expect(typeof result.duration).toBe('number')
-      expect(result.duration).toBeGreaterThan(0)
-    })
-
-    it('should handle timeout option', async () => {
-      const result = await browse('https://example.com', 'Perform complex task', {
-        timeout: 1, // Very short timeout
-      })
-
-      // Should fail or succeed quickly
-      expect(result).toBeDefined()
-      expect(typeof result.success).toBe('boolean')
-      if (!result.success) {
-        expect(result.error).toBeDefined()
-      }
-    })
-
-    it('should support human fallback option', async () => {
-      const result = await browse('https://example.com', 'Complete complex form', {
-        humanFallback: true,
-        timeout: 1, // Force failure
-      })
-
-      expect(result).toBeDefined()
-      // When AI fails with humanFallback, executedBy should indicate pending
-      if (!result.success && result.executedBy) {
-        expect(result.executedBy).toBe('pending-human-fallback')
-      }
-    })
-
-    it('should execute click helper', async () => {
-      const result = await browse.click('https://example.com', 'a')
-
-      expect(result).toBeDefined()
-      expect(typeof result.success).toBe('boolean')
-      expect(Array.isArray(result.actions)).toBe(true)
-    })
-
-    it('should execute type helper', async () => {
-      const result = await browse.type('https://example.com', 'input', 'test text')
-
-      expect(result).toBeDefined()
-      expect(typeof result.success).toBe('boolean')
-    })
-
-    it('should execute scroll helper', async () => {
-      const result = await browse.scroll('https://example.com', 'down', 100)
-
-      expect(result).toBeDefined()
-      expect(typeof result.success).toBe('boolean')
-    })
-
-    it('should execute screenshot helper', async () => {
-      const result = await browse.screenshot('https://example.com')
-
-      expect(result).toBeDefined()
-      expect(typeof result.success).toBe('boolean')
-    })
-
-    it('should execute extract helper', async () => {
-      const result = await browse.extract('https://example.com', {
-        title: 'Page title',
-      })
-
-      expect(result).toBeDefined()
-      expect(typeof result.success).toBe('boolean')
-    })
-
-    it('should execute crawl for multiple URLs', async () => {
-      const results = await browse.crawl(
-        ['https://example.com', 'https://example.org'],
-        'Get page title'
-      )
-
-      expect(results).toBeDefined()
-      expect(Array.isArray(results)).toBe(true)
-      expect(results.length).toBe(2)
-      results.forEach((result) => {
-        expect(typeof result.success).toBe('boolean')
-      })
-    })
+  it('is not supported, and says so instead of inventing a page', async () => {
+    const url = 'https://example.com'
+    const calls = [
+      () => browse(url, 'Read the title', { humanFallback: true }),
+      () => browse.click(url, 'a'),
+      () => browse.type(url, 'input', 'text'),
+      () => browse.scroll(url, 'down'),
+      () => browse.screenshot(url),
+      () => browse.extract(url, { title: 'Title' }),
+      () => browse.waitFor(url, 'a'),
+      () => browse.fill(url, { input: 'text' }),
+      () => browse.crawl([url], 'Read the title'),
+    ]
+    for (const call of calls) await expect(call()).rejects.toThrow(/browse\(\) is not supported/)
+    expect(generateObject).not.toHaveBeenCalled()
   })
 })

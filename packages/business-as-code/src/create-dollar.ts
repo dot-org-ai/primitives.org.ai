@@ -60,7 +60,8 @@ const installed = new WeakMap<object, WeakSet<object>>()
  *   const $ = createDollar({ workflow }).extend(workers)
  *
  *   $.on.Order.placed<{ total: number; cost: number }>(async (order, $) => {
- *     await $.notify('finance', `Margin: ${$.margin(order.total, order.cost)}%`)
+ *     // `finance` is a Worker with contacts. An ID alone cannot be reached.
+ *     await $.notify(finance, `Margin: ${$.margin(order.total, order.cost)}%`)
  *   })
  * })
  * ```

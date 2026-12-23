@@ -10,7 +10,7 @@ import type {
   OKR as OKRType,
 } from '@org.ai/types'
 import { warnDeprecatedOnce, resetDeprecationTelemetry } from 'digital-workers/deprecation'
-import type { Human as HumanType, ApprovalResponse } from './types.js'
+import type { Human as HumanType, ApprovalResponse, Notification } from './types.js'
 import { Human } from './human.js'
 
 /**
@@ -73,7 +73,7 @@ export function defineTeam(team: TeamType): TeamType {
 }
 
 /**
- * Define goals for a team or individual
+ * Define goals for a team or individual. Returns what you give, and stores nothing.
  *
  * @example
  * ```ts
@@ -347,16 +347,16 @@ export async function notify(params: {
   channels?: ('slack' | 'email' | 'sms' | 'web')[]
   priority?: 'low' | 'normal' | 'high' | 'critical'
   data?: unknown
-}): Promise<void> {
+}): Promise<Notification> {
   warnDeprecatedOnce(
     'human-in-the-loop.notify',
     "[human-in-the-loop] DEPRECATED: `notify` is now dispatched through the unified Worker port. Import `notify` from 'digital-workers' and dispatch through `personAsWorker(person)`. This re-export will be removed in the next minor release."
   )
-  await defaultHuman.notify(params)
+  return defaultHuman.notify(params)
 }
 
 /**
- * Track Key Performance Indicators
+ * Track Key Performance Indicators. Returns what you give, and stores nothing.
  *
  * @example
  * ```ts
@@ -375,7 +375,7 @@ export function kpis(kpi: KPIType): KPIType {
 }
 
 /**
- * Define Objectives and Key Results
+ * Define Objectives and Key Results. Returns what you give, and stores nothing.
  *
  * @example
  * ```ts
@@ -417,7 +417,7 @@ export function okrs(okr: OKRType): OKRType {
  *   roles: ['tech-lead', 'developer'],
  *   teams: ['engineering', 'frontend'],
  *   channels: {
- *     slack: '@alice',
+ *     slack: 'U012AB3CD', // The Slack user ID, not @alice
  *     email: 'alice@example.com',
  *   },
  * })

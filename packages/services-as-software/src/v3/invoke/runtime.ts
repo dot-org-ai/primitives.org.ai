@@ -190,21 +190,7 @@ async function driveInvocation<TIn, TOut>(
     })
     if (signal.aborted) return
 
-    // Synthetic evaluator-panel burst — one approve per persona. Real panel
-    // dispatch + verdict aggregation lands in round 7+ alongside the panel
-    // implementation.
-    if (svc.evaluators) {
-      const personas: ReadonlyArray<{ name: string }> =
-        (svc.evaluators as { personas?: ReadonlyArray<{ name: string }> }).personas ?? []
-      for (const p of personas) {
-        handle.emit({
-          kind: 'evaluator-signoff',
-          reviewer: p.name,
-          verdict: 'approve',
-          rationale: '(mock) evaluator approval',
-        })
-      }
-    }
+    // `svc.evaluators` are not asked here, so no `evaluator-signoff` is emitted for them.
 
     // QUALITY_REVIEW → DELIVERED.
     transition(handle, 'QUALITY_REVIEW')
