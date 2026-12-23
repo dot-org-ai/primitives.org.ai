@@ -470,6 +470,28 @@ describe('DurableStep.cascade()', () => {
         ],
       })
     })
+
+    it('waits between the retries of a tier, as long as its backoff says', async () => {
+      const instance = await getWorkflowInstance('cascade-waits-test-1')
+
+      const { waits, ms } = await runWorkflow<{ waits: Array<[string, number]>; ms: number }>(
+        instance
+      )
+
+      const expected = {
+        constant: [100, 100, 100],
+        linear: [100, 200, 300],
+        exponential: [100, 200, 400],
+        undefined: [100, 100, 100],
+      }
+      expect(waits).toEqual(
+        Object.entries(expected).flatMap(([backoff, delays]) =>
+          delays.map((delay, i) => [`waits-${backoff}-code-retry-wait-${i + 1}`, delay])
+        )
+      )
+      // 1.9 seconds in all. This only tells that the waits took place.
+      expect(ms).toBeGreaterThan(900)
+    })
   })
 
   // ============================================================================
