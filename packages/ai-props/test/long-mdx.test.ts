@@ -42,6 +42,7 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['quotes in an expression', (n) => `{"${'\\"'.repeat(n / 2)}`, findThrowInExpression],
   ['values in a schema', (n) => `<A ${'a={'.repeat(n / 3)}>`, extractComponentSchemas],
   ['many tags of one name', (n) => parts(n, (i) => `<A a${i}/>`), extractComponentProps],
+  ['many blank lines and comments', (n) => parts(n, (i) => `a${i}:\n\n#\n`), parseYAML],
   ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {
   await expectFast(label, LENGTH, fill, (text) => {
@@ -83,4 +84,13 @@ it('reads what follows an empty key, and not what follows the first equal line',
     a: { x: [1] },
     b: { x: { c: 2 } },
   })
+})
+
+it('reads frontmatter as if its blank lines and comments were not there', () => {
+  expect(parseYAML('a:\n\n  - 1')).toEqual({ a: [1] })
+  expect(parseYAML('a:\n  # c\n  - 1\n# - 3\n\n  - 2')).toEqual({ a: [1, 2] })
+  expect(parseYAML('a:\n  b:\n# c\n    - 1\n# d: 1\n    - 2\n  e: "# f"')).toEqual({
+    a: { b: [1, 2], e: '# f' },
+  })
+  expect(parseYAML('a:\n\n# c\nb: 1')).toEqual({ a: {}, b: 1 })
 })

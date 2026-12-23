@@ -84,7 +84,11 @@ export function assertSafeKey(key: string, where: string): void {
  */
 export function parseYAML(yaml: string): Record<string, unknown> {
   const result: Record<string, unknown> = {}
-  const lines = yaml.trim().split('\n')
+  // A key looks at the line after it, which must not be a blank one or a comment
+  const lines = yaml
+    .trim()
+    .split('\n')
+    .filter((line) => !/^\s*(?:#|$)/.test(line))
 
   // Stack for tracking nested objects
   // Each entry stores: the parent object, the parent indent level, and the current object's indent
@@ -98,9 +102,6 @@ export function parseYAML(yaml: string): Record<string, unknown> {
   let currentArray: unknown[] | null = null
 
   for (const [index, line] of lines.entries()) {
-    // Skip empty lines
-    if (!line.trim()) continue
-
     // Calculate indentation
     const indentMatch = line.match(/^(\s*)/)
     const indent = indentMatch && indentMatch[1] !== undefined ? indentMatch[1].length : 0
