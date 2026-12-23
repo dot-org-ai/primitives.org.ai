@@ -169,6 +169,13 @@ interface NotionErrorResponse {
   message: string
 }
 
+/** An answer with an error */
+class NotionError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 /**
  * Notion paginated response
  */
@@ -184,7 +191,8 @@ interface NotionPaginatedResponse<T> {
 type NotionNewParent = { page_id: string } | { type: 'data_source_id'; data_source_id: string }
 
 /**
- * The title of a page. The key is the ID of the property, which is always `title`. Its name differs.
+ * The title of a page. The key is the ID of the property, as its name differs. It is `title` in a
+ * data source that was made in Notion. A synced one has another ID.
  * @see https://developers.notion.com/reference/page-property-values
  */
 interface NotionTitleProperty {
@@ -367,28 +375,37 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
   }
 
   /** The error of an answer, with the message of Notion */
-  async function errorOf(response: Response, action: string): Promise<Error> {
+  async function errorOf(response: Response, action: string): Promise<NotionError> {
+    return new NotionError(`${action}: ${await messageOf(response)}`, response.status)
+  }
+
+  async function messageOf(response: Response): Promise<string> {
     const errorData = (await response.json().catch(() => ({}))) as Partial<NotionErrorResponse>
-    return new Error(`${action}: ${errorData?.message || response.statusText}`)
+    return errorData?.message || response.statusText
   }
 
   /**
    * Reads a database or a data source, whichever has the ID. If neither has it, this gives the
-   * answer of Notion. Any other error, such as a rate limit, is thrown.
+   * error of Notion, with the status 404 only if Notion says of both that they do not exist. Any
+   * other error, such as a rate limit, is thrown.
    * @see https://developers.notion.com/reference/retrieve-database
    * @see https://developers.notion.com/reference/retrieve-a-data-source
    */
   async function findContainer(
     id: string
-  ): Promise<{ found: NotionDatabase | NotionDataSource } | { refusal: Response }> {
-    let response: Response | undefined
+  ): Promise<{ found: NotionDatabase | NotionDataSource } | { refusal: NotionError }> {
+    const messages: string[] = []
+    let status = 404
     for (const kind of ['databases', 'data_sources']) {
-      response = await notionRequest(`/${kind}/${id}`)
+      const response = await notionRequest(`/${kind}/${id}`)
       if (response.ok)
         return { found: (await response.json()) as NotionDatabase | NotionDataSource }
       if (!isNotOfKind(response)) throw await errorOf(response, 'Failed to find the database')
+      if (response.status !== 404) status = response.status
+      messages.push(await messageOf(response))
     }
-    return { refusal: response! }
+    const message = `Neither a database nor a data source: ${messages.join(' ')}`
+    return { refusal: new NotionError(message, status) }
   }
 
   /** Whether an ID can be of another kind of object: Notion does not find it or does not accept it */
@@ -414,9 +431,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
   async function dataSourceOf(id: string): Promise<string> {
     if (knownDataSources.has(id)) return id
     const result = await findContainer(id)
-    if ('refusal' in result) {
-      throw await errorOf(result.refusal, 'Neither a database nor a data source')
-    }
+    if ('refusal' in result) throw result.refusal
     if (result.found.object === 'data_source') knownDataSources.add(id)
     return onlyDataSource(result.found)
   }
@@ -445,10 +460,36 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     const asPage = pageOrDatabase?.includes('-') ? await post({ page_id: id }) : undefined
     if (asPage && !isNotOfKind(asPage)) return asPage
 
-    const result = await findContainer(id)
+    let result: Awaited<ReturnType<typeof findContainer>>
+    try {
+      result = await findContainer(id)
+    } catch (error) {
+      if (error instanceof NotionError && error.status === 403) return postUnread()
+      if (!asPage || !(error instanceof Error)) throw error
+      throw new Error(`${await messageOf(asPage)} ${error.message}`)
+    }
     if ('refusal' in result) return asPage ?? post({ page_id: id })
     if (result.found.object === 'data_source') knownDataSources.add(id)
     return inDataSource(onlyDataSource(result.found))
+
+    /**
+     * For an integration that may insert content, but not read it. It cannot find the data source of
+     * a database, so this tries the ID as that of a data source and as that of a page. Notion creates
+     * nothing for an ID of another kind.
+     * @see https://developers.notion.com/reference/capabilities
+     */
+    async function postUnread(): Promise<Response> {
+      const response = await inDataSource(id!)
+      if (response.ok) knownDataSources.add(id!)
+      if (!isNotOfKind(response)) return response
+      const page = asPage ?? (await post({ page_id: id! }))
+      if (!isNotOfKind(page)) return page
+      throw new Error(
+        `As a page: ${await messageOf(page)} As a data source: ${await messageOf(
+          response
+        )} If this is the ID of a database: The integration cannot read this database. Give it the capability Read content, or pass the ID of the data source.`
+      )
+    }
   }
 
   /** A database or data source as a space */
@@ -765,6 +806,9 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
 
           const data = (await response.json()) as NotionPaginatedResponse<NotionDataSource>
           sources.push(...data.results)
+          if (data.has_more && data.next_cursor === cursor) {
+            throw new Error('Failed to list spaces: Notion gave no new cursor')
+          }
           cursor = data.has_more ? data.next_cursor : null
         } while (cursor)
 
@@ -793,7 +837,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         const result = await findContainer(spaceId)
         if ('found' in result) return convertSpace(result.found, result.found.id)
         if (result.refusal.status === 404) return null
-        throw await errorOf(result.refusal, 'Failed to get space')
+        throw result.refusal
       } catch (error) {
         throw new Error(
           `Failed to get Notion space: ${error instanceof Error ? error.message : 'Unknown error'}`

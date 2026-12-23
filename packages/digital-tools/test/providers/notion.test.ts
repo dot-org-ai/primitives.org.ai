@@ -7,6 +7,7 @@
  * - https://developers.notion.com/reference/post-page
  * - https://developers.notion.com/reference/trash-page
  * - https://developers.notion.com/reference/post-search
+ * - https://developers.notion.com/reference/capabilities
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNotionProvider } from '../../src/providers/knowledge/notion.js'
@@ -311,6 +312,81 @@ describe('createPage', () => {
   })
 })
 
+// Such a connection is normal for one that only brings data into Notion
+describe('createPage of an integration that may insert, but not read', () => {
+  const NO_READ =
+    'The integration cannot read this database. Give it the capability Read content, or pass the ID of the data source.'
+  const unread = async () => {
+    instead = ({ method }) =>
+      method === 'GET' ? failure(403, 'restricted_resource', 'No access') : undefined
+    return provider()
+  }
+  const parents = () => sent.filter(({ path }) => path === '/pages').map(({ body }) => body.parent)
+
+  it.each([
+    ['parentId', { parentId: SOURCE }],
+    ['spaceId', { spaceId: SOURCE }],
+    ['parentId without dashes', { parentId: withoutDashes(SOURCE) }],
+  ])('takes a data source as %s, and then asks nothing more', async (_, options) => {
+    const notion = await unread()
+    const id = Object.values(options)[0]
+    await notion.createPage({ title: 'a', ...options })
+    expect(parents().at(-1)).toEqual({ type: 'data_source_id', data_source_id: id })
+    sent = []
+    await notion.createPage({ title: 'b', ...options })
+    expect(requests()).toEqual(['POST /pages'])
+  })
+
+  it.each([DATABASE, withoutDashes(DATABASE)])(
+    'says what the database %s needs',
+    async (parentId) => {
+      const notion = await unread()
+      await expect(notion.createPage({ title: 'a', parentId })).rejects.toThrow(NO_READ)
+    }
+  )
+
+  it.each([PAGE, withoutDashes(PAGE)])('takes the page %s', async (parentId) => {
+    await (await unread()).createPage({ title: 'a', parentId })
+    expect(parents().at(-1)).toEqual({ page_id: parentId })
+  })
+
+  it('says what Notion answered for a page, as the ID need not be of a database', async () => {
+    const id = '99999999999949998999999999999999'
+    await expect((await unread()).createPage({ title: 'a', parentId: id })).rejects.toThrow(
+      /Could not find the parent.*If this is the ID of a database/
+    )
+  })
+
+  it('listPages and getSpace still throw', async () => {
+    const notion = await unread()
+    await expect(notion.listPages({ parentId: DATABASE })).rejects.toThrow('No access')
+    await expect(notion.getSpace!(DATABASE)).rejects.toThrow('No access')
+  })
+})
+
+describe('the first error of Notion', () => {
+  it('is in the message when the lookup of the parent fails too', async () => {
+    instead = ({ method }) =>
+      method === 'GET'
+        ? failure(429, 'rate_limited', 'Slow down')
+        : failure(400, 'validation_error', 'The content is too long')
+    await expect((await provider()).createPage({ title: 'a', parentId: PAGE })).rejects.toThrow(
+      /The content is too long.*Slow down/
+    )
+  })
+
+  it('is in the message when neither a database nor a data source has the ID', async () => {
+    instead = ({ path }) =>
+      path.startsWith('/databases')
+        ? failure(400, 'validation_error', 'This is a page')
+        : failure(404, 'object_not_found', 'No data source')
+    const notion = await provider()
+    const both = /This is a page.*No data source/
+    await expect(notion.listPages({ parentId: PAGE })).rejects.toThrow(both)
+    await expect(notion.getSpace!(PAGE)).rejects.toThrow(both)
+  })
+})
+
 it('updatePage sends the title under its type', async () => {
   await (await provider()).updatePage(PAGE, { title: 'New', icon: '' })
   expect(sent).toEqual([
@@ -360,6 +436,12 @@ describe('spaces', () => {
     const spaces = await (await provider()).listSpaces!()
     expect(sent.map(({ body }) => body.start_cursor)).toEqual([undefined, 'next'])
     expect(spaces.map(({ id }) => id)).toEqual([DATABASE, FIRST, SECOND])
+  })
+
+  it('throws when Notion gives the same cursor again', async () => {
+    instead = () => (sent.length < 5 ? list(sources, 'same') : list([]))
+    await expect((await provider()).listSpaces!()).rejects.toThrow('cursor')
+    expect(sent).toHaveLength(2)
   })
 
   it('have the ID of the data source when its parent is another one', async () => {
