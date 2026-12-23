@@ -91,6 +91,11 @@ does not wait for the answer. A call that starts after its test has ended, such 
 refused too, but it fails the test that runs then, or none after the last test of a file. So wait in a
 test for the work that it starts.
 
+The guard does not see where an `EventSource` goes that a local server redirects. It also follows the
+redirects of `fetch()` without `Authorization` and `Cookie` when the origin changes. workerd sends
+`Cookie` on, and `Authorization` too with a compatibility date before 2025-09-01. So a test under
+the guard cannot show such a leak. Check it without the guard, on two local servers.
+
 The guard does not see `node:http`, `node:net`, a thread of `node:worker_threads`, which has a `fetch()`
 of its own, `connect()` of `cloudflare:sockets`, other programs that a test starts, or the bindings of a
 Worker. A Workers AI binding calls the Cloudflare account of the machine even in a test, and that is billed. So
