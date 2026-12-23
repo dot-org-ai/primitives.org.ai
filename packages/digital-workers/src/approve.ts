@@ -348,6 +348,9 @@ approve.any = async (
 /**
  * Request approval from multiple approvers (all must approve)
  *
+ * If nobody refused but somebody has not answered yet, the result has `pending`, with the
+ * first such request. All of them are in `approvals`.
+ *
  * @example
  * ```ts
  * const result = await approve.all(
@@ -364,16 +367,23 @@ approve.all = async (
 ): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
   const results = await Promise.all(targets.map((target) => approve(request, target, options)))
 
-  const rejections = results.filter((r) => !r.approved && !r.byDefault).length
+  const rejections = results.filter((r) => !r.approved && !r.pending && !r.byDefault).length
+  const waiting = results.filter((r) => r.pending)
   const defaults = results.filter((r) => r.byDefault).length
   const counts = [
     ...(rejections ? [`${rejections} rejection(s)`] : []),
+    ...(waiting.length ? [`${waiting.length} pending`] : []),
     ...(defaults ? [`${defaults} by default`] : []),
   ]
 
+  // One refusal decides, whoever else has not answered
+  const refused = results.some((r) => !r.approved && !r.pending)
+  const pending = refused ? undefined : waiting[0]?.pending
+
   return {
     approved: results.every((r) => r.approved),
-    ...(defaults && !rejections && { byDefault: true }),
+    ...(pending && { pending }),
+    ...(defaults && !rejections && !pending && { byDefault: true }),
     approvedAt: new Date(),
     notes: counts.join(', ') || 'All approvers approved',
     approvals: results,
