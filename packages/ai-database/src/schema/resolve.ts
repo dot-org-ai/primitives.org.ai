@@ -10,6 +10,7 @@
 import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
+import { markLoader, markReference } from './reference-ids.js'
 import { loadEntity, matchedType, lookupReference } from '../dataloader.js'
 
 // =============================================================================
@@ -435,17 +436,18 @@ export function createRelationHydrator(
 function whenAwaited<T>(load: () => Promise<T>): Promise<T> {
   let result: Promise<T> | undefined
   // catch() and finally() of a promise call then()
-  return Object.create(Promise.prototype, {
+  const promise = Object.create(Promise.prototype, {
     then: {
       value: (...handlers: Parameters<Promise<T>['then']>) => (result ??= load()).then(...handlers),
     },
   }) as Promise<T>
+  return markLoader(promise)
 }
 
 // References behave like IDs until awaited. Keep their implementation details
 // non-enumerable so spreading an entity does not start a read.
 function reference(id: string, type: string, load: () => Promise<Row | null>) {
-  return new Proxy(
+  const proxy = new Proxy(
     {},
     {
       get(_, key) {
@@ -469,6 +471,7 @@ function reference(id: string, type: string, load: () => Promise<Row | null>) {
       },
     }
   )
+  return markReference(proxy, id)
 }
 
 /** Hydrate stored references lazily. DB arrays support awaiting individual
@@ -519,7 +522,7 @@ export function hydrateEntity(
         Object.defineProperty(hydrated, name, {
           enumerable: true,
           configurable: true,
-          get: () => whenAwaited(load),
+          get: () => markReference(whenAwaited(load), stored),
         })
       } else {
         const entries =

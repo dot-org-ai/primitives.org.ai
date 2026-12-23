@@ -6,6 +6,7 @@ import { DB } from '../../src/index.js'
 import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { filtersActions } from '../action-filters.js'
 import { linksEqualText } from '../exact-references.js'
+import { storesCopiesOfRecords } from '../record-copies.js'
 import { sortsRecords } from '../sort-order.js'
 import { doJSON, doRequest } from './test-helpers.js'
 
@@ -32,6 +33,8 @@ it('search() filters before it applies offset and limit', async () => {
 })
 
 it('sorts as every provider does', () => sortsRecords(open()))
+
+it('stores copies of records', () => storesCopiesOfRecords(open()), 60_000)
 
 it('links equal text only', () => linksEqualText(open()), 60_000)
 
