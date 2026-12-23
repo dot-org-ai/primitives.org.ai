@@ -6982,3 +6982,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `eae289fcd7942fde40dd9638406c705f5c35fa86` / P `4bf4a004f1d066e601b17a6c3aba8a98801cca46`: all ten held files byte-match `f3794a457a9edc82d60dfe39d15e1a92587b519c`. Independent archive Node/Bun **6/6** each across three files, zero skips; no broad.
 - Typed/erased/actual strict emit converge on two old-shape carrier pins. Actual neutral/socketless preserve one physical indexed allocation/frame, includes Get at hole, indexOf presence test and no Get on missing; only indexOf hole visits tail and returns private not-found. Public numeric projection only 0/1. Inert wrong member/route/argument/unowned/mutated shape refusals; no generic lookup/callback/extra array semantics.
+
+### Linked sparse membership broad provenance
+
+- Exact R `eae289fcd7942fde40dd9638406c705f5c35fa86` / P `4bf4a004f1d066e601b17a6c3aba8a98801cca46` scoped broad **1737/1738** across 719 files (489.24s); sole historical authored-mock provenance classifier failure. No rerun.
+
+### Exact method arrow lexical Receiver
+
+- R `aff7ad612dfe943e38be774eedb2fce0f7626c22` / P `acc4abfdeb14d424c397a00627a6995f9c890684`: all 17 held files match `22a8c44bc64f27f5ca455795d31e00b7bcf5f095`. Independent archived Node/Bun **6/6** each across three named files, zero skips; no broad.
+- Actual paired owned Member Reference keeps holder and original physical Receiver separate from scalar [2]. Exact single active lexical arrow loan binds original parent/descriptor, reads its same own data property and closes before method lease/entry publish. Different Receiver ordinals despite same 6. Old owned-method carrier path remains pinned; ordinary nested strict TypeError stays native-only and other source/carrier forms are denied inertly. No generic nested-this, escape, optional/setter role expansion.
