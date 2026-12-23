@@ -403,11 +403,11 @@ export interface AiBinding {
  * Context provided to cascade tier handlers
  */
 export interface CascadeTierContext<TInput = unknown> {
-  /** AI binding for generative/agentic tiers */
+  /** AI binding for generative/agentic tiers. Without one, `run()` throws. */
   ai: AiBinding
   /** Previous tier errors (for context) */
   previousErrors: Array<{ tier: CascadeTier; error: string; attempt: number }>
-  /** Request human review */
+  /** Request human review. Throws when the cascade has no handler for it. */
   requestHumanReview: (request: HumanReviewRequest) => Promise<{ reviewId: string; status: string }>
   /** Cascade context for tracing */
   cascadeContext: CascadeContext
@@ -561,11 +561,21 @@ export class CascadeTimeout extends Error {
 // DurableCascadeStep
 // ============================================================================
 
+/** What a tier gets when the cascade has no AI binding */
+const NO_AI: AiBinding = {
+  run: async () => {
+    throw new Error('There is no AI binding: pass `ai` to run() or call setAi()')
+  },
+}
+
 /**
  * DurableCascadeStep - Durable tiered execution with cascade pattern
  *
  * Combines the cascade pattern (code -> generative -> agentic -> human)
  * with Cloudflare Workflows durability guarantees.
+ *
+ * Workflows saves the result or the failure of each attempt. After a restart it gives that again,
+ * and does not call the tier, also when `run()` now gets an AI binding that was missing before.
  */
 export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
   /** Cascade name */
@@ -662,14 +672,15 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
 
       // Create tier context
       const tierContext: CascadeTierContext<TInput> = {
-        ai: ai ?? this.createMockAi(),
+        ai: ai ?? NO_AI,
         previousErrors: [...previousErrors],
         requestHumanReview: async (request) => {
           if (humanReviewHandler) {
             return humanReviewHandler(request)
           }
-          const reviewId = `review-${Date.now()}-${Math.random().toString(36).slice(2)}`
-          return { reviewId, status: 'pending-human' }
+          throw new Error(
+            'Nobody can review: pass humanReviewHandler to run() or call setHumanReviewHandler()'
+          )
         },
         cascadeContext,
         input,
@@ -960,15 +971,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
   private emitEvent(event: FiveWHEvent): void {
     if (this.config.onEvent) {
       this.config.onEvent(event)
-    }
-  }
-
-  /**
-   * Create a mock AI binding for testing
-   */
-  private createMockAi(): AiBinding {
-    return {
-      run: async <T>(): Promise<T> => ({ response: 'mock response' } as unknown as T),
     }
   }
 }

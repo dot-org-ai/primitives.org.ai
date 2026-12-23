@@ -435,8 +435,10 @@ describe('Template Tag Helpers', () => {
       const aiPromise = new AIPromise<string>('generate a topic')
       const result = parseTemplateWithDependencies(strings, aiPromise)
 
-      expect(result.prompt).toContain('${dep_0}')
       expect(result.dependencies.length).toBe(1)
+      expect(result.prompt).toBe(
+        `The topic is: ${result.dependencies[0].placeholder} - please expand`
+      )
       expect(result.dependencies[0].promise.prompt).toBe('generate a topic')
     })
 
@@ -453,8 +455,8 @@ describe('Template Tag Helpers', () => {
       const result = parseTemplateWithDependencies(strings, promise1, promise2)
 
       expect(result.dependencies.length).toBe(2)
-      expect(result.prompt).toContain('${dep_0}')
-      expect(result.prompt).toContain('${dep_1}')
+      const [first, second] = result.dependencies.map(({ placeholder }) => placeholder)
+      expect(result.prompt).toBe(`Combine ${first} with ${second} to create something new`)
     })
 
     it('handles mixed interpolation (strings and AIPromises)', () => {

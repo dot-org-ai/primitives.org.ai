@@ -1,0 +1,12 @@
+diff --git a/dist/src/index.js b/dist/src/index.js
+index 02a7ef3139c4c12d3b269655190520376f7d4ecf..1fbd73197c5859275f469adea50fc56647a90b81 100644
+--- a/dist/src/index.js
++++ b/dist/src/index.js
+@@ -61239,6 +61239,7 @@ var Miniflare2 = class _Miniflare {
+         /* grace */
+         0
+       );
++      server.keepAliveTimeout = 0;
+       server.on("upgrade", this.#handleLoopbackUpgrade);
+       server.listen(0, hostname, () => resolve5(server));
+     });

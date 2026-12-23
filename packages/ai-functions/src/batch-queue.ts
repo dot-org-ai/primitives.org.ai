@@ -26,6 +26,7 @@
 
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
+import { assertFilled } from './prompt.js'
 import { getLogger } from './logger.js'
 import { policyFor, type BatchTier } from 'language-models'
 
@@ -359,6 +360,7 @@ export class BatchQueue {
     if (this.submitted) {
       throw new Error('Cannot add items to a submitted batch')
     }
+    assertFilled(prompt, options?.options?.system)
 
     const item: BatchItem<T> = {
       id: options?.customId || `item_${++this.idCounter}`,
