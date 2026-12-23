@@ -1489,8 +1489,26 @@ const __registerEventHandler__ = (key, handler, filter = null, source = handler.
   };
 };
 
+// Gives a function that removes this job
 const __registerScheduleHandler__ = (interval, handler) => {
-  __schedule_handlers__.push({ interval, handler, source: handler.toString() });
+  const entry = { interval, handler, source: handler.toString() };
+  __schedule_handlers__.push(entry);
+  return () => {
+    const index = __schedule_handlers__.indexOf(entry);
+    if (index > -1) __schedule_handlers__.splice(index, 1);
+  };
+};
+
+// A job that never runs here, because nothing keeps the time
+const __registerJob__ = (interval, handler) => {
+  const remove = __registerScheduleHandler__(interval, handler);
+  const stop = () => {
+    remove();
+    job.stopped = true;
+  };
+  const job = { stop, cancel: stop, name: interval.natural, stopped: false };
+  if (interval.type === 'cron') job.cron = interval.expression;
+  return job;
 };
 
 const on = new Proxy(function(event, filterOrHandler, handler) {
@@ -1581,6 +1599,7 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
       stopped = true;
       job.stopped = true;
       if (timer) clearInterval(timer);
+      remove();
     },
     // Jobs with a cron expression are only registered
     next: () => (durationMs ? new Date(Date.now() + durationMs) : null)
@@ -1596,7 +1615,7 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
     __schedule_timers__.push(timer);
   }
 
-  __registerScheduleHandler__({
+  const remove = __registerScheduleHandler__({
     type: isCron ? 'cron' : 'duration',
     expression: isCron ? interval : null,
     ms: durationMs,
@@ -1609,37 +1628,22 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
     const propStr = String(prop);
     const pattern = __KNOWN_PATTERNS__[propStr];
     if (pattern) {
-      const result = (handler) => {
-        __registerScheduleHandler__({ type: 'cron', expression: pattern, natural: propStr }, handler);
-        return { stop: () => {}, cancel: () => {}, name: propStr, cron: pattern, stopped: false };
-      };
-      return new Proxy(result, {
+      const register = (handler) =>
+        __registerJob__({ type: 'cron', expression: pattern, natural: propStr }, handler);
+      return new Proxy(register, {
         get: (_, timeKey) => {
           const time = __TIME_PATTERNS__[String(timeKey)];
-          if (time) {
-            const parts = pattern.split(' ');
-            parts[0] = String(time.minute);
-            parts[1] = String(time.hour);
-            const cron = parts.join(' ');
-            return (handler) => {
-              __registerScheduleHandler__({ type: 'cron', expression: cron, natural: propStr + '.' + String(timeKey) }, handler);
-              return { stop: () => {}, cancel: () => {}, name: propStr + '.' + String(timeKey), cron, stopped: false };
-            };
-          }
-          return undefined;
-        },
-        apply: (_, __, args) => {
-          __registerScheduleHandler__({ type: 'cron', expression: pattern, natural: propStr }, args[0]);
-          return { stop: () => {}, cancel: () => {}, name: propStr, cron: pattern, stopped: false };
+          if (!time) return undefined;
+          const cron = [time.minute, time.hour, ...pattern.split(' ').slice(2)].join(' ');
+          return (handler) =>
+            __registerJob__({ type: 'cron', expression: cron, natural: propStr + '.' + String(timeKey) }, handler);
         }
       });
     }
     const pluralUnits = { seconds: 'second', minutes: 'minute', hours: 'hour', days: 'day', weeks: 'week' };
     if (pluralUnits[propStr]) {
-      return (value) => (handler) => {
-        __registerScheduleHandler__({ type: pluralUnits[propStr], value, natural: value + ' ' + propStr }, handler);
-        return { stop: () => {}, cancel: () => {}, name: value + ' ' + propStr, stopped: false };
-      };
+      return (value) => (handler) =>
+        __registerJob__({ type: pluralUnits[propStr], value, natural: value + ' ' + propStr }, handler);
     }
     return undefined;
   },

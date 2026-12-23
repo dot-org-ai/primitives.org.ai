@@ -14,3 +14,4 @@ Fixes in the sandbox:
 - A quote or a backslash in an option of `sdk` no longer breaks the script.
 - A semantic search compares the present content of a thing. After a change it compared the old content.
 - `unsubscribe()` of `events.subscribe()` and `off()` of `on.once()` work. They did nothing. `off()` of `on` removes only its own listener when the same function listens twice.
+- `stop()` and `cancel()` of a job of `every` remove the job. For `every.hour`, `every.Monday.at9am` and the like they did nothing. Such a job is only registered, and never runs.

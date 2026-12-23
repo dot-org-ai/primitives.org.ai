@@ -403,3 +403,37 @@ describe('ending a listener or a job', () => {
     expect((await run(script)).value).toEqual([2, 1, 0, 0, 0, 0])
   })
 })
+
+describe('stop() of a job', () => {
+  it.each([
+    'every.hour(job)',
+    'every.Monday.at9am(job)',
+    'every.minutes(5)(job)',
+    "every('0 9 * * 1', job)",
+    "every('report', '1h', job)",
+  ])('stop() of %s removes the job', async (add) => {
+    const script = `
+      const job = () => {}
+      const count = () => $.getHandlers().schedules
+      const other = every.hour(job)
+      const added = ${add}
+      const before = [count(), added.stopped]
+      added.stop()
+      added.stop()
+      const after = [count(), added.stopped, other.stopped]
+      return [before, after]`
+    expect((await run(script)).value).toEqual([
+      [2, false],
+      [1, true, false],
+    ])
+  })
+
+  it('stop() ends a job that runs', async () => {
+    const script = `
+      let runs = 0
+      const job = every('5ms', () => { if (++runs === 2) job.stop() })
+      await delay(200)
+      return [runs, $.getHandlers().schedules]`
+    expect((await run(script)).value).toEqual([2, 0])
+  })
+})
