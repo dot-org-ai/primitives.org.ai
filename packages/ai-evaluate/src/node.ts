@@ -29,7 +29,8 @@ import { CONFIRM_MS, START_LIMIT_MS } from './limits.js'
 import { COMPATIBILITY_DATE, EVALUATE_PATH, START_LIMIT_HEADER } from './shared.js'
 import { HOST_WORKER_NAME, loadHostWorker, type HostWorkerModules } from './host-modules.js'
 import { SANDBOX_HOST_EXPORT } from './facets.js'
-import { INVALID_FETCH_ERROR, isFetchConfig } from './validation.js'
+import { readOptions } from './read-options.js'
+import { validateOptions } from './validation.js'
 
 /**
  * Extra time (ms) the Node side waits past `timeout` for an answer of the host
@@ -102,17 +103,6 @@ async function loadMiniflare(): Promise<typeof MiniflareModule> {
       { cause: error }
     )
   }
-}
-
-/**
- * Node-side preprocessing: none. JSX/TypeScript are transformed and imports
- * are resolved by `evaluate()` itself, inside the host worker (see
- * `./transform.ts`, `./bundler.ts`), so the options reach the worker exactly
- * as written - bare `imports` included, which the host decides how to
- * resolve.
- */
-function prepareOptions(options: EvaluateOptions): EvaluateOptions {
-  return { ...options }
 }
 
 /** Host worker modules, loaded once per process */
@@ -436,19 +426,19 @@ export function createLocalRuntime(): LocalRuntime {
 
   const dispose = (): Promise<void> => teardown(DISPOSED_HOST_ERROR)
 
-  const evaluate = async (options: EvaluateOptions): Promise<EvaluateResult> => {
+  const evaluate = async (rawOptions: EvaluateOptions): Promise<EvaluateResult> => {
     const start = Date.now()
-    const timeout = options.timeout ?? DEFAULT_TIMEOUT
     const fail = (error: string): EvaluateResult => ({
       success: false,
       logs: [],
       error,
       duration: Date.now() - start,
     })
-    // The host checks this too, but JSON drops a function or a symbol on the
-    // way, and without `fetch` the network is open.
-    if (options.fetch !== undefined && !isFetchConfig(options.fetch)) {
-      return fail(INVALID_FETCH_ERROR)
+    let options: EvaluateOptions
+    try {
+      options = readOptions(rawOptions)
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error))
     }
     // The host is reached over an HTTP/JSON boundary, which cannot carry an
     // RPC stub, and a structured value would arrive silently JSON-narrowed.
@@ -470,12 +460,22 @@ export function createLocalRuntime(): LocalRuntime {
           "evaluate(). A function cannot cross the local Node host's JSON boundary."
       )
     }
-    if (options.tails !== undefined && options.tails.length > 0) {
+    if (Array.isArray(options.tails) && options.tails.length > 0) {
       return fail(
         'tails need a live worker_loaders binding: pass the host env (with `loader`) to ' +
           'evaluate(). The local Node host cannot receive tail worker stubs from the Node side.'
       )
     }
+    // The host validates too, but JSON drops a function or a symbol on the way, and without
+    // `fetch` the network is open. Written now, because a caller can change what it passed.
+    let body: string
+    try {
+      validateOptions(options)
+      body = JSON.stringify(options)
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error))
+    }
+    const timeout = options.timeout ?? DEFAULT_TIMEOUT
     inFlight++
     let host: Host | null = null
     const ended = new AbortController()
@@ -489,7 +489,7 @@ export function createLocalRuntime(): LocalRuntime {
             'content-type': 'application/json',
             [START_LIMIT_HEADER]: String(START_LIMIT_MS),
           },
-          body: JSON.stringify(options),
+          body,
           signal: ended.signal,
         })
         .then((response) => response.json() as Promise<EvaluateResult>)
@@ -561,11 +561,10 @@ export async function evaluate(
 ): Promise<EvaluateResult> {
   const start = Date.now()
   try {
-    const prepared = prepareOptions(options)
     if (env?.loader) {
-      return await evaluateInWorker(prepared, env)
+      return await evaluateInWorker(options, env)
     }
-    return await getSharedRuntime().evaluate(prepared)
+    return await getSharedRuntime().evaluate(options)
   } catch (error) {
     return {
       success: false,

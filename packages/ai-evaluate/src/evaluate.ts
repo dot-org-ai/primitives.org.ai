@@ -55,6 +55,7 @@ import {
 import { CAPNWEB_SOURCE } from './capnweb-bundle.js'
 import { transformOptions } from './transform.js'
 import { buildSandboxEnv, validateOptions, TEST_BINDING_KEY } from './validation.js'
+import { readOptions } from './read-options.js'
 import { assertEvaluateResult } from './type-guards.js'
 import { resolveImports, BundlerUnavailableError } from './bundler.js'
 import {
@@ -349,10 +350,12 @@ export async function evaluateWithin(
   const warnings: string[] = []
 
   try {
+    const given = readOptions(rawOptions)
+
     // Reject malformed options (sizes, timeout, limits, compatibility flags and
     // date, tails, imports) before anything is transformed or loaded; the
     // `ValidationError` is reported as an error result below.
-    validateOptions(rawOptions)
+    validateOptions(given)
 
     // Require the worker_loaders binding as `env.loader` (3.0: no uppercase alias)
     const loader = env?.loader
@@ -369,7 +372,7 @@ export async function evaluateWithin(
     // JSX / TypeScript -> JavaScript here, in the worker that runs evaluate(),
     // before any worker code is generated: the content id then hashes the
     // source that actually runs, and local and production see the same bytes.
-    const options = transformOptions(rawOptions)
+    const options = transformOptions(given)
 
     return await runWorker(options, loader, env?.test, start, warnings, before)
   } catch (thrown) {

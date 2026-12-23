@@ -23,7 +23,7 @@ import { PENDING_HUMAN_RESULT_SYMBOL } from './types.js'
 import { type SimpleSchema as SimpleSchemaType } from './schema.js'
 import { getLogger } from './logger.js'
 import type { FetchConfig } from 'ai-evaluate'
-import { runInSandbox, type SandboxEnv } from './sandbox.js'
+import { readFetchConfig, runInSandbox, type SandboxEnv } from './sandbox.js'
 
 // ============================================================================
 // JSON Schema Conversion
@@ -228,7 +228,11 @@ async function runInlineCode<TOutput, TInput>(
 
   const script = `const args = JSON.parse(${JSON.stringify(argsJson)});\n${body}`
 
-  const result = await runInSandbox({ script, ...(fetch !== undefined && { fetch }) }, env)
+  const network = readFetchConfig(fetch)
+  const result = await runInSandbox(
+    { script, ...(network !== undefined && { fetch: network }) },
+    env
+  )
 
   if (result.success === false) {
     throw new Error(
@@ -371,8 +375,9 @@ export async function generateAndRunCode<TOutput = unknown, TInput = unknown>(
     returnType,
     includeTests = true,
     model = 'sonnet',
-    fetch,
   } = definition
+  // Before the model is asked and paid
+  const fetch = readFetchConfig(definition.fetch)
 
   const argsDescription = JSON.stringify(args ?? definition.args, null, 2)
 

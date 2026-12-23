@@ -41,14 +41,20 @@ import type { LocalRuntime } from 'ai-evaluate/node'
 export type { SandboxEnv } from 'ai-evaluate'
 
 /**
- * Throws, with the error of ai-evaluate, unless `fetch` is `undefined` or a `FetchConfig`. For the
- * places that keep a definition: a function or a symbol would be lost in storage, and without
- * `fetch` the network is open. (A copy, because `ai-evaluate` is only loaded to run code.)
+ * The `fetch` of a definition as plain data, for this call or for storage: a list is copied, so the
+ * caller cannot change it any more, and a `toJSON()` of its own is gone. Throws, with the error of
+ * ai-evaluate, unless it is `undefined` or a `FetchConfig`: a function or a symbol would be lost in
+ * storage, and without `fetch` the network is open. (A copy of the check, because `ai-evaluate` is
+ * only loaded to run code.)
  */
-export function assertFetchConfig(fetch: unknown): asserts fetch is FetchConfig | undefined {
-  if (fetch === undefined || fetch === null || typeof fetch === 'boolean') return
-  const isHost = (host: unknown) => typeof host === 'string' && host !== '' && !/\s/.test(host)
-  if (Array.isArray(fetch) && fetch.every(isHost)) return
+export function readFetchConfig(fetch: unknown): FetchConfig | undefined {
+  if (fetch === undefined || fetch === null || typeof fetch === 'boolean') return fetch
+  if (Array.isArray(fetch)) {
+    const hosts: unknown[] = Array.from(fetch)
+    const isHost = (host: unknown): host is string =>
+      typeof host === 'string' && host !== '' && !/\s/.test(host)
+    if (hosts.every(isHost)) return hosts
+  }
   throw new Error('fetch must be true, false, null or an array of host patterns')
 }
 
