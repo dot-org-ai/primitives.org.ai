@@ -96,7 +96,6 @@ export {
   generateContextAwareValue,
   generateAIFields,
   generateEntity,
-  resolveForwardExact,
   generateNaturalLanguageContent,
   // AI generation configuration
   configureAIGeneration,
