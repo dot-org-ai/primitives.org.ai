@@ -10,7 +10,7 @@ You have business logic that needs to react to events, run on schedules, and coo
 import { Workflow } from 'ai-workflows'
 
 const workflow = Workflow($ => {
-  $.on.Customer.created(async (customer, $) => {
+  $.on.Customer.created(async (customer: any, $) => {
     await $.send('Email.welcome', { to: customer.email })
   })
 
@@ -34,21 +34,21 @@ npm install ai-workflows
 
 ### Event Handlers
 
-React to events with the `$.on` pattern. Events follow `Noun.verb` naming:
+React to events with the `$.on` pattern. Events follow `Noun.verb` naming. Their data has the type `unknown`, so give the parameter a type of `any`, or check the data:
 
 ```typescript
 Workflow($ => {
-  $.on.Order.placed(async (order, $) => {
+  $.on.Order.placed(async (order: any, $) => {
     $.log('Processing order', order.id)
     await $.send('Inventory.reserve', { items: order.items })
     await $.send('Payment.charge', { amount: order.total })
   })
 
-  $.on.Payment.completed(async (payment, $) => {
+  $.on.Payment.completed(async (payment: any, $) => {
     await $.send('Order.fulfill', { orderId: payment.orderId })
   })
 
-  $.on.Payment.failed(async (payment, $) => {
+  $.on.Payment.failed(async (payment: any, $) => {
     await $.send('Customer.notify', {
       message: 'Payment failed',
       orderId: payment.orderId
@@ -117,7 +117,7 @@ const processRefund = new CascadeExecutor({
     // Tier 1: Deterministic rules (fastest, cheapest)
     code: {
       name: 'rule-based-refund',
-      execute: async (request) => {
+      execute: async (request: any) => {
         if (request.amount < 50 && request.reason === 'defective') {
           return { approved: true, method: 'original-payment' }
         }
@@ -128,7 +128,7 @@ const processRefund = new CascadeExecutor({
     // Tier 2: AI analysis for complex cases
     generative: {
       name: 'ai-refund-analysis',
-      execute: async (request, ctx) => {
+      execute: async (request: any, ctx) => {
         const analysis = await analyzeRefundRequest(request)
         if (analysis.confidence > 0.9) {
           return { approved: analysis.shouldApprove, reason: analysis.explanation }
@@ -140,7 +140,7 @@ const processRefund = new CascadeExecutor({
     // Tier 3: Agent with tool access
     agentic: {
       name: 'refund-agent',
-      execute: async (request, ctx) => {
+      execute: async (request: any, ctx) => {
         return await refundAgent.process(request)
       }
     },
@@ -148,7 +148,7 @@ const processRefund = new CascadeExecutor({
     // Tier 4: Human review for edge cases
     human: {
       name: 'human-review',
-      execute: async (request) => {
+      execute: async (request: any) => {
         return await createHumanTask({
           type: 'refund-review',
           data: request,
@@ -179,7 +179,7 @@ console.log(`Resolved by ${result.tier} tier in ${result.metrics.totalDuration}m
 For complex workflows with interdependent steps, use the dependency graph to ensure correct execution order:
 
 ```typescript
-import { DependencyGraph, getExecutionLevels } from 'ai-workflows'
+import { CircularDependencyError, DependencyGraph } from 'ai-workflows'
 
 const graph = new DependencyGraph()
 
@@ -198,6 +198,7 @@ try {
   graph.addNode('bad-step', { dependsOn: 'process-payment' })
   graph.addEdge('bad-step', 'fetch-user')  // Would create a cycle!
 } catch (e) {
+  if (!(e instanceof CircularDependencyError)) throw e
   console.log('Caught circular dependency:', e.cyclePath)
 }
 ```
@@ -251,7 +252,7 @@ result.results.ship // Step output
 result.errors // Errors by step ID
 result.blocked // Steps skipped because a dependency failed
 
-// Anywhere else. Retries and timeouts apply, but nothing is persisted.
+// In a Worker outside a Workflow. Retries and timeouts apply, but nothing is persisted.
 await executor.run({ orderId: 'order-123' })
 ```
 
@@ -313,7 +314,7 @@ const allResults = await barrier.wait()
 Limit parallel executions to prevent overwhelming downstream services:
 
 ```typescript
-const urls = [/* 100 URLs */]
+const urls = ['https://example.com/1', 'https://example.com/2' /* … */]
 
 // Process 5 at a time
 const results = await withConcurrencyLimit(
@@ -331,7 +332,7 @@ Use `on`, `every`, and `send` for global registration outside of a workflow:
 import { on, every, send } from 'ai-workflows'
 
 // Register handlers
-on.Customer.created(async (customer, $) => {
+on.Customer.created(async (customer: any, $) => {
   await $.send('Email.welcome', { to: customer.email })
 })
 
@@ -350,17 +351,20 @@ await send('Customer.created', { name: 'Alice', email: 'alice@example.com' })
 Enable natural language scheduling with an AI-powered cron converter:
 
 ```typescript
-import { setCronConverter } from 'ai-workflows'
+import { write } from 'ai-functions'
+import { setCronConverter, Workflow } from 'ai-workflows'
 
 setCronConverter(async (description) => {
   // Use your AI service to convert natural language to cron
-  const response = await ai.complete(`Convert to cron: "${description}"`)
-  return response.cron
+  const cron = await write`a cron expression with five fields for "${description}", and nothing else`
+  return cron.trim()
 })
 
 // Now you can use natural language
-$.every('first Monday of the month at 9am', handler)
-$.every('every 15 minutes during business hours', handler)
+const workflow = Workflow($ => {
+  $.every('first Monday of the month at 9am', handler)
+  $.every('every 15 minutes during business hours', handler)
+})
 ```
 
 Without a converter, `start()` and `registerWorkflow()` throw for such a schedule. `start()` does not wait for the converter, so check the result:
