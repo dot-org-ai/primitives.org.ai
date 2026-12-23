@@ -46,6 +46,7 @@ import type {
   SharedV3Warning,
 } from '@ai-sdk/provider'
 import { callKey } from './call-key.js'
+import { MemoryStore } from './memory-store.js'
 
 // ============================================================================
 // Types
@@ -84,6 +85,13 @@ export interface EmbedCacheMiddlewareOptions {
    */
   ttlMs?: number
   /**
+   * How many entries the store in memory keeps. A new one removes the oldest, and those that expired. No
+   * other store has this limit.
+   *
+   * @default 1000
+   */
+  maxEntries?: number
+  /**
    * Custom hash function for cache keys. Defaults to a stable hash of the model, its
    * provider and the whole call, without `abortSignal`.
    */
@@ -94,23 +102,6 @@ export interface EmbedCacheMiddlewareOptions {
    * caches. Defaults to `process.env.V3_EVAL_CACHE` truthy-check.
    */
   enabled?: boolean
-}
-
-// ============================================================================
-// Stores
-// ============================================================================
-
-class MemoryStore implements EmbedCacheMiddlewareStore {
-  private readonly map: Map<string, EmbedCacheEntry> = new Map()
-  get(key: string): EmbedCacheEntry | undefined {
-    return this.map.get(key)
-  }
-  set(key: string, value: EmbedCacheEntry): void {
-    this.map.set(key, value)
-  }
-  delete(key: string): void {
-    this.map.delete(key)
-  }
 }
 
 // ============================================================================
@@ -160,7 +151,9 @@ export function embeddingCacheMiddleware(
   const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
   const keyHash = options.keyHash ?? defaultKeyHash
   const store: EmbedCacheMiddlewareStore =
-    options.store === undefined || options.store === 'memory' ? new MemoryStore() : options.store
+    options.store === undefined || options.store === 'memory'
+      ? new MemoryStore(ttlMs, options.maxEntries)
+      : options.store
   const enabled = options.enabled ?? envGateEnabled()
 
   return {
