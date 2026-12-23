@@ -1,8 +1,65 @@
 diff --git a/dist/src/index.js b/dist/src/index.js
-index 02a7ef3139c4c12d3b269655190520376f7d4ecf..1fbd73197c5859275f469adea50fc56647a90b81 100644
+index 02a7ef3139c4c12d3b269655190520376f7d4ecf..f2af9a92fcd92e5c6cf9700ec880d5bfa7a58ed4 100644
 --- a/dist/src/index.js
 +++ b/dist/src/index.js
-@@ -61239,6 +61239,7 @@ var Miniflare2 = class _Miniflare {
+@@ -52004,7 +52004,7 @@ var CORE_PLUGIN = {
+     wrappedBindingNames,
+     durableObjectClassNames,
+     additionalModules,
+-    loopbackPort
++    moduleFallbackAddress
+   }) {
+     const additionalModuleNames = additionalModules.map(({ name: name2 }) => name2);
+     const workerScript = getWorkerScript(
+@@ -52135,7 +52135,7 @@ Ensure ${stringName} doesn't include unbundled \`import\`s.`
+           durableObjectStorage: classNamesEntries.length === 0 ? void 0 : options.unsafeEphemeralDurableObjects ? { inMemory: kVoid } : { localDisk: DURABLE_OBJECTS_STORAGE_SERVICE_NAME },
+           globalOutbound: options.stripCfConnectingIp ? { name: getStripCfConnectingIpName(workerIndex) } : getGlobalOutbound(workerIndex, options),
+           cacheApiOutbound: { name: getCacheServiceName(workerIndex) },
+-          moduleFallback: options.unsafeUseModuleFallbackService && sharedOptions.unsafeModuleFallbackService !== void 0 ? `localhost:${loopbackPort}` : void 0,
++          moduleFallback: options.unsafeUseModuleFallbackService && sharedOptions.unsafeModuleFallbackService !== void 0 ? moduleFallbackAddress : void 0,
+           tails: options.tails === void 0 ? void 0 : options.tails.map((service) => {
+             return getCustomServiceDesignator(
+               /* referrer */
+@@ -60882,6 +60882,9 @@ var Miniflare2 = class _Miniflare {
+   // Aborted when dispose() is called
+   #disposeController;
+   #loopbackServer;
++  // workerd opens a connection for each module. On a Unix socket that takes no port.
++  #moduleFallbackServer;
++  #moduleFallbackPath;
+   #loopbackHost;
+   #liveReloadServer;
+   #webSocketServer;
+@@ -61219,7 +61222,28 @@ var Miniflare2 = class _Miniflare {
+     }
+     initialStream.end();
+   }
++  async #startModuleFallbackServer() {
++    if (process.platform === "win32" || this.#moduleFallbackServer !== void 0 || this.#sharedOpts.core.unsafeModuleFallbackService === void 0) {
++      return;
++    }
++    const socketPath = import_path41.default.join(this.#tmpPath, "m");
++    if (Buffer.byteLength(socketPath) > 103) return;
++    await (0, import_promises20.mkdir)(this.#tmpPath, { recursive: true });
++    const server = (0, import_stoppable.default)(
++      import_http6.default.createServer(this.#handleLoopback),
++      /* grace */
++      0
++    );
++    server.keepAliveTimeout = 0;
++    await new Promise((resolve5, reject) => {
++      server.once("error", reject);
++      server.listen(socketPath, resolve5);
++    });
++    this.#moduleFallbackServer = server;
++    this.#moduleFallbackPath = socketPath;
++  }
+   async #getLoopbackPort() {
++    await this.#startModuleFallbackServer();
+     const loopbackHost = this.#sharedOpts.core.host ?? DEFAULT_HOST;
+     if (this.#loopbackServer !== void 0) {
+       if (this.#loopbackHost === loopbackHost) {
+@@ -61239,6 +61263,7 @@ var Miniflare2 = class _Miniflare {
          /* grace */
          0
        );
@@ -10,3 +67,19 @@ index 02a7ef3139c4c12d3b269655190520376f7d4ecf..1fbd73197c5859275f469adea50fc566
        server.on("upgrade", this.#handleLoopbackUpgrade);
        server.listen(0, hostname, () => resolve5(server));
      });
+@@ -61379,6 +61404,7 @@ var Miniflare2 = class _Miniflare {
+         defaultPersistRoot: sharedOpts.core.defaultPersistRoot,
+         workerNames,
+         loopbackPort,
++        moduleFallbackAddress: this.#moduleFallbackPath === void 0 ? `localhost:${loopbackPort}` : `unix:${this.#moduleFallbackPath}`,
+         unsafeStickyBlobs,
+         wrappedBindingNames,
+         durableObjectClassNames,
+@@ -62062,6 +62088,7 @@ var Miniflare2 = class _Miniflare {
+       await this.#proxyClient?.dispose();
+       await this.#runtime?.dispose();
+       await this.#stopLoopbackServer();
++      await new Promise((resolve5) => this.#moduleFallbackServer === void 0 ? resolve5() : this.#moduleFallbackServer.stop(resolve5));
+       await import_fs39.default.promises.rm(this.#tmpPath, { force: true, recursive: true });
+       await this.#maybeInspectorProxyController?.dispose();
+       await this.#devRegistry.dispose();
