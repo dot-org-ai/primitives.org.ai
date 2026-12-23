@@ -56,6 +56,7 @@ import type {
   GenerativeFunctionDefinition,
   HumanChannel,
   HumanFunctionDefinition,
+  DefineOfType,
 } from './types.js'
 import {
   createDefinedFunction,
@@ -1102,61 +1103,50 @@ export const define = Object.assign(autoDefineImpl, {
    * Supply a `handler` (canonical) or an inline `code` body. To have a model
    * *author* code instead, use {@link generateCode} or `define.generative`.
    */
-  code: <TOutput, TInput>(
-    definition: Omit<CodeFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
+  code: ((definition: Omit<CodeFunctionDefinition, 'type'>) => {
     // By name, because the spread misses one that is inherited, and then the network is open
     const { fetch } = definition
-    const fn = defineFunction({
+    const fn = createDefinedFunction({
       type: 'code',
       ...definition,
       ...(fetch !== undefined && { fetch }),
-    } as CodeFunctionDefinition<TOutput, TInput>)
-    functions.set(definition.name, fn as DefinedFunction)
+    } as CodeFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'code'>,
 
   /**
    * Define a generative function
    */
-  generative: <TOutput, TInput>(
-    definition: Omit<GenerativeFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'generative', ...definition } as GenerativeFunctionDefinition<
-      TOutput,
-      TInput
-    >)
-    functions.set(definition.name, fn as DefinedFunction)
+  generative: ((definition: Omit<GenerativeFunctionDefinition, 'type'>) => {
+    const fn = createDefinedFunction({
+      type: 'generative',
+      ...definition,
+    } as GenerativeFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'generative'>,
 
   /**
    * Define an agentic function
    */
-  agentic: <TOutput, TInput>(
-    definition: Omit<AgenticFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'agentic', ...definition } as AgenticFunctionDefinition<
-      TOutput,
-      TInput
-    >)
-    functions.set(definition.name, fn as DefinedFunction)
+  agentic: ((definition: Omit<AgenticFunctionDefinition, 'type'>) => {
+    const fn = createDefinedFunction({
+      type: 'agentic',
+      ...definition,
+    } as AgenticFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'agentic'>,
 
   /**
    * Define a human-in-the-loop function
    */
-  human: <TOutput, TInput>(
-    definition: Omit<HumanFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'human', ...definition } as HumanFunctionDefinition<
-      TOutput,
-      TInput
-    >)
-    functions.set(definition.name, fn as DefinedFunction)
+  human: ((definition: Omit<HumanFunctionDefinition, 'type'>) => {
+    const fn = createDefinedFunction({ type: 'human', ...definition } as HumanFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'human'>,
 })
 
 // ============================================================================

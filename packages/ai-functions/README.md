@@ -487,12 +487,13 @@ const planTrip = await define('planTrip', {
 })
 
 // Or define explicitly with full control
-// The types of the arguments come from the schema, where all are texts. `any` lets you give a number
-const summarize = defineFunction<string, any>({
+// The types of the arguments and the result come from the schemas, so maxLength is a number
+const summarize = defineFunction({
   type: 'generative',
   name: 'summarize',
   args: { text: 'Text to summarize', maxLength: 'Max words (number)' },
   output: 'string',
+  returnType: 'The summary',
   promptTemplate: 'Summarize in {{maxLength}} words: {{text}}',
 })
 
@@ -514,7 +515,7 @@ const summary = await summarize.call({ text: longArticle, maxLength: 100 })
 
 ```typescript
 // Code = deterministic. Supply a handler (or an inline `code` string).
-const calculateTax = defineFunction<number, any>({
+const calculateTax = defineFunction({
   type: 'code',
   name: 'calculateTax',
   args: { amount: 'Amount (number)', rate: 'Rate (number)' },

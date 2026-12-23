@@ -18,9 +18,12 @@ import type {
   HumanFunctionDefinition,
   HumanFunctionPending,
   FunctionRegistry,
+  OutputOf,
+  SchemaDefinition,
+  TypedDefinition,
 } from './types.js'
 import { PENDING_HUMAN_RESULT_SYMBOL } from './types.js'
-import { type SimpleSchema as SimpleSchemaType } from './schema.js'
+import type { SimpleSchema as SimpleSchemaType, ValueOfSchema } from './schema.js'
 import { getLogger } from './logger.js'
 import type { FetchConfig } from 'ai-evaluate'
 import { readFetchConfig, runInSandbox, type SandboxEnv } from './sandbox.js'
@@ -783,6 +786,9 @@ export function createDefinedFunction<TOutput, TInput>(
 /**
  * Standalone function for defining AI functions
  *
+ * The types of the arguments and of the result come from the schemas, where `(number)`, `(integer)` and
+ * `(boolean)` count. You can also give them: `defineFunction<string, { days: number }>({ … })`.
+ *
  * @example
  * ```ts
  * import { defineFunction } from 'ai-functions'
@@ -798,9 +804,16 @@ export function createDefinedFunction<TOutput, TInput>(
  * const result = await summarize.call({ text: 'Long article...' })
  * ```
  */
-export function defineFunction<TOutput, TInput>(
-  definition: FunctionDefinition<TOutput, TInput>
-): DefinedFunction<TOutput, TInput> {
+export function defineFunction<TOutput = never, TInput = never>(
+  definition: TypedDefinition<
+    FunctionDefinition<NoInfer<TOutput>, NoInfer<TInput>>,
+    NoInfer<TInput>
+  >
+): DefinedFunction<TOutput, TInput>
+export function defineFunction<const TArgs, const TReturn, TOutput extends OutputOf<TReturn>>(
+  definition: SchemaDefinition<FunctionDefinition<TOutput, ValueOfSchema<TArgs>>, TArgs, TReturn>
+): DefinedFunction<TOutput, ValueOfSchema<TArgs>>
+export function defineFunction(definition: FunctionDefinition): DefinedFunction {
   return createDefinedFunction(definition)
 }
 
