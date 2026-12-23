@@ -881,6 +881,20 @@ import type {
 
 `EmployeeType`, `CustomerEntityType` and `GoalEntityType` are the schema.org.ai entities. `@org.ai/types` has their factories and guards, such as `createEmployeeType` and `isEmployeeType`.
 
+The main types also have short names:
+
+| Name             | Type                                            |
+| ---------------- | ----------------------------------------------- |
+| `Business`       | `BusinessDefinition`, which `Business()` returns |
+| `Company`, `Org` | `Organization`                                  |
+| `Goals`          | `GoalDefinition[]`, which `Goals()` returns      |
+| `Employee`       | `EmployeeType`                                  |
+| `Customer`       | `CustomerEntityType`                            |
+
+```typescript
+import type { Business, Company, Customer, Employee, Goals, Org } from 'business-as-code'
+```
+
 ---
 
 ## Entity Abstractions

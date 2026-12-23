@@ -16,7 +16,7 @@
  * } from 'org.ai'
  *
  * // Business entity types from business-as-code
- * import type { Business, Company, Organization } from 'business-as-code'
+ * import type { Business, Company, Org, Goals, Employee, Customer } from 'business-as-code'
  * ```
  *
  * @example Using type guards
@@ -52,7 +52,7 @@ export * from '@org.ai/types'
 /**
  * Business entity types are available in the `business-as-code` package.
  *
- * For organizational hierarchy types (Business, Company, Org, Organization),
+ * For organizational hierarchy types (Business, and Organization with its other names Company and Org),
  * import directly from business-as-code:
  *
  * @example

@@ -81,14 +81,15 @@ export class ClarificationInbox {
   /**
    * Walker side: register a request id and receive a Promise that resolves
    * when the matching {@link ClarificationResponse} arrives via
-   * {@link deliver}, or rejects when the dwell timer expires.
+   * {@link deliver}, or rejects when the dwell timer expires or `signal` aborts.
    *
    * Caller is responsible for cleaning up via {@link forget} on resume or
    * timeout — `await` semantics make this easy with a `try/finally`.
    */
   register(
     requestId: string,
-    dwellMs: number = MOCK_CLARIFICATION_DWELL_MS
+    dwellMs: number = MOCK_CLARIFICATION_DWELL_MS,
+    signal?: AbortSignal
   ): Promise<ClarificationResponse> {
     const d = deferred<ClarificationResponse>()
     this.pending.set(requestId, d)
@@ -104,11 +105,21 @@ export class ClarificationInbox {
       }
     }, dwellMs)
 
+    const onAbort = () => {
+      this.pending.delete(requestId)
+      d.reject(signal!.reason)
+    }
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
+
     // Best-effort cleanup of the timer when the Promise settles either way.
     d.promise
-      .finally(() => clearTimeout(timer))
+      .finally(() => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+      })
       .catch(() => {
-        // swallowed — we're only here to clear the timer
+        // swallowed — we're only here to clean up
       })
 
     return d.promise

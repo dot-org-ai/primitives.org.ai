@@ -308,14 +308,20 @@ export async function evaluate(
 const ESM_SH = 'https://esm.sh'
 const MAX_REDIRECTS = 5
 
+/** Whether a host is esm.sh or one of its subdomains, such as cdn.esm.sh */
+const isEsmShHost = (host: string) => host === 'esm.sh' || host.endsWith('.esm.sh')
+
 /**
  * Fetch text from esm.sh. A package's own files can name any URL, in a redirect or a stub, and the
- * request comes from the host, so nothing outside esm.sh is followed.
+ * request comes from the host, so nothing outside esm.sh and its subdomains is followed.
  */
 async function fetchFromEsmSh(url: URL): Promise<string> {
   let current = url
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-    if (current.origin !== ESM_SH) throw new Error(`refused to follow ${current} outside ${ESM_SH}`)
+    // `host` includes a port other than the default one
+    if (current.protocol !== 'https:' || !isEsmShHost(current.host)) {
+      throw new Error(`refused to follow ${current} outside ${ESM_SH}`)
+    }
     const response = await fetch(current.href, { redirect: 'manual' })
     const location = response.headers.get('location')
     if (response.status >= 300 && response.status < 400 && location) {
@@ -370,8 +376,9 @@ async function prefetchModules(
   await Promise.all(
     urls.map(async ({ index, url }) => {
       try {
-        modules[`__external_${index}__.js`] =
-          new URL(url).hostname === 'esm.sh' ? await fetchEsmShBundle(url) : await fetchText(url)
+        modules[`__external_${index}__.js`] = isEsmShHost(new URL(url).hostname)
+          ? await fetchEsmShBundle(url)
+          : await fetchText(url)
       } catch (error) {
         throw new Error(
           `Failed to fetch import ${url}: ${error instanceof Error ? error.message : String(error)}`
@@ -775,14 +782,18 @@ export async function buildWorkerCodeWithWarnings(
 
 /**
  * The error to report when the bundler failed on the caller's own code, not on a package. Another
- * source for the packages cannot help then.
+ * source for the packages cannot help then. It can help when a package does not have an export that
+ * the code imports, because the bundler installs only one version of each package.
  */
 function sourceError(error: unknown): Error | undefined {
   const { errors } = Object(error) as {
     errors?: { text: string; location?: { file: string; lineText: string } | null }[]
   }
   const own = errors?.find(
-    ({ location }) => location && !/(?:^|[:/])node_modules\//.test(location.file)
+    ({ text, location }) =>
+      location &&
+      !/(?:^|[:/])node_modules\//.test(location.file) &&
+      !/^No matching export in "[^"]*\bnode_modules\//.test(text)
   )
   if (!own?.location) return undefined
   return new Error(`SyntaxError: ${own.text} (${own.location.lineText.trim().slice(0, 200)})`)
