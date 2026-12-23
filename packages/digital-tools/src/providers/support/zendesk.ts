@@ -441,7 +441,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           body,
           authorId: audit.author_id?.toString() || '',
           isPublic,
-          createdAt: new Date(audit.created_at || Date.now()),
+          ...(audit.created_at && { createdAt: new Date(audit.created_at) }),
         }
       } catch (error) {
         throw new Error(
@@ -541,7 +541,7 @@ function mapZendeskTicket(ticket: ZendeskTicket): TicketData {
     tags: ticket.tags || [],
     createdAt: new Date(ticket.created_at),
     updatedAt: new Date(ticket.updated_at),
-    ...(ticket.solved_at !== null && { solvedAt: new Date(ticket.solved_at) }),
+    ...(ticket.solved_at && { solvedAt: new Date(ticket.solved_at) }),
   }
 }
 

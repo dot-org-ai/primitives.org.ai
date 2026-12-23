@@ -224,10 +224,10 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           id: reportId,
           name: data.name || reportId,
           ...(data.description !== undefined && { description: data.description }),
-          query: data.query || { metrics: [], dateRange: { start: new Date(), end: new Date() } },
+          ...(data.query && { query: data.query }),
           ...(data.result !== undefined && { result: data.result }),
-          createdAt: data.created ? new Date(data.created) : new Date(),
-          updatedAt: data.updated ? new Date(data.updated) : new Date(),
+          ...(data.created && { createdAt: new Date(data.created) }),
+          ...(data.updated && { updatedAt: new Date(data.updated) }),
         }
       } catch (error) {
         getLogger().error('Mixpanel getReport error:', thrownError(error, 'The request'))

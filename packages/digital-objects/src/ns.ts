@@ -27,7 +27,6 @@ import type {
   Direction,
 } from './types.js'
 import {
-  DEFAULT_LIMIT,
   validateExportKind,
   MAX_LIMIT,
   EXPORT_PAGE_SIZE,
@@ -42,6 +41,7 @@ import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
 import { CreationTimes } from './creation-times.js'
 import { recordJSON, recordsJSON } from './record-json.js'
 import { sortByField } from './sort-order.js'
+import { effectiveLimit, validateListOptions } from './list-options.js'
 import { bindNamespace, checkNamespace, isTooLarge, type NamespaceGrant } from './scope.js'
 import { ZodError } from 'zod'
 import {
@@ -130,13 +130,6 @@ function thingFromRow<T>(row: Record<string, unknown>): Thing<T> {
 /** Now, but not before the thing was created: see CreationTimes */
 function updateTime({ createdAt }: Thing<unknown>): number {
   return Math.max(Date.now(), createdAt.getTime())
-}
-
-/**
- * Calculate effective limit with safety bounds
- */
-function effectiveLimit(requestedLimit?: number): number {
-  return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
 }
 
 interface Conditions {
@@ -298,42 +291,11 @@ function listOptionsFromUrl(url: URL): ListOptions {
   const offset = url.searchParams.get('offset')
   const orderBy = url.searchParams.get('orderBy')
   const order = url.searchParams.get('order')
-  if (limit) options.limit = parseInt(limit, 10)
-  if (offset) options.offset = parseInt(offset, 10)
+  if (limit) options.limit = Number(limit)
+  if (offset) options.offset = Number(offset)
   if (orderBy) options.orderBy = orderBy
   if (order === 'asc' || order === 'desc') options.order = order
   return options
-}
-
-// Whitelist of allowed orderBy fields for SQL injection prevention
-const ALLOWED_ORDER_FIELDS = [
-  'createdAt',
-  'updatedAt',
-  'id',
-  'noun',
-  'verb',
-  'status',
-  'name',
-  'title',
-]
-
-/**
- * Validates an orderBy field name to prevent SQL injection.
- * Allows whitelisted fields or simple alphanumeric field names.
- */
-function validateOrderByField(field: string): boolean {
-  // Allow whitelisted fields
-  if (ALLOWED_ORDER_FIELDS.includes(field)) return true
-  // Only allow simple alphanumeric field names (letters, numbers, underscores)
-  // Must start with a letter or underscore
-  return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field)
-}
-
-function requireOrderByField(field: string | undefined): void {
-  if (!field || validateOrderByField(field)) return
-  throw new ValidationError(`Invalid orderBy field: ${field}`, [
-    { field: 'orderBy', message: 'Expected a field name' },
-  ])
 }
 
 // Dangerous field names that could enable prototype pollution or other attacks
@@ -953,7 +915,7 @@ export class NS implements DigitalObjectsProvider {
   /** The things that meet a filter, in order, from the offset to the limit */
   private select<T>(filter: ExportFilter, options?: ListOptions): Thing<T>[] {
     const conditions = thingConditions(filter)
-    requireOrderByField(options?.orderBy)
+    validateListOptions(options)
     if (!conditions) return []
     const orderBy = options?.orderBy
     if (!conditions.onlyDeep || (orderBy?.length ?? 0) > MAX_SQL_NAME)
@@ -1008,7 +970,6 @@ export class NS implements DigitalObjectsProvider {
   ): Thing<T>[] {
     const start = Math.max(0, offset ?? 0)
     const count = effectiveLimit(limit)
-    if (Number.isNaN(start + count)) return []
     // SQLite takes a negative limit as none
     const end = count < 0 ? Infinity : start + count
     let things: Thing<T>[] = []
@@ -1031,13 +992,14 @@ export class NS implements DigitalObjectsProvider {
     sql: string,
     params: unknown[],
     read: (row: Record<string, unknown>) => Item,
-    { where = {}, orderBy, order, limit, offset }: ListOptions = {}
+    options: ListOptions = {}
   ): Item[] {
+    const { where = {}, orderBy, order, limit, offset } = options
     const fields = Object.getOwnPropertyNames(where).map((key): [string, unknown] => {
       validateWhereField(key)
       return [key, where[key]]
     })
-    requireOrderByField(orderBy)
+    validateListOptions(options)
     const count = effectiveLimit(limit)
     if (fields.length === 0 && !orderBy) {
       return [...this.sql.exec(`${sql} LIMIT ? OFFSET ?`, ...params, count, offset ?? 0)].map(read)

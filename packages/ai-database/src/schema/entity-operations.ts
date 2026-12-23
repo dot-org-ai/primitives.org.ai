@@ -30,7 +30,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { MAX_ID_LENGTH, validateListOptions } from '../validation.js'
+import { MAX_ID_LENGTH, validateListOptions, validateSearchOptions } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -42,9 +42,9 @@ import {
 } from './cascade.js'
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
-import { relationsOfGivenIds, withUnionTypes } from './union-types.js'
+import { relationsOfGivenIds } from './union-types.js'
 import { withReferenceIds } from './reference-ids.js'
-import { upsertEntity } from './upsert.js'
+import { updateEntity, upsertEntity } from './upsert.js'
 import {
   resolveBackwardFuzzy,
   resolveReferenceList,
@@ -111,6 +111,47 @@ function applyListOptions(
   return sorted.slice(offset, offset + limit)
 }
 
+/** Records with the text in one of the fields, with the options applied. `$all` means `defaults`. */
+function searchRecords(
+  records: Array<Record<string, unknown>>,
+  query: string,
+  defaults: string[],
+  options: SearchOptions | undefined,
+  describe: (record: Record<string, unknown>) => Record<string, unknown>
+): Array<Record<string, unknown>> {
+  validateSearchOptions(options)
+  if (options?.minScore) {
+    const message = 'Invalid minScore: a search of Noun, Verb and Edge gives no scores'
+    throw new ValidationError(message, 'Input', 'minScore', options.minScore)
+  }
+  const fields = options?.fields?.flatMap((name) => (name === '$all' ? defaults : name)) ?? defaults
+  const text = query.toLowerCase()
+  const matches = applyWhereFilter(records, options?.where ?? {})
+    .map(describe)
+    .filter((record) =>
+      fields.some((name) =>
+        String(record[name] ?? '')
+          .toLowerCase()
+          .includes(text)
+      )
+    )
+  return applyListOptions(matches, options)
+}
+
+/** The answer of `onError` if the read fails */
+async function withFallback(
+  options: ListOptions | undefined,
+  read: () => Promise<Array<Record<string, unknown>>>
+): Promise<Array<Record<string, unknown>>> {
+  try {
+    return await read()
+  } catch (error) {
+    if (!options?.onError) throw error
+    const fallback = options.onError(error instanceof Error ? error : new Error(String(error)))
+    return (fallback ?? []) as Record<string, unknown>[]
+  }
+}
+
 // =============================================================================
 // Entity Operations Configuration Type
 // =============================================================================
@@ -170,7 +211,8 @@ export function storedEntityOperations<T>(
   typeName: string,
   entity: ParsedEntity,
   resolveProvider: () => Promise<DBProvider>,
-  hydrate: (row: Record<string, unknown>) => Record<string, unknown>
+  hydrate: (row: Record<string, unknown>) => Record<string, unknown>,
+  options: { startSingle?: boolean } = {}
 ): Required<Omit<EntityOperations<T>, 'create' | 'draft' | 'resolve'>> {
   return {
     async get(id: string): Promise<T | null> {
@@ -218,11 +260,7 @@ export function storedEntityOperations<T>(
       try {
         const provider = await resolveProvider()
         const stored = withReferenceIds(entity, data as Record<string, unknown>)
-        const typed = await withUnionTypes(provider, entity, stored, () =>
-          provider.get(typeName, id)
-        )
-        const result = await provider.update(typeName, id, typed)
-        return hydrate(result) as T
+        return hydrate(await updateEntity(provider, typeName, id, stored, entity, options)) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'update', typeName, id)
@@ -233,7 +271,7 @@ export function storedEntityOperations<T>(
       try {
         const provider = await resolveProvider()
         const stored = withReferenceIds(entity, data)
-        return hydrate(await upsertEntity(provider, typeName, id, stored, entity)) as T
+        return hydrate(await upsertEntity(provider, typeName, id, stored, entity, options)) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -309,6 +347,29 @@ export interface PendingRelation {
   matchedType?: string
 }
 
+type Edge = { from: string; name: string; to: string; fromId: string; toId: string }
+
+const EDGE_KEYS = ['from', 'name', 'to', 'fromId', 'toId'] as const
+
+export const isSameEdge = (stored: Record<string, unknown>, edge: Edge): boolean =>
+  EDGE_KEYS.every((key) => stored[key] === edge[key])
+
+/** For a relation that has no Edge with the usual ID, because another relation comes to the same */
+const otherEdgeId = ({ from, name, to, fromId, toId }: Edge) =>
+  // The IDs of writeRelations() start with a letter. Types and fields have no hyphen, and the length
+  // says where the ID of the entity ends, so no other relation comes to this text.
+  [`_${from}`, name, fromId.length, fromId, to, toId].join('-')
+
+/** Every ID that writeRelations() can have given to the Edge of a relation */
+export async function edgeIdsOf(edge: Edge): Promise<string[]> {
+  const parts = [edge.from, edge.name, edge.fromId, edge.toId]
+  const ids = new Set<string>()
+  for (const text of [parts.join('-'), parts.join('_'), otherEdgeId(edge)]) {
+    ids.add(await shortened(text, edge)).add(text)
+  }
+  return [...ids]
+}
+
 /**
  * Both creation paths write through the selected provider or transaction.
  *
@@ -329,7 +390,6 @@ export async function writeRelations(
     await target.relate(typeName, entityId, fieldName, targetType, targetId)
   }
 
-  type Edge = { from: string; name: string; to: string; fromId: string; toId: string }
   type StoredEdge = { [K in keyof Edge]?: unknown }
   const known = new Map<string, StoredEdge>()
 
@@ -395,10 +455,7 @@ export async function writeRelations(
       }
     }
     if (await writeEdge(edgeId, edge)) continue
-    // The IDs above start with a letter. Types and fields have no hyphen, and the length says where
-    // the ID of the entity ends, so no other relation comes to this text.
-    const parts = [`_${typeName}`, fieldName, entityId.length, entityId, targetType, targetId]
-    await writeEdge(await shortened(parts.join('-'), edge), edge)
+    await writeEdge(await shortened(otherEdgeId(edge), edge), edge)
   }
 }
 
@@ -490,7 +547,7 @@ export function createEntityOperations<T>(
   }
 
   return {
-    ...storedEntityOperations<T>(typeName, entity, resolveProvider, hydrate),
+    ...storedEntityOperations<T>(typeName, entity, resolveProvider, hydrate, { startSingle: true }),
 
     async create(
       idOrData: string | Omit<T, '$id' | '$type'>,
@@ -558,6 +615,11 @@ export function createEntityOperations<T>(
               field,
               provider.get.bind(provider)
             )
+            const [only] = relations
+            // The record can be created later. A provider can refuse a relation to it until then.
+            if (field.operator === '->' && !field.isArray && only) {
+              if (!(await provider.get(only.targetType, only.targetId))) continue
+            }
             ;(field.operator === '->' ? exact : fuzzy).push(...relations)
           }
 
@@ -803,19 +865,9 @@ export function createNounEntityOperations(
       return applyWhereFilter([...nounRecords], where).map(addNounMetadata)
     },
 
-    async search(query: string) {
-      const queryLower = query.toLowerCase()
-      return nounRecords
-        .filter(
-          (n) =>
-            String(n['name']).toLowerCase().includes(queryLower) ||
-            String(n['singular']).toLowerCase().includes(queryLower) ||
-            String(n['plural']).toLowerCase().includes(queryLower) ||
-            String(n['description'] || '')
-              .toLowerCase()
-              .includes(queryLower)
-        )
-        .map(addNounMetadata)
+    async search(query: string, options?: SearchOptions) {
+      const fields = ['name', 'singular', 'plural', 'description']
+      return searchRecords(nounRecords, query, fields, options, addNounMetadata)
     },
 
     async create() {
@@ -890,23 +942,9 @@ export function createVerbEntityOperations(
       return applyWhereFilter([...verbRecords], where).map(addVerbMetadata)
     },
 
-    async search(query: string) {
-      const queryLower = query.toLowerCase()
-      return verbRecords
-        .filter(
-          (v) =>
-            String(v['action']).toLowerCase().includes(queryLower) ||
-            String(v['actor'] || '')
-              .toLowerCase()
-              .includes(queryLower) ||
-            String(v['activity'] || '')
-              .toLowerCase()
-              .includes(queryLower) ||
-            String(v['description'] || '')
-              .toLowerCase()
-              .includes(queryLower)
-        )
-        .map(addVerbMetadata)
+    async search(query: string, options?: SearchOptions) {
+      const fields = ['action', 'actor', 'activity', 'description']
+      return searchRecords(verbRecords, query, fields, options, addVerbMetadata)
     },
 
     async create() {
@@ -1003,37 +1041,22 @@ export function createEdgeEntityOperations(
 
     async list(options?: ListOptions) {
       applyListOptions([], options) // Its errors are those of the caller, not of the provider
-      try {
-        let results = await getAllEdges(options?.suppressErrors)
-        if (options?.where) {
-          results = applyWhereFilter(results, options.where)
-        }
+      return withFallback(options, async () => {
+        const edges = await getAllEdges(options?.suppressErrors)
+        const results = options?.where ? applyWhereFilter(edges, options.where) : edges
         return applyListOptions(results.map(addEdgeMetadata), options)
-      } catch (error) {
-        if (options?.onError) {
-          const fallback = options.onError(
-            error instanceof Error ? error : new Error(String(error))
-          )
-          return (fallback ?? []) as Record<string, unknown>[]
-        }
-        throw error
-      }
+      })
     },
 
     async find(where: Record<string, unknown>) {
       return applyWhereFilter(await getAllEdges(), where).map(addEdgeMetadata)
     },
 
-    async search(query: string) {
-      const queryLower = query.toLowerCase()
-      return (await getAllEdges())
-        .filter(
-          (e) =>
-            String(e['from']).toLowerCase().includes(queryLower) ||
-            String(e['name']).toLowerCase().includes(queryLower) ||
-            String(e['to']).toLowerCase().includes(queryLower)
-        )
-        .map(addEdgeMetadata)
+    async search(query: string, options?: SearchOptions) {
+      const search = (edges: Array<Record<string, unknown>>) =>
+        searchRecords(edges, query, ['from', 'name', 'to'], options, addEdgeMetadata)
+      search([]) // Its errors are those of the caller, not of the provider
+      return withFallback(options, async () => search(await getAllEdges(options?.suppressErrors)))
     },
 
     async create() {

@@ -48,7 +48,7 @@ interface StoredMeeting {
   timezone?: string
   agenda?: string
   joinUrl: string
-  hostId: string
+  hostId?: string
   status: 'waiting' | 'started' | 'finished'
   password?: string
   createdAt: Date
@@ -64,7 +64,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
   let jwtAppId: string | undefined
   let jwtAudience: string | undefined
   let jwtSubject: string
-  let hostId: string
+  let hostId: string | undefined
 
   // In-memory storage for meetings
   const meetings = new Map<string, StoredMeeting>()
@@ -128,7 +128,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
       ...(meeting.timezone !== undefined && { timezone: meeting.timezone }),
       ...(meeting.agenda !== undefined && { agenda: meeting.agenda }),
       joinUrl: meeting.joinUrl,
-      hostId: meeting.hostId,
+      ...(meeting.hostId !== undefined && { hostId: meeting.hostId }),
       status: meeting.status,
       ...(meeting.password !== undefined && { password: meeting.password }),
       createdAt: meeting.createdAt,
@@ -145,7 +145,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
       cfg = withDefaults(cfg, config)
       serverUrl = (cfg['serverUrl'] as string) || DEFAULT_JITSI_SERVER
       jwtSecret = cfg['jwtSecret'] as string | undefined
-      hostId = (cfg['hostId'] as string) || 'default-host'
+      hostId = (cfg['hostId'] as string) || undefined
 
       // Remove trailing slash from server URL
       serverUrl = serverUrl.replace(/\/$/, '')
@@ -207,7 +207,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
         ...(meeting.timezone !== undefined && { timezone: meeting.timezone }),
         ...(meeting.agenda !== undefined && { agenda: meeting.agenda }),
         joinUrl,
-        hostId,
+        ...(hostId !== undefined && { hostId }),
         status: 'waiting',
         ...(meeting.password !== undefined && { password: meeting.password }),
         createdAt: new Date(),

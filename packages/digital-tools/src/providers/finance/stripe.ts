@@ -242,9 +242,13 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async createInvoice(invoice: CreateInvoiceOptions): Promise<InvoiceData> {
+      const { currency } = invoice
+      if (!currency) {
+        throw new Error('stripe.createInvoice() needs a currency, so nothing was done.')
+      }
       const data: Record<string, unknown> = {
         customer: invoice.customerId,
-        currency: invoice.currency || 'usd',
+        currency,
         auto_advance: false, // Don't auto-finalize
       }
 
@@ -272,7 +276,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
             description: item.description,
             quantity: item.quantity,
             unit_amount: Math.round(item.unitPrice * 100), // Convert to cents
-            currency: invoice.currency || 'usd',
+            currency,
           },
         })
       }
@@ -280,50 +284,14 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       // Retrieve updated invoice with line items
       const updatedInvoice = await stripeRequest<any>(`/invoices/${stripeInvoice.id}`)
 
-      return {
-        id: updatedInvoice.id,
-        number: updatedInvoice.number || updatedInvoice.id,
-        customerId: updatedInvoice.customer,
-        status: mapStripeInvoiceStatus(updatedInvoice.status),
-        currency: updatedInvoice.currency,
-        subtotal: updatedInvoice.subtotal / 100,
-        ...(updatedInvoice.tax !== undefined && { tax: updatedInvoice.tax / 100 }),
-        total: updatedInvoice.total / 100,
-        amountDue: updatedInvoice.amount_due / 100,
-        amountPaid: updatedInvoice.amount_paid / 100,
-        ...(updatedInvoice.due_date !== undefined && {
-          dueDate: new Date(updatedInvoice.due_date * 1000),
-        }),
-        ...(updatedInvoice.status_transitions?.paid_at !== undefined && {
-          paidAt: new Date(updatedInvoice.status_transitions.paid_at * 1000),
-        }),
-        url: updatedInvoice.hosted_invoice_url,
-        createdAt: new Date(updatedInvoice.created * 1000),
-      }
+      return mapStripeInvoice(updatedInvoice)
     },
 
     async getInvoice(invoiceId: string): Promise<InvoiceData | null> {
       try {
         const invoice = await stripeRequest<any>(`/invoices/${invoiceId}`)
 
-        return {
-          id: invoice.id,
-          number: invoice.number || invoice.id,
-          customerId: invoice.customer,
-          status: mapStripeInvoiceStatus(invoice.status),
-          currency: invoice.currency,
-          subtotal: invoice.subtotal / 100,
-          ...(invoice.tax !== undefined && { tax: invoice.tax / 100 }),
-          total: invoice.total / 100,
-          amountDue: invoice.amount_due / 100,
-          amountPaid: invoice.amount_paid / 100,
-          ...(invoice.due_date !== undefined && { dueDate: new Date(invoice.due_date * 1000) }),
-          ...(invoice.status_transitions?.paid_at !== undefined && {
-            paidAt: new Date(invoice.status_transitions.paid_at * 1000),
-          }),
-          url: invoice.hosted_invoice_url,
-          createdAt: new Date(invoice.created * 1000),
-        }
+        return mapStripeInvoice(invoice)
       } catch {
         return null
       }
@@ -349,24 +317,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         data,
       })
 
-      return {
-        id: invoice.id,
-        number: invoice.number || invoice.id,
-        customerId: invoice.customer,
-        status: mapStripeInvoiceStatus(invoice.status),
-        currency: invoice.currency,
-        subtotal: invoice.subtotal / 100,
-        ...(invoice.tax !== undefined && { tax: invoice.tax / 100 }),
-        total: invoice.total / 100,
-        amountDue: invoice.amount_due / 100,
-        amountPaid: invoice.amount_paid / 100,
-        ...(invoice.due_date !== undefined && { dueDate: new Date(invoice.due_date * 1000) }),
-        ...(invoice.status_transitions?.paid_at !== undefined && {
-          paidAt: new Date(invoice.status_transitions.paid_at * 1000),
-        }),
-        url: invoice.hosted_invoice_url,
-        createdAt: new Date(invoice.created * 1000),
-      }
+      return mapStripeInvoice(invoice)
     },
 
     async listInvoices(options: InvoiceListOptions = {}): Promise<PaginatedResult<InvoiceData>> {
@@ -394,24 +345,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       const response = await stripeRequest<any>('/invoices', { params })
 
       return {
-        items: response.data.map((invoice: any) => ({
-          id: invoice.id,
-          number: invoice.number || invoice.id,
-          customerId: invoice.customer,
-          status: mapStripeInvoiceStatus(invoice.status),
-          currency: invoice.currency,
-          subtotal: invoice.subtotal / 100,
-          tax: invoice.tax ? invoice.tax / 100 : undefined,
-          total: invoice.total / 100,
-          amountDue: invoice.amount_due / 100,
-          amountPaid: invoice.amount_paid / 100,
-          dueDate: invoice.due_date ? new Date(invoice.due_date * 1000) : undefined,
-          paidAt: invoice.status_transitions?.paid_at
-            ? new Date(invoice.status_transitions.paid_at * 1000)
-            : undefined,
-          url: invoice.hosted_invoice_url,
-          createdAt: new Date(invoice.created * 1000),
-        })),
+        items: response.data.map(mapStripeInvoice),
         hasMore: response.has_more,
         nextCursor: response.has_more ? response.data[response.data.length - 1]?.id : undefined,
       }
@@ -496,7 +430,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
           invoiceId: intent.invoice || undefined,
-          paymentMethod: intent.payment_method || 'unknown',
+          ...(intent.payment_method && { paymentMethod: intent.payment_method }),
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         }
@@ -533,7 +467,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
           invoiceId: intent.invoice || undefined,
-          paymentMethod: intent.payment_method || 'unknown',
+          ...(intent.payment_method && { paymentMethod: intent.payment_method }),
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         })),
@@ -650,6 +584,27 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         nextCursor: response.has_more ? response.data[response.data.length - 1]?.id : undefined,
       }
     },
+  }
+}
+
+/** Map a Stripe invoice. Stripe gives `null` for a date that has not come and for no tax. */
+function mapStripeInvoice(invoice: any): InvoiceData {
+  const paidAt = invoice.status_transitions?.paid_at
+  return {
+    id: invoice.id,
+    number: invoice.number || invoice.id,
+    customerId: invoice.customer,
+    status: mapStripeInvoiceStatus(invoice.status),
+    currency: invoice.currency,
+    subtotal: invoice.subtotal / 100,
+    ...(typeof invoice.tax === 'number' && { tax: invoice.tax / 100 }),
+    total: invoice.total / 100,
+    amountDue: invoice.amount_due / 100,
+    amountPaid: invoice.amount_paid / 100,
+    ...(invoice.due_date && { dueDate: new Date(invoice.due_date * 1000) }),
+    ...(paidAt && { paidAt: new Date(paidAt * 1000) }),
+    url: invoice.hosted_invoice_url,
+    createdAt: new Date(invoice.created * 1000),
   }
 }
 

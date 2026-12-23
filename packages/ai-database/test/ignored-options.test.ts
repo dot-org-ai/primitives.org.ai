@@ -34,6 +34,49 @@ describe('list() of the records of the schema', () => {
   })
 })
 
+describe('search() of the records of the schema', () => {
+  const rows = ['xb', 'xc', 'xa', 'y'].map((name, rank) => ({ name, rank: rank % 2 }))
+  const provider = createMemoryProvider()
+  const types = {
+    Noun: createNounEntityOperations(rows.map((row) => ({ ...row, description: 'Yes' }))),
+    Verb: createVerbEntityOperations(
+      rows.map(({ name, rank }) => ({ action: name, rank, description: 'Yes' }))
+    ),
+    Edge: createEdgeEntityOperations(
+      rows.map(({ name, rank }) => ({ from: name, name: 'yes', to: 'T', rank })),
+      async () => provider
+    ),
+  }
+
+  it.each(Object.entries(types))('%s filters, sorts and pages', async (type, { search }) => {
+    const main = { Noun: 'name', Verb: 'action', Edge: 'from' }[type]!
+    const ids = async (query: string, options?: Parameters<typeof search>[1]) =>
+      (await search(query, options)).map((record) => record[main])
+    expect(await ids('X')).toEqual(['xb', 'xc', 'xa'])
+    expect(await ids('x', { orderBy: main })).toEqual(['xa', 'xb', 'xc'])
+    expect(await ids('x', { orderBy: main, order: 'desc', limit: 2 })).toEqual(['xc', 'xb'])
+    expect(await ids('x', { offset: 1, limit: 1 })).toEqual(['xc'])
+    expect(await ids('x', { limit: 0 })).toEqual([])
+    expect(await ids('x', { where: { rank: 0 } })).toEqual(['xb', 'xa'])
+    expect(await ids('y')).toHaveLength(4)
+    expect(await ids('y', { fields: [main] })).toEqual(['y'])
+    expect(await ids('y', { fields: ['$all'] })).toHaveLength(4)
+    expect(await ids('x', { fields: ['none'] })).toEqual([])
+    for (const options of [{ limit: -1 }, { offset: NaN }, { orderBy: 'a b' }, { minScore: 0.5 }]) {
+      await expect(search('x', options)).rejects.toThrow(Object.keys(options)[0])
+    }
+  })
+
+  it('Edge takes suppressErrors and onError, as list() does', async () => {
+    const failing = createEdgeEntityOperations([{ from: 'A', name: 'x', to: 'B' }], async () => {
+      throw new Error('offline')
+    })
+    await expect(failing.search('a')).rejects.toThrow('offline')
+    expect(await failing.search('a', { suppressErrors: true })).toHaveLength(1)
+    expect(await failing.search('a', { onError: () => [] })).toEqual([])
+  })
+})
+
 describe('forEach() of a type', () => {
   const setup = async () => {
     const { db } = DB(

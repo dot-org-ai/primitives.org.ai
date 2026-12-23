@@ -292,7 +292,8 @@ describe('where in search()', () => {
   })
 
   it('comes with noun, order and offset, all before the limit', async () => {
-    const client = stored(names().mine)
+    const { mine } = names()
+    const client = stored(mine)
     await client.createMany('Other', [{ name: 'match b' }])
     await client.createMany('Item', [{ name: 'match c' }, { name: 'match a' }, { name: 'match b' }])
     const search = async (options: object) =>
@@ -302,7 +303,20 @@ describe('where in search()', () => {
       'match b',
     ])
     expect(await search({ orderBy: 'name', order: 'desc', limit: 1 })).toEqual(['match c'])
-    await expect(search({ orderBy: "a') --" })).rejects.toThrow('NS request failed')
+    // The client refuses these, and so does the object, as other callers can reach it
+    const object = env.NS.get(env.NS.idFromName(mine))
+    for (const [field, value] of [
+      ['orderBy', "a') --"],
+      ['limit', '2.5'],
+      ['limit', '10abc'],
+      ['offset', 'NaN'],
+    ] as const) {
+      const given = field === 'orderBy' ? value : Number(value)
+      await expect(search({ [field]: given })).rejects.toThrow(`Invalid ${field}`)
+      const params = new URLSearchParams({ q: 'match', [field]: value })
+      const response = await object.fetch(`${base}/search?${params}`)
+      expect(await refused(response, 400, 'VALIDATION_ERROR')).toContain(`Invalid ${field}`)
+    }
   })
 
   it('filters what an NS from before it returns', async () => {
