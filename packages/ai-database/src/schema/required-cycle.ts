@@ -1,6 +1,40 @@
 import { ValidationError } from '../errors.js'
 import type { ParsedSchema } from '../types.js'
 
+/** The fields that a new record of `type` needs another new record for, with the type of that one */
+function requiredReferences(
+  type: string,
+  schema: ParsedSchema,
+  given: Record<string, unknown>
+): Array<[name: string, relatedType: string]> {
+  return [...(schema.entities.get(type)?.fields ?? [])].flatMap(([name, field]) => {
+    const required =
+      field.operator === '->' &&
+      field.direction === 'forward' &&
+      !field.isArray &&
+      !field.isOptional
+    return required && field.relatedType && given[name] == null ? [[name, field.relatedType]] : []
+  })
+}
+
+/**
+ * How many records have to be generated for one of `type`, itself included. Without a cycle, which
+ * {@link refuseRequiredCycle} refuses.
+ */
+export function countRequired(
+  type: string,
+  schema: ParsedSchema,
+  supplied: Record<string, unknown> = {}
+): number {
+  const counts = new Map<string, number>()
+  const count = (current: string, given: Record<string, unknown>): number =>
+    requiredReferences(current, schema, given).reduce((sum, [, related]) => {
+      if (!counts.has(related)) counts.set(related, count(related, {}))
+      return sum + counts.get(related)!
+    }, 1)
+  return count(type, supplied)
+}
+
 /**
  * Refuse to generate a record of `type` if its required `->` references lead back to a type on the
  * way. Each record would need another one, without end. An optional or a list reference ends the
@@ -29,15 +63,9 @@ export function refuseRequiredCycle(
       )
     }
     if (checked.has(current)) return
-    for (const [name, field] of schema.entities.get(current)?.fields ?? []) {
-      const required =
-        field.operator === '->' &&
-        field.direction === 'forward' &&
-        !field.isArray &&
-        !field.isOptional
-      if (!required || !field.relatedType || given[name] != null) continue
+    for (const [name, relatedType] of requiredReferences(current, schema, given)) {
       path.push({ type: current, field: name })
-      follow(field.relatedType, {})
+      follow(relatedType, {})
       path.pop()
     }
     checked.add(current)

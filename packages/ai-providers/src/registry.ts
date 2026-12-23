@@ -15,14 +15,17 @@
  */
 
 import { errorText } from './error-text.js'
+import { BLANK_TOKEN, firstKey, firstToken, isBlankToken, NO_KEY_HINT } from './keys.js'
 import {
   createProviderRegistry,
+  LoadAPIKeyError,
   wrapLanguageModel,
   type ProviderRegistryProvider,
   type LanguageModel,
   type EmbeddingModel,
 } from 'ai'
 import { openRouterUsage } from './openrouter-usage.js'
+import { sameHostFetch } from './same-host-fetch.js'
 
 /**
  * Available provider IDs
@@ -63,7 +66,10 @@ export interface ProviderConfig {
   /** Cloudflare API Token (fallback if no gateway) */
   cloudflareApiToken?: string | undefined
 
-  /** Custom base URLs (overrides gateway) */
+  /**
+   * Custom base URLs (overrides gateway).
+   * An address on another host than the gateway gets the provider's own key, never the gateway token.
+   */
   baseUrls?: Partial<Record<ProviderId, string>> | undefined
 }
 
@@ -79,6 +85,22 @@ const GATEWAY_PROVIDER_PATHS: Record<ProviderId, string> = {
   bedrock: 'aws-bedrock',
 }
 
+/** The settings that hold the key of a provider */
+const KEY_SETTINGS = {
+  openai: 'openaiApiKey',
+  anthropic: 'anthropicApiKey',
+  google: 'googleApiKey',
+  openrouter: 'openrouterApiKey',
+  cloudflare: 'cloudflareApiToken',
+} as const
+type KeyedProvider = keyof typeof KEY_SETTINGS
+
+/** The variables with which the SDKs themselves send the calls to another address */
+const BASE_URL_VARIABLES: Partial<Record<ProviderId, string>> = {
+  openai: 'OPENAI_BASE_URL',
+  anthropic: 'ANTHROPIC_BASE_URL',
+}
+
 /**
  * Get provider configuration from environment variables
  */
@@ -88,7 +110,7 @@ function getEnvConfig(): ProviderConfig {
   return {
     // Cloudflare AI Gateway
     gatewayUrl: process.env['AI_GATEWAY_URL'],
-    gatewayToken: process.env['AI_GATEWAY_TOKEN'] || process.env['DO_TOKEN'],
+    gatewayToken: firstToken(process.env['AI_GATEWAY_TOKEN'], process.env['DO_TOKEN']),
 
     // llm.do WebSocket transport
     useWebSocket:
@@ -98,7 +120,10 @@ function getEnvConfig(): ProviderConfig {
     // Individual provider keys (fallbacks)
     openaiApiKey: process.env['OPENAI_API_KEY'],
     anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
-    googleApiKey: process.env['GOOGLE_GENERATIVE_AI_API_KEY'] || process.env['GOOGLE_AI_API_KEY'],
+    googleApiKey: firstKey(
+      process.env['GOOGLE_GENERATIVE_AI_API_KEY'],
+      process.env['GOOGLE_AI_API_KEY']
+    ),
     openrouterApiKey: process.env['OPENROUTER_API_KEY'],
     cloudflareAccountId: process.env['CLOUDFLARE_ACCOUNT_ID'],
     cloudflareApiToken: process.env['CLOUDFLARE_API_TOKEN'],
@@ -127,32 +152,42 @@ function getBaseUrl(
   return defaultUrl
 }
 
-// Lazy-loaded WebSocket fetch (to avoid circular imports)
-let llmFetchInstance: typeof fetch | null = null
+/** One connection for each llm.do address and token, shared by the providers and registries */
+const llmFetches = new Map<string, typeof fetch>()
 
 /**
  * Create a custom fetch that handles gateway authentication
  * Supports both HTTP (Cloudflare AI Gateway) and WebSocket (llm.do) transports
  */
-function createGatewayFetch(config: ProviderConfig): typeof fetch | undefined {
+function createGatewayFetch(providerId: ProviderId, config: ProviderConfig): typeof fetch {
+  if (
+    isBlankToken(config.gatewayToken) &&
+    (usesWebSocket(config) || usesGatewaySecrets(providerId, config))
+  ) {
+    return withoutKey(BLANK_TOKEN)
+  }
+
   // Use llm.do WebSocket transport if enabled
-  if (config.useWebSocket && config.gatewayToken) {
+  if (usesWebSocket(config)) {
+    const url = config.llmUrl ?? 'wss://llm.do/ws'
+    const token = config.gatewayToken!
+    const connection = JSON.stringify([url, token])
     // Return a lazy-initializing fetch that creates the WebSocket connection on first use
-    return async (url, init) => {
-      if (!llmFetchInstance) {
-        const { createLLMFetch } = await import('./llm.do.js')
-        llmFetchInstance = createLLMFetch({
-          url: config.llmUrl ?? 'wss://llm.do/ws',
-          token: config.gatewayToken!,
-        })
+    return async (input, init) => {
+      // Imported here to avoid a circular import
+      const { createLLMFetch } = await import('./llm.do.js')
+      let llmFetch = llmFetches.get(connection)
+      if (!llmFetch) {
+        llmFetch = createLLMFetch({ url, token })
+        llmFetches.set(connection, llmFetch)
       }
-      return llmFetchInstance(url, init)
+      return llmFetch(input, init)
     }
   }
 
   // Use HTTP gateway
-  if (!config.gatewayUrl || !config.gatewayToken) {
-    return undefined
+  if (!usesGatewaySecrets(providerId, config)) {
+    return sameHostFetch
   }
 
   return async (url, init) => {
@@ -163,25 +198,80 @@ function createGatewayFetch(config: ProviderConfig): typeof fetch | undefined {
     headers.delete('x-goog-api-key')
     // Add gateway authentication
     headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`)
-    return fetch(url, { ...init, headers })
+    return sameHostFetch(url, { ...init, headers })
   }
 }
 
-/**
- * Check if using gateway with secrets (token configured)
- */
-function useGatewaySecrets(config: ProviderConfig): boolean {
-  return !!(config.gatewayUrl && config.gatewayToken)
+/** Check if requests go over the WebSocket of llm.do */
+function usesWebSocket(config: ProviderConfig): boolean {
+  return !!(config.useWebSocket && config.gatewayToken)
 }
 
 /**
- * Get API key - when using gateway secrets, use a placeholder
+ * Check if the gateway supplies the provider's key (token configured).
+ * Not for a custom base URL on another host: that host must not get the gateway token.
  */
-function getApiKey(config: ProviderConfig, providerApiKey?: string): string | undefined {
-  if (useGatewaySecrets(config)) {
-    return 'gateway' // Placeholder - will be stripped by gatewayFetch
+function usesGatewaySecrets(providerId: ProviderId, config: ProviderConfig): boolean {
+  if (!config.gatewayUrl || !config.gatewayToken) return false
+  const customUrl = config.baseUrls?.[providerId]
+  return !customUrl || usesWebSocket(config) || sameOrigin(customUrl, config.gatewayUrl)
+}
+
+function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin
+  } catch {
+    return false
   }
-  return providerApiKey
+}
+
+/** Placeholder for a key that the gateway supplies - gatewayFetch strips it */
+const GATEWAY_KEY = 'gateway'
+
+/**
+ * Get API key - when using gateway secrets, use a placeholder.
+ *
+ * Without a key the result is undefined, and the SDK then loads the variable of
+ * its own provider. So use this only with the SDK of the provider itself.
+ */
+function getApiKey(
+  providerId: ProviderId,
+  config: ProviderConfig,
+  providerApiKey?: string
+): string | undefined {
+  return usesGatewaySecrets(providerId, config) ? GATEWAY_KEY : providerApiKey
+}
+
+/** Stands in for `fetch` when a key is missing or blank, so no request goes out */
+function withoutKey(message: string): typeof fetch {
+  return async () => {
+    throw new LoadAPIKeyError({ message })
+  }
+}
+
+/** The error for a key that is set, but blank. The SDKs name the variable if it is not set at all. */
+const blankKey = (providerId: KeyedProvider, variable: string) =>
+  withoutKey(
+    `The API key in \`${KEY_SETTINGS[providerId]}\` or ${variable} is blank, so no request was sent. Set the key. ${NO_KEY_HINT}`
+  )
+
+/**
+ * The key of a provider from the config, or else from the environment.
+ *
+ * A blank key in the config gives way to the environment only at the provider's own address.
+ * Elsewhere it can mean that the server must not get the key.
+ */
+function keyFor(
+  providerId: KeyedProvider,
+  key: string | undefined,
+  envKey: string | undefined,
+  config: ProviderConfig
+): string | undefined {
+  const variable = typeof process !== 'undefined' && BASE_URL_VARIABLES[providerId]
+  const isElsewhere =
+    getBaseUrl(providerId, config, variable ? process.env[variable] : undefined) ||
+    usesWebSocket(config)
+  return isElsewhere && firstKey(key) === '' ? '' : firstKey(key, envKey)
 }
 
 /**
@@ -190,13 +280,28 @@ function getApiKey(config: ProviderConfig, providerApiKey?: string): string | un
 function buildProviderOptions(
   apiKey: string | undefined,
   baseURL: string | undefined,
-  customFetch: typeof fetch | undefined
-): { apiKey?: string; baseURL?: string; fetch?: typeof fetch } {
-  const options: { apiKey?: string; baseURL?: string; fetch?: typeof fetch } = {}
-  if (apiKey !== undefined) options.apiKey = apiKey
-  if (baseURL !== undefined) options.baseURL = baseURL
-  if (customFetch !== undefined) options.fetch = customFetch
-  return options
+  customFetch: typeof fetch
+): { apiKey?: string; baseURL?: string; fetch: typeof fetch } {
+  return {
+    fetch: customFetch,
+    ...(apiKey !== undefined && { apiKey }),
+    ...(baseURL !== undefined && { baseURL }),
+  }
+}
+
+/** The options for the SDK of the provider itself */
+function sdkOptions(
+  providerId: KeyedProvider,
+  config: ProviderConfig,
+  providerApiKey: string | undefined,
+  variable: string
+) {
+  const apiKey = getApiKey(providerId, config, providerApiKey)
+  return buildProviderOptions(
+    apiKey,
+    getBaseUrl(providerId, config),
+    apiKey === '' ? blankKey(providerId, variable) : createGatewayFetch(providerId, config)
+  )
 }
 
 /**
@@ -204,13 +309,7 @@ function buildProviderOptions(
  */
 async function createOpenAIProvider(config: ProviderConfig): Promise<unknown> {
   const { createOpenAI } = await import('@ai-sdk/openai')
-  return createOpenAI(
-    buildProviderOptions(
-      getApiKey(config, config.openaiApiKey),
-      getBaseUrl('openai', config),
-      createGatewayFetch(config)
-    )
-  )
+  return createOpenAI(sdkOptions('openai', config, config.openaiApiKey, 'OPENAI_API_KEY'))
 }
 
 /**
@@ -219,11 +318,7 @@ async function createOpenAIProvider(config: ProviderConfig): Promise<unknown> {
 async function createAnthropicProvider(config: ProviderConfig): Promise<unknown> {
   const { createAnthropic } = await import('@ai-sdk/anthropic')
   return createAnthropic(
-    buildProviderOptions(
-      getApiKey(config, config.anthropicApiKey),
-      getBaseUrl('anthropic', config),
-      createGatewayFetch(config)
-    )
+    sdkOptions('anthropic', config, config.anthropicApiKey, 'ANTHROPIC_API_KEY')
   )
 }
 
@@ -233,24 +328,30 @@ async function createAnthropicProvider(config: ProviderConfig): Promise<unknown>
 async function createGoogleProvider(config: ProviderConfig): Promise<unknown> {
   const { createGoogleGenerativeAI } = await import('@ai-sdk/google')
   return createGoogleGenerativeAI(
-    buildProviderOptions(
-      getApiKey(config, config.googleApiKey),
-      getBaseUrl('google', config),
-      createGatewayFetch(config)
-    )
+    sdkOptions('google', config, config.googleApiKey, 'GOOGLE_GENERATIVE_AI_API_KEY')
   )
 }
 
 /**
  * Create OpenRouter provider (OpenAI-compatible)
+ *
+ * It uses the OpenAI SDK, which loads OPENAI_API_KEY when it gets no key. So this
+ * always passes one, or the OpenAI key goes to OpenRouter.
  */
 async function createOpenRouterProvider(config: ProviderConfig): Promise<unknown> {
   const { createOpenAI } = await import('@ai-sdk/openai')
+  const apiKey =
+    getApiKey('openrouter', config, config.openrouterApiKey) ||
+    (usesWebSocket(config) ? GATEWAY_KEY : undefined)
   const provider = createOpenAI(
     buildProviderOptions(
-      getApiKey(config, config.openrouterApiKey),
+      apiKey || 'missing',
       getBaseUrl('openrouter', config, 'https://openrouter.ai/api/v1'),
-      createGatewayFetch(config)
+      apiKey
+        ? createGatewayFetch('openrouter', config)
+        : withoutKey(
+            `OpenRouter API key is missing. Set the OPENROUTER_API_KEY environment variable or \`openrouterApiKey\`, or use an AI Gateway with AI_GATEWAY_URL and AI_GATEWAY_TOKEN. Models without a direct provider go to OpenRouter, and it does not get the key of another provider. ${NO_KEY_HINT}`
+          )
     )
   )
   return {
@@ -269,7 +370,7 @@ async function createOpenRouterProvider(config: ProviderConfig): Promise<unknown
 async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
   const { createAmazonBedrock } = await import('@ai-sdk/amazon-bedrock')
 
-  const bearerToken = process.env['AWS_BEARER_TOKEN_BEDROCK']
+  const bearerToken = process.env['AWS_BEARER_TOKEN_BEDROCK']?.trim()
   const region = process.env['AWS_REGION'] || 'us-east-1'
 
   // When using bearer token, go directly to AWS (skip gateway)
@@ -278,12 +379,19 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
     return createAmazonBedrock({
       region,
       apiKey: bearerToken,
+      fetch: sameHostFetch,
     })
   }
 
   // For SigV4 auth, can optionally route through gateway
   const baseURL = getBaseUrl('bedrock', config)
+  const blank = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'].find(
+    (name) => firstKey(process.env[name]) === ''
+  )
   return createAmazonBedrock({
+    fetch: blank
+      ? withoutKey(`${blank} is blank, so no request was sent. Set the credentials of AWS.`)
+      : sameHostFetch,
     ...(baseURL && { baseURL }),
     region,
   })
@@ -293,22 +401,37 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
  * Create Cloudflare Workers AI provider
  */
 async function createCloudflareProvider(config: ProviderConfig): Promise<unknown> {
-  const { cloudflare, cloudflareLanguageModel } = await import('./providers/cloudflare.js')
+  const { cloudflare, cloudflareLanguageModel, CLOUDFLARE_GATEWAY } = await import(
+    './providers/cloudflare.js'
+  )
 
+  // Always the token of Cloudflare: its API needs it, also behind a gateway with a token
   const cloudflareConfig = {
     accountId: config.cloudflareAccountId,
-    apiToken: getApiKey(config, config.cloudflareApiToken),
+    apiToken: config.cloudflareApiToken,
     gateway: process.env['CLOUDFLARE_AI_GATEWAY'],
   }
 
   return {
     languageModel: async (modelId: string) => {
-      return cloudflareLanguageModel(modelId, cloudflareConfig)
+      // It goes through CLOUDFLARE_AI_GATEWAY, not `gatewayUrl`, whose token may be for another
+      // host or account
+      const isSameAccount = config.gatewayUrl?.startsWith(
+        `${CLOUDFLARE_GATEWAY}/v1/${config.cloudflareAccountId}/`
+      )
+      return cloudflareLanguageModel(modelId, {
+        ...cloudflareConfig,
+        ...(isSameAccount && { gatewayToken: config.gatewayToken }),
+      })
     },
     textEmbeddingModel: (modelId: string) => {
+      // A custom base URL is the whole address, but the gateway needs the model in it
+      const isGateway = config.gatewayUrl && !config.baseUrls?.cloudflare
+      const baseUrl = getBaseUrl('cloudflare', config)
       return cloudflare.embedding(modelId, {
         ...cloudflareConfig,
-        baseUrl: getBaseUrl('cloudflare', config),
+        baseUrl: isGateway ? `${baseUrl}/${modelId}` : baseUrl,
+        ...(usesGatewaySecrets('cloudflare', config) && { gatewayToken: config.gatewayToken }),
       })
     },
   } as unknown
@@ -360,7 +483,12 @@ export async function createRegistry(
   config: ProviderConfig = {},
   options: { providers?: ProviderId[] } = {}
 ): Promise<ProviderRegistryProvider> {
-  const mergedConfig = { ...getEnvConfig(), ...config }
+  const env = getEnvConfig()
+  const mergedConfig: ProviderConfig = { ...env, ...config }
+  for (const id of Object.keys(KEY_SETTINGS) as KeyedProvider[]) {
+    const name = KEY_SETTINGS[id]
+    mergedConfig[name] = keyFor(id, config[name], env[name], mergedConfig)
+  }
   const providerIds =
     options.providers ||
     (['openai', 'anthropic', 'google', 'openrouter', 'cloudflare', 'bedrock'] as ProviderId[])

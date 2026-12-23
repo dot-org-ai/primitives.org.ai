@@ -1,4 +1,5 @@
 import type { DBCreateActionOptions } from 'ai-database'
+import { getLogger } from 'ai-functions'
 import type { MarketplaceRepo } from '../marketplace/repo.js'
 
 interface ActionLog {
@@ -15,7 +16,8 @@ export async function emitAction(
     const result = await db?.actions?.create?.(action)
     return result?.$id ?? result?.id
   } catch (error) {
-    console.warn(`[Service] Failed to log ${action.action} for ${action.object}`, error)
+    // Its console logger leaves out the fields of the error, which can hold the keys of a request
+    getLogger().warn(`[Service] Failed to log ${action.action} for ${action.object}`, error)
     return undefined
   }
 }

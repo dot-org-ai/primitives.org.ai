@@ -322,7 +322,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
           ...(data.text !== undefined && { text: data.text }),
           ...(data.html !== undefined && { html: data.html }),
           status: mapResendStatus(data.last_event),
-          ...(data.created_at !== undefined && { sentAt: new Date(data.created_at) }),
+          ...(data.created_at && { sentAt: new Date(data.created_at) }),
         }
       } catch {
         return null

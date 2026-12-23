@@ -838,6 +838,8 @@ async function executeWorkflow(
     },
   })
 
+  let handlerFailure: { error: unknown } | undefined
+
   const executeSteps = async (scope: Scope): Promise<unknown> => {
     for (const step of steps) {
       assertRunning(scope)
@@ -853,7 +855,13 @@ async function executeWorkflow(
         } else if (workflowErrorHandler) {
           // Try workflow-level error handler
           const ctx = createContext(step.name)
-          const handlerResult = await workflowErrorHandler(error as Error, ctx)
+          let handlerResult
+          try {
+            handlerResult = await workflowErrorHandler(error as Error, ctx)
+          } catch (failure) {
+            handlerFailure = { error: failure }
+            throw failure
+          }
           result = { ...result, ...(handlerResult as Record<string, unknown>) }
           // Stop execution after workflow error handler (don't continue to next step)
           return result
@@ -873,7 +881,9 @@ async function executeWorkflow(
     }
     return await executeSteps(outer)
   } catch (error) {
-    if (workflowErrorHandler && !hasEnded(outer)) {
+    // The handler does not get its own error
+    const isOwn = handlerFailure !== undefined && handlerFailure.error === error
+    if (workflowErrorHandler && !isOwn && !hasEnded(outer)) {
       const ctx = createContext()
       return await workflowErrorHandler(error as Error, ctx)
     }

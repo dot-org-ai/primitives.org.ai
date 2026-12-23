@@ -177,7 +177,7 @@ function isValidActionTypeFormat(name: string): boolean {
  * but the underlying type names are validated with allowlist
  */
 const EVENT_PATTERN_REGEX =
-  /^(\*|\*\.[A-Za-z_]+|[A-Za-z_]+\.\*|[A-Za-z_]+\.[A-Za-z_:]+|[A-Za-z_]+:[A-Za-z_]+)$/
+  /^(\*|\*\.[A-Za-z_]\w*|[A-Za-z_]\w*\.\*|[A-Za-z_]\w*\.[A-Za-z_:][\w:]*|[A-Za-z_]\w*:[A-Za-z_]\w*)$/
 
 // =============================================================================
 // SQL Injection Patterns

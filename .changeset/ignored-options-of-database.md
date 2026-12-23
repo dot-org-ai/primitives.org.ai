@@ -5,6 +5,7 @@
 These options now work. They were accepted and had no effect:
 
 - `orderBy` and `order` of `list()` for `Noun`, `Verb` and `Edge`, `limit` and `offset` for `Edge`, and `offset` without `limit` for all three. `limit: 0` gives an empty list, and a `limit` or `offset` that is negative or not a whole number throws, as for other types.
+- `where`, `orderBy`, `order`, `limit`, `offset` and `fields` of `search()` for `Noun`, `Verb` and `Edge`, and `suppressErrors` and `onError` for `Edge`. `minScore` throws there, because these searches give no scores.
 - `orderBy`, `order`, `limit` and `offset` of `forEach()` of every type, such as `db.Lead.forEach(callback, { limit: 10 })`.
 - `enabled: false` in the `embeddings` of the memory provider. It is now the same as `false` for the type.
 

@@ -722,7 +722,7 @@ export function parseApprovalReply(
     // The plain text version does not show what was struck out or hidden, or images
     const other = read(shown.text, shown.hidden)
     // A line that only the plain text marks as a quote is not in the notes yet
-    // A line also starts after U+2028 and U+2029, so the blanks before the sign do not include them
+    // `^` also matches after U+2028 and U+2029, so the blanks must stop there, or it takes minutes
     const plain = content.replace(/^[^\S\n\u2028\u2029]*>.*$/gm, '').replace(/\s+/g, ' ')
     const lines = (other.notes ?? '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim())
     const notes = joinLines(decision.notes, linesNotIn(plain, lines).join('\n'))

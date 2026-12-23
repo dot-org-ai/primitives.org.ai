@@ -175,6 +175,7 @@ describe('Stripe Finance Provider', () => {
         .mockResolvedValueOnce(mockJsonResponse(stripeMocks.invoice('inv_123')))
 
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_456',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 100 }],
       })
@@ -192,6 +193,7 @@ describe('Stripe Finance Provider', () => {
         .mockResolvedValueOnce(mockJsonResponse(stripeMocks.invoice('inv_123')))
 
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_123',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 49.99 }],
       })
@@ -210,6 +212,7 @@ describe('Stripe Finance Provider', () => {
 
       const dueDate = new Date('2024-12-31')
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_123',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 100 }],
         dueDate,
@@ -228,6 +231,7 @@ describe('Stripe Finance Provider', () => {
         .mockResolvedValueOnce(mockJsonResponse(stripeMocks.invoice('inv_123')))
 
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_123',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 100 }],
         memo: 'Thank you for your business',

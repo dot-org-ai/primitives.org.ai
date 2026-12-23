@@ -258,9 +258,11 @@ await executor.run({ orderId: 'order-123' })
 
 Inside a Cloudflare Workflow, a failing step without `retries` is called up to 6 times, because
 Workflows adds 5 retries by default. The same holds for `DurableStep`, and for `ctx.step()` of the
-Cloudflare adapter in `ai-workflows/durable-execution`. Set `.retries({ limit: 0 })` on a step that
-must run once, such as a payment or a paid model call. Outside a Workflow there are no default
-retries. `ctx.step.metadata.retries` of a step in a `TopologicalExecutor`, and `ctx.metadata.retries`
+Cloudflare adapter in `ai-workflows/durable-execution`. A step that must run once, such as a payment
+or a paid model call, needs `.retries({ limit: 0 })` here, `{ retries: { limit: 0 } }` in a
+`DurableStep`, and `{ retries: { attempts: 1 } }` in `ctx.step()`. Outside a Workflow there are no
+default retries, and `step()` of the Cloudflare adapter itself, outside a workflow body, ignores all
+settings. `ctx.step.metadata.retries` of a step in a `TopologicalExecutor`, and `ctx.metadata.retries`
 in a `DurableStep`, report the limit that applies.
 
 Set `maxConcurrency` to limit how many steps run at once. To limit how long a step waits for

@@ -193,6 +193,8 @@ async function processCloudflareItem(
 
   const response = await fetch(url, {
     method: 'POST',
+    // On a redirect to another host fetch() would send the token along
+    redirect: 'manual',
     headers: {
       'cf-aig-authorization': `Bearer ${config.apiToken}`,
       ...(isAnthropic && { 'anthropic-version': '2023-06-01' }),
