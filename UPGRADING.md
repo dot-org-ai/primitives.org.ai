@@ -1,6 +1,6 @@
 # From 2.4.0 to this release
 
-This guide is for you if you use version 2.4.0 of these packages from npm.
+This guide is for you if you use version 2.4.0 of these packages from npm, or version 1.1.0 of `digital-objects`, which has its own version number.
 It has the steps in order: before the update, deploying, after the update, and what to search your code for.
 Each step names the packages that it concerns. The changelog of each package has the details.
 
@@ -20,7 +20,7 @@ Update all packages from this repository at the same time.
 | `digital-workers`                  | [3](#step-3-your-own-implementations) to [6](#step-6-several-customers-in-one-process), [10](#step-10-requests-that-are-still-open), [12](#step-12-costs-and-limits)                   | [digital-workers](#digital-workers)           |
 | `human-in-the-loop`                | [3](#step-3-your-own-implementations) to [5](#step-5-approvals), [10](#step-10-requests-that-are-still-open)                                                                           | [human-in-the-loop](#human-in-the-loop)       |
 | `autonomous-agents`                | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                    | [autonomous-agents](#autonomous-agents)       |
-| `digital-products`                 | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy)                                                                                                                     | nothing                                       |
+| `digital-products`                 | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy)                                                                                                                     | [digital-products](#digital-products)         |
 | `business-as-code`                 | [2](#step-2-workflow-conditions)                                                                                                                                                       | [business-as-code](#business-as-code)         |
 | `services-as-software`             | [12](#step-12-costs-and-limits)                                                                                                                                                        | [services-as-software](#services-as-software) |
 | `digital-tools`                    | none                                                                                                                                                                                   | [digital-tools](#digital-tools)               |
@@ -131,6 +131,8 @@ For `digital-workers`, `human-in-the-loop`.
   }
   ```
 
+  If `result.pending.sent` is `false`, the request reached nobody, and `reason` says why. Do not wait for an answer.
+
 - **`byDefault: true`** means that nobody decided and the answer is your default. Check it where only the decision of a person counts.
 - **`human-in-the-loop`:** pass `{ respondedBy }` as the third argument of `completeRequest()` and `rejectRequest()`. Without it, somebody who was asked before an escalation can still answer.
 - **`FallbackChain.executeWithFallback()`** needs your function `ask`, which asks the person and returns the answer.
@@ -152,11 +154,12 @@ This also concerns `ai-functions` and `ai-workflows` if they store their data in
 First go through [Search your code](#search-your-code), because many calls now throw. Then deploy in this order:
 
 1. **The Workers that host `NS`, `DigitalObjectsWorker` and `DatabaseDO`.** With an older server, a new client fails or can leave out matches without an error.
-2. **The Workers that replay the WAL** of `digital-objects`, before those that write to it. An older version skips the new entries.
+2. **The Workers that replay or compact the WAL** of `digital-objects`, before those that write to it. An older version skips the new entries when it replays, and `compactWAL()` of an older version can delete entries that no snapshot holds.
 3. **All clients, soon after.** An old client of the new `DigitalObjectsWorker` gets a `ConflictError` where `create()` or an import replaced a thing before.
 
 - **`digital-tasks`:** stop what creates tasks, deploy to 100% at once and go on when no old instance is left. A task that the old version stores during a gradual deployment can stay hidden.
 - **To go back with `DatabaseDO`,** use the reverse order: first the clients, then the Worker with `DatabaseDO`.
+- **Do not go back with a Worker that replays or compacts the WAL** once `deleteAction` or `unrelate` entries are in it. The older version brings the deleted actions back without an error.
 - **Lists that somebody reads in pages with `orderBy` and `offset`:** start again after the deployment, because the order has changed.
 
 ## After the update
@@ -165,7 +168,7 @@ First go through [Search your code](#search-your-code), because many calls now t
 
 For `digital-objects`.
 
-**Backups that you made with 2.4.0 can be incomplete**: they hold only the first 100 things of each noun and the first 100 actions. When servers and clients are updated:
+**Backups that you made with `digital-objects` 1.1.0 or earlier can be incomplete**: they hold only the first 100 things of each noun and the first 100 actions. When servers and clients are updated:
 
 1. Define your verbs again if they have a `frame`, a `source` or the `canonical` flag. `NS` did not store these.
 2. Make new backups with `exportJSONL()` or `exportToR2()`, and a new snapshot with `createSnapshot()`. Keep the old ones until you have checked the new ones.
@@ -335,6 +338,7 @@ These calls are for code in the sandbox with `sdk`.
 
 | Search for                                                   | Now                                                                                                                          |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `new DigitalObjectsService(`                                 | It takes a grant, `{ namespace, authorize }`, not a name.                                                                    |
 | `create(` with an id                                         | It throws a `ConflictError` if the id exists. Use `update()` to change a thing or `put()` to replace it. An empty id throws. |
 | `find(`, and `list(` or `search(` of the ai-database adapter | They return every match, not the first 100. Set a `limit` with `list()` if you want fewer.                                   |
 | `unrelate(`                                                  | An empty or missing value no longer means "any".                                                                             |
@@ -365,20 +369,23 @@ These calls are for code in the sandbox with `sdk`.
 
 ### digital-workers
 
-| Search for                                                | Now                                                                                                           |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `withWorkers`, `registerWorkerActions`                    | They are gone. Use `createDollar({ workflow }).extend(workers)`, with `createDollar` from `business-as-code`. |
-| `notify(`                                                 | Without a transport it returns `sent: false`. In the worker service it throws.                                |
-| `notify.schedule(`, `browse(`                             | They throw.                                                                                                   |
-| `via:`                                                    | `ask()` and `approve()` use only these channels, and throw if the person has no contact for them.             |
-| `$.notify`, `$.ask`, `$.approve`, `$.decide`, `Worker.do` | They now really send, ask and decide. They throw when no transport reaches the target.                        |
-| `approve.any(`, `approve.all(`                            | `approve.any()` returns the first approval, not the first answer. Both throw for an empty list.               |
-| `approve.withDeadline(`                                   | It throws a `TimeoutError` after the deadline. Catch it.                                                      |
-| `image(`, `video(`                                        | Set `IMAGE_GATEWAY_URL` or `VIDEO_GATEWAY_URL`. `image()` throws without one, and `video()` returns `failed`. |
-| `decide(`, `askAI(`                                       | They throw without a model, and for an answer that does not fit. `confidence` can be missing.                 |
-| `timeout: -1`, `timeout: 0`                               | A negative number throws. Use `0` or `Infinity` for no limit. `submitRequest()` refuses `0`.                  |
-| `simulateRetrySuccess`, `simulateRetryFailure`            | They are gone. Use `engine.recordRetry()`.                                                                    |
-| code that replaces `+` in Slack answers                   | Remove it. The answers are correct now.                                                                       |
+| Search for                                                | Now                                                                                                                                                                                      |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new DigitalWorkersServiceCore(`                          | It needs a grant as the second argument.                                                                                                                                                 |
+| `withWorkers`, `registerWorkerActions`                    | They are gone. Use `createDollar({ workflow }).extend(workers)`, with `createDollar` from `business-as-code`.                                                                            |
+| `notify(`                                                 | Without a transport it returns `sent: false`. In the worker service it throws.                                                                                                           |
+| `notify.schedule(`, `browse(`                             | They throw.                                                                                                                                                                              |
+| `via:`                                                    | `ask()` and `approve()` use only these channels, and throw if the person has no contact for them.                                                                                        |
+| `$.notify`, `$.ask`, `$.approve`, `$.decide`, `Worker.do` | They now really send, ask and decide. They throw when no transport reaches the target.                                                                                                   |
+| `approve.any(`, `approve.all(`                            | `approve.any()` returns the first approval, not the first answer. Both throw for an empty list. `approve.any()` returns `pending` when one person refused and another can still approve. |
+| `approve.withDeadline(`                                   | It throws a `TimeoutError` after the deadline. Catch it.                                                                                                                                 |
+| `image(`, `video(`                                        | Set `IMAGE_GATEWAY_URL` or `VIDEO_GATEWAY_URL`. `image()` throws without one, and `video()` returns `failed`.                                                                            |
+| `decide(`, `askAI(`                                       | They throw without a model, and for an answer that does not fit. `confidence` can be missing.                                                                                            |
+| `decide.prioritize(`                                      | It throws when the AI does not rank every item exactly once.                                                                                                                             |
+| `timeout: -1`, `timeout: 0`                               | A negative number throws. Use `0` or `Infinity` for no limit. `submitRequest()` refuses `0`.                                                                                             |
+| `timeout` of `ask(`, `approve(` and `doTask(`             | They stop after it, also when a transport hangs. For `ask()` and `approve()`, it applies to each channel in `via`.                                                                       |
+| `simulateRetrySuccess`, `simulateRetryFailure`            | They are gone. Use `engine.recordRetry()`.                                                                                                                                               |
+| code that replaces `+` in Slack answers                   | Remove it. The answers are correct now.                                                                                                                                                  |
 
 ### human-in-the-loop
 
@@ -393,9 +400,16 @@ These calls are for code in the sandbox with `sdk`.
 
 | Search for                                         | Now                                                                                                                 |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `new AgentServiceCore(`                            | It needs a grant as the second argument.                                                                            |
 | `plan(`, `execute(`, `coordinate(`                 | Without an answer of the model, `plan()` throws, `execute()` returns `failure` and `coordinate()` returns `failed`. |
 | `getProgress(` of a KPI                            | It returns `null` without a target.                                                                                 |
 | `agent.notify(`, `team.broadcast(`, `team.sendTo(` | They return `sent: false`, because they only write to the console.                                                  |
+
+### digital-products
+
+| Search for                | Now                                      |
+| ------------------------- | ---------------------------------------- |
+| `new ProductServiceCore(` | It needs a grant as the second argument. |
 
 ### business-as-code
 
@@ -412,9 +426,10 @@ These calls are for code in the sandbox with `sdk`.
 | `asRPC(`                                              | It throws.                                                                                                                                                      |
 | `signOffPolicy: 'weighted'`                           | It throws. Use `'majority'`.                                                                                                                                    |
 | `mode: 'aggregate-single-call'`                       | Set `modelHint` or `model`.                                                                                                                                     |
-| `evaluators`, `evaluator-signoff`                     | `invoke()` asks no evaluators and sends no such event for them. Run the panel yourself.                                                                         |
+| `evaluators`, `evaluator-signoff`                     | `invoke()` asks no evaluators and sends no such event for them. Run the panel yourself. A human step in `autonomous` mode sends none either.                    |
 | `dispute(`                                            | The dispute stays open until somebody decides. Call `configureDisputeAuthority()` and `decideDispute()`, and wait for `CLOSED` or `REFUNDED`, not for `failed`. |
 | a `Code` step with the name of an action as `handler` | The invocation fails. Pass a function.                                                                                                                          |
+| `Agentic` steps                                       | The step and the invocation fail when the model still asks for tools after 10 calls, or ends without a text or with only a part of one.                         |
 | listings for several audiences                        | Publish them again, so that each audience finds them.                                                                                                           |
 
 ### digital-tools
@@ -425,6 +440,9 @@ These calls are for code in the sandbox with `sdk`.
 | `defineTool(` with a Zod schema                                                                                       | For Zod 4, pass `z.toJSONSchema(schema, { io: 'input' })`. For Zod 3, the parameters have their own names, not `input`.                                                                   |
 | `task.todoist`, `project.linear`, `code.github`, `sales.hubspot`, `commerce.shopify`, `form.typeform`, `meeting.zoom` | The IDs in `allProviders` are now `tasks.todoist`, `project-management.linear`, `development.github`, `crm.hubspot`, `ecommerce.shopify`, `forms.typeform` and `video-conferencing.zoom`. |
 | `endMeeting`, `getParticipants`, `getRecordings`                                                                      | Google Meet, Teams and Jitsi no longer have them.                                                                                                                                         |
+| `export(`, `import(` of the XLSX provider                                                                             | They are gone.                                                                                                                                                                            |
+| `conferenceData` of Google Calendar                                                                                   | It refuses `zoom` and `teams`. It made a Google Meet instead.                                                                                                                             |
+| `customFields` of Zendesk                                                                                             | The keys must be the numeric IDs of the fields.                                                                                                                                           |
 | `jwtSecret` of Jitsi                                                                                                  | It also needs `jwtAppId`.                                                                                                                                                                 |
 | `updateTicket(` of Zendesk with `description`                                                                         | It throws. Use `addTicketComment()`.                                                                                                                                                      |
 
