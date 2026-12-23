@@ -184,6 +184,8 @@ export interface BatchResult<T = unknown> {
     cachedInputTokens?: number
     /** Those of `promptTokens` that the provider wrote to its cache, if there are any */
     cacheWriteInputTokens?: number
+    /** Those of `cacheWriteInputTokens` that stay in the cache for an hour, if there are any */
+    cacheWrite1hInputTokens?: number
   }
 }
 

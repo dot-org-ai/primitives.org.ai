@@ -8,12 +8,36 @@
 export interface CacheTokens {
   cachedInputTokens?: number
   cacheWriteInputTokens?: number
+  /** Those of `cacheWriteInputTokens` that stay in the cache for an hour */
+  cacheWrite1hInputTokens?: number
 }
 
 interface Details {
   noCacheTokens?: unknown
   cacheReadTokens?: unknown
   cacheWriteTokens?: unknown
+  cacheWrite1hTokens?: unknown
+}
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+/**
+ * Those written for an hour, from the JSON of Anthropic or of Converse of Bedrock. The packages of the AI SDK
+ * have only the sum.
+ *
+ * @see https://platform.claude.com/docs/en/build-with-claude/prompt-caching#1-hour-cache-duration
+ * @see https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_CacheDetail.html
+ */
+function writtenForHour(sent: unknown): Pick<CacheTokens, 'cacheWrite1hInputTokens'> {
+  const { cache_creation: split, cacheDetails } = (sent ?? {}) as {
+    cache_creation?: { ephemeral_1h_input_tokens?: unknown } | null
+    cacheDetails?: Array<{ ttl?: unknown; inputTokens?: unknown }> | null
+  }
+  const ofBedrock = Array.isArray(cacheDetails) ? cacheDetails : []
+  const count =
+    split?.ephemeral_1h_input_tokens ?? ofBedrock.find(({ ttl }) => ttl === '1h')?.inputTokens
+  return isCount(count) && count > 0 ? { cacheWrite1hInputTokens: count } : {}
 }
 
 /**
@@ -34,8 +58,11 @@ interface Details {
  */
 export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknown }): CacheTokens {
   const { usage, providerMetadata } = answer as {
-    usage?: { inputTokens?: unknown; inputTokenDetails?: Details } | null
-    providerMetadata?: { 'ai-providers'?: { inputTokenDetails?: Details } } | null
+    usage?: { inputTokens?: unknown; inputTokenDetails?: Details; raw?: unknown } | null
+    providerMetadata?: {
+      'ai-providers'?: { inputTokenDetails?: Details }
+      anthropic?: { usage?: unknown }
+    } | null
   }
   // A model of AI SDK 6 has the details in `inputTokens`
   const { noCache, cacheRead, cacheWrite } = (
@@ -47,15 +74,16 @@ export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknow
     usage?.inputTokenDetails,
     { noCacheTokens: noCache, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite },
   ].find((details) => typeof details?.noCacheTokens === 'number')
-  const { cacheReadTokens: read, cacheWriteTokens: written } = found ?? {}
+  if (!found) return {}
+  const { cacheReadTokens: read, cacheWriteTokens: written, cacheWrite1hTokens: forHour } = found
   return {
     ...(typeof read === 'number' && { cachedInputTokens: read }),
     ...(typeof written === 'number' && { cacheWriteInputTokens: written }),
+    ...writtenForHour(usage?.raw),
+    ...writtenForHour(providerMetadata?.anthropic?.usage),
+    ...(isCount(forHour) && { cacheWrite1hInputTokens: forHour }),
   }
 }
-
-const isCount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0
 
 /** The input tokens in the JSON of a provider: all of them, and those of the cache if there are any */
 export interface SentInput extends CacheTokens {
@@ -89,5 +117,6 @@ export function sentInput(usage: object | null | undefined): SentInput {
       cachedInputTokens: cached,
       cacheWriteInputTokens: cacheWrite,
     }),
+    ...writtenForHour(sent),
   }
 }

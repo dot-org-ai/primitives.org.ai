@@ -73,6 +73,7 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
         // written to the cache cost the most, and those read from it the least
         delete missing.cachedInputTokens
         missing.cacheWriteInputTokens = Math.min(usage.cacheWriteInputTokens ?? 0, inputTokens)
+        missing.cacheWrite1hInputTokens = Math.min(usage.cacheWrite1hInputTokens ?? 0, inputTokens)
       }
       cover(group, each, missing)
       each.addCall(missing)
@@ -99,6 +100,7 @@ function toTokenUsage(usage: PlainUsage | undefined): TokenUsage | undefined {
     inputTokens: isCount(input) ? input : 0,
     cachedInputTokens: usage?.cachedInputTokens,
     cacheWriteInputTokens: usage?.cacheWriteInputTokens,
+    cacheWrite1hInputTokens: usage?.cacheWrite1hInputTokens,
     outputTokens: isCount(output) ? output : 0,
   }
 }

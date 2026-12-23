@@ -302,6 +302,8 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 - **`AgenticLoop`:** the `usage` that `generate` returns is for the whole step. What calls inside `generate` have counted already does not count again, so include their usage. Set `modelId` next to `generate`, or the price of an unknown model counts.
 - **A batch provider of your own** that calls this package should give the `usage` of those calls in its results. Without it, an estimate counts where it is higher than what the calls have counted.
 - **Prices:** a batch counts at the full price, without the discount of the provider.
+- **Tokens from a cache** and tokens written to it have their own prices, if the price list has them and the answer tells them apart. What Claude keeps for an hour costs twice the price of the input, or `cacheWrite1hInputPricePerMillion` of your own.
+- **Where a cost budget can stop too late:** the package of the AI SDK for Bedrock does not say which tokens are kept for an hour, so they count at the price for 5 minutes, which is 37.5% lower. Set a lower `maxCost` if you use `ttl: '1h'` there.
 - **In a Cloudflare Worker**, this package needs the compatibility flag `nodejs_compat`. In another runtime without `AsyncLocalStorage`, `withBudget()` warns once and counts only what you record.
 
 ```typescript
