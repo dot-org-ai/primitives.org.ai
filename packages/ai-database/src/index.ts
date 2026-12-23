@@ -449,6 +449,8 @@ export type {
   ExecutionPriority,
   DurablePromiseOptions,
   DurablePromiseResult,
+  DurableActionData,
+  DurableActionStore,
   BatchScheduler,
 } from './durable-promise.js'
 

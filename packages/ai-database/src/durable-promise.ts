@@ -9,7 +9,7 @@
  */
 
 import { captureContext } from './execution-context.js'
-import type { Action, MemoryProvider } from './memory-provider.js'
+import type { Action } from './memory-provider.js'
 
 export { getCurrentContext, setDefaultContext, withContext } from './execution-context.js'
 
@@ -26,6 +26,40 @@ export { getCurrentContext, setDefaultContext, withContext } from './execution-c
  * - batch: Maximum discount, 24h SLA (50% savings)
  */
 export type ExecutionPriority = 'priority' | 'standard' | 'flex' | 'batch'
+
+/** What a DurablePromise tells its store about its action */
+export interface DurableActionData {
+  actor: string
+  /** The verb, such as `generate` */
+  action: string
+  /** The method, such as `ai.generate` */
+  object: string
+  objectData: {
+    method: string
+    args: unknown[] | undefined
+    priority: ExecutionPriority
+    concurrencyKey: string | undefined
+    deferUntil: string | undefined
+    dependsOn: string[]
+  }
+  meta?: Record<string, unknown>
+}
+
+type StoredAction = { id: string; status: Action['status'] }
+
+/** What a DurablePromise needs of a store. MemoryProvider and ClickHouseDurableProvider have it. */
+export interface DurableActionStore {
+  /** Saves the action under `id`, which the promise has shown already as its `actionId` */
+  createAction(data: DurableActionData, id: string): Promise<StoredAction>
+  updateAction(
+    id: string,
+    updates: { status: Action['status']; result?: Record<string, unknown>; error?: string }
+  ): Promise<unknown>
+  getAction(id: string): Promise<StoredAction | null>
+  listActions(options: { status: 'pending' | 'active' }): Promise<StoredAction[]>
+  retryAction(id: string): Promise<unknown>
+  cancelAction(id: string): Promise<void>
+}
 
 /**
  * Options for creating a DurablePromise
@@ -59,7 +93,7 @@ export interface DurablePromiseOptions<T = unknown> {
   meta?: Record<string, unknown>
 
   /** Provider instance (if not using context) */
-  provider?: MemoryProvider
+  provider?: DurableActionStore
 }
 
 /**
@@ -134,14 +168,14 @@ export class DurablePromise<T> implements PromiseLike<T> {
   }
 
   private action: Action | null = null
-  private provider: MemoryProvider | null = null
+  private provider: DurableActionStore | null = null
   private executor: (() => Promise<T>) | null = null
   private startTime: number = Date.now()
   /** Set as soon as cancel() is called, while the store still records it */
   private cancelled = false
   /** Set if the work was due while cancel() still waited for the store */
   private wasHeld = false
-  private creating: Promise<Action> | undefined
+  private creating: Promise<StoredAction> | undefined
 
   constructor(options: DurablePromiseOptions<T>) {
     // The context of this moment counts, not the one in which the work runs later
@@ -172,7 +206,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
     try {
       // Create the action record
-      const actionOptions: Parameters<MemoryProvider['createAction']>[0] = {
+      const actionOptions: DurableActionData = {
         actor,
         action: this.parseActionVerb(this.method),
         object: this.method,
@@ -191,7 +225,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
       // The store saves it under the ID that `actionId` has shown since the constructor. One that
       // gives its own ID gets that ID back below.
       this.creating = this.provider.createAction(actionOptions, this.actionId)
-      this.action = await this.creating
+      this.action = (await this.creating) as Action
 
       // Check if we should defer execution
       if (scheduler) {
@@ -252,6 +286,13 @@ export class DurablePromise<T> implements PromiseLike<T> {
     throw new Error(`Timeout waiting for dependencies: ${this.dependsOn.join(', ')}`)
   }
 
+  private async record(updates: Parameters<DurableActionStore['updateAction']>[1]): Promise<void> {
+    if (!this.provider || !this.action) return
+    await this.provider.updateAction(this.action.id, updates)
+    // A store that gave a copy does not change that
+    Object.assign(this.action, updates)
+  }
+
   private async execute(): Promise<void> {
     if (!this.executor) {
       throw new Error('No executor provided')
@@ -264,16 +305,16 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
     try {
       // Mark as active
-      if (this.provider && this.action) {
-        await this.provider.updateAction(this.action.id, { status: 'active' })
+      if (this.action) {
+        await this.record({ status: 'active' })
       }
 
       // Execute the actual work
       const result = await this.executor()
 
       // Mark as completed, unless cancel() came first
-      if (this.provider && this.action && !this.cancelled) {
-        await this.provider.updateAction(this.action.id, {
+      if (this.action && !this.cancelled) {
+        await this.record({
           status: 'completed',
           result: { value: result as unknown as Record<string, unknown> },
         })
@@ -282,8 +323,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
       this.resolve(result)
     } catch (error) {
       // Mark as failed, unless cancel() came first
-      if (this.provider && this.action && !this.cancelled) {
-        await this.provider.updateAction(this.action.id, {
+      if (this.action && !this.cancelled) {
+        await this.record({
           status: 'failed',
           error: (error as Error).message,
         })
@@ -416,7 +457,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
   async getAction(): Promise<Action | null> {
     if (this.action) return this.action
     if (!this.provider) return null
-    return this.provider.getAction(this.actionId)
+    return (await this.provider.getAction(this.actionId)) as Action | null
   }
 
   /**
@@ -453,6 +494,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
       }
     }
 
+    if (this.action) this.action.status = 'cancelled'
     this.reject(new Error('Promise cancelled'))
   }
 

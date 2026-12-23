@@ -9,12 +9,11 @@
  */
 
 import { asyncLocal } from './async-local.js'
-import type { ExecutionPriority } from './durable-promise.js'
-import type { MemoryProvider } from './memory-provider.js'
+import type { DurableActionStore, ExecutionPriority } from './durable-promise.js'
 
 export interface ExecutionContext {
   priority: ExecutionPriority
-  provider?: MemoryProvider
+  provider?: DurableActionStore
   concurrencyKey?: string
   actor?: string
   batchWindow?: number

@@ -7,9 +7,19 @@
  * @packageDocumentation
  */
 
-import { ACTION_STATUSES, type ActionStatusType } from 'digital-objects/action-status'
+import {
+  ACTION_STATUSES,
+  isTerminalActionStatus,
+  type ActionStatusType,
+} from 'digital-objects/action-status'
 import { quote } from './ch-adapter.js'
-import type { ExecutionPriority, DurablePromiseOptions, BatchScheduler } from './durable-promise.js'
+import type {
+  ExecutionPriority,
+  DurableActionData,
+  DurableActionStore,
+  DurablePromiseOptions,
+  BatchScheduler,
+} from './durable-promise.js'
 import { DurablePromise, getCurrentContext, setBatchScheduler } from './durable-promise.js'
 import { Semaphore } from './memory-provider.js'
 import { EntityNotFoundError } from './errors.js'
@@ -125,6 +135,27 @@ function stringLiteral(name: string, value: unknown): string {
   return quote(value)
 }
 
+interface NewAction {
+  id: string
+  method: string
+  args?: unknown[]
+  priority: ExecutionPriority
+  actor?: string
+  dependsOn?: string[]
+  deferUntil?: Date
+  meta?: Record<string, unknown>
+}
+
+function fromPromise({ actor, objectData, meta }: DurableActionData, id: string): NewAction {
+  const { method, args, priority, dependsOn, deferUntil } = objectData
+  return {
+    ...{ id, method, priority, actor, dependsOn },
+    ...(args && { args }),
+    ...(deferUntil && { deferUntil: new Date(deferUntil) }),
+    ...(meta && { meta }),
+  }
+}
+
 // =============================================================================
 // ClickHouse Durable Provider
 // =============================================================================
@@ -143,16 +174,14 @@ function stringLiteral(name: string, value: unknown): string {
  *   namespace: 'myapp.example.com',
  * })
  *
- * // Use context for automatic persistence
- * await provider.withContext({ priority: 'batch' }, async () => {
- *   const result = await ai.generate({ prompt: 'Hello' })
+ * // It keeps the actions of these promises
+ * const report = provider.createPromise({ method: 'report.write', executor: () => write() })
+ * await withContext({ provider, actor: 'ann' }, async () => {
+ *   await durable('report.send', () => send())
  * })
- *
- * // Flush batched operations
- * await provider.flush()
  * ```
  */
-export class ClickHouseDurableProvider implements BatchScheduler {
+export class ClickHouseDurableProvider implements BatchScheduler, DurableActionStore {
   private readonly executor: ClickHouseExecutor
   private readonly namespace: string
   /** The condition that every query needs */
@@ -215,16 +244,11 @@ export class ClickHouseDurableProvider implements BatchScheduler {
   /**
    * Create an action in ClickHouse
    */
-  async createAction(options: {
-    id: string
-    method: string
-    args?: unknown[]
-    priority: ExecutionPriority
-    actor?: string
-    dependsOn?: string[]
-    deferUntil?: Date
-    meta?: Record<string, unknown>
-  }): Promise<ActionRow> {
+  async createAction(options: NewAction): Promise<ActionRow>
+  /** As a DurablePromise calls it */
+  async createAction(data: DurableActionData, id: string): Promise<ActionRow>
+  async createAction(given: NewAction | DurableActionData, id?: string): Promise<ActionRow> {
+    const options = 'objectData' in given ? fromPromise(given, id!) : given
     rejectPrototypeKeys([options.args, options.meta], 'action')
     const now = new Date().toISOString()
     const verb = this.parseVerb(options.method)
@@ -304,10 +328,39 @@ export class ClickHouseDurableProvider implements BatchScheduler {
     await this.executor.insert('Actions', [
       {
         ...existing,
+        ...(updates.status === 'active' && { startedAt: now }),
+        ...(updates.status && isTerminalActionStatus(updates.status) && { completedAt: now }),
         ...updates,
         updatedAt: now,
       },
     ])
+  }
+
+  /**
+   * Cancel an action that has not finished
+   */
+  async cancelAction(id: string): Promise<void> {
+    const action = await this.getAction(id)
+    if (!action) throw new EntityNotFoundError('Action', id, 'cancelAction')
+    if (isTerminalActionStatus(action.status)) {
+      throw new Error(`Cannot cancel finished action: ${id}`)
+    }
+    await this.updateAction(id, { status: 'cancelled' })
+  }
+
+  /**
+   * Set a failed action back to pending. This does not run its work.
+   */
+  async retryAction(id: string): Promise<void> {
+    const action = await this.getAction(id)
+    if (!action) throw new EntityNotFoundError('Action', id, 'retryAction')
+    if (action.status !== 'failed') throw new Error(`Can only retry failed actions: ${id}`)
+    await this.updateAction(id, {
+      status: 'pending',
+      error: '',
+      startedAt: null,
+      completedAt: null,
+    })
   }
 
   /**
@@ -526,11 +579,7 @@ export class ClickHouseDurableProvider implements BatchScheduler {
    * Create a DurablePromise with ClickHouse persistence
    */
   createPromise<T>(options: Omit<DurablePromiseOptions<T>, 'provider'>): DurablePromise<T> {
-    // The provider will be used via context
-    return new DurablePromise({
-      ...options,
-      // Inject ourselves as the context provider
-    })
+    return new DurablePromise({ ...options, provider: this })
   }
 
   // ===========================================================================
