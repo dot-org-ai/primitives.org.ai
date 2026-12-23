@@ -11,9 +11,10 @@
  * shapes:
  *
  *   - `events: AsyncIterable<InvocationEvent<TOut>>` — pull-based stream a
- *     `for await` loop consumes. Backed by an internal queue so events emitted
- *     before a consumer attaches are not lost; multiple concurrent iterators
- *     are supported (each gets the full subsequent stream).
+ *     `for await` loop consumes. Each iterator has its own queue from its
+ *     creation on, so concurrent iterators each get all later events. Events
+ *     from before that are lost for it, except a question that is still open:
+ *     the iterator begins with that.
  *   - `result: Promise<TOut>` — Deferred resolved on `'delivered'`, rejected
  *     on `'failed'`. `await handle.result` is the one-shot consumer pattern.
  *
