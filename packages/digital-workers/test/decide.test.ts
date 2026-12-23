@@ -314,6 +314,21 @@ describe('decide() - Decision Making Primitive', () => {
       }
     )
 
+    it('has a confidence only if the worker gave one', async () => {
+      const worker = deciding('A')
+      expect(await decide(worker, { options: ['A', 'B'] })).toEqual({
+        choice: 'A',
+        reasoning: '',
+        alternatives: [],
+      })
+      const given = { decision: 'A', confidence: 0.6, reasoning: 'Cheaper' } as never
+      worker.dispatch!.decide = async () => given
+      expect(await decide(worker, { options: ['A', 'B'] })).toMatchObject({
+        confidence: 0.6,
+        reasoning: 'Cheaper',
+      })
+    })
+
     it.each<[unknown[], unknown]>([
       [['A', 'B'], 'C'],
       [['A', 'B'], undefined],

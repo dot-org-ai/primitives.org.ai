@@ -488,6 +488,10 @@ export interface WorkerDecideOutput<T = string> {
   decision: T
   /** Who made the decision. */
   decidedBy?: WorkerRef
+  /** Why, if the worker says so */
+  reasoning?: string
+  /** How sure the worker is, from 0 to 1, if it says so */
+  confidence?: number
 }
 
 /**
@@ -845,7 +849,8 @@ export interface ApprovalResult {
 export interface DecideResult<T = string> {
   choice: T
   reasoning: string
-  confidence: number
+  /** From 0 to 1. Absent when a worker decided and did not say how sure it was. */
+  confidence?: number
   alternatives?: Array<{ option: T; score: number }>
 }
 
