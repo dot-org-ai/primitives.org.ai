@@ -95,7 +95,8 @@ The guard does not see `node:http`, `node:net`, a thread of `node:worker_threads
 of its own, `connect()` of `cloudflare:sockets`, other programs that a test starts, or the bindings of a
 Worker. A Workers AI binding calls the Cloudflare account of the machine even in a test, and that is billed. So
 the Vitest config of a Workers suite must not load a `wrangler.jsonc` that has one. Pass a stub instead:
-`{ ...env, AI: { run: async () => answer } }`.
+`{ ...env, AI: { run: async () => answer } }`. Wrangler also loads `.dev.vars` and `.env` next to its file,
+so a suite names no Wrangler file of the package: use one in `test/`, or the `miniflare` options.
 
 #### Trap: parallel `import()` of a mocked module
 
