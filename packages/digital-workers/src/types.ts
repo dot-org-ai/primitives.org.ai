@@ -807,6 +807,8 @@ export interface NotifyResult {
 export interface PendingRequest {
   /** Whether a transport accepted it. If not, nobody will see it. */
   sent: boolean
+  /** If not sent, why each channel could not be used */
+  reason?: string
   /** The ID that the transport sent with it, to match the answer when that arrives */
   requestId?: string
 }

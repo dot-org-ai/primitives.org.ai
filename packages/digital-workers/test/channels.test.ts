@@ -68,6 +68,33 @@ describe.each([
   })
 })
 
+it.each([
+  ['ask', (options: Options) => ask(ann, 'When?', options), 'to ask'],
+  ['approve', (options: Options) => approve('Deploy', ann, options), 'to get an approval'],
+])('%s() says why it cannot use any channel', async (_name, request, purpose) => {
+  const { transports } = host({ email: 'mailbox full' })
+  const failure = (via: ContactChannel[]) =>
+    request({ via, transports }).then(
+      () => 'no error',
+      (error: Error) => error.message
+    )
+  expect(await failure([])).toBe(`No valid channel available ${purpose}: via is an empty list`)
+  expect(await failure(['sms', 'teams'])).toBe(
+    `No valid channel available ${purpose}: there is no contact for sms; there is no contact for teams`
+  )
+  expect(await failure(['sms', 'slack', 'email'])).toMatch(
+    /^there is no contact for sms; no transport is registered for slack; .*mailbox full$/
+  )
+})
+
+it('names every channel when $.ask can use none', async () => {
+  const { transports } = host({})
+  const options = { via: ['sms', 'slack', 'email'] as ContactChannel[], transports }
+  await expect(actions.ask(ann, 'When?', options)).rejects.toThrow(
+    "Cannot ask 'ann': there is no contact for sms; no transport is registered for slack; no transport is registered for email. Nothing was sent."
+  )
+})
+
 it('names the verb when $.approve cannot reach somebody', async () => {
   const { transports } = host({})
   await expect(actions.approve('Deploy', ann, { via: 'slack', transports })).rejects.toThrow(

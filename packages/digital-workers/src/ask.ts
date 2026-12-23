@@ -140,7 +140,7 @@ async function askWith<T>(
 
   // The same ID on every channel, because one that failed may still have delivered it
   const requestId = generateRequestId('ask')
-  const response = await askOverChannels(via, contacts, (channel) =>
+  const response = await askOverChannels('to ask', via, contacts, (channel) =>
     withinTime(
       sendQuestion<T>(channel, question, contacts, transports, {
         ...(schema !== undefined && { schema }),

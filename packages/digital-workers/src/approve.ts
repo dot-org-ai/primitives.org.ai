@@ -142,7 +142,7 @@ async function requestApproval(
 
   // The same ID on every channel, because one that failed may still have delivered it
   const requestId = generateRequestId('apr')
-  const response = await askOverChannels(via, contacts, (channel) =>
+  const response = await askOverChannels('to get an approval', via, contacts, (channel) =>
     withinTime(
       sendApprovalRequest(channel, request, contacts, transports, {
         timeLeft,
