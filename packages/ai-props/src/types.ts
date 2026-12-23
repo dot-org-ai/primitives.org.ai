@@ -16,7 +16,7 @@ export interface AIPropsConfig {
   system?: string
   /** Whether to cache generated props */
   cache?: boolean
-  /** Cache TTL in milliseconds (default: 5 minutes) */
+  /** How long the default cache keeps props, in milliseconds (default: 5 minutes) */
   cacheTTL?: number
   /** Custom generation function */
   generate?: <T>(schema: SimpleSchema, context: Record<string, unknown>) => Promise<T>
@@ -78,34 +78,6 @@ export interface PropsCache {
   delete(key: string): boolean
   clear(): void
   size: number
-}
-
-/**
- * Hook result for useAIProps
- */
-export interface UseAIPropsResult<T> {
-  /** Generated props (null while loading) */
-  props: T | null
-  /** Whether generation is in progress */
-  loading: boolean
-  /** Error if generation failed */
-  error: Error | null
-  /** Regenerate props */
-  regenerate: () => Promise<void>
-  /** Whether props were from cache */
-  cached: boolean
-}
-
-/**
- * Options for useAIProps hook
- */
-export interface UseAIPropsOptions<T> extends Omit<GeneratePropsOptions, 'context'> {
-  /** Partial props to merge and use as context */
-  partialProps?: Partial<T>
-  /** Skip generation if all required props are provided */
-  skipIfComplete?: boolean
-  /** Dependencies that trigger regeneration */
-  deps?: unknown[]
 }
 
 /**

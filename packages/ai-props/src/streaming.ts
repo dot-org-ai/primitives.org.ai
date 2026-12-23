@@ -76,12 +76,8 @@ export interface OptimizedStreamingOptions extends StreamingOptions {
   highWaterMark?: number
   /** Progress callback for streaming updates */
   onProgress?: StreamingProgressCallback
-  /** @deprecated This has no effect: a stream has no time limit. */
-  timeout?: number
   /** Enable compression hints for response */
   compressionHint?: boolean
-  /** @deprecated This has no effect: each chunk goes out as soon as the reader asks for it. */
-  flushImmediate?: boolean
 }
 
 /**

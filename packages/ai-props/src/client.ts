@@ -35,8 +35,6 @@ export type {
   PropsCacheEntry,
   ValidationResult,
   ValidationError,
-  UseAIPropsResult,
-  UseAIPropsOptions,
   AIComponentOptions,
   AIComponent,
   InferProps,

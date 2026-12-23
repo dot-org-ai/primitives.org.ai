@@ -350,8 +350,7 @@ describe('streaming render', () => {
       expect(content).toContain('Loaded after 10ms')
     })
 
-    it('supports suspense boundaries', async () => {
-      // Define components with suspense support
+    it('waits for a slow component', async () => {
       const SlowComponent = async () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
         return '<div>Slow content</div>'
@@ -363,15 +362,7 @@ describe('streaming render', () => {
         return `<div>${FastComponent()}${await SlowComponent()}</div>`
       }
 
-      const stream = await renderToReadableStream(
-        App,
-        {},
-        {
-          suspense: {
-            fallback: '<div>Loading...</div>',
-          },
-        }
-      )
+      const stream = await renderToReadableStream(App, {})
 
       const reader = stream.getReader()
       const chunks: string[] = []
@@ -1145,10 +1136,7 @@ describe('end-to-end streaming with AI props', () => {
     expect(content).toContain('data-hydrate="true"')
   })
 
-  it('supports progressive enhancement with AI props', async () => {
-    // First render returns basic HTML
-    // Then AI props are generated and sent as updates
-
+  it('streams a component with AI props', async () => {
     const BasicComponent = ({ title = 'Loading...' }: { title?: string }) =>
       `<h1 data-ai-prop="title">${title}</h1>`
 
@@ -1156,16 +1144,9 @@ describe('end-to-end streaming with AI props', () => {
       name: 'Enhanced',
       schema: { title: 'Dynamic title' },
       render: BasicComponent,
-      progressive: true, // Enable progressive enhancement
     })
 
-    const stream = await renderToReadableStream(
-      AIEnhancedComponent,
-      {},
-      {
-        progressive: true,
-      }
-    )
+    const stream = await renderToReadableStream(AIEnhancedComponent, {})
 
     const reader = stream.getReader()
     const chunks: string[] = []
@@ -1177,7 +1158,6 @@ describe('end-to-end streaming with AI props', () => {
       chunks.push(decoder.decode(value, { stream: true }))
     }
 
-    // Should have received initial render then updates
     expect(chunks.length).toBeGreaterThan(0)
     const content = chunks.join('')
     expect(content).toContain('data-ai-prop="title"')

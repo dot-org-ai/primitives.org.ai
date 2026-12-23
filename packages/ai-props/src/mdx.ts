@@ -41,7 +41,6 @@ export type {
   StreamMDXOptions,
   MDXCacheEntry,
   MDXParseError,
-  CacheInvalidationStrategy,
   MDXCacheOptions,
   MDXCacheStats,
 } from './mdx-types.js'
