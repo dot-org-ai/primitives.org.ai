@@ -7,6 +7,7 @@
 
 import { ConflictError } from './errors.js'
 import { everyPage, everyThing, hasRelation, removeRelation } from './every-page.js'
+import { validateListOptions } from './list-options.js'
 import type { DigitalObjectsProvider, Thing, ListOptions as DOListOptions } from './types.js'
 
 // These types match ai-database's DBProvider interface
@@ -128,6 +129,8 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
+      // Here, because everyThing() and the slice below take any number
+      validateListOptions(options)
       return (await listThings(type, options)).map(thingToEntity)
     },
 
@@ -136,6 +139,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       query: string,
       options?: SearchOptions
     ): Promise<Record<string, unknown>[]> {
+      validateListOptions(options)
       const { fields, ...paging } = options ?? {}
       if (fields && !fields.includes('$all')) {
         // No provider can search in some fields only, so look through the type here
