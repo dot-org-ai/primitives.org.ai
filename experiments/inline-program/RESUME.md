@@ -6789,3 +6789,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - RPC `50818e9e5516cf78d5c781570a2df8a446a53340` / P `6abfaa2e86facbdad5dd16cfad4cb81e5e271403`: independent held files byte-match `be462a3d7d9ef612e22e90157eca8493da022576`. Archived Node/Bun **9/9** each, four named files, zero skips. No broad rerun.
 - Typed/erased/YAML exact pinned /1 bytes with two enrolled modules; providers and lowered provider subtrees match named counterparts. Actual neutral/socketless normalized raw snapshots enforce a direct link to provider:choose, no reexport, ordered private Call/discard/selected completion and owned seen7/8 despite scalar4; abrupt17 preserves seen1 and never acquires the right Call or publishes. Wrong imported/local callable, public helper exposure, and dormant wrong right target are source/checked-only denials. Scope is direct route reuse with existing C/IC, not interpreter or scheduler change.
+
+### Direct comma broad provenance
+
+- Exact RPC `50818e9e5516cf78d5c781570a2df8a446a53340` / P `6abfaa2e86facbdad5dd16cfad4cb81e5e271403` scoped broad **1649/1650** across 671 files (413.89s). Sole failure remains the historical authored-mock provenance classifier. No duplicate or new broad execution.
