@@ -489,6 +489,11 @@ const ENTITIES = new Map<string, string>([
     Scaron: '\u0160',
     scaron: '\u0161',
     Yuml: '\u0178',
+    hairsp: '\u200a',
+    larr: '\u2190',
+    rarr: '\u2192',
+    hearts: '\u2665',
+    check: '\u2713',
   }),
 ])
 

@@ -399,6 +399,7 @@ describe('EmailTransport', () => {
           'Straße €5 ½ ÿ & <b> "a"',
         ],
         ['&#233; &#xE9; &#8364; &#128;', 'é é € €'],
+        ['Thanks &hearts; &check; A&hairsp;&rarr;&hairsp;B &larr;', 'Thanks ♥ ✓ A → B ←'],
         [
           'R&D and Q&A; see https://example.com/?a=1&amp;copy=2',
           'R&D and Q&A; see https://example.com/?a=1&copy=2',

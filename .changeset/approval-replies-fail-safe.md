@@ -37,8 +37,8 @@ that was sent, so that its words never approve and its full copy is recognized.
 `HumanRequestProcessor` does this itself. Without `sent`, a condition or question in a
 request that Outlook quotes stops the approval. A body longer than 200,000 characters gives no decision.
 
-HTML entities in a reply are decoded once: the names of the Latin-1 characters and common
-punctuation, and all numbers. `Per&ograve; domani` below "APPROVED" stops the approval, as
+HTML entities in a reply are decoded once: the names of the Latin-1 characters, common
+punctuation, `&hearts;`, `&check;`, `&larr;` and `&rarr;`, and all numbers. `Per&ograve; domani` below "APPROVED" stops the approval, as
 `Però domani` does. A reply that still holds an entity decides nothing, neither an approval nor
 a refusal: a name that is not known here, such as `&omicron;`, one that was encoded twice, as in
 `&amp;ograve;`, or one without its semicolon. Links are not checked for this.
