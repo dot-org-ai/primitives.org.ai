@@ -1091,11 +1091,13 @@ export class HumanRequestProcessor {
     })
   }
 
-  /** Log an error that no caller can receive. A logger that fails changes nothing. */
+  /** Log an error that no caller can receive. A logger that fails, also later, changes nothing. */
   private report(message: string, error: unknown, meta?: object): void {
     try {
       const cause = error instanceof Error ? error : new Error(String(error))
-      this.logger.error(message, cause, ...(meta ? [meta] : []))
+      const logged: unknown = this.logger.error(message, cause, ...(meta ? [meta] : []))
+      // An async logger. Without this, its failure ends a Node process.
+      Promise.resolve(logged).catch(() => {})
     } catch {
       // There is nowhere else to report it
     }
