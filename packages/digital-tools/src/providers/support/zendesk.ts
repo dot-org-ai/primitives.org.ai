@@ -178,17 +178,16 @@ export const zendeskInfo: ProviderInfo = {
   category: 'support',
   website: 'https://www.zendesk.com',
   docsUrl: 'https://developer.zendesk.com/api-reference/',
-  requiredConfig: ['subdomain', 'apiKey', 'email'],
-  optionalConfig: ['apiVersion'],
+  requiredConfig: ['subdomain'],
+  // Either `accessToken`, or `email` and `apiKey`
+  optionalConfig: ['accessToken', 'apiKey', 'email', 'apiVersion'],
 }
 
 /**
  * Create Zendesk support provider
  */
 export function createZendeskProvider(config: ProviderConfig): SupportProvider {
-  let subdomain: string
-  let apiKey: string
-  let email: string
+  let authorization: string
   let baseUrl: string
 
   return {
@@ -196,13 +195,18 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
 
     async initialize(cfg: ProviderConfig): Promise<void> {
       cfg = withDefaults(cfg, config)
-      subdomain = cfg['subdomain'] as string
-      apiKey = cfg['apiKey'] as string
-      email = cfg['email'] as string
+      const { subdomain, accessToken, apiKey, email } = cfg as Record<string, string | undefined>
 
-      if (!subdomain || !apiKey || !email) {
-        throw new Error('Zendesk subdomain, API key, and email are required')
+      if (!subdomain || !(accessToken || (apiKey && email))) {
+        throw new Error(
+          'Zendesk needs a subdomain, and either an accessToken or an API key (apiKey) with its email'
+        )
       }
+
+      // Zendesk ends all API tokens on April 30, 2027. An access token of OAuth stays.
+      authorization = accessToken
+        ? `Bearer ${accessToken}`
+        : `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`
 
       baseUrl = `https://${subdomain}.zendesk.com/api/v2`
     },
@@ -212,7 +216,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/users/me.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -255,7 +259,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets.json`, {
           method: 'POST',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -279,7 +283,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -323,7 +327,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -359,7 +363,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(url, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -389,7 +393,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -414,7 +418,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -454,7 +458,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}/comments.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -483,7 +487,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/users/${userId}.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -505,7 +509,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const params = new URLSearchParams({ query })
         const response = await fetch(`${baseUrl}/users/search.json?${params.toString()}`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })

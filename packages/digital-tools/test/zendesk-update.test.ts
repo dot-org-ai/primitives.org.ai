@@ -60,3 +60,15 @@ describe('custom fields', () => {
     expect(send).not.toHaveBeenCalled()
   })
 })
+
+// Zendesk ends all API tokens on April 30, 2027
+it('takes an access token of OAuth in place of an API token', async () => {
+  const provider = createZendeskProvider({})
+  await provider.initialize({ subdomain: 'acme', accessToken: 'oauth-test' })
+  await provider.updateTicket('1', { subject: 'new' })
+  expect(send.mock.lastCall![1].headers).toMatchObject({ Authorization: 'Bearer oauth-test' })
+  await (await zendesk()).updateTicket('1', { subject: 'new' })
+  const basic = `Basic ${btoa('a@example.com/token:test-key')}`
+  expect(send.mock.lastCall![1].headers).toMatchObject({ Authorization: basic })
+  await expect(provider.initialize({ subdomain: 'acme', apiKey: 'k' })).rejects.toThrow('email')
+})
