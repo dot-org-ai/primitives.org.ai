@@ -127,6 +127,7 @@ export {
   approve,
   review,
   type HumanOptions,
+  type HumanRequestOptions,
   type HumanResult,
 } from './primitives.js'
 

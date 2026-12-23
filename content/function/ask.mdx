@@ -1,9 +1,11 @@
 ---
 title: ask
-description: Get free-form input from a human
+description: Write a question for a person
 ---
 
-Pause execution and wait for human text input. Use for open-ended questions, clarifications, or decisions that need human judgment.
+Write a question for a person.
+
+> `ask` only writes the question. It asks nobody, and the result is always pending. To get an answer from a person, use [`digital-workers`](/packages/digital-workers) or [`human-in-the-loop`](/packages/human-in-the-loop).
 
 ## Import
 
@@ -15,49 +17,38 @@ import { ask } from 'ai-functions'
 
 ```typescript
 ask`question`
-ask`question`(options)
+ask('question', options)
 ```
 
 ## Examples
 
 ```typescript
-// Simple question
-const answer = await ask`What should we name the new feature?`
-
-// With context
-const decision = await ask`
+// Write the request, then send it yourself
+const { requestId, text } = await ask`
   The analysis found ${issues.length} issues.
   How should we proceed?
-
-  Options:
-  1. Fix all issues
-  2. Fix critical only
-  3. Skip and continue
 `
+await sendToTeam(text, requestId)
 
-// With options
-const input = await ask`Describe the desired outcome`({
-  assignTo: { user: 'product-manager@company.com' },
-  channel: 'slack',
-})
+// Also write it for a channel
+const { artifacts } = await ask('question', { channel: 'email' })
+console.log(artifacts?.emailHtml)
 ```
 
 ## Options
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `assignTo` | `Assignment` | Who should answer |
-| `channel` | `string` | Notification channel (slack, email, ui) |
-| `timeout` | `string` | How long to wait (e.g., '24h') |
-| `escalateTo` | `string` | Who to escalate to on timeout |
+| `channel` | `string` | Also write `artifacts` for `workspace` (Slack), `email`, `sms`, `web` or `chat`. Nothing is sent |
+| `model` | `string` | The model that writes the request |
 
 ## Returns
 
-Returns the human's text response as a `string`.
-
-## When to Use
-
-- Open-ended questions
-- Requests for clarification
-- Creative decisions
-- Input that can't be constrained to options
+```typescript
+interface HumanResult {
+  pending: true       // Nobody was asked
+  requestId: string   // To match an answer with this request
+  text?: string       // The request
+  artifacts?: { slackBlocks?, emailHtml?, webComponent?, smsText? }
+}
+```

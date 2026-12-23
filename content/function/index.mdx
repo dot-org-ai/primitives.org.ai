@@ -104,9 +104,9 @@ Every `ai.doSomething()` becomes one of four function types:
 | [`browse`](/function/browse) | Browse the web |
 | [`read`](/function/read) | Read and parse content |
 | [`research`](/function/research) | Research a topic |
-| [`ask`](/function/ask) | Ask a question (agent or human) |
-| [`approve`](/function/approve) | Request approval (agent or human) |
-| [`review`](/function/review) | Request review (agent or human) |
+| [`ask`](/function/ask) | Write a question for a person. Asks nobody |
+| [`approve`](/function/approve) | Write an approval request for a person. Asks nobody |
+| [`review`](/function/review) | Write a review request for a person. Asks nobody |
 
 ---
 
@@ -164,12 +164,8 @@ const migration = await ai.createMigration({
 
 ```typescript
 const proposal = await ai.generateProposal(requirements)
-const approved = await approve`${proposal} for ${client}`
-
-if (approved) {
-  const feedback = await review`implementation plan for ${proposal}`
-  const final = await ai.refineProposal(proposal, feedback)
-}
+// Writes the request, but asks nobody. Send it yourself, or use digital-workers.
+const { requestId, text } = await approve`${proposal} for ${client}`
 ```
 
 ---

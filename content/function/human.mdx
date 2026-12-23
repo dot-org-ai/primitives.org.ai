@@ -5,6 +5,8 @@ description: Functions that require human input
 
 When `ai.doSomething()` needs human judgment, approval, or input, it becomes a Human Function. Execution pauses until a human responds.
 
+> Not supported yet: a Human Function only writes the content for its channel. It asks nobody and returns a pending result, which you can check with `isPendingHumanResult()`. This page describes the plan. To ask a person today, use [`digital-workers`](/packages/digital-workers) or [`human-in-the-loop`](/packages/human-in-the-loop).
+
 ## Examples
 
 ```typescript
