@@ -1016,7 +1016,7 @@ export function parseSchema(schema: DatabaseSchema): ParsedSchema {
       if (field.isRelation && field.relatedType && field.operator) {
         // Only validate fields with explicit operators
         // Skip self-references (valid)
-        if (field.relatedType === entityName) continue
+        if (field.relatedType === entityName && !field.unionTypes) continue
 
         // For union types, validate each type in the union individually
         // But only if at least one union type exists in the schema
