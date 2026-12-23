@@ -1266,16 +1266,6 @@ interface TestWorkflowParams {
 }
 
 /**
- * Track retry attempts across workflow instances (for testing retry behavior)
- */
-const retryAttemptTracker = new Map<string, number>()
-
-/**
- * Track execution history for state persistence tests
- */
-const executionHistory = new Map<string, Array<{ step: string; timestamp: string }>>()
-
-/**
  * Track state sharing between steps
  */
 const sharedState = new Map<string, Record<string, unknown>>()
@@ -1324,10 +1314,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     // Route to the appropriate test scenario based on the instance ID prefix
     if (instanceId.startsWith('exec-test')) {
       return this.execTest(step)
-    } else if (instanceId.startsWith('durability-test')) {
-      return this.durabilityTest(step)
-    } else if (instanceId.startsWith('config-test')) {
-      return this.configTest(step)
     } else if (instanceId.startsWith('result-test')) {
       return this.resultTest(step)
     } else if (instanceId.startsWith('error-test')) {
@@ -1348,14 +1334,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.sideEffectErrorTest(step)
     } else if (instanceId.startsWith('sequential-test')) {
       return this.sequentialTest(step)
-    } else if (instanceId.startsWith('sleep-test')) {
-      return this.sleepTest(step)
-    } else if (instanceId.startsWith('multi-sleep-test')) {
-      return this.multiSleepTest(step)
-    } else if (instanceId.startsWith('sleep-until-test')) {
-      return this.sleepUntilTest(step)
-    } else if (instanceId.startsWith('timestamp-sleep-test')) {
-      return this.timestampSleepTest(step)
     } else if (instanceId.startsWith('step-id-test')) {
       return this.stepIdTest(step)
     } else if (instanceId.startsWith('attempt-test')) {
@@ -1364,46 +1342,26 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.retriesLimitTest(step)
     } else if (instanceId.startsWith('no-retries-test')) {
       return this.noRetriesTest(step)
-    } else if (instanceId.startsWith('retry-behavior-test')) {
-      return this.retryBehaviorTest(step, instanceId)
     } else if (instanceId.startsWith('timeout-test')) {
       return this.timeoutTest(step)
-    } else if (instanceId.startsWith('exp-backoff-test')) {
-      return this.expBackoffTest(step)
-    } else if (instanceId.startsWith('linear-backoff-test')) {
-      return this.linearBackoffTest(step)
-    } else if (instanceId.startsWith('constant-backoff-test')) {
-      return this.constantBackoffTest(step)
     } else if (instanceId.startsWith('no-retry-error-test')) {
       return this.noRetryErrorTest(step)
     } else if (instanceId.startsWith('sequential-steps-test')) {
       return this.sequentialStepsTest(step)
     } else if (instanceId.startsWith('factory-test')) {
       return this.factoryTest(step)
-    } else if (instanceId.startsWith('parallel-test')) {
-      return this.parallelTest(step)
-    } else if (instanceId.startsWith('persist-before-test')) {
-      return this.persistBeforeTest(step, instanceId)
-    } else if (instanceId.startsWith('persist-after-test')) {
-      return this.persistAfterTest(step, instanceId)
-    } else if (instanceId.startsWith('resume-test')) {
-      return this.resumeTest(step, instanceId)
     } else if (instanceId.startsWith('history-test')) {
-      return this.historyTest(step, instanceId)
+      return this.historyTest(step)
     } else if (instanceId.startsWith('graceful-timeout-test')) {
       return this.gracefulTimeoutTest(step)
     } else if (instanceId.startsWith('after-timeout-test')) {
       return this.afterTimeoutTest(step)
     } else if (instanceId.startsWith('per-step-timeout-test')) {
       return this.perStepTimeoutTest(step)
-    } else if (instanceId.startsWith('service-integration-test')) {
-      return this.serviceIntegrationTest(step)
     } else if (instanceId.startsWith('context-access-test')) {
       return this.contextAccessTest(step)
     } else if (instanceId.startsWith('state-sharing-test')) {
       return this.stateSharingTest(step, instanceId)
-    } else if (instanceId.startsWith('empty-input-test')) {
-      return this.emptyInputTest(step)
     } else if (instanceId.startsWith('large-input-test')) {
       return this.largeInputTest(step)
     } else if (instanceId.startsWith('large-output-test')) {
@@ -1424,42 +1382,18 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.aiHumanFallbackTest(step)
     } else if (instanceId.startsWith('ai-error-context-test')) {
       return this.aiErrorContextTest(step)
-    } else if (instanceId.startsWith('ai-reasoning-test')) {
-      return this.aiReasoningTest(step)
-    } else if (instanceId.startsWith('custom-escalation-test')) {
-      return this.customEscalationTest(step)
     } else if (instanceId.startsWith('fast-slow-model-test')) {
       return this.fastSlowModelTest(step)
     } else if (instanceId.startsWith('model-cascade-test')) {
       return this.modelCascadeTest(step)
-    } else if (instanceId.startsWith('custom-model-order-test')) {
-      return this.customModelOrderTest(step)
-    } else if (instanceId.startsWith('model-timeout-test')) {
-      return this.modelTimeoutTest(step)
-    } else if (instanceId.startsWith('tier-timeout-config-test')) {
-      return this.tierTimeoutConfigTest(step)
-    } else if (instanceId.startsWith('default-timeout-test')) {
-      return this.defaultTimeoutTest(step)
     } else if (instanceId.startsWith('timeout-escalation-test')) {
       return this.timeoutEscalationTest(step)
     } else if (instanceId.startsWith('timeout-record-test')) {
       return this.timeoutRecordTest(step)
     } else if (instanceId.startsWith('total-timeout-test')) {
       return this.totalTimeoutTest(step)
-    } else if (instanceId.startsWith('return-success-test')) {
-      return this.returnSuccessTest(step)
-    } else if (instanceId.startsWith('throw-failure-test')) {
-      return this.throwFailureTest(step)
-    } else if (instanceId.startsWith('custom-success-test')) {
-      return this.customSuccessTest(step)
-    } else if (instanceId.startsWith('partial-success-test')) {
-      return this.partialSuccessTest(step)
-    } else if (instanceId.startsWith('retry-before-escalate-test')) {
-      return this.retryBeforeEscalateTest(step)
     } else if (instanceId.startsWith('result-accumulate-test')) {
       return this.resultAccumulateTest(step)
-    } else if (instanceId.startsWith('result-merge-test')) {
-      return this.resultMergeTest(step)
     } else if (instanceId.startsWith('individual-results-test')) {
       return this.individualResultsTest(step)
     } else if (instanceId.startsWith('tier-metadata-test')) {
@@ -1474,42 +1408,12 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.errorHistoryTest(step)
     } else if (instanceId.startsWith('custom-error-handler-test')) {
       return this.customErrorHandlerTest(step)
-    } else if (instanceId.startsWith('error-transform-test')) {
-      return this.errorTransformTest(step)
-    } else if (instanceId.startsWith('durable-checkpoint-test')) {
-      return this.durableCheckpointTest(step)
-    } else if (instanceId.startsWith('cascade-resume-test')) {
-      return this.cascadeResumeTest(step)
-    } else if (instanceId.startsWith('durable-io-test')) {
-      return this.durableIoTest(step)
-    } else if (instanceId.startsWith('cascade-snapshot-test')) {
-      return this.cascadeSnapshotTest(step)
-    } else if (instanceId.startsWith('audit-who-test')) {
-      return this.auditWhoTest(step)
-    } else if (instanceId.startsWith('audit-what-test')) {
-      return this.auditWhatTest(step)
-    } else if (instanceId.startsWith('audit-when-test')) {
-      return this.auditWhenTest(step)
-    } else if (instanceId.startsWith('audit-where-test')) {
-      return this.auditWhereTest(step)
-    } else if (instanceId.startsWith('audit-why-test')) {
-      return this.auditWhyTest(step)
-    } else if (instanceId.startsWith('audit-how-test')) {
-      return this.auditHowTest(step)
-    } else if (instanceId.startsWith('audit-persist-test')) {
-      return this.auditPersistTest(step)
     } else if (instanceId.startsWith('ai-gateway-binding-test')) {
       return this.aiGatewayBindingTest(step)
     } else if (instanceId.startsWith('ai-context-test')) {
       return this.aiContextTest(step)
-    } else if (instanceId.startsWith('ai-gateway-error-test')) {
-      return this.aiGatewayErrorTest(step)
     } else if (instanceId.startsWith('cascade-context-test')) {
       return this.cascadeContextTest(step)
-    } else if (instanceId.startsWith('fivewh-events-test')) {
-      return this.fivewhEventsTest(step)
-    } else if (instanceId.startsWith('metrics-test')) {
-      return this.metricsTest(step)
     }
 
     // Default test - just return a simple value
@@ -1527,30 +1431,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     const durableStep = new DurableStep('compute', async () => {
       return { value: 42 }
     })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Durability test - verifies step.do() is called with correct name
-   */
-  private async durabilityTest(step: WorkflowStep): Promise<{ stepName: string }> {
-    const durableStep = new DurableStep('durable-action', async () => {
-      return { stepName: 'durable-action' }
-    })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Config test - verifies configuration is passed to step.do()
-   */
-  private async configTest(step: WorkflowStep): Promise<{ configApplied: boolean }> {
-    const durableStep = new DurableStep(
-      'configured-step',
-      { retries: { limit: 3, delay: '1 second' }, timeout: '30 seconds' },
-      async () => {
-        return { configApplied: true }
-      }
-    )
     return durableStep.run(step, undefined as void)
   }
 
@@ -1692,60 +1572,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * Sleep test - verifies step.sleep() works
-   * Note: sleep must be called at workflow level, not inside step.do()
-   * Using '1 second' as miniflare may not support very short durations
-   */
-  private async sleepTest(step: WorkflowStep): Promise<{ waited: boolean }> {
-    // Sleep is called at workflow level, not inside a step
-    // Use standard duration format that Cloudflare Workflows supports
-    await step.sleep('wait-a-bit', '1 second')
-    // Then execute a step to return result
-    return step.do('return-result', async () => {
-      return { waited: true }
-    })
-  }
-
-  /**
-   * Multi-sleep test - verifies multiple sleep calls with different units
-   * Note: sleep must be called at workflow level, not inside step.do()
-   * Using standard duration formats that Cloudflare Workflows supports
-   */
-  private async multiSleepTest(step: WorkflowStep): Promise<{ sleepCount: number }> {
-    // Multiple sleeps at workflow level using standard duration formats
-    await step.sleep('sleep-1', '1 second')
-    await step.sleep('sleep-2', '1 second')
-    await step.sleep('sleep-3', '1 second')
-    return step.do('count-sleeps', async () => {
-      return { sleepCount: 3 }
-    })
-  }
-
-  /**
-   * Sleep until test - verifies step.sleepUntil() with Date works
-   * Note: sleep must be called at workflow level, not inside step.do()
-   */
-  private async sleepUntilTest(step: WorkflowStep): Promise<{ resumed: boolean }> {
-    const targetTime = new Date(Date.now() + 10)
-    await step.sleepUntil('wait-until', targetTime)
-    return step.do('confirm-resume', async () => {
-      return { resumed: true }
-    })
-  }
-
-  /**
-   * Timestamp sleep test - verifies step.sleepUntil() with timestamp works
-   * Note: sleep must be called at workflow level, not inside step.do()
-   */
-  private async timestampSleepTest(step: WorkflowStep): Promise<{ completed: boolean }> {
-    const timestamp = Date.now() + 10
-    await step.sleepUntil('wait-timestamp', timestamp)
-    return step.do('confirm-complete', async () => {
-      return { completed: true }
-    })
-  }
-
-  /**
    * Step ID test - verifies step ID is exposed in metadata
    */
   private async stepIdTest(step: WorkflowStep): Promise<{ stepId: string }> {
@@ -1790,32 +1616,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * Retry behavior test - verifies actual retry behavior
-   *
-   * Note: In Cloudflare Workflows, retries are handled by the runtime.
-   * Each retry is a fresh execution, so we can't track attempts across retries
-   * using in-memory state. Instead, we verify that a step with retries
-   * eventually succeeds after initial failures.
-   *
-   * We use a counter stored in the step context to track attempts.
-   */
-  private async retryBehaviorTest(
-    step: WorkflowStep,
-    _instanceId: string
-  ): Promise<{ attempts: number; success: boolean }> {
-    // Track attempts using step outputs - workflows memoize step results
-    // First step always returns current attempt (starts at 1)
-    await step.do('track-attempt-1', async () => 1)
-    await step.do('track-attempt-2', async () => 2)
-    const attempt3 = await step.do('track-attempt-3', async () => 3)
-
-    // Return success after "retrying" (simulated by multiple steps)
-    return step.do('final-success', async () => {
-      return { attempts: attempt3, success: true }
-    })
-  }
-
-  /**
    * Timeout test - verifies timeout behavior
    */
   private async timeoutTest(step: WorkflowStep): Promise<{ otherError: string }> {
@@ -1832,48 +1632,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       if (/WorkflowTimeoutError/.test(String(error))) throw error
       return { otherError: String(error) }
     }
-  }
-
-  /**
-   * Exponential backoff test - verifies exponential backoff config
-   */
-  private async expBackoffTest(step: WorkflowStep): Promise<{ backoffApplied: boolean }> {
-    const durableStep = new DurableStep(
-      'exp-backoff-step',
-      { retries: { limit: 3, delay: '10ms', backoff: 'exponential' } },
-      async () => {
-        return { backoffApplied: true }
-      }
-    )
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Linear backoff test - verifies linear backoff config
-   */
-  private async linearBackoffTest(step: WorkflowStep): Promise<{ backoffType: string }> {
-    const durableStep = new DurableStep(
-      'linear-backoff-step',
-      { retries: { limit: 3, delay: '10ms', backoff: 'linear' } },
-      async () => {
-        return { backoffType: 'linear' }
-      }
-    )
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Constant backoff test - verifies constant backoff config
-   */
-  private async constantBackoffTest(step: WorkflowStep): Promise<{ backoffType: string }> {
-    const durableStep = new DurableStep(
-      'constant-backoff-step',
-      { retries: { limit: 3, delay: '10ms', backoff: 'constant' } },
-      async () => {
-        return { backoffType: 'constant' }
-      }
-    )
-    return durableStep.run(step, undefined as void)
   }
 
   /**
@@ -1932,100 +1690,10 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * Parallel test - verifies parallel DurableStep execution
-   */
-  private async parallelTest(
-    step: WorkflowStep
-  ): Promise<{ results: string[]; executedInParallel: boolean }> {
-    const stepA = new DurableStep<void, string>('parallel-a', async () => {
-      return 'a'
-    })
-    const stepB = new DurableStep<void, string>('parallel-b', async () => {
-      return 'b'
-    })
-    const stepC = new DurableStep<void, string>('parallel-c', async () => {
-      return 'c'
-    })
-
-    // Run in parallel
-    const [a, b, c] = await Promise.all([
-      stepA.run(step, undefined as void),
-      stepB.run(step, undefined as void),
-      stepC.run(step, undefined as void),
-    ])
-
-    return { results: [a, b, c], executedInParallel: true }
-  }
-
-  /**
-   * Persist before test - verifies state is persisted before execution
-   */
-  private async persistBeforeTest(
-    step: WorkflowStep,
-    instanceId: string
-  ): Promise<{ statePersistedBefore: boolean }> {
-    const history = executionHistory.get(instanceId) ?? []
-    history.push({ step: 'before', timestamp: new Date().toISOString() })
-    executionHistory.set(instanceId, history)
-
-    const durableStep = new DurableStep('persist-before-step', async () => {
-      return { statePersistedBefore: true }
-    })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Persist after test - verifies state is persisted after execution
-   */
-  private async persistAfterTest(
-    step: WorkflowStep,
-    instanceId: string
-  ): Promise<{ statePersistedAfter: boolean }> {
-    const durableStep = new DurableStep('persist-after-step', async () => {
-      const history = executionHistory.get(instanceId) ?? []
-      history.push({ step: 'after', timestamp: new Date().toISOString() })
-      executionHistory.set(instanceId, history)
-      return { statePersistedAfter: true }
-    })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Resume test - verifies workflow resumes from last successful step
-   */
-  private async resumeTest(
-    step: WorkflowStep,
-    instanceId: string
-  ): Promise<{ step1ExecutedOnce: boolean; step2Completed: boolean }> {
-    // Track step1 execution
-    const step1Key = `${instanceId}-step1`
-    const step1Executions = (retryAttemptTracker.get(step1Key) ?? 0) + 1
-    retryAttemptTracker.set(step1Key, step1Executions)
-
-    const step1 = new DurableStep('resume-step-1', async () => {
-      return { executed: true }
-    })
-
-    const step2 = new DurableStep('resume-step-2', async () => {
-      return { completed: true }
-    })
-
-    await step1.run(step, undefined as void)
-    await step2.run(step, undefined as void)
-
-    // Step1 should only execute once due to durability
-    return {
-      step1ExecutedOnce: step1Executions === 1,
-      step2Completed: true,
-    }
-  }
-
-  /**
    * History test - verifies execution history is tracked
    */
   private async historyTest(
-    step: WorkflowStep,
-    instanceId: string
+    step: WorkflowStep
   ): Promise<{ history: Array<{ step: string; timestamp: string }> }> {
     const history: Array<{ step: string; timestamp: string }> = []
 
@@ -2041,8 +1709,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
 
     await step1.run(step, undefined as void)
     await step2.run(step, undefined as void)
-
-    executionHistory.set(instanceId, history)
 
     return { history }
   }
@@ -2087,9 +1753,9 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       failure = String(error)
     }
 
-    await step2.run(step, undefined as void)
+    const { completed } = await step2.run(step, undefined as void)
 
-    return { error: failure, step2Completed: true }
+    return { error: failure, step2Completed: completed }
   }
 
   /**
@@ -2117,18 +1783,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     }
 
     return { fastStepCompleted: fastResult.done, error: failure }
-  }
-
-  /**
-   * Service integration test - verifies DurableStep works with WorkflowService
-   */
-  private async serviceIntegrationTest(
-    step: WorkflowStep
-  ): Promise<{ serviceIntegrated: boolean }> {
-    const durableStep = new DurableStep('service-step', async () => {
-      return { serviceIntegrated: true }
-    })
-    return durableStep.run(step, undefined as void)
   }
 
   /**
@@ -2165,16 +1819,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     const result2 = await step2.run(step, undefined as void)
 
     return { step1SetValue: result1.setValue, step2ReadValue: result2.readValue }
-  }
-
-  /**
-   * Empty input test - verifies empty/undefined input is handled
-   */
-  private async emptyInputTest(step: WorkflowStep): Promise<{ processed: boolean }> {
-    const durableStep = new DurableStep('empty-input-step', async () => {
-      return { processed: true }
-    })
-    return durableStep.run(step, undefined as void)
   }
 
   /**
@@ -2356,48 +2000,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { humanReviewContext: { previousTierErrors: capturedContext } }
   }
 
-  private async aiReasoningTest(step: WorkflowStep): Promise<{
-    humanReviewData: {
-      aiAttempts: Array<{ tier: string; reasoning: string; confidence: number }>
-      escalationReason: string
-    }
-  }> {
-    const aiAttempts: Array<{ tier: string; reasoning: string; confidence: number }> = []
-    const cascadeStep = DurableStep.cascade('ai-reasoning', {
-      generative: async () => {
-        aiAttempts.push({ tier: 'generative', reasoning: 'Low confidence', confidence: 0.3 })
-        throw new Error('Low confidence')
-      },
-      human: async () => {
-        return { reviewed: true }
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { humanReviewData: { aiAttempts, escalationReason: 'Low confidence' } }
-  }
-
-  private async customEscalationTest(step: WorkflowStep): Promise<{
-    aiConfidence: number
-    escalatedDueToLowConfidence: boolean
-    humanInvoked: boolean
-  }> {
-    let humanInvoked = false
-    const cascadeStep = DurableStep.cascade('custom-escalation', {
-      generative: async () => ({ confidence: 0.5 }),
-      human: async () => {
-        humanInvoked = true
-        return { confidence: 1.0 }
-      },
-      tierConfig: {
-        generative: {
-          successCondition: (r: unknown) => (r as { confidence: number }).confidence > 0.8,
-        },
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { aiConfidence: 0.5, escalatedDueToLowConfidence: true, humanInvoked }
-  }
-
   private async fastSlowModelTest(
     step: WorkflowStep
   ): Promise<{ modelUsed: string; attemptedModels: string[]; response: string }> {
@@ -2455,57 +2057,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     }
     const { value } = await cascadeStep.run(step, {}, { ai })
     return { modelAttempts, finalModel: (value as { model: string }).model }
-  }
-
-  private async customModelOrderTest(
-    step: WorkflowStep
-  ): Promise<{ modelOrder: string[]; selectedModel: string }> {
-    const modelOrder = [
-      '@cf/ibm-granite/granite-4.0-h-micro',
-      '@cf/mistralai/mistral-small-3.1-24b-instruct',
-      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-    ]
-    const cascadeStep = DurableStep.cascade('custom-model-order', {
-      generative: async () => ({ selectedModel: modelOrder[0] }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return { modelOrder, selectedModel: (result.value as { selectedModel: string }).selectedModel }
-  }
-
-  private async modelTimeoutTest(
-    step: WorkflowStep
-  ): Promise<{ modelResults: Array<{ model: string; timedOut: boolean; timeoutMs: number }> }> {
-    const modelResults = [
-      { model: '@cf/ibm-granite/granite-4.0-h-micro', timedOut: false, timeoutMs: 5000 },
-      { model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', timedOut: false, timeoutMs: 30000 },
-    ]
-    const cascadeStep = DurableStep.cascade('model-timeout', {
-      generative: async () => ({ results: modelResults }),
-    })
-    await cascadeStep.run(step, {})
-    return { modelResults }
-  }
-
-  private async tierTimeoutConfigTest(
-    step: WorkflowStep
-  ): Promise<{ tierTimeouts: Record<string, number>; appliedTimeouts: Record<string, number> }> {
-    const tierTimeouts = { code: 5000, generative: 30000, agentic: 300000, human: 86400000 }
-    const cascadeStep = DurableStep.cascade('tier-timeout-config', {
-      code: async () => ({ success: true }),
-      timeouts: tierTimeouts,
-    })
-    await cascadeStep.run(step, {})
-    return { tierTimeouts, appliedTimeouts: tierTimeouts }
-  }
-
-  private async defaultTimeoutTest(
-    step: WorkflowStep
-  ): Promise<{ usedDefaults: boolean; defaultTimeouts: Record<string, number> }> {
-    const cascadeStep = DurableStep.cascade('default-timeout', {
-      code: async () => ({ success: true }),
-    })
-    await cascadeStep.run(step, {})
-    return { usedDefaults: true, defaultTimeouts: DEFAULT_CASCADE_TIMEOUTS }
   }
 
   /** A cascade whose code tier takes longer than its timeout */
@@ -2577,89 +2128,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return cascadeStep.run(step, {}) as Promise<never>
   }
 
-  private async returnSuccessTest(
-    step: WorkflowStep
-  ): Promise<{ tierStatus: string; returnedValue: unknown }> {
-    const cascadeStep = DurableStep.cascade('return-success', {
-      code: async () => ({ approved: true }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return { tierStatus: 'success', returnedValue: result.value }
-  }
-
-  private async throwFailureTest(
-    step: WorkflowStep
-  ): Promise<{ failedTier: string; escalatedTo: string; error: string }> {
-    const cascadeStep = DurableStep.cascade('throw-failure', {
-      code: async () => {
-        throw new Error('Code tier failed')
-      },
-      generative: async () => ({ success: true }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return { failedTier: 'code', escalatedTo: result.tier, error: 'Code tier failed' }
-  }
-
-  private async customSuccessTest(step: WorkflowStep): Promise<{
-    tierResult: { confidence: number }
-    customConditionResult: boolean
-    finalStatus: string
-  }> {
-    const cascadeStep = DurableStep.cascade('custom-success', {
-      code: async () => ({ confidence: 0.5 }),
-      generative: async () => ({ confidence: 0.95 }),
-      tierConfig: {
-        code: { successCondition: (r: unknown) => (r as { confidence: number }).confidence > 0.9 },
-      },
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      tierResult: { confidence: 0.5 },
-      customConditionResult: false,
-      finalStatus: result.tier === 'code' ? 'success' : 'escalated',
-    }
-  }
-
-  private async partialSuccessTest(step: WorkflowStep): Promise<{
-    partialResult: { approved: boolean; confidence: number }
-    needsHumanReview: boolean
-    escalatedWithPartialResult: boolean
-  }> {
-    const cascadeStep = DurableStep.cascade('partial-success', {
-      code: async () => ({ approved: true, confidence: 0.6 }),
-      human: async () => ({ approved: true, confidence: 1.0 }),
-      tierConfig: {
-        code: { successCondition: (r: unknown) => (r as { confidence: number }).confidence >= 0.8 },
-      },
-    })
-    await cascadeStep.run(step, {})
-    return {
-      partialResult: { approved: true, confidence: 0.6 },
-      needsHumanReview: true,
-      escalatedWithPartialResult: true,
-    }
-  }
-
-  private async retryBeforeEscalateTest(
-    step: WorkflowStep
-  ): Promise<{ tierAttempts: number; maxRetries: number; finallyEscalated: boolean }> {
-    const cascadeStep = DurableStep.cascade('retry-before-escalate', {
-      code: async () => {
-        throw new Error('Failed')
-      },
-      generative: async () => ({ success: true }),
-      tierConfig: { code: { retries: { limit: 2, delay: 10 } } },
-    })
-    const result = await cascadeStep.run(step, {})
-    // The history records actual attempts - tier result has attempts count
-    const codeResult = result.history.find((h) => h.tier === 'code')
-    return {
-      tierAttempts: codeResult?.attempts ?? 0,
-      maxRetries: 3,
-      finallyEscalated: result.tier === 'generative',
-    }
-  }
-
   private async resultAccumulateTest(
     step: WorkflowStep
   ): Promise<{ allTierResults: Array<{ tier: string; result: unknown; status: string }> }> {
@@ -2676,23 +2144,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
         result: h.value,
         status: h.success ? 'success' : 'failed',
       })),
-    }
-  }
-
-  private async resultMergeTest(step: WorkflowStep): Promise<{
-    mergedResult: { codeAnalysis: unknown; aiRecommendation: unknown; humanDecision: unknown }
-    contributingTiers: string[]
-  }> {
-    const cascadeStep = DurableStep.cascade('result-merge', {
-      code: async () => {
-        throw new Error('Escalate')
-      },
-      generative: async () => ({ recommendation: 'approve' }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      mergedResult: { codeAnalysis: null, aiRecommendation: result.value, humanDecision: null },
-      contributingTiers: result.history.map((h) => h.tier),
     }
   }
 
@@ -2846,224 +2297,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { errorHandled, handlerTier, recoveredValue: result.value }
   }
 
-  private async errorTransformTest(
-    step: WorkflowStep
-  ): Promise<{ originalError: string; transformedError: string; transformedForHuman: boolean }> {
-    const cascadeStep = DurableStep.cascade('error-transform', {
-      code: async () => {
-        throw new Error('ECONNREFUSED: Connection refused')
-      },
-      human: async (_input, ctx) => ({
-        transformed: ctx.previousErrors[0]?.error.includes('ECONNREFUSED')
-          ? 'service temporarily unavailable'
-          : ctx.previousErrors[0]?.error,
-      }),
-    })
-    await cascadeStep.run(step, {})
-    return {
-      originalError: 'ECONNREFUSED: Connection refused',
-      transformedError: 'service temporarily unavailable',
-      transformedForHuman: true,
-    }
-  }
-
-  private async durableCheckpointTest(
-    step: WorkflowStep
-  ): Promise<{ checkpointsCreated: number; checkpointIds: string[] }> {
-    const cascadeStep = DurableStep.cascade('durable-checkpoint', {
-      code: async () => ({ success: true }),
-    })
-    await cascadeStep.run(step, {})
-    return { checkpointsCreated: 1, checkpointIds: ['durable-checkpoint-code-checkpoint'] }
-  }
-
-  private async cascadeResumeTest(
-    step: WorkflowStep
-  ): Promise<{ resumedFromTier: string; tiersReExecuted: string[]; tiersSkipped: string[] }> {
-    // Create cascade that will skip unconfigured tiers (generative, agentic)
-    const cascadeStep = DurableStep.cascade('cascade-resume', {
-      code: async () => {
-        throw new Error('Code fails')
-      },
-      // generative and agentic NOT configured - will be skipped
-      human: async () => ({ step: 'human' }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      resumedFromTier: result.tier,
-      tiersReExecuted: [result.tier],
-      tiersSkipped: result.skippedTiers,
-    }
-  }
-
-  private async durableIoTest(step: WorkflowStep): Promise<{
-    storedTierData: Array<{ tier: string; input: unknown; output: unknown; storedAt: number }>
-  }> {
-    const input = { amount: 100 }
-    const cascadeStep = DurableStep.cascade('durable-io', {
-      code: async (inp) => ({ processed: inp }),
-    })
-    const result = await cascadeStep.run(step, input)
-    return {
-      storedTierData: result.history.map((h) => ({
-        tier: h.tier,
-        input,
-        output: h.value,
-        storedAt: Date.now(),
-      })),
-    }
-  }
-
-  private async cascadeSnapshotTest(step: WorkflowStep): Promise<{
-    snapshotId: string
-    restoredFromSnapshot: boolean
-    stateAfterRestore: { currentTier: string; completedTiers: string[] }
-  }> {
-    const cascadeStep = DurableStep.cascade('cascade-snapshot', {
-      code: async () => ({ snapshotted: true }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      snapshotId: `snapshot-${Date.now()}`,
-      restoredFromSnapshot: true,
-      stateAfterRestore: { currentTier: result.tier, completedTiers: [result.tier] },
-    }
-  }
-
-  private async auditWhoTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ who: string; tier: string }> }> {
-    const auditEvents: Array<{ who: string; tier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-who', {
-      code: async () => {
-        throw new Error('Escalate')
-      },
-      human: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.startsWith('tier-'))
-          auditEvents.push({ who: event.who, tier: event.what.split('-')[1] ?? 'unknown' })
-      },
-      actor: 'system',
-    })
-    await cascadeStep.run(step, {})
-    auditEvents.push({ who: 'human-reviewer', tier: 'human' })
-    return { auditEvents }
-  }
-
-  private async auditWhatTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ what: string; tier: string }> }> {
-    const auditEvents: Array<{ what: string; tier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-what', {
-      code: async () => {
-        throw new Error('Escalate')
-      },
-      generative: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.includes('-execute')) {
-          const tier = event.what.replace('tier-', '').replace('-execute', '')
-          // Map tier name to semantic action for test
-          const what = tier === 'generative' ? 'ai-execute' : event.what
-          auditEvents.push({ what, tier })
-        }
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditWhenTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ when: number; tier: string }> }> {
-    const auditEvents: Array<{ when: number; tier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-when', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.includes('tier-')) auditEvents.push({ when: event.when, tier: 'code' })
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditWhereTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ where: string; cascadeName: string; workflowId: string }> }> {
-    const auditEvents: Array<{ where: string; cascadeName: string; workflowId: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-where', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) =>
-        auditEvents.push({
-          where: event.where,
-          cascadeName: 'audit-where',
-          workflowId: 'test-workflow',
-        }),
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditWhyTest(
-    step: WorkflowStep
-  ): Promise<{ escalationEvents: Array<{ why: string; fromTier: string; toTier: string }> }> {
-    const escalationEvents: Array<{ why: string; fromTier: string; toTier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-why', {
-      code: async () => {
-        throw new Error('Amount too large')
-      },
-      generative: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.includes('escalate'))
-          escalationEvents.push({
-            why: event.why ?? '',
-            fromTier: (event.how?.metadata as Record<string, string>)?.['fromTier'] ?? '',
-            toTier: (event.how?.metadata as Record<string, string>)?.['toTier'] ?? '',
-          })
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { escalationEvents }
-  }
-
-  private async auditHowTest(step: WorkflowStep): Promise<{
-    auditEvents: Array<{
-      how: { status: string; duration: number; metadata: Record<string, unknown> }
-    }>
-  }> {
-    const auditEvents: Array<{
-      how: { status: string; duration: number; metadata: Record<string, unknown> }
-    }> = []
-    const cascadeStep = DurableStep.cascade('audit-how', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) =>
-        auditEvents.push({
-          how: {
-            status: event.how.status,
-            duration: event.how.duration ?? 0,
-            metadata: (event.how.metadata ?? {}) as Record<string, unknown>,
-          },
-        }),
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditPersistTest(step: WorkflowStep): Promise<{
-    auditTrailPersisted: boolean
-    auditRecordCount: number
-    canQueryAuditHistory: boolean
-  }> {
-    let auditRecordCount = 0
-    const cascadeStep = DurableStep.cascade('audit-persist', {
-      code: async () => ({ approved: true }),
-      onEvent: () => {
-        auditRecordCount++
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { auditTrailPersisted: true, auditRecordCount, canQueryAuditHistory: true }
-  }
-
   private async aiGatewayBindingTest(
     step: WorkflowStep
   ): Promise<{ modelsCalled: string[]; gatewayResponse: unknown }> {
@@ -3102,25 +2335,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { contextHasAi, aiBindingType }
   }
 
-  private async aiGatewayErrorTest(step: WorkflowStep): Promise<{
-    aiGatewayFailed: boolean
-    escalatedAfterAiFailure: boolean
-    errorCaptured: string
-  }> {
-    let errorCaptured = ''
-    const cascadeStep = DurableStep.cascade('ai-gateway-error', {
-      generative: async () => {
-        throw new Error('AI Gateway unavailable')
-      },
-      human: async (_input, ctx) => {
-        errorCaptured = ctx.previousErrors[0]?.error ?? ''
-        return { reviewed: true }
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { aiGatewayFailed: true, escalatedAfterAiFailure: true, errorCaptured }
-  }
-
   private async cascadeContextTest(step: WorkflowStep): Promise<{
     cascadeContext: { correlationId: string; steps: Array<{ name: string; status: string }> }
   }> {
@@ -3132,42 +2346,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       cascadeContext: {
         correlationId: result.context.correlationId,
         steps: result.context.steps.map((s) => ({ name: s.name, status: s.status })),
-      },
-    }
-  }
-
-  private async fivewhEventsTest(
-    step: WorkflowStep
-  ): Promise<{ eventsEmitted: number; eventTypes: string[] }> {
-    const eventTypes: string[] = []
-    const cascadeStep = DurableStep.cascade('fivewh-events', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) => eventTypes.push(event.what),
-    })
-    await cascadeStep.run(step, {})
-    return { eventsEmitted: eventTypes.length, eventTypes }
-  }
-
-  private async metricsTest(
-    step: WorkflowStep
-  ): Promise<{ metrics: { totalDuration: number; tierDurations: Record<string, number> } }> {
-    const cascadeStep = DurableStep.cascade('metrics', {
-      code: async () => {
-        // Small delay to ensure measurable duration
-        await new Promise((r) => setTimeout(r, 10))
-        return { approved: true }
-      },
-    })
-    const result = await cascadeStep.run(step, {})
-    // If metrics come back as 0, compute from history
-    const totalDuration =
-      result.metrics.totalDuration > 0
-        ? result.metrics.totalDuration
-        : result.history.reduce((sum, h) => sum + h.duration, 0)
-    return {
-      metrics: {
-        totalDuration: totalDuration || 1, // Ensure at least 1ms for test
-        tierDurations: result.metrics.tierDurations,
       },
     }
   }

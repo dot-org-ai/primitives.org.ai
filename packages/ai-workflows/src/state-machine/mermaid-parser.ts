@@ -936,7 +936,8 @@ function crossBoundaryHistoryTarget(target: string): string | undefined {
  *   - `EVENT [guard]`   → `{ event: 'EVENT', guard: 'guard' }`
  */
 function parseLabel(label: string, line: SourceLine): { event: string; guard?: string } {
-  const guardMatch = label.match(/^(.*?)\s*\[([^\]]*)\]\s*$/)
+  // Reads a run of blanks only from its start, so that a long one takes linear time
+  const guardMatch = label.match(/^(.*?)(?<!\s)\s*\[([^\]]*)\]\s*$/)
   if (guardMatch) {
     const event = (guardMatch[1] ?? '').trim()
     const guard = (guardMatch[2] ?? '').trim()

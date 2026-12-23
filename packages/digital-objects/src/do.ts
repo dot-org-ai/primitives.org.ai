@@ -253,10 +253,11 @@ interface ParsedDefinition {
 // ============================================
 
 // Regex with optional description before operator. Operators are ordered longest first so that the
-// longest one matches.
-const CASCADE_REGEX = /^(.*?)\s*(<~>|<->|<~|~>|<-|->)\s*(.+)$/
-const TYPE_SUFFIX_REGEX = /\s*\((number|date|boolean)\)\s*$/i
-const ENUM_REGEX = /^[\w\s]+(\s*\|\s*[\w\s]+)+$/
+// longest one matches. In these three, a run of blanks is only read from its start, so that a long
+// one takes linear time.
+const CASCADE_REGEX = /^(.*?)(?<!\s)\s*(<~>|<->|<~|~>|<-|->)\s*(.+)$/
+const TYPE_SUFFIX_REGEX = /(?<!\s)\s*\((number|date|boolean)\)\s*$/i
+const ENUM_REGEX = /^[\w\s]+(\|[\w\s]+)+$/
 const CRON_REGEX = /^([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)$/
 const MIGRATE_REGEX = /^migrate\.(\d+)$/
 const ROUTE_PARAM_REGEX = /^:(\w+)\s+(.+)$/ // :tenant ->Type

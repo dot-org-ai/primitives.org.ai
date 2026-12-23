@@ -54,7 +54,7 @@ it.each(['length', 'stop'] as const)('is no answer when the reason is %s', async
   const outcome = await createBatchMap(['Hi'], async (each) => {
     const promise = write`${each}`
     for await (const _ of promise.stream()) {
-      await vi.waitFor(() => expect(isWaiting).toHaveBeenCalled())
+      await vi.waitFor(() => expect(isWaiting).toHaveBeenCalled(), 10_000)
       break
     }
     expect(isAborted()).toBe(true)

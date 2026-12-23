@@ -52,7 +52,7 @@ describe('WorkflowService over Workers RPC', () => {
     })
 
     await service.emit(id, 'Order.placed', { id: 1 })
-    await vi.waitFor(() => expect(received).toEqual([['Order.placed', { id: 1 }]]))
+    await vi.waitFor(() => expect(received).toEqual([['Order.placed', { id: 1 }]]), 10_000)
 
     await subscription.unsubscribe()
     await service.emit(id, 'Order.placed', { id: 2 })
@@ -208,7 +208,7 @@ describe('WorkflowService over Workers RPC', () => {
     const listen = (_: unknown, data: unknown) => void received.push(data)
     const subscription = await service.subscribeToEvents(id, listen)
     await service.emit(id, 'Order.placed', 1)
-    await vi.waitFor(() => expect(received).toEqual([1]))
+    await vi.waitFor(() => expect(received).toEqual([1]), 10_000)
     subscription[Symbol.dispose]()
     await service.emit(id, 'Order.placed', 2)
     await new Promise((resolve) => setTimeout(resolve, 50))

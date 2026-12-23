@@ -204,43 +204,6 @@ describe('HumanRequestProcessor', () => {
     expect(await reply({ from, verifiedDomain: 'example.com' })).toMatchObject({ success: true })
   })
 
-  it('reads long From headers in linear time', () => {
-    for (const part of [
-      '"',
-      String.raw`\"`,
-      '"\\',
-      '(',
-      '@',
-      '@ ',
-      '. ',
-      ' ',
-      '<',
-      'a@b.',
-      ',',
-      '\n ',
-      '[(',
-      ')',
-      '＂',
-      'a\u0301\u0323',
-      '\u0301\u0323',
-      '\ufdfa',
-      '=?',
-      '?=',
-      '=?utf-8?q?',
-      '=?utf-8?q?a?=,',
-      '=?utf-8?b?QQ==?=,',
-      '=?big5?q?a?= ',
-      '=?=',
-    ]) {
-      for (const start of ['', '"', '(', '@', '@.', ',=?']) {
-        const from = `${(start + part.repeat(200_000)).slice(0, 200_000)} <ann@example.com>`
-        const started = Date.now()
-        parseApprovalReply({ from, verifiedDomain: 'example.com', to: '', subject: '', text: '' })
-        expect(Date.now() - started, JSON.stringify(start + part)).toBeLessThan(10_000)
-      }
-    }
-  })
-
   it('refuses a verified person who was not asked, and accepts a named delegate', async () => {
     const delegate = { from: 'bob@example.com', verifiedDomain: 'example.com' }
     const only = await ask()

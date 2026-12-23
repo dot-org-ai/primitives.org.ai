@@ -4,10 +4,13 @@ import type { DigitalObjectsProvider } from '../src/types.js'
 
 type Run = () => Promise<unknown>
 
-const SMALL = 5000
-const LARGE = 20_000
-/** Four times as many items take about 4 times as long in linear time, and 16 times in quadratic time */
-const MOST_GROWTH = 10
+const SMALL = 2000
+const LARGE = 32_000
+/**
+ * 16 times as many items take 16 times as long in linear time, and 256 times in quadratic time. In CI,
+ * linear work took up to 2.6 times longer than that, since many items do not fit in the processor's cache.
+ */
+const MOST_GROWTH = 100
 
 /**
  * The processor time of a run in milliseconds. Time by the clock also has the time that the process

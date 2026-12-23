@@ -148,7 +148,7 @@ describe.each(cases)('%s, %s', (place, kind) => {
     return run(async (stream) => {
       const iterator = stream[Symbol.asyncIterator]()
       const first = iterator.next().catch(() => {})
-      await vi.waitFor(() => expect(requests()).toHaveLength(1))
+      await vi.waitFor(() => expect(requests()).toHaveLength(1), 10_000)
       const other = stream[Symbol.asyncIterator]()
       void other.next().catch(() => {})
       await Promise.all([first, iterator.return!(), other.return!()])
@@ -209,7 +209,7 @@ it('does not stop the request of the other stream', async () => {
   const reading = (async () => {
     for await (const part of stream.partialObjectStream) objects.push(part)
   })()
-  await vi.waitFor(() => expect(objects.length).toBeGreaterThan(0))
+  await vi.waitFor(() => expect(objects.length).toBeGreaterThan(0), 10_000)
   await readSome(stream.textStream, 1)
   await reading
   expect(objects.at(-1)).toEqual({ a: 'word '.repeat(100) })

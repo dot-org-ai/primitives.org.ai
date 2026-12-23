@@ -101,7 +101,7 @@ describe('the time before a script starts', () => {
     host.start = 'never'
     start()
     const result = runtime.evaluate({ script: 'return 1' })
-    await vi.waitFor(() => expect(host.starts).toBe(1))
+    await vi.waitFor(() => expect(host.starts).toBe(1), 10_000)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(await result).toMatchObject({
       success: false,

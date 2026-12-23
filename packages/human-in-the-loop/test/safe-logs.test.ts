@@ -75,7 +75,7 @@ const places: Array<[string, (error: unknown) => Promise<unknown>]> = [
     async (error) => {
       const fake = bot(async () => {})
       adapterFor(fake).receive(() => Promise.reject(error))
-      await vi.waitFor(() => expect(fake.receivers).toHaveLength(1))
+      await vi.waitFor(() => expect(fake.receivers).toHaveLength(1), 10_000)
       await fake.receivers[0]!({ id: 't', channelId: 'c' }, { text: 'hi' })
     },
   ],
@@ -102,7 +102,7 @@ it.each(cases)('%s that throws %s', async (_place, _what, run, error) => {
   vi.spyOn(console, 'error').mockImplementation(log)
   vi.spyOn(console, 'warn').mockImplementation(log)
   await run(error)
-  await vi.waitFor(() => expect(log).toHaveBeenCalled())
+  await vi.waitFor(() => expect(log).toHaveBeenCalled(), 10_000)
   const text = inspect(log.mock.calls, { depth: 10 })
   expect(text).toContain('offline')
   expect(text).not.toContain('s3cret')

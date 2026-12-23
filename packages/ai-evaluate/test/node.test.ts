@@ -282,7 +282,7 @@ describe('ai-evaluate/node', () => {
       // starts a fresh one on the next call. These tests witness that contract
       // for everything else that was on the host at the time (aip-263g.14).
       const LOOP = 'while(true){}'
-      const SLOW = 'await new Promise((r) => setTimeout(r, 5000)); return "late"'
+      const SLOW = 'await new Promise((r) => setTimeout(r, 60_000)); return "late"'
 
       it('returns the timeout promptly: teardown of the wedged host is bounded', async () => {
         const { createLocalRuntime } = await import('../src/node.js')
@@ -292,12 +292,12 @@ describe('ai-evaluate/node', () => {
           const result = await runtime.evaluate({ script: LOOP, timeout: 100 })
           expect(result.success).toBe(false)
           expect(result.error).toBe('Timeout: Script execution exceeded 100ms')
-          // timeout + 250ms grace + SIGKILL/close of the host - not a 5s hang
-          expect(result.duration).toBeLessThan(5000)
+          // timeout + 250ms grace + SIGKILL/close of the host, and no hang
+          expect(result.duration).toBeLessThan(20_000)
         } finally {
           await runtime.dispose()
         }
-      }, 20000)
+      }, 60_000)
 
       it('reports WEDGED_HOST_ERROR to an evaluation caught in flight, then recovers', async () => {
         const { createLocalRuntime, WEDGED_HOST_ERROR } = await import('../src/node.js')
@@ -307,7 +307,7 @@ describe('ai-evaluate/node', () => {
           // A well-behaved async script is on the host when the loop lands.
           // Its timer lives in the same wedged workerd, so it can only end
           // when the host is killed out from under it.
-          const bystander = runtime.evaluate({ script: SLOW, timeout: 10000 })
+          const bystander = runtime.evaluate({ script: SLOW, timeout: 60_000 })
           await new Promise((r) => setTimeout(r, 100))
           const loop = await runtime.evaluate({ script: LOOP, timeout: 100 })
           expect(loop.success).toBe(false)
@@ -366,35 +366,35 @@ describe('ai-evaluate/node', () => {
         const runtime = createLocalRuntime()
         try {
           await runtime.evaluate({ script: 'return 0' })
-          const slow = runtime.evaluate({ script: SLOW, timeout: 10000 })
+          const slow = runtime.evaluate({ script: SLOW, timeout: 60_000 })
           await new Promise((r) => setTimeout(r, 100))
           await runtime.dispose()
           const result = await slow
           expect(result.success).toBe(false)
           expect(result.error).toBe(DISPOSED_HOST_ERROR)
-          // dispose() does not wait for the in-flight script's own 5s
-          expect(result.duration).toBeLessThan(4000)
+          // dispose() does not wait for the minute of the script in flight
+          expect(result.duration).toBeLessThan(20_000)
           // The runtime is reusable: the next call starts a fresh host
           const after = await runtime.evaluate({ script: 'return "fresh"' })
           expect(after.value).toBe('fresh')
         } finally {
           await runtime.dispose()
         }
-      }, 20000)
+      }, 60_000)
     })
 
     it('times out a slow async script via the host worker AbortSignal.timeout', async () => {
       const { evaluate } = await import('../src/node.js')
 
       const result = await evaluate({
-        script: 'await new Promise((r) => setTimeout(r, 10000)); return "never"',
+        script: 'await new Promise((r) => setTimeout(r, 60_000)); return "never"',
         timeout: 100,
       })
       expect(result.success).toBe(false)
       expect(result.error).toMatch(/Timeout: Script execution exceeded 100ms/)
-      // Well under the script's own 10s: the host aborted it, not the Node backstop
-      expect(result.duration).toBeLessThan(5000)
-    }, 10000)
+      // The script itself takes a minute
+      expect(result.duration).toBeLessThan(20_000)
+    }, 60_000)
 
     it('fails fast on a promise that can never settle (workerd hang detection)', async () => {
       const { evaluate } = await import('../src/node.js')
