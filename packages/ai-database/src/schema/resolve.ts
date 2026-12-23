@@ -543,6 +543,31 @@ async function* eachRecord(provider: DBProvider, type: string) {
   for (const row of await provider.list(type)) if (!seen.has(idOf(row))) yield row
 }
 
+/**
+ * The fields that store the ids of `entity` and name `field` as their back reference. A back
+ * reference that the schema spells out holds only the types it declares.
+ */
+function linksBehind(schema: ParsedSchema, entity: ParsedEntity, field: ParsedField) {
+  if (!field.backref) return []
+  const isDeclared = (owner: ParsedEntity, name: string) => !owner.schema || name in owner.schema
+  const types = field.unionTypes ?? [field.relatedType]
+  const links: Array<{ target: ParsedEntity; link: string }> = []
+  for (const target of schema.entities.values()) {
+    const isType = types.includes(target.name)
+    if (!isType && isDeclared(entity, field.name)) continue
+    for (const [link, other] of target.fields) {
+      const members = other.unionTypes ?? [other.relatedType]
+      if (!other.isRelation || !members.includes(entity.name)) continue
+      // A field that only stands for the other side stores nothing
+      if (other.direction === 'backward' || !isDeclared(target, link)) continue
+      if (other.backref === field.name || (isType && link === field.backref)) {
+        links.push({ target, link })
+      }
+    }
+  }
+  return links
+}
+
 /** The records of `target` that have `id`, a record of `type`, in their field `backref` */
 async function inverseRows(
   provider: DBProvider,
@@ -710,13 +735,9 @@ export function hydrateEntity(
             if (type && schema.entities.has(type)) add(row, type)
           }
           // The other side of `author: 'Author.posts'` stores the ids
-          for (const type of field.backref ? types : []) {
-            const target = schema.entities.get(type)
-            const other = target?.fields.get(field.backref!)
-            const members = other?.unionTypes ?? [other?.relatedType]
-            if (!target || !other?.isRelation || !members.includes(entity.name)) continue
-            const rows = await inverseRows(provider, target, field.backref!, entity.name, id)
-            for (const row of rows) add(row, type)
+          for (const { target, link } of linksBehind(schema, entity, field)) {
+            const rows = await inverseRows(provider, target, link, entity.name, id)
+            for (const row of rows) add(row, target.name)
           }
           return [...found.values()]
         }

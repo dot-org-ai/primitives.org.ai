@@ -56,6 +56,47 @@ describe.each<[string, () => DBProvider]>([
   })
 })
 
+it('returns the records of every field that names the back reference, once each', async () => {
+  const { db } = dynamicDB(
+    {
+      Post: { title: 'string', author: 'Author.posts', editor: 'Author.posts?' },
+      Book: { title: 'string', author: 'Author.posts', readers: ['Author.library'] },
+      Film: { title: 'string', viewers: ['Author.library'] },
+      Author: { name: 'string' },
+    },
+    { provider: createMemoryProvider() }
+  )
+  await db.Author.create('ann', { name: 'Ann' })
+  await db.Author.create('bob', { name: 'Bob' })
+  await db.Post.create('both', { title: 'x', author: 'ann', editor: 'ann' })
+  await db.Post.create('edited', { title: 'x', author: 'bob', editor: 'ann' })
+  await db.Book.create('book', { title: 'x', author: 'ann', readers: ['bob'] })
+  await db.Film.create('film', { title: 'x', viewers: ['bob', 'bob'] })
+  const read = async (id: string, field: string) =>
+    ((await (await db.Author.get(id))![field]) as Rows)
+      .map((row) => `${row['$type']}/${row['$id']}`)
+      .sort()
+  expect(await read('ann', 'posts')).toEqual(['Book/book', 'Post/both', 'Post/edited'])
+  expect(await read('bob', 'posts')).toEqual(['Post/edited'])
+  expect(await read('bob', 'library')).toEqual(['Book/book', 'Film/film'])
+})
+
+it('returns only the declared type of a back reference that the schema spells out', async () => {
+  const { db } = dynamicDB(
+    {
+      Post: { title: 'string', author: 'Author.posts', editor: 'Author.posts?' },
+      Book: { title: 'string', author: 'Author.posts' },
+      Author: { name: 'string', posts: ['Post.author'] },
+    },
+    { provider: createMemoryProvider() }
+  )
+  await db.Author.create('ann', { name: 'Ann' })
+  await db.Post.create('post', { title: 'x', author: 'other', editor: 'ann' })
+  await db.Book.create('book', { title: 'x', author: 'ann' })
+  const posts = (await (await db.Author.get('ann'))!['posts']) as Rows
+  expect(posts.map((row) => row['$id'])).toEqual(['post'])
+})
+
 it('returns a record once that is also related under the name of the back reference', async () => {
   const provider = createMemoryProvider()
   const { db } = dynamicDB(schema, { provider })

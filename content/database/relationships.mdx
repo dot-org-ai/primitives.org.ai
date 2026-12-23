@@ -61,7 +61,9 @@ const author = await db.Author.get('alice')
 const posts = await author.posts  // Post[]
 ```
 
-A back reference holds every record that points at this one. It is read when you await it, so it follows later changes. For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post to find those with the tag.
+A back reference holds every record that points at this one. It is read when you await it, so it follows later changes. If several fields name it, such as `author: 'Author.posts'` and `editor: 'Author.posts'`, it holds the records of all of them, each once.
+
+For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post to find those with the tag.
 
 The inferred type of `author` does not include `posts`, so TypeScript needs a cast:
 
