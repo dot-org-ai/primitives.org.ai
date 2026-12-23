@@ -48,6 +48,8 @@ const { items } = await human.getQueue({
   filters: { status: ['pending'], assignee: [user.email] },
 })
 
+if (items.length === 0) return // Nothing to answer
+
 // `user` is the person your application has signed in
 await human.completeRequest(items[0].id, { approved: true }, { respondedBy: user.email })
 ```
