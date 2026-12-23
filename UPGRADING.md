@@ -418,7 +418,7 @@ Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
 | async `migrate.N` of a `DO()`                                | **Next:** Wait for `ready()` after `bind()`. It rejects if a migration fails, and the next start runs that one again. An earlier version recorded a failed one as done: check your data, and run it again yourself.                                           |
 | `DO.parse(`                                                  | **Next:** Functions and migrations that it reads throw when they run, and event handlers are skipped with a warning. Define them in code. If an earlier version bound a parsed definition, its migrations are recorded but never ran. Run them once yourself. |
 | `related(` of the ai-database adapter                        | **Next:** The first argument is the type of the record with this `id`, not the type of the results. Filter the results by `$type` if you need one type.                                                                                                       |
-| `limit`, `offset`, `orderBy`                                 | **Next:** A `limit` or `offset` that is no whole number throws, and so does an `orderBy` that is not a plain name, such as `a.b`.                                                                                                                             |
+| `limit`, `offset`, `orderBy`                                 | **Next:** A `limit` or `offset` that is negative or no whole number throws, and so does an `orderBy` that is not a plain name, such as `a.b`.                                                                                                                 |
 
 ### ai-workflows and ai-props
 
