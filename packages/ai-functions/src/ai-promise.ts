@@ -925,6 +925,9 @@ export function createPromptPromise<T>(
         resolve: () => raw.resolve(),
         schema: () => raw['_buildSchema'](),
         accept: (generated) => raw['_accept'](generated),
+        acceptNothing: () => {
+          raw['_isResolved'] = true
+        },
       },
     })
   }

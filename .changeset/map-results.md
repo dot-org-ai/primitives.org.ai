@@ -6,3 +6,5 @@
 - **Breaking:** an option of `decide` that is a function, or that has one in it, now throws. It was `undefined`, or was left out.
 - **`is` and `list` in a batch:** in `.map()` with flex or batch processing, they give a boolean and an array, as without it. They gave the text of the model, such as `"true"`. The result is `undefined`, with a warning in the log, if the model gave no such answer.
 - **Fields in `.map()`:** a function in the callback asks the model for the fields that the callback reads. It asked for one field `result`.
+- **Breaking:** `.map()` gives what the callback returns, with the answers in it, as documented: `` list`ideas`.map((idea) => ({ idea, viable: is`${idea} is feasible` })) `` gives objects with `idea` and `viable`. It gave `{ op_0, op_1 }`, or for one function only its answer. Arrays, fields of an answer, other promises and a map in a map work too. A callback that returns nothing still gives the old form.
+- A result that cannot be used no longer sends a flex batch a second time.
