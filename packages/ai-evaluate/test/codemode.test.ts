@@ -9,7 +9,7 @@
  * `gatewayFromProps` - the same function the real `OutboundGateway`
  * entrypoint delegates to.
  */
-import { describe, it, expect, expectTypeOf, afterAll, vi } from 'vitest'
+import { describe, it, expect, expectTypeOf, afterAll, beforeAll, vi } from 'vitest'
 import type { Executor, ExecuteResult } from '@cloudflare/codemode'
 import { runCode } from '@cloudflare/codemode'
 import {
@@ -118,6 +118,7 @@ describe('createExecutor', () => {
 
   describe('in a real isolate (loader bridge, no tools)', () => {
     const bridge = createLoaderBridge()
+    beforeAll(() => bridge.start(), 60_000)
     afterAll(() => bridge.dispose())
 
     it('runs a bare body: return 1 + 1 -> { result: 2 }', async () => {
