@@ -23,7 +23,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
-import { ifFound, NotFoundError } from '../not-found.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { urlAt } from '../key-hosts.js'
 
 /**
@@ -162,7 +162,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async getAudience(audienceId: string): Promise<AudienceData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{
           id: string
           name: string
@@ -176,12 +176,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           memberCount: response.stats.member_count,
           createdAt: new Date(response.date_created),
         }
-      } catch (error) {
-        if (error instanceof NotFoundError) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async addSubscriber(
@@ -440,7 +435,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async getCampaign(campaignId: string): Promise<CampaignData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{
           id: string
           type: string
@@ -469,12 +464,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           createdAt: new Date(response.create_time),
           ...(getSentAt != null && { sentAt: getSentAt }),
         }
-      } catch (error) {
-        if (error instanceof NotFoundError) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async updateCampaign(

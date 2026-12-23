@@ -1,10 +1,12 @@
 /** `false` stands for a record that does not exist, and an empty list for no records. Nothing else does. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createGoogleCalendarProvider } from '../../src/providers/calendar/google-calendar.js'
+import { createHubSpotProvider } from '../../src/providers/crm/hubspot.js'
 import { createGitHubProvider } from '../../src/providers/development/github.js'
 import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
 import { createStripeProvider } from '../../src/providers/finance/stripe.js'
 import { createTypeformProvider } from '../../src/providers/forms/typeform.js'
+import { createNotionProvider } from '../../src/providers/knowledge/notion.js'
 import { createMailchimpProvider } from '../../src/providers/marketing/mailchimp.js'
 import { createCloudinaryProvider } from '../../src/providers/media/cloudinary.js'
 import { createSlackProvider } from '../../src/providers/messaging/slack.js'
@@ -102,6 +104,35 @@ const before = (url: URL | string) =>
   String(url).endsWith('/me') || String(url).includes('oauth/token')
     ? Response.json({ id: 'me', access_token: 'test', expires_in: 3600 })
     : undefined
+
+const notion = () => ready(createNotionProvider, { integrationToken: 'test' })
+const hubspot = () => ready(createHubSpotProvider, token)
+const reads: [name: string, read: () => Promise<unknown>][] = [
+  ['Todoist getTask', async () => (await todoist()).getTask('1')],
+  ['Mailchimp getAudience', async () => (await mailchimp()).getAudience('1')],
+  ['Mailchimp getCampaign', async () => (await mailchimp()).getCampaign!('1')],
+  ['Notion getPage', async () => (await notion()).getPage('1')],
+  ['Notion getSpace', async () => (await notion()).getSpace!('1')],
+  ['HubSpot getContact', async () => (await hubspot()).getContact('1')],
+  ['HubSpot getDeal', async () => (await hubspot()).getDeal!('1')],
+  ['Zoom getMeeting', async () => (await zoom()).getMeeting('1')],
+  ['Teams getMeeting', async () => (await ready(createTeamsProvider, token)).getMeeting('1')],
+  ['Google Meet', async () => (await ready(createGoogleMeetProvider, token)).getMeeting('1')],
+  ['Zoom getParticipants', async () => (await zoom()).getParticipants!('1')],
+  ['Zoom getRecordings', async () => (await zoom()).getRecordings!('1')],
+]
+
+it.each(reads)('%s takes no text with 404 in it for a missing record', async (_name, read) => {
+  const say = (status: number, message: string) =>
+    fetch.mockImplementation(
+      async (url) =>
+        before(url) ?? Response.json({ error: { message }, message, title: message }, { status })
+    )
+  say(404, 'Not found')
+  expect(await read()).toEqual(/Participants|Recordings/.test(_name) ? [] : null)
+  say(429, 'Too many, request 8404-1')
+  await expect(read()).rejects.toThrow()
+})
 
 describe.each(writes)('%s', (_name, write) => {
   it('gives false only for a record that does not exist', async () => {
