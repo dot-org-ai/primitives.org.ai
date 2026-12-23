@@ -21,7 +21,7 @@ import type {
   CreateActivityOptions,
   CRMActivityData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const HUBSPOT_API_URL = 'https://api.hubapi.com/crm/v3'
 
@@ -207,7 +207,7 @@ function mapActivityFromHubSpot(engagement: HubSpotEngagement, contactId: string
 /**
  * Create HubSpot CRM provider
  */
-export function createHubSpotProvider(_config: ProviderConfig): CRMProvider {
+export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
   let accessToken: string
   let baseUrl: string
 
@@ -286,6 +286,7 @@ export function createHubSpotProvider(_config: ProviderConfig): CRMProvider {
     info: hubspotInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       baseUrl = (cfg.baseUrl as string) || HUBSPOT_API_URL
 

@@ -18,7 +18,7 @@ import type {
   ParticipantData,
   MeetingRecordingData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const ZOOM_API_URL = 'https://api.zoom.us/v2'
 
@@ -102,7 +102,7 @@ interface ZoomTokenResponse {
 /**
  * Create Zoom video conferencing provider
  */
-export function createZoomProvider(_config: ProviderConfig): VideoConferencingProvider {
+export function createZoomProvider(config: ProviderConfig): VideoConferencingProvider {
   let accountId: string
   let clientId: string
   let clientSecret: string
@@ -191,6 +191,7 @@ export function createZoomProvider(_config: ProviderConfig): VideoConferencingPr
     info: zoomInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accountId = cfg['accountId'] as string
       clientId = cfg['clientId'] as string
       clientSecret = cfg['clientSecret'] as string

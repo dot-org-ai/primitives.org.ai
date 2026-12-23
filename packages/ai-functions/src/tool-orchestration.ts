@@ -302,6 +302,13 @@ export class ToolValidator {
 // ToolRouter
 // ============================================================================
 
+/** What a tool threw, as a text that is never empty: an empty `error` would look like a success */
+function failureMessage(thrown: unknown): string {
+  const message =
+    typeof thrown === 'object' && thrown !== null && 'message' in thrown ? thrown.message : thrown
+  return String(message ?? '') || 'The tool failed without a message'
+}
+
 /**
  * Routes tool calls to registered handlers
  *
@@ -356,7 +363,7 @@ export class ToolRouter {
     } catch (error) {
       return {
         success: false,
-        error: (error as Error).message,
+        error: failureMessage(error),
         toolCall: call,
       }
     }
@@ -514,7 +521,7 @@ export class AgenticLoop {
         lastError = result.error
         retryCount = attempt + 1
       } catch (error) {
-        lastError = (error as Error).message
+        lastError = failureMessage(error)
         if (lastError === 'Aborted') throw error
         retryCount = attempt + 1
       }
@@ -608,7 +615,8 @@ export class AgenticLoop {
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
     let steps = 0
-    let stopReason: LoopResult['stopReason'] = 'stop'
+    // Unless something else ends the loop first
+    let stopReason: LoopResult['stopReason'] = 'max_steps'
     let finalText = ''
     const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
@@ -626,7 +634,7 @@ export class AgenticLoop {
 
         // Call the model
         const response = await model.generate({
-          messages: this.buildMessages(system, messages.slice(1)),
+          messages: this.buildMessages(system, messages),
           tools: this.getToolsForSDK(),
         })
 
@@ -688,8 +696,7 @@ export class AgenticLoop {
       }
 
       // Check if we hit max steps
-      if (steps >= maxSteps && stopReason === 'stop') {
-        stopReason = 'max_steps'
+      if (stopReason === 'max_steps') {
         if (strictMaxSteps) {
           throw new Error('Max steps exceeded')
         }
@@ -730,7 +737,8 @@ export class AgenticLoop {
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
     let steps = 0
-    let stopReason: LoopResult['stopReason'] = 'stop'
+    // Unless something else ends the loop first
+    let stopReason: LoopResult['stopReason'] = 'max_steps'
     let finalText = ''
     const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
@@ -749,7 +757,7 @@ export class AgenticLoop {
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
         const response = await model.generate({
-          messages: this.buildMessages(system, messages.slice(1)),
+          messages: this.buildMessages(system, messages),
           tools: this.getToolsForSDK(),
         })
 
@@ -762,6 +770,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
+          stopReason = 'stop'
           yield { type: 'text', text: finalText, stepNumber: steps, timestamp: Date.now() }
           yield { type: 'step_end', stepNumber: steps, hasToolCalls: false, timestamp: Date.now() }
           break
@@ -799,8 +808,7 @@ export class AgenticLoop {
         }
       }
 
-      if (steps >= maxSteps && stopReason === 'stop') {
-        stopReason = 'max_steps'
+      if (stopReason === 'max_steps') {
         yield { type: 'max_steps', steps, timestamp: Date.now() }
         if (strictMaxSteps) throw new Error('Max steps exceeded')
       }

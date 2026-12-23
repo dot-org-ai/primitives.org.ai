@@ -17,7 +17,7 @@ from source. The owner checks exercise the real runtime on loopback.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types build
+pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types --filter language-models build
 pnpm --filter digital-specs test
 pnpm verify:primitives
 pnpm verify:business

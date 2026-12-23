@@ -18,7 +18,7 @@ import type {
   SmsListOptions,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const TWILIO_API_URL = 'https://api.twilio.com/2010-04-01'
 
@@ -39,7 +39,7 @@ export const twilioSmsInfo: ProviderInfo = {
 /**
  * Create Twilio SMS provider
  */
-export function createTwilioSmsProvider(_config: ProviderConfig): SmsProvider {
+export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
   let accountSid: string
   let authToken: string
   let defaultFrom: string | undefined
@@ -77,6 +77,7 @@ export function createTwilioSmsProvider(_config: ProviderConfig): SmsProvider {
     info: twilioSmsInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accountSid = cfg['accountSid'] as string
       authToken = cfg['authToken'] as string
       defaultFrom = cfg['defaultFrom'] as string | undefined

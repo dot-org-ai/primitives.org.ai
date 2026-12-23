@@ -1,6 +1,6 @@
 import { ALIASES, get } from 'language-models'
-import { describe, expect, it } from 'vitest'
-import { BudgetTracker, findModelPricing } from '../src/index.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BudgetTracker, configureLogger, findModelPricing, resetLogger } from '../src/index.js'
 
 const catalog = (id: string) => {
   const { prompt, completion } = get(id)!.pricing
@@ -28,6 +28,17 @@ describe('findModelPricing', () => {
     ['claude-opus-4-5-20251101', 'anthropic/claude-opus-4.5'],
     ['Anthropic/Claude-Opus-4.5', 'anthropic/claude-opus-4.5'],
     ['gpt-5-2025-08-07', 'openai/gpt-5'],
+    ['gpt-5-chat-latest', 'openai/gpt-5-chat'],
+    ['openai/gpt-5-chat-latest', 'openai/gpt-5-chat'],
+    ['gpt-4o:extended', 'openai/gpt-4o:extended'],
+    ['openai:gpt-4o:extended', 'openai/gpt-4o:extended'],
+    ['gpt-4-0613', 'openai/gpt-4'],
+    ['claude-3-7-sonnet-latest', 'anthropic/claude-3.7-sonnet'],
+    ['anthropic.claude-opus-4-5-20251101-v1:0', 'anthropic/claude-opus-4.5'],
+    ['us.anthropic.claude-haiku-4-5-20251001-v1:0', 'anthropic/claude-haiku-4.5'],
+    ['bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0', 'anthropic/claude-sonnet-4.5'],
+    ['amazon.nova-pro-v1:0', 'amazon/nova-pro-v1'],
+    ['bedrock:anthropic.claude-3-haiku-20240307-v1:0', 'anthropic/claude-3-haiku'],
   ])('gives %s the catalog price of %s', (name, id) => {
     expect(findModelPricing(name)).toEqual(catalog(id))
   })
@@ -44,6 +55,12 @@ describe('findModelPricing', () => {
     'default',
     'openrouter/auto',
     'acme:opus',
+    'gpt-4-32k-0613',
+    'mistral-large-latest',
+    'kimi-k2-0905-preview',
+    'anthropic.claude-v2:1',
+    'deepseek.r1-v1:0',
+    'gpt-4o:unheard-of',
     'constructor',
     '__proto__',
     '',
@@ -68,6 +85,34 @@ describe('BudgetTracker', () => {
   it('prefers custom pricing', () => {
     const price = { inputPricePerMillion: 7, outputPricePerMillion: 8 }
     expect(cost('deepseek/deepseek-chat', { 'deepseek/deepseek-chat': price })).toBeCloseTo(15)
+  })
+
+  describe('warnings', () => {
+    const warn = vi.fn()
+    const costOf = (model?: string, customPricing = {}) => {
+      configureLogger({ warn })
+      return cost(model, customPricing)
+    }
+    afterEach(() => {
+      resetLogger()
+      warn.mockClear()
+    })
+
+    it('says once for each unknown model that its price is the default', () => {
+      for (const name of ['mystery-1', 'mystery-1', 'mystery-2']) costOf(name)
+      new BudgetTracker({ maxCost: 1 }).checkBudget({ model: 'mystery-1', estimatedTokens: 1 })
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        expect.stringMatching(/"mystery-1".*\$1.*\$3.*customPricing/),
+        expect.stringContaining('"mystery-2"'),
+      ])
+    })
+
+    it('says nothing for a known price or no model', () => {
+      costOf('gpt-4o')
+      costOf('mystery-3', { 'mystery-3': { inputPricePerMillion: 1, outputPricePerMillion: 1 } })
+      costOf()
+      expect(warn).not.toHaveBeenCalled()
+    })
   })
 
   it('counts its default for no model or an unknown one', () => {

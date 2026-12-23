@@ -134,6 +134,21 @@ describe('fetchModels', () => {
     expect(readFileSync(output, 'utf8')).toBe('before')
   })
 
+  it('stops if many known models are missing, unless that is allowed', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `openai/m${i}`)
+    const current = ids.map((id) => model(id))
+    const catalog = [entry('openai/m0', 'm0')]
+    const first = (count: number) => ids.slice(0, count).map((id) => model(id))
+
+    await expect(run(first(7), catalog, current)).rejects.toThrow(
+      /3 of the 10 known models are missing: openai\/m7, openai\/m8, openai\/m9.*--allow-lost/
+    )
+    expect(readFileSync(output, 'utf8')).toBe('before')
+    expect(Object.keys(await run(first(7), catalog, current, true))).toHaveLength(7)
+    // Models retire, so a few may go
+    expect(Object.keys(await run(first(8), catalog, current))).toHaveLength(8)
+  })
+
   it('stops if a model would lose its native ID, unless that is allowed', async () => {
     const models = [model('openai/a'), model('openai/b')]
     const catalog = [entry('openai/a', 'a'), entry('openai/b', null)]

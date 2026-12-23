@@ -18,7 +18,7 @@ import type {
   PaginationOptions,
   SpaceData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const NOTION_API_URL = 'https://api.notion.com/v1'
 const NOTION_VERSION = '2022-06-28'
@@ -243,7 +243,7 @@ export const notionInfo: ProviderInfo = {
 /**
  * Create Notion knowledge provider
  */
-export function createNotionProvider(_config: ProviderConfig): KnowledgeProvider {
+export function createNotionProvider(config: ProviderConfig): KnowledgeProvider {
   let integrationToken: string
   let defaultParentId: string | undefined
   let defaultDatabaseId: string | undefined
@@ -365,6 +365,7 @@ export function createNotionProvider(_config: ProviderConfig): KnowledgeProvider
     info: notionInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       integrationToken = cfg['integrationToken'] as string
       defaultParentId = cfg['defaultParentId'] as string | undefined
       defaultDatabaseId = cfg['defaultDatabaseId'] as string | undefined
