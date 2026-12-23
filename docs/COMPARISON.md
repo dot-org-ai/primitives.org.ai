@@ -369,7 +369,7 @@ Built-in support for:
 - **Circuit breakers**: Fail-fast when services are down
 - **Budget tracking**: Token and cost limits with alerts
 - **Caching**: LRU cache for generations and embeddings
-- **Batch processing**: 50% cost savings via provider batch APIs
+- **Batch processing**: 50% cost savings via the batch APIs of OpenAI and Anthropic
 
 ---
 

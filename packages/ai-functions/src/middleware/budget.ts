@@ -40,6 +40,7 @@ import type { BudgetTracker, ModelPricing } from '../budget.js'
 import { currentCall, recordAnswer, type BudgetCall } from '../budget-context.js'
 import { countOf } from '../budget-calls.js'
 import { cacheTokens } from '../cache-tokens.js'
+import type { AskedRequest } from '../surcharge.js'
 import { reportedCost } from '../reported-cost.js'
 import { unreadUsage } from '../unread-answer.js'
 
@@ -104,14 +105,15 @@ function record(
   modelId: string,
   usage: LanguageModelV3Usage | undefined,
   providerMetadata: unknown,
-  around: BudgetCall | undefined
+  around: BudgetCall | undefined,
+  request: AskedRequest
 ): void {
   const { inputTokens, outputTokens } = coerceUsage(usage)
   const charged = reportedCost(providerMetadata)
   if (inputTokens === 0 && outputTokens === 0 && charged === undefined) return
   const recorded = {
-    ...cacheTokens({ usage, providerMetadata }),
     inputTokens,
+    ...cacheTokens({ usage, providerMetadata }, request),
     outputTokens,
     model: modelId,
     reportedCost: charged,
@@ -151,7 +153,7 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
   const { tracker, pricing, modelIdOverride } = options
   return {
     specificationVersion: 'v3',
-    async wrapGenerate({ doGenerate, model }) {
+    async wrapGenerate({ doGenerate, model, params }) {
       const around = currentCall()
       const modelId = modelIdOverride ?? model.modelId
       let result: LanguageModelV3GenerateResult
@@ -165,10 +167,13 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
         }
         throw error
       }
-      record(tracker, pricing, modelId, result.usage, result.providerMetadata, around)
+      record(tracker, pricing, modelId, result.usage, result.providerMetadata, around, {
+        provider: model?.provider,
+        providerOptions: params?.providerOptions,
+      })
       return result
     },
-    async wrapStream({ doStream, model }) {
+    async wrapStream({ doStream, model, params }) {
       const around = currentCall()
       const result = await doStream()
       const modelId = modelIdOverride ?? model.modelId
@@ -184,7 +189,10 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
             controller.enqueue(chunk)
           },
           flush() {
-            record(tracker, pricing, modelId, finalUsage, finalMetadata, around)
+            record(tracker, pricing, modelId, finalUsage, finalMetadata, around, {
+              provider: model?.provider,
+              providerOptions: params?.providerOptions,
+            })
           },
         })
       )

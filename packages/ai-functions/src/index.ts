@@ -290,6 +290,7 @@ export {
 export { findModelPricing } from './model-pricing.js'
 export { reportedCost } from './reported-cost.js'
 export { cacheTokens, type CacheTokens } from './cache-tokens.js'
+export { surcharge } from './surcharge.js'
 
 // Export agentic tool orchestration
 export {

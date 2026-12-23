@@ -64,8 +64,8 @@ export interface FunctionOptions {
 export type BatchMode =
   | 'auto' // Smart selection: immediate < flexThreshold, flex < batchThreshold, batch above
   | 'immediate' // Execute immediately (concurrent requests, full price)
-  | 'flex' // Use flex processing (faster than batch, ~50% discount, minutes)
-  | 'deferred' // Always use provider batch API (50% discount, up to 24hr)
+  | 'flex' // Use flex processing (minutes, one request for each item at the full price)
+  | 'deferred' // Always use the batch adapter (half price at OpenAI and Anthropic, up to 24hr)
 
 /** Budget configuration for context */
 export interface ContextBudgetConfig {
@@ -340,8 +340,9 @@ export type ExecutionTier = 'immediate' | 'flex' | 'batch'
  *
  * Auto mode tiers:
  * - immediate: < flexThreshold (default 5) - concurrent requests, full price
- * - flex: flexThreshold to batchThreshold (5-500) - ~50% discount, minutes
- * - batch: >= batchThreshold (500+) - 50% discount, up to 24hr
+ * - flex: flexThreshold to batchThreshold (5-500) - one request for each item, full price, minutes
+ * - batch: >= batchThreshold (500+) - half price at OpenAI and Anthropic, up to 24hr. The adapters of the other
+ *   providers send one request for each item, at the full price
  *
  * @example
  * ```ts

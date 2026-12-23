@@ -125,6 +125,7 @@ export function completeText(result: { text: string } & End, maxTokens?: number)
 /** As the AI SDK has it, so that `cacheTokens()` can read the error */
 function sdkUsage(used: NonNullable<ReturnType<typeof unreadUsage>>) {
   const { inputTokens, outputTokens, cachedInputTokens, cacheWriteInputTokens } = used
+  const { cacheWrite1hInputTokens: cacheWrite1hTokens } = used
   const usage = { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens }
   if (cachedInputTokens === undefined || cacheWriteInputTokens === undefined) return usage
   return {
@@ -133,6 +134,8 @@ function sdkUsage(used: NonNullable<ReturnType<typeof unreadUsage>>) {
       noCacheTokens: Math.max(0, inputTokens - cachedInputTokens - cacheWriteInputTokens),
       cacheReadTokens: cachedInputTokens,
       cacheWriteTokens: cacheWriteInputTokens,
+      // Not in the AI SDK, which has only the sum
+      ...(cacheWrite1hTokens !== undefined && { cacheWrite1hTokens }),
     },
   }
 }

@@ -37,6 +37,7 @@ import {
   cacheTokens,
   findModelPricing,
   reportedCost,
+  surcharge,
   type ModelPricing,
 } from 'ai-functions'
 
@@ -125,13 +126,10 @@ export function estimateCostFromUsage(
     warnUnknownModelOnce(name, pricing.assumedModel)
   }
   const tracker = new BudgetTracker({ customPricing: { [name]: pricing } })
-  tracker.recordUsage({
-    inputTokens: inT,
-    ...cacheTokens({ usage, providerMetadata }),
-    outputTokens: outT,
-    model: name,
-  })
-  return tracker.getTotalCost()
+  const cache = cacheTokens({ usage, providerMetadata })
+  tracker.recordUsage({ inputTokens: inT, ...cache, outputTokens: outT, model: name })
+  // A tracker takes a custom price as it is
+  return tracker.getTotalCost() * surcharge(pricing.assumedModel ?? name, cache)
 }
 
 /**

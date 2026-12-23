@@ -3,7 +3,7 @@
  *
  * Bedrock has a true batch inference API (S3-driven) and a runtime invoke API.
  * The "batch" adapter here uses concurrent runtime invocations as a fallback
- * (no S3 setup required); `createBedrockBatchJob` is exported separately for
+ * (no S3 setup required), at the full price; `createBedrockBatchJob` is exported separately for
  * callers who want to drive the real S3-based batch flow directly.
  *
  * @see https://docs.aws.amazon.com/bedrock/latest/userguide/batch-inference.html
