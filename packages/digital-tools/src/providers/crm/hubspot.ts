@@ -151,11 +151,11 @@ function mapContactFromHubSpot(contact: HubSpotContact): CRMContactData {
     id: contact.id,
     firstName: props['firstname'] || '',
     lastName: props['lastname'] || '',
-    ...(props['email'] !== undefined && { email: props['email'] }),
-    ...(props['phone'] !== undefined && { phone: props['phone'] }),
-    ...(props['company'] !== undefined && { company: props['company'] }),
-    ...(props['jobtitle'] !== undefined && { title: props['jobtitle'] }),
-    ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
+    ...(props['email'] != null && { email: props['email'] }),
+    ...(props['phone'] != null && { phone: props['phone'] }),
+    ...(props['company'] != null && { company: props['company'] }),
+    ...(props['jobtitle'] != null && { title: props['jobtitle'] }),
+    ...(props['hubspot_owner_id'] != null && { ownerId: props['hubspot_owner_id'] }),
     ...dateOf('createdAt', props['createdate'] || contact.createdAt),
     ...dateOf('updatedAt', props['lastmodifieddate'] || contact.updatedAt),
   }
@@ -170,14 +170,14 @@ function mapDealFromHubSpot(deal: HubSpotDeal): DealData {
     id: deal.id,
     name: props['dealname'] || '',
     ...(props['amount'] && { value: parseFloat(props['amount']) }),
-    ...(props['deal_currency_code'] !== undefined && { currency: props['deal_currency_code'] }),
+    ...(props['deal_currency_code'] != null && { currency: props['deal_currency_code'] }),
     stage: props['dealstage'] || '',
     ...(props['hs_deal_stage_probability'] && {
       probability: parseFloat(props['hs_deal_stage_probability']),
     }),
-    ...(props['associatedcontactid'] !== undefined && { contactId: props['associatedcontactid'] }),
-    ...(props['associatedcompanyid'] !== undefined && { companyId: props['associatedcompanyid'] }),
-    ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
+    ...(props['associatedcontactid'] != null && { contactId: props['associatedcontactid'] }),
+    ...(props['associatedcompanyid'] != null && { companyId: props['associatedcompanyid'] }),
+    ...(props['hubspot_owner_id'] != null && { ownerId: props['hubspot_owner_id'] }),
     ...dateOf('closeDate', props['closedate']),
     ...dateOf('createdAt', props['createdate'] || deal.createdAt),
     ...dateOf('updatedAt', props['hs_lastmodifieddate'] || deal.updatedAt),
@@ -472,9 +472,9 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotListResponse<HubSpotContact>
         return {
           items: (data.results || []).map(mapContactFromHubSpot),
-          ...(data.total !== undefined && { total: data.total }),
+          ...(data.total != null && { total: data.total }),
           hasMore: !!data.paging?.next,
-          ...(data.paging?.next?.after !== undefined && { nextCursor: data.paging.next.after }),
+          ...(data.paging?.next?.after != null && { nextCursor: data.paging.next.after }),
         }
       } catch (error) {
         throw new Error(
@@ -674,9 +674,9 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotListResponse<HubSpotDeal>
         return {
           items: (data.results || []).map(mapDealFromHubSpot),
-          ...(data.total !== undefined && { total: data.total }),
+          ...(data.total != null && { total: data.total }),
           hasMore: !!data.paging?.next,
-          ...(data.paging?.next?.after !== undefined && { nextCursor: data.paging.next.after }),
+          ...(data.paging?.next?.after != null && { nextCursor: data.paging.next.after }),
         }
       } catch (error) {
         throw new Error(

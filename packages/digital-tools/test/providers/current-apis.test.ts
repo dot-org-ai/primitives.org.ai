@@ -54,9 +54,9 @@ it('Slack gets a form where it ignores JSON', async () => {
     return [String(url).split('/').at(-1), type, String(init!.body)]
   }
   const form = 'application/x-www-form-urlencoded'
-  await provider.getMember!('U1')
+  await provider.getMember!('U1').catch(() => null)
   expect(last()).toEqual(['users.info', form, 'user=U1'])
-  await provider.getChannel('C1')
+  await provider.getChannel('C1').catch(() => null)
   expect(last()).toEqual(['conversations.info', form, 'channel=C1'])
   await provider.getPresence!('U1')
   expect(last()).toEqual(['users.getPresence', form, 'user=U1'])

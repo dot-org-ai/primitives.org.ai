@@ -280,24 +280,20 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async getTicket(ticketId: string): Promise<TicketData | null> {
-      try {
-        const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
-          headers: {
-            Authorization: authorization,
-            'Content-Type': 'application/json',
-          },
-        })
+      const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const data = (await response.json()) as ZendeskTicketResponse
-        return mapZendeskTicket(data.ticket)
-      } catch {
-        return null
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
       }
+
+      const data = (await response.json()) as ZendeskTicketResponse
+      return mapZendeskTicket(data.ticket)
     },
 
     async updateTicket(
@@ -377,9 +373,9 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
 
         return {
           items: tickets,
-          ...(data.count !== undefined && { total: data.count }),
+          ...(data.count != null && { total: data.count }),
           hasMore: data.next_page !== null,
-          ...(data.after_cursor !== undefined && { nextCursor: data.after_cursor }),
+          ...(data.after_cursor != null && { nextCursor: data.after_cursor }),
         }
       } catch (error) {
         throw new Error(
@@ -484,24 +480,20 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async getUser(userId: string): Promise<SupportUserData | null> {
-      try {
-        const response = await fetch(`${baseUrl}/users/${userId}.json`, {
-          headers: {
-            Authorization: authorization,
-            'Content-Type': 'application/json',
-          },
-        })
+      const response = await fetch(`${baseUrl}/users/${userId}.json`, {
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const data = (await response.json()) as ZendeskUserResponse
-        return mapZendeskUser(data.user)
-      } catch {
-        return null
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
       }
+
+      const data = (await response.json()) as ZendeskUserResponse
+      return mapZendeskUser(data.user)
     },
 
     async searchUsers(query: string): Promise<SupportUserData[]> {
@@ -539,9 +531,9 @@ function mapZendeskTicket(ticket: ZendeskTicket): TicketData {
     description: ticket.description || '',
     status: mapZendeskStatus(ticket.status),
     priority: ticket.priority || 'normal',
-    ...(ticket.type !== null && { type: ticket.type }),
-    ...(ticket.requester_id !== null && { requesterId: ticket.requester_id.toString() }),
-    ...(ticket.assignee_id !== null && { assigneeId: ticket.assignee_id.toString() }),
+    ...(ticket.type != null && { type: ticket.type }),
+    ...(ticket.requester_id != null && { requesterId: ticket.requester_id.toString() }),
+    ...(ticket.assignee_id != null && { assigneeId: ticket.assignee_id.toString() }),
     tags: ticket.tags || [],
     createdAt: new Date(ticket.created_at),
     updatedAt: new Date(ticket.updated_at),

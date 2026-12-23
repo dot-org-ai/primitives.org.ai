@@ -189,8 +189,8 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
       topic: event.summary,
       startTime,
       duration,
-      ...(event.start.timeZone !== undefined && { timezone: event.start.timeZone }),
-      ...(event.description !== undefined && { agenda: event.description }),
+      ...(event.start.timeZone != null && { timezone: event.start.timeZone }),
+      ...(event.description != null && { agenda: event.description }),
       joinUrl: event.hangoutLink || event.conferenceData?.entryPoints?.[0]?.uri || '',
       ...(hostId && { hostId }),
       status: event.status === 'confirmed' ? 'waiting' : 'finished',
@@ -391,7 +391,7 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
       return {
         items: meetEvents.map(convertEvent),
         hasMore: !!response.nextPageToken,
-        ...(response.nextPageToken !== undefined && { nextCursor: response.nextPageToken }),
+        ...(response.nextPageToken != null && { nextCursor: response.nextPageToken }),
       }
     },
   }

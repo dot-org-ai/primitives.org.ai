@@ -1773,7 +1773,7 @@ export interface EcommerceProductData {
   sku?: string
   inventory?: number
   images: string[]
-  variants?: Array<{ id: string; title: string; price: number; sku?: string; inventory?: number }>
+  variants?: Array<{ id: string; title: string; price?: number; sku?: string; inventory?: number }>
   tags: string[]
   status: string
   url?: string
@@ -1795,7 +1795,7 @@ export interface OrderData {
   fulfillmentStatus: string
   customerId?: string
   email: string
-  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price: number }>
+  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price?: number }>
   subtotal: number
   tax: number
   shipping: number

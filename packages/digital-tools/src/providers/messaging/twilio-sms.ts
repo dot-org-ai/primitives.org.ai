@@ -316,8 +316,8 @@ function mapTwilioMessage(msg: any): SmsData {
     body: msg.body,
     status: msg.status,
     direction: msg.direction === 'inbound' ? 'inbound' : 'outbound',
-    ...(sentAt !== undefined && { sentAt }),
-    ...(deliveredAt !== undefined && { deliveredAt }),
+    ...(sentAt != null && { sentAt }),
+    ...(deliveredAt != null && { deliveredAt }),
   }
 }
 

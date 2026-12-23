@@ -304,34 +304,30 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
     },
 
     async get(messageId: string): Promise<EmailData | null> {
-      try {
-        const response = await fetch(`${RESEND_API_URL}/emails/${messageId}`, {
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'User-Agent': USER_AGENT,
-          },
-        })
+      const response = await fetch(`${RESEND_API_URL}/emails/${messageId}`, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'User-Agent': USER_AGENT,
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
+      }
 
-        const data = (await response.json()) as ResendEmailData
-        return {
-          id: data.id,
-          from: data.from,
-          to: Array.isArray(data.to) ? data.to : [data.to],
-          ...(data.cc !== undefined && { cc: data.cc }),
-          ...(data.bcc !== undefined && { bcc: data.bcc }),
-          subject: data.subject,
-          ...(data.text !== undefined && { text: data.text }),
-          ...(data.html !== undefined && { html: data.html }),
-          status: mapResendStatus(data.last_event),
-          ...(data.created_at && { sentAt: new Date(data.created_at) }),
-        }
-      } catch {
-        return null
+      const data = (await response.json()) as ResendEmailData
+      return {
+        id: data.id,
+        from: data.from,
+        to: Array.isArray(data.to) ? data.to : [data.to],
+        ...(data.cc != null && { cc: data.cc }),
+        ...(data.bcc != null && { bcc: data.bcc }),
+        subject: data.subject,
+        ...(data.text != null && { text: data.text }),
+        ...(data.html != null && { html: data.html }),
+        status: mapResendStatus(data.last_event),
+        ...(data.created_at && { sentAt: new Date(data.created_at) }),
       }
     },
 

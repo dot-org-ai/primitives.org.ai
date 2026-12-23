@@ -163,7 +163,7 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
           const messageId = response.headers.get('X-Message-Id')
           return {
             success: true,
-            ...(messageId !== null && { messageId }),
+            ...(messageId != null && { messageId }),
           }
         }
 

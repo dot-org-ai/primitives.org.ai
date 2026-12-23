@@ -21,6 +21,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 
 /** Shopify serves a version for about a year, and then answers with its oldest one: this until October 2027 */
@@ -207,7 +208,8 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           : errorData.errors
           ? JSON.stringify(errorData.errors)
           : response.statusText
-      throw new Error(`Shopify API error: ${response.status} - ${errorMessage}`)
+      const message = `Shopify API error: ${response.status} - ${errorMessage}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     return response
@@ -278,7 +280,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         images?: Array<{ src: string }>
       } = {
         title: product.title,
-        ...(product.description !== undefined && { body_html: product.description }),
+        ...(product.description != null && { body_html: product.description }),
         product_type: '',
         tags: product.tags?.join(', ') || '',
         status: product.status || 'active',
@@ -292,7 +294,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         shopifyProduct.variants = product.variants.map((v) => ({
           title: v.title,
           price: v.price.toString(),
-          ...(v.sku !== undefined && { sku: v.sku }),
+          ...(v.sku != null && { sku: v.sku }),
           inventory_quantity: v.inventory || 0,
         }))
       } else {
@@ -301,10 +303,10 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           {
             title: 'Default Title',
             price: product.price.toString(),
-            ...(product.compareAtPrice !== undefined && {
+            ...(product.compareAtPrice != null && {
               compare_at_price: product.compareAtPrice.toString(),
             }),
-            ...(product.sku !== undefined && { sku: product.sku }),
+            ...(product.sku != null && { sku: product.sku }),
             inventory_quantity: product.inventory || 0,
           },
         ]
@@ -323,15 +325,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async getProduct(productId: string): Promise<EcommerceProductData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{ product: ShopifyProduct }>(
           `/products/${productId}.json`,
           'GET'
         )
         return mapShopifyProduct(response.product)
-      } catch {
-        return null
-      }
+      })
     },
 
     async updateProduct(
@@ -402,15 +402,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async getOrder(orderId: string): Promise<OrderData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{ order: ShopifyOrder }>(
           `/orders/${orderId}.json`,
           'GET'
         )
         return mapShopifyOrder(response.order)
-      } catch {
-        return null
-      }
+      })
     },
 
     async listOrders(options?: OrderListOptions): Promise<PaginatedResult<OrderData>> {
@@ -448,15 +446,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async getEcommerceCustomer(customerId: string): Promise<EcommerceCustomerData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{ customer: ShopifyCustomer }>(
           `/customers/${customerId}.json`,
           'GET'
         )
         return mapShopifyCustomer(response.customer)
-      } catch {
-        return null
-      }
+      })
     },
 
     async listEcommerceCustomers(
@@ -526,13 +522,13 @@ function mapShopifyProduct(product: ShopifyProduct): EcommerceProductData {
   return {
     id: product.id.toString(),
     title: product.title,
-    ...(product.body_html !== undefined && { description: product.body_html }),
+    ...(product.body_html != null && { description: product.body_html }),
     price: parseFloat(firstVariant?.price || '0'),
     ...(firstVariant?.compare_at_price && {
       compareAtPrice: parseFloat(firstVariant.compare_at_price),
     }),
-    ...(firstVariant?.sku !== undefined && { sku: firstVariant.sku }),
-    ...(firstVariant?.inventory_quantity !== undefined && {
+    ...(firstVariant?.sku != null && { sku: firstVariant.sku }),
+    ...(firstVariant?.inventory_quantity != null && {
       inventory: firstVariant.inventory_quantity,
     }),
     images: product.images?.map((img) => img.src) || [],
@@ -540,13 +536,13 @@ function mapShopifyProduct(product: ShopifyProduct): EcommerceProductData {
       product.variants?.map((v) => ({
         id: v.id.toString(),
         title: v.title,
-        price: parseFloat(v.price),
-        ...(v.sku !== undefined && { sku: v.sku }),
-        inventory: v.inventory_quantity,
+        ...(v.price != null && { price: parseFloat(v.price) }),
+        ...(v.sku != null && { sku: v.sku }),
+        ...(v.inventory_quantity != null && { inventory: v.inventory_quantity }),
       })) || [],
     tags: product.tags ? product.tags.split(', ') : [],
     status: product.status || 'active',
-    ...(product.admin_graphql_api_id !== undefined && { url: product.admin_graphql_api_id }),
+    ...(product.admin_graphql_api_id != null && { url: product.admin_graphql_api_id }),
     createdAt: new Date(product.created_at),
     updatedAt: new Date(product.updated_at),
   }
@@ -562,15 +558,15 @@ function mapShopifyOrder(order: ShopifyOrder): OrderData {
     status: order.cancelled_at ? 'cancelled' : order.closed_at ? 'closed' : 'open',
     financialStatus: order.financial_status || 'pending',
     fulfillmentStatus: order.fulfillment_status || 'unfulfilled',
-    ...(order.customer?.id !== undefined && { customerId: order.customer.id.toString() }),
+    ...(order.customer?.id != null && { customerId: order.customer.id.toString() }),
     email: order.email || order.customer?.email || '',
     lineItems:
       order.line_items?.map((item) => ({
         productId: item.product_id?.toString() || '',
-        ...(item.variant_id !== undefined && { variantId: item.variant_id.toString() }),
+        ...(item.variant_id != null && { variantId: item.variant_id.toString() }),
         title: item.title,
         quantity: item.quantity,
-        price: parseFloat(item.price),
+        ...(item.price != null && { price: parseFloat(item.price) }),
       })) || [],
     subtotal: parseFloat(order.subtotal_price || '0'),
     tax: parseFloat(order.total_tax || '0'),
@@ -582,16 +578,16 @@ function mapShopifyOrder(order: ShopifyOrder): OrderData {
         firstName: order.shipping_address.first_name || '',
         lastName: order.shipping_address.last_name || '',
         address1: order.shipping_address.address1 || '',
-        ...(order.shipping_address.address2 !== undefined && {
+        ...(order.shipping_address.address2 != null && {
           address2: order.shipping_address.address2,
         }),
         city: order.shipping_address.city || '',
-        ...(order.shipping_address.province !== undefined && {
+        ...(order.shipping_address.province != null && {
           province: order.shipping_address.province,
         }),
         postalCode: order.shipping_address.zip || '',
         country: order.shipping_address.country || '',
-        ...(order.shipping_address.phone !== undefined && { phone: order.shipping_address.phone }),
+        ...(order.shipping_address.phone != null && { phone: order.shipping_address.phone }),
       },
     }),
     ...(order.billing_address && {
@@ -599,16 +595,16 @@ function mapShopifyOrder(order: ShopifyOrder): OrderData {
         firstName: order.billing_address.first_name || '',
         lastName: order.billing_address.last_name || '',
         address1: order.billing_address.address1 || '',
-        ...(order.billing_address.address2 !== undefined && {
+        ...(order.billing_address.address2 != null && {
           address2: order.billing_address.address2,
         }),
         city: order.billing_address.city || '',
-        ...(order.billing_address.province !== undefined && {
+        ...(order.billing_address.province != null && {
           province: order.billing_address.province,
         }),
         postalCode: order.billing_address.zip || '',
         country: order.billing_address.country || '',
-        ...(order.billing_address.phone !== undefined && { phone: order.billing_address.phone }),
+        ...(order.billing_address.phone != null && { phone: order.billing_address.phone }),
       },
     }),
     createdAt: new Date(order.created_at),
@@ -623,9 +619,9 @@ function mapShopifyCustomer(customer: ShopifyCustomer): EcommerceCustomerData {
   return {
     id: customer.id.toString(),
     email: customer.email || '',
-    ...(customer.first_name !== undefined && { firstName: customer.first_name }),
-    ...(customer.last_name !== undefined && { lastName: customer.last_name }),
-    ...(customer.phone !== undefined && { phone: customer.phone }),
+    ...(customer.first_name != null && { firstName: customer.first_name }),
+    ...(customer.last_name != null && { lastName: customer.last_name }),
+    ...(customer.phone != null && { phone: customer.phone }),
     ordersCount: customer.orders_count || 0,
     totalSpent: parseFloat(customer.total_spent || '0'),
     createdAt: new Date(customer.created_at),

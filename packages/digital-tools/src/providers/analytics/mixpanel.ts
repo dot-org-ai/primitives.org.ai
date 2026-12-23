@@ -225,8 +225,9 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           },
         })
 
+        if (response.status === 404) return null
         if (!response.ok) {
-          return null
+          throw new Error(`Mixpanel API error: ${response.status}`)
         }
 
         const { series, date_range } = (await response.json()) as {
@@ -247,7 +248,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
         }
       } catch (error) {
         getLogger().error('Mixpanel getReport error:', thrownError(error, 'The request'))
-        return null
+        throw error
       }
     },
 

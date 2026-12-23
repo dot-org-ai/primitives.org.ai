@@ -24,6 +24,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
@@ -124,7 +125,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     if (!response.ok) {
       const error = (await response.json().catch(() => ({}))) as StripeErrorResponse
-      throw new Error(error.error?.message || `Stripe API error: ${response.status}`)
+      const message = error.error?.message || `Stripe API error: ${response.status}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     return response.json() as Promise<T>
@@ -206,7 +208,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     if (!response.ok) {
       const error = (await response.json().catch(() => ({}))) as StripeErrorResponse
-      throw new Error(error.error?.message || `Stripe API error: ${response.status}`)
+      const message = error.error?.message || `Stripe API error: ${response.status}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     return response.json() as Promise<T>
@@ -300,13 +303,11 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async getInvoice(invoiceId: string): Promise<InvoiceData | null> {
-      try {
+      return orNull(async () => {
         const invoice = await stripeRequest<any>(`/invoices/${invoiceId}`)
 
         return mapStripeInvoice(invoice)
-      } catch {
-        return null
-      }
+      })
     },
 
     async updateInvoice(
@@ -436,7 +437,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async getPayment(paymentId: string): Promise<PaymentData | null> {
-      try {
+      return orNull(async () => {
         const intent = await stripeRequest<any>(`/payment_intents/${paymentId}`)
 
         return {
@@ -450,9 +451,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         }
-      } catch {
-        return null
-      }
+      })
     },
 
     async listPayments(options: PaymentListOptions = {}): Promise<PaginatedResult<PaymentData>> {
@@ -557,7 +556,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async getCustomer(customerId: string): Promise<FinanceCustomerData | null> {
-      try {
+      return orNull(async () => {
         const customer = await stripeRequest<any>(`/customers/${customerId}`)
 
         return {
@@ -568,9 +567,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           ...balanceOf(customer),
           createdAt: new Date(customer.created * 1000),
         }
-      } catch {
-        return null
-      }
+      })
     },
 
     async listCustomers(
