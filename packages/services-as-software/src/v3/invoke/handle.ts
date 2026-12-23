@@ -62,9 +62,18 @@ export interface InvocationHandle<TOut> {
    */
   clarify(response: ClarificationResponse): Promise<void>
   /**
-   * Cancel the invocation. The FSM transitions to `CANCELLED`; cost incurred
-   * up to the cancel point is still booked (refund / no-refund per
-   * `RefundContract`).
+   * Cancel the invocation. The FSM transitions to `CANCELLED`, `result`
+   * rejects with the reason and the event stream ends. It does nothing after
+   * delivery or failure.
+   *
+   * No further step or tool starts, a running model call is aborted and a
+   * human step stops waiting. Three things cannot be stopped:
+   *
+   * - A `code` handler or a tool that is already running. It runs to its end
+   *   and its result is dropped.
+   * - What a finished step or tool has done. Nothing is undone.
+   * - The provider's charge for an aborted model call. The call returns no
+   *   usage, so no `'cost-incurred'` event reports it.
    */
   cancel(reason?: string): Promise<void>
   /**

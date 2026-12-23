@@ -2,9 +2,8 @@
  * InvokeOpts — options accepted by `service.invoke()` per v3 §5.
  *
  * Carries the buyer-facing knobs the v3 design pinned: `worker` (the buyer
- * Worker — Person / Agent / Role per commerce topology), `idempotencyKey`
- * (de-dupes identical re-tries), `budget` (intended cost, not enforced),
- * `priority` (queue ordering hint), and `tenantRef` (logical tenant for
+ * Worker — Person / Agent / Role per commerce topology), `idempotencyKey`,
+ * `budget` and `priority` (which nothing reads yet), and `tenantRef` (logical tenant for
  * isolation per ADR-0007).
  *
  * The shape stays small and string-keyed — additional fields land additively.
@@ -46,8 +45,9 @@ export interface InvokeOpts {
    */
   worker?: WorkerRef
   /**
-   * Caller-supplied idempotency key. Two invocations with the same `(svc.$id,
-   * idempotencyKey)` pair short-circuit to the original handle (per v3 §5).
+   * A key that identifies the request. **Nothing reads it**: each `invoke()`
+   * starts a new invocation, also with a key that was used before. To avoid
+   * paying twice for one request, keep the first handle and use it again.
    */
   idempotencyKey?: string
   /**
@@ -57,8 +57,8 @@ export interface InvokeOpts {
    */
   budget?: Money
   /**
-   * Queue priority hint. Drives ordering in the durable execution backend
-   * (CF Workflows per ADR-0004). Defaults to `'normal'`.
+   * How urgent the invocation is. **Nothing reads it**: there is no queue, and
+   * each invocation starts at once.
    */
   priority?: 'low' | 'normal' | 'high'
   /**
