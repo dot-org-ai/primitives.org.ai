@@ -300,7 +300,7 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
 
     async deleteEvent(calendarId: string, eventId: string): Promise<boolean> {
       const path = `/bookings/${encodeURIComponent(eventId)}/cancel`
-      return request(path, BOOKINGS, {}).then(Boolean, () => false)
+      return (await request(path, BOOKINGS, {})) !== null
     },
 
     async listEvents(
