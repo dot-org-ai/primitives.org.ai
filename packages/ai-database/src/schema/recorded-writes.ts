@@ -10,6 +10,8 @@
  * reports it. The proof is one of:
  * - The id is new: generateId() made it for this creation, or the provider did in its place.
  * - The provider has undoCreate(), which compares the stored record with the created one.
+ * If the provider answers with another id than it was given, this can be a record that it already
+ * had. Then the proof also needs a `createdAt` from the time of the creation.
  *
  * A write that rejects can be stored all the same, for example if its answer was lost. So it is
  * recorded before it starts, and undo then looks at what the store holds. If that could also be the
@@ -154,6 +156,15 @@ async function hasRelation(
   }
 }
 
+/** Whether a provider says that it made the record between two times. Its clock can be wrong. */
+function wasMadeBetween(start: number, end: number, row: Record<string, unknown>): boolean {
+  const createdAt = row['createdAt']
+  const isDate =
+    createdAt instanceof Date || typeof createdAt === 'string' || typeof createdAt === 'number'
+  const time = isDate ? new Date(createdAt).getTime() : NaN
+  return time >= start && time <= end
+}
+
 export function recordWrites(target: DBProvider): RecordedWrites {
   const writes: Write[] = []
   const fresh = newIds.get(target) ?? { generated: new Set<string>(), provided: new Set<string>() }
@@ -182,18 +193,24 @@ export function recordWrites(target: DBProvider): RecordedWrites {
       }
       let row: Record<string, unknown> | undefined
       let storedId = id
+      let canBeOlder = false
       const write = {
         label: `${type}/${id}`,
-        undo: () => removeCreated(type, storedId, row),
+        async undo() {
+          if (canBeOlder) throw new Error(`${type}/${storedId} may be older than this creation`)
+          await removeCreated(type, storedId, row)
+        },
       }
       writes.push(write)
+      const start = Date.now()
       try {
         row = await target.create(type, id, data)
         // A provider can ignore the id and store its own
         storedId = String(row?.['$id'] ?? id)
         if (storedId !== id) {
           write.label = `${type}/${storedId}`
-          if (isNew(type, id)) fresh.provided.add(recordKey(type, storedId))
+          canBeOlder = !wasMadeBetween(start, Date.now(), row)
+          if (!canBeOlder && isNew(type, id)) fresh.provided.add(recordKey(type, storedId))
         }
         const known = await types.get(type)?.catch(() => undefined)
         // A nested recorder has added it, or the read has found it
