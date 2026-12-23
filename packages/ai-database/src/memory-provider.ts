@@ -660,6 +660,9 @@ export class MemoryProvider implements DBProvider {
   // Artifacts: url:type -> artifact
   private artifacts = new Map<string, Artifact>()
 
+  /** The newest change of each record whose text is being embedded */
+  private embeddingRuns = new Map<string, symbol>()
+
   // Concurrency control
   private readonly concurrency: number
   private semaphore: Semaphore
@@ -814,6 +817,24 @@ export class MemoryProvider implements DBProvider {
    * @internal
    */
   private async autoEmbed(type: string, id: string, data: Record<string, unknown>): Promise<void> {
+    // Before anything returns: this text replaces the one that an older change still embeds
+    const url = `${type}/${id}`
+    const run = Symbol(url)
+    this.embeddingRuns.set(url, run)
+    try {
+      await this.embedAndStore(type, id, data, () => this.embeddingRuns.get(url) === run)
+    } finally {
+      if (this.embeddingRuns.get(url) === run) this.embeddingRuns.delete(url)
+    }
+  }
+
+  /** `isNewest` tells whether the record is still there and no newer change embeds another text */
+  private async embedAndStore(
+    type: string,
+    id: string,
+    data: Record<string, unknown>,
+    isNewest: () => boolean
+  ): Promise<void> {
     const { enabled, fields } = this.shouldEmbed(type)
     if (!enabled) return
 
@@ -826,11 +847,13 @@ export class MemoryProvider implements DBProvider {
     try {
       embedded = await this.embed(text)
     } catch (err) {
+      if (!isNewest()) return
       // Without an embedding, a semantic search leaves the record out. An old one is of the old text.
       logWarn(`No embedding stored for ${url}:`, thrownError(err, 'The provider'))
       await this.deleteArtifact(url, 'embedding')
       return
     }
+    if (!isNewest()) return
     const { embedding, source } = embedded
 
     const contentHash = generateContentHash(text)
@@ -1310,6 +1333,7 @@ export class MemoryProvider implements DBProvider {
     if (!stored) return false
     this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
     store.delete(id)
+    this.embeddingRuns.delete(`${type}/${id}`)
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -2057,6 +2081,7 @@ export class MemoryProvider implements DBProvider {
     this.events.length = 0
     this.actions.clear()
     this.artifacts.clear()
+    this.embeddingRuns.clear()
     this.eventHandlers.clear()
   }
 
