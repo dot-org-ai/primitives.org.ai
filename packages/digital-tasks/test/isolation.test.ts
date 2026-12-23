@@ -1,5 +1,5 @@
 /** Partition checks against real task Durable Objects in the Workers runtime. */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createExecutionContext, env, runInDurableObject } from 'cloudflare:test'
 import { scopeName, type Scope } from 'digital-objects/scope'
 import {
@@ -82,6 +82,20 @@ describe.each(others)('two scopes that differ in %s', (_, second) => {
     })
     expect(await restarted(second, (state) => state.getTask('publish'))).toMatchObject({
       status: 'blocked',
+    })
+  })
+})
+
+describe('an owner whose first read of storage fails', () => {
+  it.each(['list', 'get'] as const)('reads again on the next call, after %s()', async (read) => {
+    const tasks = open(base)
+    const { id } = await tasks.create({ name: 'Later', description: 'Keep me' })
+    await tasks.enqueue(id)
+    await runInDurableObject(owner(scopeName(base)), async (_, state) => {
+      vi.spyOn(state.storage, read).mockRejectedValueOnce(new Error('storage is down'))
+      const started = new TaskStateDO(state, env)
+      await expect(started.getTask(id)).rejects.toThrow('storage is down')
+      expect(await started.getTask(id)).toMatchObject({ id, status: 'queued' })
     })
   })
 })

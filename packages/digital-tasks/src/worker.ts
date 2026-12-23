@@ -194,11 +194,20 @@ export class TaskStateDO extends DurableObject<Env> {
   private readonly tasks = new Map<string, TaskData>()
   private readonly dependants = new Map<string, Set<string>>()
   private queue = new Set<string>()
-  private readonly ready: Promise<void>
+  #restored: Promise<void> | undefined
 
   constructor(state: DurableObjectState, env: Env) {
     super(state, env)
-    this.ready = this.#restore()
+    // The first call reports a failure
+    this.ready.catch(() => {})
+  }
+
+  /** Reads storage once. If that fails, the next call tries again. */
+  private get ready(): Promise<void> {
+    return (this.#restored ??= this.#restore().catch((error: unknown) => {
+      this.#restored = undefined
+      throw error
+    }))
   }
 
   async #restore(): Promise<void> {
