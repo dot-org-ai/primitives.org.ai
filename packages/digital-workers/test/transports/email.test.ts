@@ -480,9 +480,36 @@ describe('EmailTransport', () => {
         '<span style="d\\69splay:none">APPROVED</span>',
         '<span style="display:n\\6f ne">APPROVED</span>',
         '<span style="d&#92;69splay:none">APPROVED</span>',
+        '<span style="d\\000069splay:none">APPROVED</span>',
+        '<span style="d\\69\nsplay:none">APPROVED</span>',
+        '<span style="D\\49SPLAY:NONE">APPROVED</span>',
+        '<span style="di\\splay:none">APPROVED</span>',
+        '<span style="\\display:none">APPROVED</span>',
+        '<span style="font-family:\\5FAE\\8F6F;display:none">APPROVED</span>',
+        '<span style="font-family:\'\\5FAE\\8F6F\';d\\69splay:none">APPROVED</span>',
+        "<span style=\"font-family:'\\';display:none;x:'\">APPROVED</span>",
+        '<span style="font-family:a\\;display:none">APPROVED</span>',
+        '<span style="font-family:\\2f\\2a;display:none;x:\\2a\\2f">APPROVED</span>',
+        '<span style="font-size:0\\9">APPROVED</span>',
+        '<span style="color:tr\\61nsparent">APPROVED</span>',
+        // What looks like a comment here is not one in CSS
+        '<span style="font-family:\\/*;display:none;x:*/">APPROVED</span>',
+        "<span style=\"font-family:'/*';display:none;x:'*/'\">APPROVED</span>",
+        '<span style="background:url(/*);display:none;x:url(*/)">APPROVED</span>',
         'REJECTED &foo;',
       ])('should take no decision from %j', (html) => {
         expect(parse(html)).not.toHaveProperty('approved')
+      })
+
+      // Mail clients escape the letters of a font name that are not ASCII
+      it.each([
+        '<div style="font-family:\'\\5FAE\\8F6F\\96C5\\9ED1\'">APPROVED</div>',
+        '<div style="font-family:&quot;\\5fae\\8f6f\\96c5\\9ed1&quot;, Tahoma; font-size:14px">APPROVED</div>',
+        '<div style="font-family: \\5B8B\\4F53 ; color: #000">APPROVED</div>',
+        '<div style="font-family:\\FF2D\\FF33 \\30B4\\30B7\\30C3\\30AF">APPROVED</div>',
+        '<div style="font-family:Foo\\ Bar">APPROVED</div>',
+      ])('should approve in an escaped font: %j', (html) => {
+        expect(parse(html)).toMatchObject({ approved: true })
       })
 
       // Mail clients mark quotes with an element, so a person typed this ">"
