@@ -40,7 +40,7 @@ function hash(name: string): string {
  * - Google Vertex AI: also dots, at most 64, and starts with a letter or `_`
  *   https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/function-calling
  *
- * A name that fits already stays the same. When two names would become the same, the changed ones
+ * A name that fits already stays the same, except `__proto__`. When two names would become the same, the changed ones
  * get a suffix that depends only on the name, so the order of the tools does not matter.
  *
  * @example
@@ -54,7 +54,9 @@ export function toolNamesForModel(names: Iterable<string>): ToolNames {
   const originals = [...new Set(names)]
   const fitting = originals.map((name) => {
     const safe = name.replace(/[^a-zA-Z0-9_-]/g, '_')
-    return (/^[a-zA-Z_]/.test(safe) ? safe : `_${safe}`).slice(0, MAX_LENGTH)
+    // As the key of an object, `__proto__` would set its prototype and the tool would be gone
+    const isUsable = /^[a-zA-Z_]/.test(safe) && safe !== '__proto__'
+    return (isUsable ? safe : `_${safe}`).slice(0, MAX_LENGTH)
   })
   const uses = new Map<string, number>()
   for (const name of fitting) uses.set(name, (uses.get(name) ?? 0) + 1)
