@@ -6688,3 +6688,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `ad4a1060f39f7987b9744d9d136b065097c42fbc` / unchanged P `994be7f821ac9b8d6cee70c1653f37701e057efc`; all five held peer files exact vs `38c6d085185757a066f9269830dd38c2de312c97`. Independent archived Node/Bun **2/2** each in one native-only scope, no skips/broad.
 - With supplied formal4 and omitted default closure, same-name and renamed body var both trace[6]/return4; true parameter write gives trace[6]/return6. Closure capture of the pre-body formal, same-name body var initially copied versus distinct-name initially undefined are independent role premises, not public native heap observations. No portable source, generic closure semantics, or evaluator changes.
+
+### Exact portable omitted-default parameter capture
+
+- Exact R `c505b22fa3ef84835ab39546e0a1747dce6ac0bd` / P `53da42dc13a347f120f0796ed0a1b70d61cda7b4`; all five prior native peer files byte-identical vs `38c6d085185757a066f9269830dd38c2de312c97`, plus separate portable `entry.mjs` only. Independent archive Node/Bun **10/10** each five scopes, no skips/broad.
+- Fixed authored [4] call and sealed checked role reader (explicit second undefined outside) open one owner-local nullary capture aperture over real formal cell before body. Actual mint identity distinguishes same-name distinct copied mutable body var and renamed initially undefined private cell; no-var foil writes the captured formal. Own capture consumed once and closes; no callable or cell on wire. Native only public trace [6]/values4,4,6; paired checked source/bytes and actual cell IDs track private phases separately, no general module/default/closure admission.
