@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { PropsCache, PropsCacheEntry } from './types.js'
+import type { GeneratePropsOptions, PropsCache, PropsCacheEntry } from './types.js'
 
 /**
  * Default cache TTL (5 minutes)
@@ -15,12 +15,31 @@ import type { PropsCache, PropsCacheEntry } from './types.js'
 export const DEFAULT_CACHE_TTL = 5 * 60 * 1000
 
 /**
- * Create a cache key from schema and context
+ * The model without another one in the options or in the configuration. The full ID, to avoid alias
+ * resolution issues in bundled environments.
  */
-export function createCacheKey(schema: unknown, context?: Record<string, unknown>): string {
+export const DEFAULT_MODEL = 'anthropic/claude-sonnet-4.5'
+
+/** What else changes the answer of the model, apart from the schema and the context */
+export type PropsCacheKeyOptions = {
+  [K in 'model' | 'system' | 'prompt']?: GeneratePropsOptions[K] | undefined
+}
+
+/**
+ * Create a cache key from the schema, the context, and what else goes to the model
+ *
+ * Does not know of `configureAIProps()`: pass a model or a system prompt from there as well.
+ */
+export function createCacheKey(
+  schema: unknown,
+  context?: Record<string, unknown>,
+  { model = DEFAULT_MODEL, system, prompt }: PropsCacheKeyOptions = {}
+): string {
   const schemaStr = typeof schema === 'string' ? schema : JSON.stringify(schema)
   const contextStr = context ? JSON.stringify(sortObject(context)) : ''
-  return `${hashString(schemaStr)}:${hashString(contextStr)}`
+  const key = `${hashString(schemaStr)}:${hashString(contextStr)}`
+  if (model === DEFAULT_MODEL && system === undefined && !prompt) return key
+  return `${key}:${hashString(JSON.stringify([model, system, prompt || undefined]))}`
 }
 
 /**

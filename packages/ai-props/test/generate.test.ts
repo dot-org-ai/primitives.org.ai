@@ -13,7 +13,7 @@ import {
   getConfig,
   resetConfig,
 } from '../src/generate.js'
-import { clearCache } from '../src/cache.js'
+import { clearCache, createCacheKey, getDefaultCache } from '../src/cache.js'
 import { generateObject } from 'ai-functions/generate'
 
 // Mock the ai-functions generateObject
@@ -279,6 +279,54 @@ describe('getPropsSync', () => {
     expect(() => {
       getPropsSync(schema, { userId: '456' })
     }).toThrow('Props not in cache')
+  })
+})
+
+describe('the cache', () => {
+  beforeEach(() => {
+    resetConfig()
+    clearCache()
+    vi.mocked(generateObject).mockClear()
+  })
+  const schema = { name: 'User name' }
+  const asked = () => vi.mocked(generateObject).mock.calls.length
+
+  it.each([{ model: 'gpt-4' }, { system: 'Be funny' }, { prompt: 'In French' }])(
+    'keeps props with %j apart',
+    async (options) => {
+      await generateProps({ schema })
+      expect((await generateProps({ schema, ...options })).cached).toBe(false)
+      expect(asked()).toBe(2)
+      expect((await generateProps({ schema, ...options })).cached).toBe(true)
+      expect((await generateProps({ schema })).cached).toBe(true)
+      expect(asked()).toBe(2)
+    }
+  )
+
+  it.each([{ model: 'gpt-4' }, { system: 'Be funny' }])(
+    'does not matter where %j comes from',
+    async (options) => {
+      await generateProps({ schema, ...options })
+      expect(() => getPropsSync(schema)).toThrow('Props not in cache')
+      expect(getPropsSync(schema, undefined, options)).toEqual({ name: 'generated-name' })
+      configureAIProps(options)
+      expect(getPropsSync(schema)).toEqual({ name: 'generated-name' })
+      expect(await generateProps({ schema })).toMatchObject({
+        cached: true,
+        metadata: { model: options.model ?? 'anthropic/claude-sonnet-4.5' },
+      })
+      expect(asked()).toBe(1)
+    }
+  )
+
+  it('has the key of createCacheKey() without a model and a system prompt', async () => {
+    await generateProps({ schema, model: getConfig().model! })
+    expect([...getDefaultCache().entries()].map(([key]) => key)).toEqual([createCacheKey(schema)])
+  })
+
+  it('tells the name of the model that a cached answer came from', async () => {
+    await generateProps({ schema, model: 'gpt-4' })
+    expect((await generateProps({ schema, model: 'gpt-4' })).metadata).toEqual({ model: 'gpt-4' })
   })
 })
 
