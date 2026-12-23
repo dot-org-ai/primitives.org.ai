@@ -38,10 +38,6 @@ export interface FunctionOptions {
 export function parseTemplate(strings: TemplateStringsArray, ...values: unknown[]): string {
   return strings.reduce((result, str, i) => {
     const value = values[i]
-    if (value === undefined) {
-      return result + str
-    }
-
     assertSettled(value)
     return result + str + promptText(value)
   }, '')

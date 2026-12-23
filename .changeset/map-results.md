@@ -8,3 +8,4 @@
 - **Fields in `.map()`:** a function in the callback asks the model for the fields that the callback reads. It asked for one field `result`.
 - **Breaking:** `.map()` gives what the callback returns, with the answers in it, as documented: `` list`ideas`.map((idea) => ({ idea, viable: is`${idea} is feasible` })) `` gives objects with `idea` and `viable`. It gave `{ op_0, op_1 }`, or for one function only its answer. Arrays, fields of an answer, other promises and a map in a map work too. A callback that returns nothing still gives the old form.
 - A result that cannot be used no longer sends a flex batch a second time.
+- **`undefined` in a template** is no text in every function, as in `parseTemplate`. In `ai`, `write`, `is`, `list` and others it was the word "undefined". `null` stays "null", and a field that another answer does not have still throws.

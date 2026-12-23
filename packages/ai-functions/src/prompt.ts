@@ -150,6 +150,8 @@ function plainValue(
  * Throws if a promise is in it. settle() fills in those of arrays and plain objects before.
  */
 export function promptText(value: unknown): string {
+  // An optional value that is not there. The word "undefined" would mislead the model.
+  if (value === undefined) return ''
   if (typeof value !== 'object' || value === null) return String(value)
   const plain = plainValue(value)
   if (typeof plain !== 'object' || plain === null) return String(plain)
