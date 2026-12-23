@@ -7,6 +7,7 @@
  */
 
 import type { SDKConfig } from '../types.js'
+import { NOT_A_MODEL_NAME } from '../shared.js'
 
 /**
  * Generate SDK code for injection into sandbox
@@ -830,7 +831,7 @@ const __aiGateway__ = {
     // The ARN of an inference profile can be encoded already
     if (/^arn(:|%3A)/i.test(model)) model = model.replace(/%(2F|3A)/gi, decodeURIComponent);
     // The name must not change the address, which gets the token of the gateway
-    if (/(^|[/:])\\s*\\.{1,2}\\s*($|[/:])|[\\\\%]/.test(model)) {
+    if (${NOT_A_MODEL_NAME}.test(model)) {
       throw new Error(JSON.stringify(model) + ' is not the name of a model, so no request was sent.');
     }
     const name = encodeURIComponent(model).replace(/%3A/g, ':');

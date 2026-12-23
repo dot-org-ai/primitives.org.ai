@@ -128,6 +128,11 @@ it.each([
   ['another operation', (url: string) => url.replace('/converse', '/invoke')],
   ['a query', (url: string) => `${url}?a=b`],
   ['the root', () => `${base}/`],
+  ['a query in the name', (url: string) => url.replace('/x/', '/x%3Fa/')],
+  ['a fragment in the name', (url: string) => url.replace('/x/', '/x%23a/')],
+  ['a line break in the name', (url: string) => url.replace('/x/', '/x%0Aa/')],
+  ['a slash before the name', (url: string) => url.replace('/x/', '/%2Fx/')],
+  ['two slashes in the name', (url: string) => url.replace('/x/', '/x%2F%2Fy/')],
 ])('the binding refuses %s', async (_name, change) => {
   const [, sdk] = configs()[0]!
   const url = change(`${sdk.aiGatewayUrl}/aws-bedrock/model/x/converse`)
@@ -150,10 +155,41 @@ it('the binding refuses another method, and sends no header of the script', asyn
   expect(calls[0]!.headers).not.toHaveProperty('cf-aig-collect-log')
 })
 
+it.each(['a?b', 'a#b', 'a\nb', 'a\0b', '/a', 'a//b', 'arn:aws:bedrock:x%2F%2Fy'])(
+  'no request is sent for the model %j',
+  async (model) => {
+    const [, sdk] = configs()[0]!
+    const script = `return ai.generate('Hi', { model: ${JSON.stringify(model)} })`
+    expect((await run({ sdk, script })).error).toMatch(/is not the name of a model/)
+    expect(calls).toEqual([])
+  }
+)
+
+it('takes the ARN of an inference profile', async () => {
+  const [, sdk] = configs()[0]!
+  const model = 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.x-v1:0'
+  const script = `return ai.generate('Hi', { model: '${model}' })`
+  expect((await run({ sdk, script })).error).toBeUndefined()
+  expect(calls[0]!.url).toContain('inference-profile%2Fus.anthropic')
+})
+
+it.each([
+  ['rpcUrl', 'https://rpc.test/#a', 'must not have a # part'],
+  ['rpcUrl', 'ftp://rpc.test', 'must be an http(s) URL'],
+  ['rpcUrl', 'rpc.test', 'must be an http(s) URL'],
+  ['aiGatewayUrl', 'https://gate.test/#a', 'must not have a # part'],
+])('refuses %s %s', async (name, address, reason) => {
+  const context = name === 'rpcUrl' ? 'remote' : 'local'
+  const result = await run({ sdk: { context, [name]: address }, script: 'return 1' })
+  expect(result.error).toBe(`sdk.${name} ${reason}`)
+})
+
 it('the policy of `fetch` holds for the SDK as before', async () => {
   const [, sdk] = configs()[0]!
   const script = "return ai.generate('Hi')"
-  expect((await run({ sdk, script, fetch: false })).error).toMatch(/^AI Gateway: no answer from/)
+  expect((await run({ sdk, script, fetch: false })).error).toMatch(
+    /^AI Gateway: no answer from .*fetch is off/
+  )
   expect((await run({ sdk, script, fetch: ['a.test'] })).error).toMatch(/not in allowlist/)
   expect(calls).toEqual([])
   expect((await run({ sdk, script, fetch: ['127.0.0.1'] })).error).toBeUndefined()
@@ -240,6 +276,83 @@ describe('sendForSdk()', () => {
       async () => new Response([token, JSON.stringify(token), encodeURIComponent(token)].join(' '))
     )
     expect(await answered.text()).toBe('(token) "(token)" (token)')
+  })
+
+  it.each([
+    ['base64', (token: string) => btoa(token)],
+    ['a part of base64', (token: string) => btoa(`{"a":"Bearer ${token}"}`)],
+    ['another part of base64', (token: string) => btoa(`{"ab":"Bearer ${token}"}`)],
+    ['a third part of base64', (token: string) => btoa(`{"abc":"Bearer ${token}"}`)],
+    [
+      'base64 for addresses',
+      (token: string) => btoa(token).replace(/\+/g, '-').replace(/\//g, '_'),
+    ],
+    ['JSON with \\/', (token: string) => JSON.stringify(token).replaceAll('/', '\\/')],
+    [
+      'small percent encoding',
+      (token: string) => encodeURIComponent(token).replace(/%../g, (each) => each.toLowerCase()),
+    ],
+    ['a form', (token: string) => new URLSearchParams({ token }).toString()],
+  ])('hides a token that comes back as %s', async (_name, encode) => {
+    const token = 'made-up "token"/?>~1 end'
+    const encoded = encode(token)
+    const answered = await sendForSdk(
+      { ...credential, token },
+      new Request('https://gate.test/v1/aws-bedrock/model/x/converse', { method: 'POST' }),
+      async () => new Response(encoded)
+    )
+    const text = await answered.text()
+    expect(text).toContain('(token)')
+    // In base64, one character on each side can hold bits of the token and of its neighbour
+    expect(text.length - '(token)'.length).toBeLessThanOrEqual(encode('').length + 6)
+  })
+
+  it('an error of the host comes without the token, and without its stack', async () => {
+    const fails = ask(async (request) => {
+      throw new TypeError(`refused ${JSON.stringify([...request.headers])}`)
+    })
+    const error = await fails.catch((thrown: Error) => thrown)
+    expect(error).toBeInstanceOf(Error)
+    const { message, stack, cause } = error as Error
+    expect(message).toMatch(/^refused .*Bearer \(token\)/)
+    expect(stack).toBe(`Error: ${message}`)
+    expect(cause).toBeUndefined()
+  })
+
+  const MB = 1024 * 1024
+  const post = (body: BodyInit) =>
+    new Request('https://gate.test/v1/aws-bedrock/model/x/converse', { method: 'POST', body })
+  /** A body whose size is not known before */
+  const stream = (size: number) => {
+    let left = size
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left <= 0) return controller.close()
+        const length = Math.min(left, MB)
+        left -= length
+        controller.enqueue(new Uint8Array(length).fill(97))
+      },
+    })
+  }
+
+  it('takes a large prompt and a large answer', async () => {
+    let received = 0
+    const response = await sendForSdk(credential, post('a'.repeat(20 * MB)), async (request) => {
+      received = (await request.arrayBuffer()).byteLength
+      return new Response(stream(10 * MB))
+    })
+    expect(received).toBe(20 * MB)
+    expect((await response.text()).length).toBe(10 * MB)
+  })
+
+  it('refuses a request or an answer that is too large', async () => {
+    const send = async () => new Response('')
+    await expect(sendForSdk(credential, post('a'.repeat(65 * MB)), send)).rejects.toThrow(
+      'The request of the SDK is larger than 64 MB'
+    )
+    await expect(ask(async () => new Response(stream(400 * MB)))).rejects.toThrow(
+      'The answer to the SDK is larger than 32 MB'
+    )
   })
 
   it('gives only the type, the status and the text, without the token', async () => {

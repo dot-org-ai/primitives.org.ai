@@ -98,6 +98,8 @@ export interface OutboundGatewayProps {
   interceptor?: string
   /** The facet whose current interceptor is asked (`lendInterceptor`) */
   facet?: string
+  /** `fetch: false`: only the interceptor can answer */
+  off?: true
   /** The token of `sdk`: the gateway then takes only requests of the SDK, and adds it */
   credential?: SdkCredential
 }
@@ -222,7 +224,15 @@ export function gatewayFromProps(props: OutboundGatewayProps): OutboundGateway {
     interceptor = id === undefined ? undefined : interceptors.get(id)
     if (!interceptor) throw new Error(INTERCEPTOR_UNAVAILABLE_ERROR)
   }
-  const gateway = createOutboundGateway(props.allowlist, interceptor)
+  const gateway = props.off
+    ? createOutboundGateway(null, interceptor, async ({ url }) => {
+        throw new Error(
+          `Network access blocked: fetch is off for this evaluation. Attempted: ${
+            new URL(url).hostname
+          }`
+        )
+      })
+    : createOutboundGateway(props.allowlist, interceptor)
   const { credential } = props
   if (!credential) return gateway
   return {

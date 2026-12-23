@@ -20,14 +20,24 @@ function sandboxAi(stopReason: string) {
 it('puts the name of a model into the address as one part, and refuses one that is a path', async () => {
   const { ai, fetch } = sandboxAi('end_turn')
   await ai['generate']!('Hi', { model: 'anthropic.claude-x-v1:0' })
-  await ai['generate']!('Hi', { model: 'arn:aws:bedrock:us-east-1:1:inference-profile/x?y#z' })
+  await ai['generate']!('Hi', { model: 'arn:aws:bedrock:us-east-1:1:inference-profile/x' })
   expect(fetch.mock.calls.map(([, endpoint]) => endpoint)).toEqual([
     '/model/anthropic.claude-x-v1:0/converse',
-    '/model/arn:aws:bedrock:us-east-1:1:inference-profile%2Fx%3Fy%23z/converse',
+    '/model/arn:aws:bedrock:us-east-1:1:inference-profile%2Fx/converse',
   ])
   fetch.mockClear()
   const encoded = ['x%2Fy', 'arn:x%2F..%2Fy', 'arn%3Ax%252Fy', 'arn:x/%2e%2e/y']
-  for (const model of ['.', '..', '../x', 'x/../y', 'x\\..\\y', 'x/%2e%2e/y', ...encoded]) {
+  for (const model of [
+    '.',
+    '..',
+    '../x',
+    'x/../y',
+    'x\\..\\y',
+    'x/%2e%2e/y',
+    'x?y',
+    'x#y',
+    ...encoded,
+  ]) {
     await expect(ai['generate']!('Hi', { model })).rejects.toThrow('is not the name of a model')
   }
   expect(fetch).not.toHaveBeenCalled()

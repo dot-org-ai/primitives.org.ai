@@ -13,5 +13,8 @@ What is different:
 
 - A request that the script itself sends to the gateway with `fetch()` has no token.
 - If a server repeats the token in its answer, the script gets `(token)` there.
+- With a token, a request of the SDK can have up to 64 MB, and an answer up to 32 MB.
+- `ai` refuses more names of models: with `?`, `#`, a control character, `//`, or a `/` at the start.
+- `rpcUrl` must be an http(s) URL, and neither it nor `aiGatewayUrl` can have a `#` part.
 - The script can still use `ai` and the RPC client, so it can spend money. Give it a token of its own with a limit.
 - The builders of `ai-evaluate/static` have no host. A token that you give them is in the code, as before.

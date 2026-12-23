@@ -1004,7 +1004,9 @@ host adds them to the requests of the SDK:
 
 - It takes only what `ai` and the RPC client send: a POST to their own addresses under `aiGatewayUrl`,
   or to `rpcUrl` + `/rpc`. Headers that the script adds are not sent.
-- It follows no redirect to another host, and leaves the token out of the answer if a server repeats it.
+- It follows no redirect to another host, and leaves the token out of the answer, or of an error of
+  `outboundRpc`, if that repeats it.
+- A request can have up to 64 MB, and an answer up to 32 MB.
 - `fetch()` of the script to the same address gets no token.
 - The `fetch` option holds for these requests too, so with an allowlist, name the host of the gateway.
   `outboundRpc` sees them with the token, because it is your code on the host.

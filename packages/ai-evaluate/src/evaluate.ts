@@ -851,7 +851,8 @@ export async function buildWorkerCodeWithWarnings(
     const blocked = options.fetch === false || options.fetch === null
     const binding = gateway({
       props: {
-        allowlist: policy ? policy.allowlist : blocked ? [] : null,
+        allowlist: policy ? policy.allowlist : null,
+        ...(blocked && { off: true }),
         ...(interceptor !== undefined && { interceptor }),
         credential,
       },

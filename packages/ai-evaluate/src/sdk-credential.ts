@@ -15,6 +15,7 @@
  * A request to the same address with the global `fetch()` gets no token.
  */
 import type { SDKConfig } from './types.js'
+import { NOT_A_MODEL_NAME } from './shared.js'
 import { ValidationError } from './validation.js'
 
 /** What the gateway needs to send the requests of one client. Structured-cloneable. */
@@ -29,6 +30,10 @@ const DEFAULT_RPC_URL = 'https://rpc.do'
 const MAX_REDIRECTS = 5
 /** A shorter text can be a word of an answer */
 const MIN_HIDDEN_LENGTH = 8
+const MB = 1024 * 1024
+/** The host holds both in its memory. A prompt of 20 MB and an answer of 10 MB must stay possible. */
+const MAX_REQUEST_MB = 64
+const MAX_ANSWER_MB = 32
 
 const headersOf = ({ client, token }: SdkCredential): Headers =>
   new Headers({
@@ -82,7 +87,7 @@ function isModelName(part: string): boolean {
   } catch {
     return false
   }
-  return !/(^|[/:])\s*\.{1,2}\s*($|[/:])|[\\%]/.test(name)
+  return !NOT_A_MODEL_NAME.test(name)
 }
 
 /** Whether the SDK itself makes such a request */
@@ -115,13 +120,58 @@ function staysAtHost(from: URL, to: URL): boolean {
   )
 }
 
+/** The forms in which a server can repeat a token, the longest first */
+function formsOf(token: string): string[] {
+  const json = JSON.stringify(token).slice(1, -1)
+  const encoded = [
+    encodeURIComponent(token),
+    new URLSearchParams([['', token]]).toString().slice(1),
+  ]
+  // In base64, the characters depend on how many bytes are before the token. Only those that hold
+  // nothing but bits of the token are always the same.
+  const base64 = [0, 1, 2].map((before) =>
+    btoa('\0'.repeat(before) + token).slice(
+      Math.ceil((before * 8) / 6),
+      Math.floor(((before + token.length) * 8) / 6)
+    )
+  )
+  const forms = [
+    token,
+    json,
+    json.replaceAll('/', '\\/'),
+    ...encoded,
+    ...encoded.map((each) => each.replace(/%../g, (code) => code.toLowerCase())),
+    ...base64,
+    ...base64.map((each) => each.replaceAll('+', '-').replaceAll('/', '_')),
+  ]
+  return [...new Set(forms)].sort((a, b) => b.length - a.length)
+}
+
 /** The text without the token, for a server that repeats the request in its answer */
 function hide(token: string, text: string): string {
   if (token.length < MIN_HIDDEN_LENGTH) return text
-  const forms = new Set([token, JSON.stringify(token).slice(1, -1), encodeURIComponent(token)])
-  let result = text
-  for (const form of forms) result = result.replaceAll(form, '(token)')
-  return result
+  return formsOf(token).reduce((result, form) => result.replaceAll(form, '(token)'), text)
+}
+
+/** Reads a body, but stops when it is larger than the host should hold */
+async function readAtMost(
+  { body }: Request | Response,
+  megabytes: number,
+  what: string
+): Promise<Blob> {
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  let size = 0
+  const reader = (body as ReadableStream<Uint8Array<ArrayBuffer>> | null)?.getReader()
+  for (;;) {
+    const { done, value } = (await reader?.read()) ?? { done: true, value: undefined }
+    if (done || !value) return new Blob(chunks)
+    size += value.byteLength
+    if (size > megabytes * MB) {
+      reader?.cancel().catch(() => {})
+      throw new Error(`${what} is larger than ${megabytes} MB`)
+    }
+    chunks.push(value)
+  }
 }
 
 /**
@@ -139,17 +189,33 @@ export async function sendForSdk(
   }
   const { token } = credential
   let url = new URL(request.url)
-  let body: ArrayBuffer | null = await request.arrayBuffer()
+  const given = await readAtMost(request, MAX_REQUEST_MB, 'The request of the SDK')
+  let body: ArrayBuffer | null = await given.arrayBuffer()
+  /** The interceptor of the host can quote the request in an error, and a stack names its files */
+  const withoutToken = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work
+    } catch (thrown) {
+      const error = new Error(
+        hide(token, thrown instanceof Error ? thrown.message : String(thrown))
+      )
+      error.stack = `Error: ${error.message}`
+      throw error
+    }
+  }
   for (let count = 0; ; count++) {
     const headers = headersOf(credential)
     if (!body) headers.delete('content-type')
-    const response = await send(
-      new Request(url.href, { method: body ? 'POST' : 'GET', headers, body, redirect: 'manual' })
+    const response = await withoutToken(
+      send(
+        new Request(url.href, { method: body ? 'POST' : 'GET', headers, body, redirect: 'manual' })
+      )
     )
     const { status } = response
     const location = [301, 302, 303, 307, 308].includes(status) && response.headers.get('location')
     if (!location) {
-      const text = hide(token, await response.text())
+      const answer = readAtMost(response, MAX_ANSWER_MB, 'The answer to the SDK')
+      const text = hide(token, await (await withoutToken(answer)).text())
       return new Response(text || null, {
         status,
         statusText: hide(token, response.statusText),

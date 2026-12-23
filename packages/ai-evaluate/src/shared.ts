@@ -13,6 +13,12 @@ import type { EvaluateResult, WorkerCode } from './types.js'
  */
 export const SDK_BINDING_KEY = '__ai_evaluate_sdk__'
 
+/**
+ * What no name of a model has, but what could change the address of a request: `.` or `..` as a
+ * part, an empty part, a query, a fragment, a control character, a backslash, or a `%`.
+ */
+export const NOT_A_MODEL_NAME = /(^|[/:])\s*\.{1,2}\s*($|[/:])|^\s*\/|\/\s*\/|[\\%?#]|\p{Cc}/u
+
 /** The token of each such binding, for the ID of the worker. The binding does not tell it. */
 const tokens = new WeakMap<object, string>()
 

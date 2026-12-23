@@ -4,7 +4,7 @@
  * Validates options to prevent resource exhaustion and provide clear error messages.
  */
 
-import type { EvaluateOptions, FetchConfig } from './types.js'
+import type { EvaluateOptions, FetchConfig, SDKConfig } from './types.js'
 import {
   isPackageName,
   isPackageVersion,
@@ -192,6 +192,19 @@ export function validateOptions(options: EvaluateOptions): void {
       throw new ValidationError(
         'sdk.aiGatewayUrl must not have a login, which is not sent; use sdk.aiGatewayToken'
       )
+    }
+  }
+
+  const remote =
+    typeof options.sdk === 'object' && options.sdk !== null && options.sdk.context === 'remote'
+  const rpcUrl: unknown = remote ? (options.sdk as SDKConfig).rpcUrl : undefined
+  if (rpcUrl && (typeof rpcUrl !== 'string' || /\s/.test(rpcUrl) || !isValidUrl(rpcUrl))) {
+    throw new ValidationError('sdk.rpcUrl must be an http(s) URL')
+  }
+  for (const [name, address] of Object.entries({ aiGatewayUrl, rpcUrl })) {
+    // The path of a request comes after it, and would be a part of the fragment
+    if (typeof address === 'string' && address.includes('#')) {
+      throw new ValidationError(`sdk.${name} must not have a # part`)
     }
   }
 
