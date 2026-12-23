@@ -63,7 +63,7 @@ const posts = await author.posts  // Post[]
 
 A back reference holds every record that points at this one. It is read when you await it, so it follows later changes. If several fields name it, such as `author: 'Author.posts'` and `editor: 'Author.posts'`, it holds the records of all of them, each once.
 
-For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post to find those with the tag.
+For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post once, and holds them in memory, to find those with the tag. For a type with many records, store the link in a type of its own, such as `Tagging: { post: 'Post.taggings', tag: 'Tag.taggings' }`.
 
 The inferred type of `author` does not include `posts`, so TypeScript needs a cast:
 

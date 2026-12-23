@@ -579,15 +579,14 @@ async function inverseRows(
   const field = target.fields.get(backref)
   const members = field?.unionTypes
   if (field?.isArray) {
-    // Providers cannot filter by an item of a list, so try each record
-    const rows: Row[] = []
-    for await (const row of eachRecord(provider, target.name)) {
+    // Providers cannot filter by an item of a list, so try each record. Without a limit, list()
+    // returns them all, and the provider pages as suits it best.
+    const holds = (row: Row) => (key: unknown, index: number) =>
+      key === id && (!members || (matchedType(row, backref, members, index) ?? type) === type)
+    return (await provider.list(target.name)).filter((row) => {
       const ids = row[backref]
-      const holds = (key: unknown, index: number) =>
-        key === id && (!members || (matchedType(row, backref, members, index) ?? type) === type)
-      if (Array.isArray(ids) && ids.some(holds)) rows.push(row)
-    }
-    return rows
+      return Array.isArray(ids) && ids.some(holds(row))
+    })
   }
   const rows = await provider.list(target.name, { where: { [backref]: id } })
   if (!members) return rows

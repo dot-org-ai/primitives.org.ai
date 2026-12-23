@@ -3,15 +3,21 @@ import { env } from 'cloudflare:test'
 import { createDBProviderAdapter, NSClient } from 'digital-objects'
 import { describe, expect, it } from 'vitest'
 import { runMigrations } from '../../src/schema/migration.js'
+import { hydrateEntity } from '../../src/schema/resolve.js'
+import { parseSchema } from '../../src/schema/parse.js'
 import type { DBProvider } from '../../src/schema/provider.js'
 
 function open() {
   const stub = env.NS!.get(env.NS!.idFromName(crypto.randomUUID()))
+  const requests: string[] = []
   const client = new NSClient({
     baseUrl: 'https://ns.test',
-    fetch: ((url: string, init?: RequestInit) => stub.fetch(url, init)) as typeof fetch,
+    fetch: ((url: string, init?: RequestInit) => {
+      requests.push(new URL(url).pathname)
+      return stub.fetch(url, init)
+    }) as typeof fetch,
   })
-  return { provider: createDBProviderAdapter(client) as DBProvider }
+  return { provider: createDBProviderAdapter(client) as DBProvider, client, requests }
 }
 
 describe.skipIf(!env.NS)('over NSClient', () => {
@@ -39,5 +45,29 @@ describe.skipIf(!env.NS)('over NSClient', () => {
     expect(user).toMatchObject({ name: 'ann', keep: 1 })
     expect(user!['ssn'] ?? null).toBeNull()
     expect(user!['userName'] ?? null).toBeNull()
+  })
+
+  it('reads a list back reference in one pass', async () => {
+    const { provider, client, requests } = open()
+    for (const page of [0, 1]) {
+      const posts = Array.from({ length: 800 }, (_, i) => ({
+        title: `${page}-${i}`,
+        tags: i % 400 ? [] : ['news'],
+      }))
+      await client.createMany('Post', posts)
+    }
+    const schema = parseSchema({
+      Post: { title: 'string', tags: ['Tag.posts'] },
+      Tag: { a: 'string' },
+    })
+    const tag = hydrateEntity(
+      { $id: 'news' },
+      schema.entities.get('Tag')!,
+      schema,
+      async () => provider
+    )
+    requests.length = 0
+    expect(await tag['posts']).toHaveLength(4)
+    expect(requests).toEqual(['/related/news', '/export/things', '/export/things'])
   })
 })

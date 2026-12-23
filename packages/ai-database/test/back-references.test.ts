@@ -1,5 +1,5 @@
 /** The other side of `author: 'Author.posts'`, as content/database/relationships.mdx shows it */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createDigitalObjectsProvider, createMemoryProvider } from '../src/index.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import { dynamicDB } from './utils/dynamic-db.js'
@@ -54,6 +54,16 @@ describe.each<[string, () => DBProvider]>([
       .posts) as Rows
     expect(await post!['author']).toMatchObject({ name: 'Ann' })
   })
+})
+
+it('reads the other type once for a list, however many records it has', async () => {
+  const provider = createMemoryProvider()
+  const { db } = dynamicDB(schema, { provider })
+  await db.Tag.create('news', { name: 'News' })
+  for (let i = 0; i < 1001; i++) await provider.create('Post', `${i}`, { tags: ['news'] })
+  const list = vi.spyOn(provider, 'list')
+  expect(await (await db.Tag.get('news'))!['posts']).toHaveLength(1001)
+  expect(list).toHaveBeenCalledTimes(1)
 })
 
 it('returns the records of every field that names the back reference, once each', async () => {
