@@ -326,6 +326,36 @@ describe('resolveWithProvider', () => {
     expect(resolveWithProvider('openai/gpt-4o').providerModelId).toBe('gpt-4o')
   })
 
+  it.each([
+    'openai/gpt-5-image', // had the ID of gpt-5
+    'openai/gpt-5-image-mini', // had the ID of gpt-5-mini
+    'openai/o3-mini-high', // had the ID of o3-mini, without the high effort
+    'openai/o4-mini-high',
+    'openai/gpt-3.5-turbo-0613', // had the name of an Azure deployment
+    'openai/gpt-4o-2024-08-06', // had the name of an Azure deployment
+    'perplexity/sonar-pro-search', // had the ID of sonar-pro
+  ])('has no native ID for %s, so that it goes through the gateway', (id) => {
+    const { model, providerModelId } = resolveWithProvider(id)
+    expect(model?.id).toBe(id)
+    expect(providerModelId).toBeUndefined()
+    expect(model?.endpoint).toBeUndefined()
+  })
+
+  it('has no native ID that two models with different prices share', () => {
+    const owners = new Map<string, { id: string; price: string }>()
+    const shared: string[] = []
+    for (const { id, provider, provider_model_id, pricing } of list()) {
+      if (!provider_model_id) continue
+      // `openai/default` is a tier of `openai`
+      const key = `${provider?.split('/')[0]} ${provider_model_id}`
+      const price = `${pricing.prompt} ${pricing.completion}`
+      const owner = owners.get(key)
+      if (owner && owner.price !== price) shared.push(`${key}: ${owner.id}, ${id}`)
+      owners.set(key, { id, price })
+    }
+    expect(shared).toEqual([])
+  })
+
   it('handles unknown models gracefully', () => {
     const result = resolveWithProvider('unknown/model')
     expect(result.id).toBe('unknown/model')
