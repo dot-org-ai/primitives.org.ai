@@ -608,7 +608,8 @@ export class AgenticLoop {
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
     let steps = 0
-    let stopReason: LoopResult['stopReason'] = 'stop'
+    // Unless something else ends the loop first
+    let stopReason: LoopResult['stopReason'] = 'max_steps'
     let finalText = ''
     const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
@@ -688,8 +689,7 @@ export class AgenticLoop {
       }
 
       // Check if we hit max steps
-      if (steps >= maxSteps && stopReason === 'stop') {
-        stopReason = 'max_steps'
+      if (stopReason === 'max_steps') {
         if (strictMaxSteps) {
           throw new Error('Max steps exceeded')
         }
@@ -730,7 +730,8 @@ export class AgenticLoop {
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
     let steps = 0
-    let stopReason: LoopResult['stopReason'] = 'stop'
+    // Unless something else ends the loop first
+    let stopReason: LoopResult['stopReason'] = 'max_steps'
     let finalText = ''
     const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
@@ -762,6 +763,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
+          stopReason = 'stop'
           yield { type: 'text', text: finalText, stepNumber: steps, timestamp: Date.now() }
           yield { type: 'step_end', stepNumber: steps, hasToolCalls: false, timestamp: Date.now() }
           break
@@ -799,8 +801,7 @@ export class AgenticLoop {
         }
       }
 
-      if (steps >= maxSteps && stopReason === 'stop') {
-        stopReason = 'max_steps'
+      if (stopReason === 'max_steps') {
         yield { type: 'max_steps', steps, timestamp: Date.now() }
         if (strictMaxSteps) throw new Error('Max steps exceeded')
       }

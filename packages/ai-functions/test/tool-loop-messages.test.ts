@@ -87,6 +87,20 @@ describe.each(['run', 'stream'] as const)('AgenticLoop.%s()', (method) => {
   })
 })
 
+describe.each(['run', 'stream'] as const)('the last allowed step of AgenticLoop.%s()', (method) => {
+  it('can give the answer', async () => {
+    const { result, events } = await run(method, { maxSteps: 2, strictMaxSteps: true })
+    expect(result).toMatchObject({ text: 'done', steps: 2, stopReason: 'stop' })
+    expect(events).not.toContain('max_steps')
+  })
+
+  it('ends the loop if it calls tools', async () => {
+    const { result } = await run(method, { maxSteps: 1 })
+    expect(result).toMatchObject({ steps: 1, stopReason: 'max_steps' })
+    await expect(run(method, { maxSteps: 1, strictMaxSteps: true })).rejects.toThrow('Max steps')
+  })
+})
+
 it('gives onStep the whole turn', async () => {
   const { steps } = await run('run', { continueOnError: false })
   expect(steps).toHaveLength(1)
