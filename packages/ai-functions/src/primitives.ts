@@ -673,13 +673,6 @@ function chosenOption<T>(options: T[], generated: unknown): T {
 // Human-in-the-Loop Functions
 // ============================================================================
 
-export interface HumanOptions extends GenerateOptions {
-  channel?: HumanChannel
-  assignee?: string
-  timeout?: number
-  webhook?: string
-}
-
 /**
  * A request for a person, which nobody has received or answered.
  *
@@ -715,6 +708,9 @@ export interface HumanRequestOptions extends FunctionOptions {
    */
   channel?: HumanChannel
 }
+
+/** @deprecated Use `HumanRequestOptions`. `ask`, `approve` and `review` take no other options. */
+export type HumanOptions = HumanRequestOptions
 
 type Artifact = keyof NonNullable<HumanResult['artifacts']>
 
