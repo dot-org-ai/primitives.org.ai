@@ -24,6 +24,7 @@ import {
   registerBatchAdapter,
   registerFlexAdapter,
   jsonLines,
+  checkCutOff,
   tryParseJson,
   zodToJsonSchema,
   type BatchAdapter,
@@ -66,7 +67,7 @@ interface OpenAIBatchResponse {
     status_code: number
     body: {
       id: string
-      choices: Array<{ message: { content: string } }>
+      choices: Array<{ message: { content: string }; finish_reason?: string }>
       usage?: OpenAIUsage
       /** Instead of the other fields, if the status is not 200 */
       error?: { message?: string }
@@ -229,13 +230,16 @@ function parseOpenAIResult(line: string): BatchResult {
       error: error?.message || body?.error?.message || `The request failed${status}`,
     }
   }
-  return {
-    id,
-    customId: id,
-    status: 'completed',
-    result: tryParseJson(body.choices[0]?.message?.content),
-    ...usageOf(body),
-  }
+  return checkCutOff(
+    {
+      id,
+      customId: id,
+      status: 'completed',
+      result: tryParseJson(body.choices[0]?.message?.content),
+      ...usageOf(body),
+    },
+    body.choices[0]?.finish_reason
+  )
 }
 
 /** Why there is no result at all, such as the lines of the input that OpenAI refused */
@@ -408,19 +412,23 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const data = (await response.json()) as {
-    choices: Array<{ message: { content: string } }>
+    choices: Array<{ message: { content: string }; finish_reason?: string }>
     usage?: OpenAIUsage
   }
 
   const content = data.choices[0]?.message?.content
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    ...usageOf(data),
-  }
+  return checkCutOff(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      ...usageOf(data),
+    },
+    data.choices[0]?.finish_reason,
+    item.options?.maxTokens
+  )
 }
 
 // `failedResult` re-imported only to keep the import surface stable for tests

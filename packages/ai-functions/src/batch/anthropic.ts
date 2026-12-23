@@ -20,6 +20,7 @@ import {
   pollUntilComplete,
   registerBatchAdapter,
   jsonLines,
+  checkCutOff,
   tryParseJson,
   zodToJsonSchema,
   type BatchAdapter,
@@ -64,6 +65,7 @@ interface AnthropicBatchResult {
         name?: string
         input?: unknown
       }>
+      stop_reason?: string | null
       usage: {
         input_tokens: number
         output_tokens: number
@@ -285,17 +287,20 @@ function parseAnthropicResult(line: string): BatchResult {
       extractedResult = tryParseJson(textContent.text)
     }
 
-    return {
-      id: result.custom_id,
-      customId: result.custom_id,
-      status: 'completed',
-      result: extractedResult,
-      usage: {
-        promptTokens: message.usage.input_tokens,
-        completionTokens: message.usage.output_tokens,
-        totalTokens: message.usage.input_tokens + message.usage.output_tokens,
+    return checkCutOff(
+      {
+        id: result.custom_id,
+        customId: result.custom_id,
+        status: 'completed',
+        result: extractedResult,
+        usage: {
+          promptTokens: message.usage.input_tokens,
+          completionTokens: message.usage.output_tokens,
+          totalTokens: message.usage.input_tokens + message.usage.output_tokens,
+        },
       },
-    }
+      message.stop_reason
+    )
   }
 
   return {

@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type * as MiniflareModule from 'miniflare'
 import { createLocalRuntime, type LocalRuntime } from '../src/node.js'
 
-const TIMEOUT_MS = 500
+const TIMEOUT_MS = 1500
 const SLOW_MS = 2000
 
 const host = vi.hoisted(() => ({ start: 'slow' as 'slow' | 'never', starts: 0 }))

@@ -100,6 +100,7 @@ export {
 
 // Generation exports
 export { generateObject, generateText, streamObject, streamText } from './generate.js'
+export { cutOffReason, OutputLimitError } from './output-limit.js'
 
 // Tools in the form that a provider accepts
 export { toolNamesForModel, toolInputForModel, type ToolNames } from './model-tools.js'

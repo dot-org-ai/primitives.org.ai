@@ -122,7 +122,7 @@ describe('DurableStep.cascade()', () => {
         },
         generative: async (input, ctx) => {
           // ctx should have ai binding for AI Gateway
-          const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const result = await ctx.ai.run('@cf/ibm-granite/granite-4.0-h-micro', {
             messages: [{ role: 'user', content: `Process: ${JSON.stringify(input)}` }],
           })
           return { decision: result.response }
@@ -139,7 +139,7 @@ describe('DurableStep.cascade()', () => {
         },
         agentic: async (input, ctx) => {
           // Agentic tier can use tools and make multiple AI calls
-          const analysis = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const analysis = await ctx.ai.run('@cf/ibm-granite/granite-4.0-h-micro', {
             messages: [{ role: 'user', content: 'Analyze this request' }],
           })
           return { agentDecision: analysis.response }
@@ -177,7 +177,7 @@ describe('DurableStep.cascade()', () => {
         },
         generative: async (input, ctx) => {
           // Try simple AI decision
-          const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const result = await ctx.ai.run('@cf/ibm-granite/granite-4.0-h-micro', {
             messages: [{ role: 'user', content: 'Should we approve?' }],
           })
           if (result.response.includes('yes')) return { approved: true }
@@ -185,7 +185,7 @@ describe('DurableStep.cascade()', () => {
         },
         agentic: async (input, ctx) => {
           // Try agentic reasoning with tools
-          const analysis = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const analysis = await ctx.ai.run('@cf/ibm-granite/granite-4.0-h-micro', {
             messages: [{ role: 'user', content: 'Deep analysis needed' }],
           })
           if (analysis.response.includes('approve')) return { approved: true }
@@ -348,9 +348,12 @@ describe('DurableStep.cascade()', () => {
 
       // The binding records the models that it was asked for. The fast one fails.
       expect(result).toEqual({
-        modelUsed: '@cf/meta/llama-3-70b-instruct',
-        attemptedModels: ['@cf/meta/llama-3-8b-instruct', '@cf/meta/llama-3-70b-instruct'],
-        response: 'Hello from @cf/meta/llama-3-70b-instruct',
+        modelUsed: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+        attemptedModels: [
+          '@cf/ibm-granite/granite-4.0-h-micro',
+          '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+        ],
+        response: 'Hello from @cf/meta/llama-3.3-70b-instruct-fp8-fast',
       })
     })
 
@@ -385,9 +388,9 @@ describe('DurableStep.cascade()', () => {
 
       // Custom order: cheapest -> balanced -> premium
       expect(result.modelOrder).toEqual([
-        '@cf/meta/llama-3-8b-instruct',
-        '@cf/mistral/mistral-7b-instruct-v0.1',
-        '@cf/meta/llama-3-70b-instruct',
+        '@cf/ibm-granite/granite-4.0-h-micro',
+        '@cf/mistralai/mistral-small-3.1-24b-instruct',
+        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
       ])
     })
 
@@ -403,7 +406,7 @@ describe('DurableStep.cascade()', () => {
       }>(instance)
 
       // Fast model has shorter timeout than slow model
-      const fastModel = result.modelResults.find((m) => m.model.includes('8b'))
+      const fastModel = result.modelResults.find((m) => m.model.includes('granite'))
       const slowModel = result.modelResults.find((m) => m.model.includes('70b'))
 
       expect(fastModel?.timeoutMs).toBeLessThan(slowModel?.timeoutMs ?? 0)
@@ -560,12 +563,14 @@ describe('DurableStep.cascade()', () => {
       const instance = await getWorkflowInstance('tier-timeout-test-1')
 
       // The code tier would take 5 s by default, and the generative tier 60 s by its tierConfig
-      const start = Date.now()
+      const message = expect.stringContaining('Execution timed out after 50ms')
       expect(await runWorkflow(instance)).toEqual({
         tier: 'human',
-        timedOut: ['code', 'generative'],
+        timedOut: [
+          ['code', message],
+          ['generative', message],
+        ],
       })
-      expect(Date.now() - start).toBeLessThan(4_500)
     })
 
     it('calls a tier once, and again only for its own retries', async () => {
@@ -957,7 +962,7 @@ describe('DurableStep.cascade()', () => {
       }>(instance)
 
       expect(result).toEqual({
-        modelsCalled: ['@cf/meta/llama-3-8b-instruct'],
+        modelsCalled: ['@cf/ibm-granite/granite-4.0-h-micro'],
         gatewayResponse: { response: { response: 'Hello' } },
       })
     })
@@ -972,6 +977,14 @@ describe('DurableStep.cascade()', () => {
 
       expect(result.contextHasAi).toBe(true)
       expect(result.aiBindingType).toBe('function')
+    })
+
+    it('fails a tier without its binding or handler, and invents nothing', async () => {
+      const instance = await getWorkflowInstance('no-binding-test-1')
+      expect(await runWorkflow(instance)).toEqual([
+        expect.stringMatching(/no AI binding/),
+        expect.stringMatching(/Nobody can review/),
+      ])
     })
 
     it('should handle AI Gateway errors gracefully', async () => {

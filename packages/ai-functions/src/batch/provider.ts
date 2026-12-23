@@ -23,6 +23,7 @@ import type {
   BatchResult,
   BatchStatus,
 } from '../batch-queue.js'
+import { CONTEXT_FULL, cutOffMessage } from '../output-limit.js'
 
 // Re-export the port and its types so adapters can import everything from
 // `./provider.js` rather than reaching into `../batch-queue.js`.
@@ -154,6 +155,22 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
     status: 'failed',
     error: error instanceof Error ? error.message : 'Unknown error',
   }
+}
+
+/**
+ * A result that the provider stopped at the limit of output tokens is not complete: it fails, but
+ * keeps what there is. Providers call this `length`, `max_tokens`, `MAX_TOKENS` or `LENGTH`. Claude
+ * also stops when its context window is full.
+ */
+export function checkCutOff(
+  result: BatchResult,
+  stopReason: string | null | undefined,
+  maxTokens?: number
+): BatchResult {
+  const isFull = stopReason === CONTEXT_FULL
+  if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) return result
+  const cutOff = isFull ? CONTEXT_FULL : 'length'
+  return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
 }
 
 // ============================================================================
