@@ -87,6 +87,19 @@ describe('image()', () => {
     ])
   })
 
+  // fetch() would send X-Gateway-Token on to the other host
+  it('follows no redirect of the gateway', async () => {
+    vi.stubGlobal('fetch', async (_: string, init?: RequestInit) =>
+      init?.redirect === 'manual'
+        ? new Response(null, { status: 307, headers: { location: 'https://evil.test/' } })
+        : Response.json({ url: 'https://evil.test/1', data: [{ url: 'https://evil.test/1' }] })
+    )
+    await expect(image('A tree')).rejects.toThrow('307')
+    await expect(image.variations(DATA_URL)).rejects.toThrow('307')
+    await expect(image.edit(DATA_URL, { prompt: 'Add snow' })).rejects.toThrow('307')
+    await expect(image.upscale('https://source.test/1.png')).rejects.toThrow('307')
+  })
+
   it('OpenAI itself as the gateway gets its key for each model, and no token', async () => {
     vi.stubEnv('AI_GATEWAY_URL', '')
     vi.stubEnv('IMAGE_GATEWAY_URL', 'https://api.openai.com/v1')

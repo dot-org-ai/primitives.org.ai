@@ -384,6 +384,7 @@ export async function image(
   // Make the API request
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'manual', // fetch() would send the gateway token to another host
     headers: {
       'Content-Type': 'application/json',
       ...getAuthHeaders(endpoint),
@@ -509,6 +510,7 @@ image.variations = async function variations(
 
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'manual', // fetch() would send the gateway token to another host
     headers: getAuthHeaders(endpoint),
     body: formData,
   })
@@ -619,6 +621,7 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
 
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'manual', // fetch() would send the gateway token to another host
     headers: getAuthHeaders(endpoint),
     body: formData,
   })
@@ -703,6 +706,7 @@ image.upscale = async function upscale(
 
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'manual', // fetch() would send the gateway token to another host
     headers: {
       'Content-Type': 'application/json',
       ...getAuthHeaders(endpoint),

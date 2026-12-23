@@ -10,5 +10,6 @@ What you must do:
 - **Let the gateway supply the key** of each other provider. These requests now have only `AI_GATEWAY_TOKEN`, so they fail if your gateway relied on the OpenAI key.
 - **Write `openai/gpt-image-1`**, not `gpt-image-1`. Only `dall-e…` and `openai/…` models take the OpenAI path of a gateway. If the gateway is `api.openai.com` itself, each model still gets the key.
 - **`AI_GATEWAY_TOKEN` goes only to the host of `AI_GATEWAY_URL`** if that is set. A `gatewayUrl` option on another host no longer gets it.
+- **Set the final address of your gateway.** `image()` follows no redirect of it, because the other host would get the token.
 
 `notify()` prints a notification that it could not send for lack of a transport. The line no longer has the `secret` of a webhook contact or the `botToken` of a Slack contact, only the address. If you keep such logs, replace those secrets.
