@@ -34,6 +34,7 @@
 import type { AIPromise } from './ai-promise.js'
 import {
   createAITemplateFunction,
+  type FieldsFunction,
   createPromptPromise,
   parseTemplateWithDependencies,
   type ResultRules,
@@ -350,8 +351,8 @@ async function generateSlidesContent(
  *
  * @example
  * ```ts
- * // Simple text generation
- * const text = await ai`write a poem about ${topic}`
+ * // Without a field, the answer is in `result`. For a text, use `write`
+ * const { result } = await ai`write a poem about ${topic}`
  *
  * // Dynamic schema from destructuring - no await needed!
  * const { summary, keyPoints, conclusion } = ai`write about ${topic}`
@@ -362,7 +363,7 @@ async function generateSlidesContent(
  * const improved = ai`improve ${conclusion}`
  * ```
  */
-export const ai = createAITemplateFunction<unknown>('object')
+export const ai = createAITemplateFunction<unknown>('object') as FieldsFunction<unknown, any>
 
 /**
  * Generate text content
@@ -379,7 +380,7 @@ export const write = createAITemplateFunction<string>('text')
  *
  * @example
  * ```ts
- * const code = await code`email validation function`
+ * const source = await code`email validation function`
  * ```
  */
 export const code = createAITemplateFunction<string>('text', {
@@ -414,27 +415,32 @@ export const list = createAITemplateFunction<string[]>('list')
  *
  * @example
  * ```ts
- * // Destructuring infers the schema!
- * const { pros, cons } = await lists`pros and cons of ${topic}`
+ * // Destructuring infers the schema, so do it before `await`
+ * const { pros, cons } = lists`pros and cons of ${topic}`
+ * console.log(await pros, await cons)
  *
- * // No await - pipeline with other functions
+ * // Pipeline with other functions
  * const { benefits, risks, costs } = lists`analysis of ${project}`
- * const summary = ai`summarize: benefits=${benefits}, risks=${risks}`
+ * const summary = write`summarize: benefits=${benefits}, risks=${risks}`
  * console.log(await summary)
  * ```
  */
-export const lists = createAITemplateFunction<Record<string, string[]>>('lists')
+export const lists = createAITemplateFunction<Record<string, string[]>>('lists') as FieldsFunction<
+  Record<string, string[]>,
+  string[]
+>
 
 /**
- * Extract structured data with dynamic schema
+ * Extract a list of texts
  *
  * @example
  * ```ts
- * // Dynamic schema from destructuring
- * const { name, email, phone } = await extract`contact info from ${document}`
- *
- * // As array
  * const emails = await extract`email addresses from ${text}`
+ *
+ * // For objects, use `generate`
+ * const contacts = await generate('extract', `contacts from ${text}`, {
+ *   schema: { items: [{ name: 'Full name', email: 'Email address' }] },
+ * })
  * ```
  */
 export const extract = createAITemplateFunction<unknown[]>('extract')
@@ -472,7 +478,7 @@ export const is = createAITemplateFunction<boolean>('boolean')
  *
  * @example
  * ```ts
- * const diagram = await diagram`user authentication flow`
+ * const authentication = await diagram`user authentication flow`
  * ```
  */
 export const diagram = createAITemplateFunction<string>('text', {
@@ -484,7 +490,7 @@ export const diagram = createAITemplateFunction<string>('text', {
  *
  * @example
  * ```ts
- * const slides = await slides`quarterly review`
+ * const deck = await slides`quarterly review`
  * ```
  */
 export const slides = createAITemplateFunction<string>('text', {
@@ -516,11 +522,13 @@ export const video: ReturnType<typeof createAITemplateFunction<Buffer>> = () => 
 // ============================================================================
 
 /**
- * Execute a task
+ * Describe how a task would be done. Calls no tools and does nothing itself
  *
  * @example
  * ```ts
- * const { summary, actions } = await do`send welcome email to ${user}`
+ * import { do as act } from 'ai-functions'
+ *
+ * const { summary, actions } = await act`send welcome email to ${user}`
  * ```
  */
 const doImpl = createAITemplateFunction<{ summary: string; actions: string[] }>('object', {
@@ -534,7 +542,7 @@ const doImpl = createAITemplateFunction<{ summary: string; actions: string[] }>(
 export { doImpl as do }
 
 /**
- * Conduct research on a topic
+ * Write what a model knows about a topic. Does not search or read the web
  *
  * @example
  * ```ts
@@ -1191,7 +1199,8 @@ export interface AIProxy {
   /** Define a function with full definition */
   defineFunction: typeof defineFunction
   /** Dynamic function calls */
-  [key: string]: unknown
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [key: string]: any
 }
 
 /**
