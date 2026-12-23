@@ -394,12 +394,18 @@ export interface PipelineTestErrorBody {
 // Mock classes for non-Cloudflare environments
 // ===========================================================================
 
-class MockRpcTarget {}
+// The `__…_BRAND` fields are types only. With them, the types of Cloudflare accept our classes in
+// `Service<…>` and `DurableObjectNamespace<…>`, and a consumer needs no types of Cloudflare.
+class MockRpcTarget {
+  declare readonly __RPC_TARGET_BRAND: never
+}
 class MockWorkerEntrypoint<T = unknown> {
+  declare readonly __WORKER_ENTRYPOINT_BRAND: never
   protected env!: T
   protected ctx!: MockExecutionContext
 }
 class MockDurableObject {
+  declare readonly __DURABLE_OBJECT_BRAND: never
   protected ctx!: MockDurableObjectState
   protected env!: unknown
   constructor(_state: MockDurableObjectState, _env: unknown) {}
@@ -524,6 +530,22 @@ export interface HybridSearchResult extends SemanticSearchResult {
   $rrfScore: number
   $ftsRank: number
   $semanticRank: number
+}
+
+/**
+ * The same as `unknown`. But the types of Cloudflare turn a result with a field of the type `unknown`
+ * into `never`, in `Service<DatabaseService>`, and accept this.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+type Unknown = {} | null | undefined
+
+/** A result of the type `T` that can be sent */
+type Sent<T> = {
+  [K in keyof T]: unknown extends T[K]
+    ? Unknown
+    : T[K] extends Record<string, unknown> | undefined
+    ? Record<string, Unknown>
+    : T[K]
 }
 
 /** A function passed over Workers RPC, which adds these methods. */
@@ -711,7 +733,7 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get an entity by type and ID
    */
-  async get(type: string, id: string): Promise<EntityResult | null> {
+  async get(type: string, id: string): Promise<Sent<EntityResult> | null> {
     const result = await (await this.#provider()).get(type, id)
     if (!result) return null
     return { $id: id, $type: type, ...result } as EntityResult
@@ -720,7 +742,7 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * List entities by type
    */
-  async list(type: string, options?: ListOptions): Promise<EntityResult[]> {
+  async list(type: string, options?: ListOptions): Promise<Sent<EntityResult>[]> {
     const results = await (await this.#provider()).list(type, options)
     return results.map((r) => ({ $type: type, ...r })) as EntityResult[]
   }
@@ -728,7 +750,11 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Create an entity
    */
-  async create(type: string, data: Record<string, unknown>, id?: string): Promise<EntityResult> {
+  async create(
+    type: string,
+    data: Record<string, unknown>,
+    id?: string
+  ): Promise<Sent<EntityResult>> {
     const result = await (await this.#provider()).create(type, id, data)
     return { $type: type, ...result } as EntityResult
   }
@@ -736,7 +762,11 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Update an entity
    */
-  async update(type: string, id: string, data: Record<string, unknown>): Promise<EntityResult> {
+  async update(
+    type: string,
+    id: string,
+    data: Record<string, unknown>
+  ): Promise<Sent<EntityResult>> {
     const result = await (await this.#provider()).update(type, id, data)
     return { $id: id, $type: type, ...result } as EntityResult
   }
@@ -760,7 +790,11 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Full-text search
    */
-  async search(type: string, query: string, options?: SearchOptions): Promise<SearchResult[]> {
+  async search(
+    type: string,
+    query: string,
+    options?: SearchOptions
+  ): Promise<Sent<SearchResult>[]> {
     const results = await (await this.#provider()).search(type, query, options)
     return results.map((r) => ({ $type: type, ...r })) as SearchResult[]
   }
@@ -783,7 +817,7 @@ export class DatabaseServiceCore extends RpcTarget {
     type: string,
     query: string,
     options?: SemanticSearchOptions
-  ): Promise<SemanticSearchResult[]> {
+  ): Promise<Sent<SemanticSearchResult>[]> {
     type ProviderWithSemantic = MemoryProvider & {
       semanticSearch?: (
         type: string,
@@ -814,7 +848,7 @@ export class DatabaseServiceCore extends RpcTarget {
     type: string,
     query: string,
     options?: HybridSearchOptions
-  ): Promise<HybridSearchResult[]> {
+  ): Promise<Sent<HybridSearchResult>[]> {
     type ProviderWithHybrid = MemoryProvider & {
       hybridSearch?: (
         type: string,
@@ -846,7 +880,7 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get related entities
    */
-  async related(type: string, id: string, relation: string): Promise<EntityResult[]> {
+  async related(type: string, id: string, relation: string): Promise<Sent<EntityResult>[]> {
     const results = await (await this.#provider()).related(type, id, relation)
     return results.map((r) => r as EntityResult)
   }
@@ -947,7 +981,7 @@ export class DatabaseServiceCore extends RpcTarget {
   async emit(
     eventOrOptions: string | { event: string; actor: string; object?: string; data?: unknown },
     data?: unknown
-  ): Promise<DeserializedEventRow | null> {
+  ): Promise<Sent<DeserializedEventRow> | null> {
     type ProviderWithEmit = MemoryProvider & {
       emit(
         eventOrOptions: string | { event: string; actor: string; object?: string; data?: unknown },
@@ -975,7 +1009,7 @@ export class DatabaseServiceCore extends RpcTarget {
     since?: Date
     until?: Date
     limit?: number
-  }): Promise<DeserializedEventRow[]> {
+  }): Promise<Sent<DeserializedEventRow>[]> {
     type ProviderWithListEvents = MemoryProvider & {
       listEvents(options?: {
         event?: string
@@ -1007,7 +1041,7 @@ export class DatabaseServiceCore extends RpcTarget {
     object?: string
     data?: unknown
     total?: number
-  }): Promise<Action | null> {
+  }): Promise<Sent<Action> | null> {
     type ProviderWithCreateAction = MemoryProvider & {
       createAction(options: {
         action: string
@@ -1028,7 +1062,7 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get an action by ID
    */
-  async getAction(id: string): Promise<Action | null> {
+  async getAction(id: string): Promise<Sent<Action> | null> {
     type ProviderWithGetAction = MemoryProvider & {
       getAction(id: string): Promise<Action | null>
     }
@@ -1046,7 +1080,7 @@ export class DatabaseServiceCore extends RpcTarget {
   async updateAction(
     id: string,
     updates: { status?: string; progress?: number; result?: unknown; error?: string }
-  ): Promise<Action | null> {
+  ): Promise<Sent<Action> | null> {
     type ProviderWithUpdateAction = MemoryProvider & {
       updateAction(
         id: string,
@@ -1075,7 +1109,7 @@ export class DatabaseServiceCore extends RpcTarget {
     since?: Date
     until?: Date
     limit?: number
-  }): Promise<Action[]> {
+  }): Promise<Sent<Action>[]> {
     type ProviderWithListActions = MemoryProvider & {
       listActions(options?: {
         status?: string
@@ -1106,7 +1140,7 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get an artifact
    */
-  async getArtifact(url: string, type: string): Promise<Artifact | null> {
+  async getArtifact(url: string, type: string): Promise<Sent<Artifact> | null> {
     type ProviderWithGetArtifact = MemoryProvider & {
       getArtifact(url: string, type: string): Promise<Artifact | null>
     }
@@ -1157,7 +1191,7 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * List artifacts for a URL
    */
-  async listArtifacts(url: string): Promise<Artifact[]> {
+  async listArtifacts(url: string): Promise<Sent<Artifact>[]> {
     type ProviderWithListArtifacts = MemoryProvider & {
       listArtifacts(url: string): Promise<Artifact[]>
     }

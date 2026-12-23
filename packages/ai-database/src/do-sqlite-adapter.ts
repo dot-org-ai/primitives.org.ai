@@ -138,7 +138,7 @@ export interface VectorizeMatchLike {
   id: string
   score: number
   metadata?: Record<string, unknown>
-  values?: number[]
+  values?: number[] | Float32Array | Float64Array
 }
 
 /**
@@ -162,7 +162,7 @@ export interface VectorizeIndexLike {
     vector: number[],
     options?: {
       topK?: number
-      returnMetadata?: boolean | 'all' | 'indexed'
+      returnMetadata?: boolean | 'all' | 'indexed' | 'none'
       returnValues?: boolean
       filter?: Record<string, unknown>
       namespace?: string

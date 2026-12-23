@@ -814,7 +814,7 @@ Use the `/client` export when consuming ai-database from another worker or HTTP 
 import type { DatabaseService } from 'ai-database/worker'
 
 interface Env {
-  AI_DATABASE: Pick<DatabaseService, 'open'>
+  AI_DATABASE: Service<DatabaseService>
 }
 
 export default {
@@ -888,12 +888,12 @@ For proper type inference with service bindings, import the worker types:
 import type { DatabaseService } from 'ai-database/worker'
 
 export interface Env {
-  AI_DATABASE: Pick<DatabaseService, 'open'>
+  AI_DATABASE: Service<DatabaseService>
   // ... other bindings
 }
 ```
 
-> Not supported yet: `Service<DatabaseService>`. The class does not have the types of a `WorkerEntrypoint`, so that binding has no `open()`.
+`Service` comes from the types that `wrangler types` writes, or from `@cloudflare/workers-types`.
 
 ---
 
