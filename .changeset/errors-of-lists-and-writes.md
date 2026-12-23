@@ -11,7 +11,7 @@
 - **`getPresence()` of Slack** throws. It said `away`.
 - **`listDomains()` and `verifyDomain()` of Resend** throw. They gave an empty list and `verified: false`.
 - **`list()` and `getStatus()` of Twilio** throw. They gave an empty list and the status `queued`.
-- **`createDeal()` of HubSpot** throws if it created the deal but could not link it to the contact or the company. It only logged a warning. The error has the ID of the deal, so do not call it again.
+- **`createDeal()` of HubSpot** links the deal to the contact and the company in the request that creates it, and throws if HubSpot refuses. It made the deal without the link and only logged a warning. The company becomes the primary one of the deal.
 - **`createChannel()` of Slack** throws if it created the channel but could not set its topic or description. It said nothing. The error has the ID of the channel.
 - **Changes that return `true` or `false`** return `false` only if the record does not exist. This is for delete, close, send, void, merge, move and similar methods of Slack, Google Calendar, Cal.com, Google Sheets, Shopify, Stripe, Todoist, Linear, Notion, Mailchimp, GitHub, Zendesk, Typeform, Cloudinary, S3, Google Meet, Teams and Zoom. `track()`, `identify()` and `alias()` of Mixpanel still return `false` for each error.
 

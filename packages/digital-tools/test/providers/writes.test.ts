@@ -291,26 +291,31 @@ it('Cloudinary deletes an asset only if one type has its ID', async () => {
   expect(deletes()).toEqual([])
 })
 
-it('HubSpot names the deal that it created but did not link', async () => {
-  const deal = { id: '9', properties: { dealname: 'a' }, createdAt: '2026-01-01' }
-  const options = { name: 'a', stage: 'new', contactId: '1', companyId: '2' }
+it('HubSpot creates a deal together with its links, or not at all', async () => {
   const provider = await hubspot()
-  const refuse = (part: string) =>
-    fetch.mockImplementation(async (url) =>
-      String(url).includes(part)
-        ? Response.json({ message: 'No access' }, { status: 403 })
-        : Response.json(deal)
-    )
-  refuse('/contacts/')
-  await expect(provider.createDeal!(options)).rejects.toThrow(
-    /created the deal 9.*contact 1 \(No access\).*second deal/
+  answer({ id: '9', properties: { dealname: 'a' }, createdAt: '2026-01-01' })
+  const linksOf = async (ids: object) => {
+    fetch.mockClear()
+    expect(await provider.createDeal!({ name: 'a', stage: 'new', ...ids })).toMatchObject({
+      id: '9',
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    return JSON.parse(String(fetch.mock.lastCall![1]!.body)).associations
+  }
+  const link = (id: string, associationTypeId: number) => ({
+    to: { id },
+    types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId }],
+  })
+  expect(await linksOf({ contactId: '1', companyId: '2' })).toEqual([link('1', 3), link('2', 5)])
+  expect(await linksOf({ companyId: '2' })).toEqual([link('2', 5)])
+  expect(await linksOf({})).toBeUndefined()
+
+  fetch.mockClear()
+  answer({ message: 'No such contact' }, 400)
+  await expect(provider.createDeal!({ name: 'a', stage: 'new', contactId: '1' })).rejects.toThrow(
+    'No such contact'
   )
-  // The other link is there
-  expect(String(fetch.mock.lastCall![0])).toContain('/companies/2')
-  refuse('/associations/')
-  await expect(provider.createDeal!(options)).rejects.toThrow(/contact 1 .*company 2 /)
-  refuse('nothing')
-  expect(await provider.createDeal!(options)).toMatchObject({ id: '9' })
+  expect(fetch).toHaveBeenCalledTimes(1)
 })
 
 it('Cal.com throws for a list that it does not find', async () => {
