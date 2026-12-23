@@ -291,4 +291,13 @@ export async function refusesAnObjectAsId(store: DBProvider): Promise<void> {
     await expect(provider.relate(...ends)).rejects.toEqual(error)
     await expect(store.hasRelation!(...ends)).rejects.toEqual(error)
   }
+
+  // Nothing was stored, so undo has nothing to report
+  const { db } = dynamicDB(
+    { Job: { needs: ['~>Skill'] }, Skill: { name: 'string' } },
+    { provider: store, aiGeneration: { enabled: false } }
+  )
+  const failure = await db.Job.create({ needs: [id] }).catch((error: Error) => error.message)
+  expect(failure).toContain('must be a string')
+  expect(failure).not.toContain('Could not undo')
 }

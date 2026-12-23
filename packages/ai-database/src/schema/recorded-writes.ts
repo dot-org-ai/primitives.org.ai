@@ -24,7 +24,7 @@
  * @packageDocumentation
  */
 
-import { EntityAlreadyExistsError, isEntityExistsError } from '../errors.js'
+import { EntityAlreadyExistsError, isEntityExistsError, ValidationError } from '../errors.js'
 import { acceptStored } from '../validation.js'
 import type { DBProvider } from './provider.js'
 import { clearKeptFields } from './remove-fields.js'
@@ -272,7 +272,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
         wasMissing = existing === false
       }
       let isDone = false
-      writes.push({
+      const write = {
         label: `${fromType}/${fromId}.${relation}`,
         async undo() {
           const isShared =
@@ -287,9 +287,16 @@ export function recordWrites(target: DBProvider): RecordedWrites {
           if (!wasMissing) throw new Error('The relation may be older than this creation')
           await target.unrelate(fromType, fromId, relation, toType, toId)
         },
-      })
-      await target.relate(...args)
-      isDone = true
+      }
+      writes.push(write)
+      try {
+        await target.relate(...args)
+        isDone = true
+      } catch (error) {
+        // The provider refused the arguments, so it stored nothing
+        if (error instanceof ValidationError) writes.splice(writes.indexOf(write), 1)
+        throw error
+      }
     },
   }
 
