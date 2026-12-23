@@ -150,3 +150,36 @@ it('mdxdb_delete says whether it deleted something', async () => {
     return answers.map((text) => JSON.parse(text).deleted)`
   expect((await run(script)).value).toEqual([true, false, false, true, false, true, false])
 })
+
+describe('errors in the logs', () => {
+  const errors = async (script: string, sdk: SDKConfig | true | false = true) => {
+    const { logs } = await runtime.evaluate({ script, sdk })
+    return logs.filter(({ level }) => level === 'error').map(({ message }) => message)
+  }
+
+  it('an Error is its name and message, also without the SDK', async () => {
+    const script = `
+      class OddError extends Error { get name() { throw new Error('no name') } }
+      const error = Object.assign(new TypeError('bad', { cause: 'c' }), { headers: { key: 's3cret' } })
+      console.error('Failed:', error, { error, list: [error] }, { a: 1 }, [1], null)
+      console.error(new OddError('odd'))`
+    const messages = [
+      'Failed: TypeError: bad {"error":"TypeError: bad","list":["TypeError: bad"]} {"a":1} [1] null',
+      'odd',
+    ]
+    expect(await errors(script)).toEqual(messages)
+    expect(await errors(script, false)).toEqual(messages)
+  })
+
+  it('a failed handler of on and every says why', async () => {
+    const script = `
+      on.Order.placed(() => { throw new Error('no stock') })
+      await send('Order.placed', {})
+      const job = every('5ms', () => { job.stop(); throw new Error('no time') })
+      await delay(50)`
+    expect(await errors(script)).toEqual([
+      'Error in handler for Order.placed: Error: no stock',
+      '[every] Handler error: Error: no time',
+    ])
+  })
+})

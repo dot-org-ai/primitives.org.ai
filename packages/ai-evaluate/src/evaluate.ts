@@ -46,6 +46,7 @@ import type {
   LogEntry,
 } from './types.js'
 import {
+  CONSOLE_CAPTURE,
   generateWorkerCode,
   transformModuleCode,
   getExportNames,
@@ -177,22 +178,7 @@ ${importStatements}
 
 const logs = [];
 
-// Capture console output
-const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
-};
-console.log = captureConsole('log');
-console.warn = captureConsole('warn');
-console.error = captureConsole('error');
-console.info = captureConsole('info');
-console.debug = captureConsole('debug');
-
+${CONSOLE_CAPTURE}
 ${preamble}
 
 // User module code (if any)

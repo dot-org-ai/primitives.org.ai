@@ -88,3 +88,32 @@ export function wrapScriptForReturn(script: string): string {
 
   return script
 }
+
+/** Code of the sandbox that copies what the console gets to `logs` */
+export const CONSOLE_CAPTURE = `// Capture console output
+const originalConsole = { ...console };
+// An Error is its name and message: its own fields are none of them, and can hold secrets
+const __errorText__ = (error) => {
+  const read = (field) => {
+    try { return String(error[field] ?? ''); } catch { return ''; }
+  };
+  return [read('name'), read('message')].filter(Boolean).join(': ');
+};
+const __logText__ = (value) => {
+  if (value instanceof Error) return __errorText__(value);
+  if (typeof value !== 'object') return String(value);
+  // Not the second argument, which is what toJSON() gave
+  return JSON.stringify(value, function (key, inner) {
+    return this[key] instanceof Error ? __errorText__(this[key]) : inner;
+  });
+};
+const captureConsole = (level) => (...args) => {
+  logs.push({ level, message: args.map(__logText__).join(' '), timestamp: Date.now() });
+  originalConsole[level](...args);
+};
+console.log = captureConsole('log');
+console.warn = captureConsole('warn');
+console.error = captureConsole('error');
+console.info = captureConsole('info');
+console.debug = captureConsole('debug');
+`

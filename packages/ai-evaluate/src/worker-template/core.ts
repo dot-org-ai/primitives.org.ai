@@ -7,7 +7,7 @@
  */
 
 import type { SDKConfig } from '../types.js'
-import { getExportNames, wrapScriptForReturn } from './helpers.js'
+import { CONSOLE_CAPTURE, getExportNames, wrapScriptForReturn } from './helpers.js'
 import { transformModuleCode } from './code-transforms.js'
 import { generateSDKCode, generateShouldCode } from './sdk-generator.js'
 import { generateTestFrameworkCode, generateTestRunnerCode } from './test-generator.js'
@@ -191,22 +191,7 @@ ${sdkConfig ? generateShouldCode() : ''}
 
 ${sdkConfig ? generateSDKCode(sdkConfig) : '// SDK not enabled'}
 
-// Capture console output
-const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
-};
-console.log = captureConsole('log');
-console.warn = captureConsole('warn');
-console.error = captureConsole('error');
-console.info = captureConsole('info');
-console.debug = captureConsole('debug');
-
+${CONSOLE_CAPTURE}
 ${preamble}
 
 // ============================================================
