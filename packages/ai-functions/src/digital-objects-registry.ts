@@ -261,9 +261,13 @@ function dataToDefinition(data: StoredFunctionDefinition): FunctionDefinition {
   }
 }
 
+/** When clearAsync() gives up. A provider returns up to 1,000 functions for each round. */
+const MAX_CLEAR_ROUNDS = 10_000
+
 /**
  * Read every record, page by page. Without a limit, a provider returns the first 100 records only,
- * and never more than 1,000 in one call.
+ * and never more than 1,000 in one call. A page has only an offset, so a record that somebody else
+ * deletes during the read can make this miss another one.
  */
 async function readAll<Item extends { id: string }>(
   read: (page: { limit: number; offset: number }) => Promise<Item[]>
@@ -545,6 +549,9 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
 
   /**
    * List all function names (async version that includes storage)
+   *
+   * With more than 1,000 functions of one kind, it can miss some when others delete functions at
+   * the same time.
    */
   async listAsync(): Promise<string[]> {
     await this.ensureInitialized()
@@ -613,6 +620,9 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
 
   /**
    * Clear all functions (async version)
+   *
+   * Rejects when the provider does not delete a function, and when others keep adding functions so
+   * fast that there is no end.
    */
   async clearAsync(): Promise<void> {
     await this.ensureInitialized()
@@ -621,13 +631,24 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
 
     // Delete all functions from storage
     for (const noun of Object.values(FUNCTION_NOUNS)) {
-      const things = await readAll((page) =>
-        this.provider.list<StoredFunctionDefinition>(noun, page)
-      )
-      for (const thing of things) {
-        await this.provider.delete(thing.id)
+      await this.clearNoun(noun)
+    }
+  }
+
+  /** Always reads the first page, because deletions, also those of others, move the later ones */
+  private async clearNoun(noun: string): Promise<void> {
+    const deleted = new Set<string>()
+    for (let round = 0; round < MAX_CLEAR_ROUNDS; round++) {
+      const page = await this.provider.list<StoredFunctionDefinition>(noun, { limit: 1000 })
+      if (page.length === 0) return
+      const next = page.filter(({ id }) => !deleted.has(id))
+      if (next.length === 0) throw new Error(`The provider did not delete ${page.length} ${noun}`)
+      for (const { id } of next) {
+        await this.provider.delete(id)
+        deleted.add(id)
       }
     }
+    throw new Error(`Could not clear ${noun}: others keep adding functions`)
   }
 
   // ============================================================================
@@ -702,7 +723,7 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
   }
 
   /**
-   * Get call history for a function
+   * Get call history for a function: every call, the oldest first
    */
   async getCallHistory(functionName: string): Promise<Action<FunctionCallData>[]> {
     await this.ensureInitialized()
