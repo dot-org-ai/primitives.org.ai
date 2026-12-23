@@ -29,7 +29,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { MAX_ID_LENGTH, validateListOptions } from '../validation.js'
+import { MAX_ID_LENGTH, validateListOptions, validateSearchOptions } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -108,6 +108,47 @@ function applyListOptions(
   validateListOptions({ limit, offset, orderBy, order })
   const sorted = orderBy ? sortByField(records, orderBy, order) : records
   return sorted.slice(offset, offset + limit)
+}
+
+/** Records with the text in one of the fields, with the options applied. `$all` means `defaults`. */
+function searchRecords(
+  records: Array<Record<string, unknown>>,
+  query: string,
+  defaults: string[],
+  options: SearchOptions | undefined,
+  describe: (record: Record<string, unknown>) => Record<string, unknown>
+): Array<Record<string, unknown>> {
+  validateSearchOptions(options)
+  if (options?.minScore) {
+    const message = 'Invalid minScore: a search of Noun, Verb and Edge gives no scores'
+    throw new ValidationError(message, 'Input', 'minScore', options.minScore)
+  }
+  const fields = options?.fields?.flatMap((name) => (name === '$all' ? defaults : name)) ?? defaults
+  const text = query.toLowerCase()
+  const matches = applyWhereFilter(records, options?.where ?? {})
+    .map(describe)
+    .filter((record) =>
+      fields.some((name) =>
+        String(record[name] ?? '')
+          .toLowerCase()
+          .includes(text)
+      )
+    )
+  return applyListOptions(matches, options)
+}
+
+/** The answer of `onError` if the read fails */
+async function withFallback(
+  options: ListOptions | undefined,
+  read: () => Promise<Array<Record<string, unknown>>>
+): Promise<Array<Record<string, unknown>>> {
+  try {
+    return await read()
+  } catch (error) {
+    if (!options?.onError) throw error
+    const fallback = options.onError(error instanceof Error ? error : new Error(String(error)))
+    return (fallback ?? []) as Record<string, unknown>[]
+  }
 }
 
 // =============================================================================
@@ -825,19 +866,9 @@ export function createNounEntityOperations(
       return applyWhereFilter([...nounRecords], where).map(addNounMetadata)
     },
 
-    async search(query: string) {
-      const queryLower = query.toLowerCase()
-      return nounRecords
-        .filter(
-          (n) =>
-            String(n['name']).toLowerCase().includes(queryLower) ||
-            String(n['singular']).toLowerCase().includes(queryLower) ||
-            String(n['plural']).toLowerCase().includes(queryLower) ||
-            String(n['description'] || '')
-              .toLowerCase()
-              .includes(queryLower)
-        )
-        .map(addNounMetadata)
+    async search(query: string, options?: SearchOptions) {
+      const fields = ['name', 'singular', 'plural', 'description']
+      return searchRecords(nounRecords, query, fields, options, addNounMetadata)
     },
 
     async create() {
@@ -912,23 +943,9 @@ export function createVerbEntityOperations(
       return applyWhereFilter([...verbRecords], where).map(addVerbMetadata)
     },
 
-    async search(query: string) {
-      const queryLower = query.toLowerCase()
-      return verbRecords
-        .filter(
-          (v) =>
-            String(v['action']).toLowerCase().includes(queryLower) ||
-            String(v['actor'] || '')
-              .toLowerCase()
-              .includes(queryLower) ||
-            String(v['activity'] || '')
-              .toLowerCase()
-              .includes(queryLower) ||
-            String(v['description'] || '')
-              .toLowerCase()
-              .includes(queryLower)
-        )
-        .map(addVerbMetadata)
+    async search(query: string, options?: SearchOptions) {
+      const fields = ['action', 'actor', 'activity', 'description']
+      return searchRecords(verbRecords, query, fields, options, addVerbMetadata)
     },
 
     async create() {
@@ -1025,37 +1042,22 @@ export function createEdgeEntityOperations(
 
     async list(options?: ListOptions) {
       applyListOptions([], options) // Its errors are those of the caller, not of the provider
-      try {
-        let results = await getAllEdges(options?.suppressErrors)
-        if (options?.where) {
-          results = applyWhereFilter(results, options.where)
-        }
+      return withFallback(options, async () => {
+        const edges = await getAllEdges(options?.suppressErrors)
+        const results = options?.where ? applyWhereFilter(edges, options.where) : edges
         return applyListOptions(results.map(addEdgeMetadata), options)
-      } catch (error) {
-        if (options?.onError) {
-          const fallback = options.onError(
-            error instanceof Error ? error : new Error(String(error))
-          )
-          return (fallback ?? []) as Record<string, unknown>[]
-        }
-        throw error
-      }
+      })
     },
 
     async find(where: Record<string, unknown>) {
       return applyWhereFilter(await getAllEdges(), where).map(addEdgeMetadata)
     },
 
-    async search(query: string) {
-      const queryLower = query.toLowerCase()
-      return (await getAllEdges())
-        .filter(
-          (e) =>
-            String(e['from']).toLowerCase().includes(queryLower) ||
-            String(e['name']).toLowerCase().includes(queryLower) ||
-            String(e['to']).toLowerCase().includes(queryLower)
-        )
-        .map(addEdgeMetadata)
+    async search(query: string, options?: SearchOptions) {
+      const search = (edges: Array<Record<string, unknown>>) =>
+        searchRecords(edges, query, ['from', 'name', 'to'], options, addEdgeMetadata)
+      search([]) // Its errors are those of the caller, not of the provider
+      return withFallback(options, async () => search(await getAllEdges(options?.suppressErrors)))
     },
 
     async create() {
