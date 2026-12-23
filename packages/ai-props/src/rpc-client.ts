@@ -3,6 +3,7 @@
  * This module must not reach `cloudflare:workers`, because `ai-props/client` also runs elsewhere.
  */
 
+import type { PropsCacheKeyOptions } from './cache.js'
 import type {
   PropSchema,
   GeneratePropsOptions,
@@ -262,7 +263,11 @@ export interface PropsServiceCoreInterface {
   generate<T = Record<string, unknown>>(
     options: GeneratePropsOptions
   ): Promise<GeneratePropsResult<T>>
-  getSync<T = Record<string, unknown>>(schema: PropSchema, context?: Record<string, unknown>): T
+  getSync<T = Record<string, unknown>>(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): T
   prefetch(requests: GeneratePropsOptions[]): Promise<void>
   generateMany<T = Record<string, unknown>>(
     requests: GeneratePropsOptions[]
@@ -280,7 +285,11 @@ export interface PropsServiceCoreInterface {
   deleteCached(key: string): boolean
   clearCache(): void
   getCacheSize(): number
-  createCacheKey(schema: PropSchema, context?: Record<string, unknown>): string
+  createCacheKey(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): string
   configureCache(ttl: number): void
   validate(props: Record<string, unknown>, schema: PropSchema): ValidationResult
   hasRequired(props: Record<string, unknown>, required: string[]): boolean

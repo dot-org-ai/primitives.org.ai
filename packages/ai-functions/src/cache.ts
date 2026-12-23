@@ -7,6 +7,9 @@
  * @packageDocumentation
  */
 
+import { sha256 } from './sha256.js'
+import { stableText } from './stable-text.js'
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -316,40 +319,11 @@ export class MemoryCache<T> implements CacheStorage<T> {
 // ============================================================================
 
 /**
- * Generate a hash for cache keys
- * Uses a fast, non-cryptographic hash suitable for cache keys
+ * The SHA-256 of a value, for the key of a cache. Equal values have the same hash, also with their keys in
+ * another order. A function, a Zod schema and an object that shows no fields are only equal to themselves.
  */
 export function hashKey(input: unknown): string {
-  const str = typeof input === 'string' ? input : stableStringify(input)
-
-  // Simple djb2 hash
-  let hash = 5381
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) + hash + str.charCodeAt(i)
-    hash = hash & hash // Convert to 32bit integer
-  }
-
-  return (hash >>> 0).toString(36)
-}
-
-/**
- * Stringify an object with sorted keys for stable hashing
- */
-function stableStringify(obj: unknown): string {
-  if (obj === null || typeof obj !== 'object') {
-    return JSON.stringify(obj)
-  }
-
-  if (Array.isArray(obj)) {
-    return '[' + obj.map(stableStringify).join(',') + ']'
-  }
-
-  const keys = Object.keys(obj).sort()
-  const pairs = keys.map((key) => {
-    return JSON.stringify(key) + ':' + stableStringify((obj as Record<string, unknown>)[key])
-  })
-
-  return '{' + pairs.join(',') + '}'
+  return sha256(stableText(input))
 }
 
 /**
@@ -592,24 +566,9 @@ export class GenerationCache {
    * Create a cache key from generation parameters
    */
   private createKey(params: GenerationParams): string {
-    const keyParams: Record<string, unknown> = {
-      prompt: params.prompt,
-      model: params.model,
-    }
-
-    if (params.system !== undefined) {
-      keyParams['system'] = params.system
-    }
-
-    if (params.temperature !== undefined) {
-      keyParams['temperature'] = params.temperature
-    }
-
-    if (params.schemaVersion !== undefined) {
-      keyParams['schemaVersion'] = params.schemaVersion
-    }
-
-    return createCacheKey('generation', keyParams)
+    // Also what this type does not know
+    const given = Object.entries(params).filter(([, value]) => value !== undefined)
+    return createCacheKey('generation', Object.fromEntries(given))
   }
 }
 

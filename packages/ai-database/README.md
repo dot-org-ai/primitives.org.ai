@@ -592,7 +592,7 @@ Process thousands of items with concurrency and error handling:
 
 ```typescript
 const result = await db.Lead.forEach(async lead => {
-  const analysis = await ai`analyze ${lead}`
+  const analysis = await write`analyze ${lead}`
   await db.Lead.update(lead.$id, { analysis })
 }, {
   concurrency: 10,

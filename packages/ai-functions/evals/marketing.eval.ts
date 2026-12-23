@@ -159,10 +159,14 @@ Which option is better? Answer A, B, or TIE if they're roughly equal.`
     }
     return 'TIE'
   } catch (err) {
+    judgeErrors++
     console.error(`   Judge error: ${err}`)
     return 'TIE'
   }
 }
+
+/** Each of them counts as a tie */
+let judgeErrors = 0
 
 // Generate marketing copy for a model
 async function generateCopy(model: EvalModel, testCase: typeof TEST_CASES[0]): Promise<GeneratedCopy> {
@@ -264,6 +268,10 @@ async function runEloTournament(
     }
   }
 
+  if (totalComparisons > 0 && judgeErrors === totalComparisons) {
+    throw new Error('The judge gave no answer, so there is no ranking')
+  }
+
   // Sort by ELO rating
   return Array.from(ratings.values()).sort((a, b) => b.rating - a.rating)
 }
@@ -309,6 +317,8 @@ async function main() {
 
   const generateTime = Date.now() - startTime
   console.log(`\n   Generated ${allCopies.length} copies in ${(generateTime / 1000).toFixed(1)}s`)
+
+  if (allCopies.length === 0) throw new Error('No model generated a copy')
 
   // Run ELO tournament
   const tournamentStart = Date.now()
@@ -367,4 +377,7 @@ async function main() {
   console.log('')
 }
 
-main().catch(console.error)
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

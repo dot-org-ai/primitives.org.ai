@@ -201,6 +201,9 @@ for await (const event of handle.events) {
   or calls `handle.cancel()`.
 - `output` is a copy, and what was approved is delivered, whatever changes later.
   So it must be plain data, without functions or instances of classes.
+- A `Human` step with another `rationale` has no `choices`, but
+  `refuseWith: 'reject'`. Offer that too: any other answer, such as `'no'`, is
+  taken as the work of the person.
 - The step has done its work by then. A refusal does not undo what its tools did,
   and the cost of the model is still reported.
 - The wait does not survive a restart, and this package does not check who answers.

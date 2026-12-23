@@ -150,7 +150,8 @@ async function main() {
   let totalTime = 0
 
   for (const result of results) {
-    console.log(`\n${result.name}: ${formatScore(result.avgScore)}`)
+    const failed = result.failedScorers > 0 ? ` (${result.failedScorers} scorers failed)` : ''
+    console.log(`\n${result.name}: ${formatScore(result.avgScore)}${failed}`)
     totalCost += result.totalCost
     totalTime += result.totalTime
   }
@@ -159,8 +160,12 @@ async function main() {
   const scores = results.flatMap(({ avgScore }) => (avgScore === null ? [] : [avgScore]))
   const overall = scores.reduce((sum, score) => sum + score, 0) / scores.length
   console.log(`Overall: ${formatScore(scores.length > 0 ? overall : null)}`)
+  if (scores.length === 0) process.exitCode = 1
   console.log(`Total Cost: $${totalCost.toFixed(4)}`)
   console.log(`Total Time: ${(totalTime / 1000).toFixed(1)}s`)
 }
 
-main().catch(console.error)
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

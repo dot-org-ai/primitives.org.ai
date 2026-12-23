@@ -42,7 +42,8 @@ npm install ai-functions
 ```typescript
 import { ai, list, is } from 'ai-functions'
 
-const summary = await ai`summarize ${article}`
+const { summary } = ai`summarize ${article}`
+console.log(await summary)
 const ideas = await list`blog post ideas`
 const spam = await is`${message} spam?`
 ```

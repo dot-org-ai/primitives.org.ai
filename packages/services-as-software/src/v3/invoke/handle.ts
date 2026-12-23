@@ -27,7 +27,7 @@
  * @packageDocumentation
  */
 
-import { copyOutput } from './copy-output.js'
+import { copyOutput, tryCopy } from './copy-output.js'
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import type { InvocationState } from './invocation-state.js'
 
@@ -69,6 +69,11 @@ export interface InvocationHandle<TOut> {
    * Deferred Promise resolved on the `'delivered'` event with the typed
    * payload, rejected on `'failed'` with an `Error` carrying the failure
    * reason + detail.
+   *
+   * If a person approved an output of the service, this and each reader of
+   * `events` get a payload of their own, so that none can change what another
+   * gets. A payload that is not plain data, from a step after the approval, is
+   * one object for all, as it is for a service without an approval.
    */
   readonly result: Promise<TOut>
 
@@ -153,7 +158,10 @@ export const READER_WAIT_MS = 5_000
 type QuestionEvent<TOut> = Extract<InvocationEvent<TOut>, { kind: 'clarification-needed' }>
 
 /** The event for one reader. What a reader changes in a question, no other reader gets. */
-function forReader<TOut>(event: InvocationEvent<TOut>): InvocationEvent<TOut> {
+function forReader<TOut>(event: InvocationEvent<TOut>, copyPayload = false): InvocationEvent<TOut> {
+  if (event.kind === 'delivered' && copyPayload) {
+    return { ...event, payload: copyOutput(event.payload) }
+  }
   if (event.kind !== 'clarification-needed') return event
   const { request } = event
   return {
@@ -191,6 +199,9 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
 
   /** Whether no event can follow, so that a stream which starts now ends at once */
   private ended = false
+
+  /** Whether each reader gets a copy of the delivered payload, because a person approved an output */
+  copyPayload = false
 
   /** The question that waits for an answer, and whether any reader got it */
   private question?: { event: QuestionEvent<TOut>; taken: boolean } | undefined
@@ -234,13 +245,18 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
     this.closeQuestion()
     if (event.kind === 'clarification-needed') this.question = { event, taken: false }
 
+    // All readers get copies of this one, because a getter can give something else each time
+    const kept = this.copyPayload && event.kind === 'delivered' ? tryCopy(event.payload) : undefined
+    const copyPayload = kept !== undefined
+    if (kept && event.kind === 'delivered') event = { ...event, payload: kept.copy }
+
     // Fan out to every subscription.
     for (const sub of this.subs) {
       const waiter = sub.waiters.shift()
       if (waiter) {
-        waiter({ value: this.take(forReader(event)), done: false })
+        waiter({ value: this.take(forReader(event, copyPayload)), done: false })
       } else {
-        sub.queue.push(forReader(event))
+        sub.queue.push(forReader(event, copyPayload))
       }
     }
 

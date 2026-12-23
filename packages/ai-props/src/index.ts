@@ -40,6 +40,7 @@ export {
   configureCache,
   clearCache,
   DEFAULT_CACHE_TTL,
+  type PropsCacheKeyOptions,
 } from './cache.js'
 
 // Export HOC and enhancers

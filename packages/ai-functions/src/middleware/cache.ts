@@ -5,12 +5,10 @@
  * (https://ai-sdk.dev/cookbook/node/local-caching-middleware) on top of the
  * AI SDK 6 `LanguageModelV3Middleware` shape:
  *
- * - **Hit derivation:** content-hash of `{ prompt, modelId, responseFormat }`
- *   so a schema change (responseFormat.type === 'json' carries a `schema`
- *   JSONSchema7) invalidates the entry. Generation parameters (temperature,
- *   topP, etc.) are deliberately *not* part of the key for the eval-fixture
- *   use case — flipping temperature shouldn't blow up a 5x verify-time win.
- *   Callers who want strict keying should pass a custom `keyHash`.
+ * - **Hit derivation:** content-hash of all that can change the answer: the model with its provider, and
+ *   the whole call with its prompt, response format, tools, provider options and settings such as the
+ *   temperature. Of the headers only those that end with `-beta` count. To share answers between calls that
+ *   differ in a setting, pass a custom `keyHash`.
  *
  * - **Stream support:** cached entries store the `LanguageModelV3StreamPart[]`
  *   array; `wrapStream` replays them via `simulateReadableStream` so consumers
@@ -45,8 +43,9 @@ import type {
   LanguageModelV3StreamPart,
   LanguageModelV3StreamResult,
 } from '@ai-sdk/provider'
-import { hashKey } from '../cache.js'
-import { cutOffReason } from '../output-limit.js'
+import { callKey } from './call-key.js'
+import { sentEnd, type SentEnd } from '../blocked-answer.js'
+import { blockedErrorOf, cutOffReason } from '../output-limit.js'
 
 // ============================================================================
 // Types
@@ -86,10 +85,11 @@ export interface CacheMiddlewareOptions {
    */
   ttlMs?: number
   /**
-   * Custom hash function for cache keys. Defaults to a stable hash of
-   * `{ prompt, modelId, responseFormat }`. The key of a stream gets `:stream` at its end.
+   * Custom hash function for cache keys. Defaults to a stable hash of the model, its provider and the whole
+   * call, without what does not change the answer, such as `abortSignal`. The key of a stream gets `:stream`
+   * at its end.
    */
-  keyHash?: (params: LanguageModelV3CallOptions, modelId: string) => string
+  keyHash?: (params: LanguageModelV3CallOptions, modelId: string, provider: string) => string
   /**
    * Optional override for the env gate. When `false`, the middleware acts
    * as a passthrough regardless of `V3_EVAL_CACHE`. When `true`, always
@@ -230,15 +230,13 @@ class DiskStore implements CacheMiddlewareStore {
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000
 
-function defaultKeyHash(params: LanguageModelV3CallOptions, modelId: string): string {
-  // Stable hash of prompt + model + responseFormat (which carries the
-  // schema for object generation). Generation knobs are deliberately
-  // excluded so the eval-fixture cache survives temperature tweaks.
-  return hashKey({
-    prompt: params.prompt,
-    modelId,
-    responseFormat: params.responseFormat,
-  })
+/** All that can change the answer, so also a setting that a later version of the AI SDK adds */
+function defaultKeyHash(
+  { abortSignal: _, includeRawChunks: __, headers, ...answer }: LanguageModelV3CallOptions,
+  modelId: string,
+  provider?: string
+): string {
+  return callKey(answer, headers, modelId, provider)
 }
 
 /** Tells the budget of `withBudget()` that this answer costs nothing */
@@ -257,10 +255,12 @@ function isExpired(entry: CacheEntry, ttlMs: number): boolean {
 }
 
 /**
- * Whether the model got to the end of its answer. The limit of output tokens is no part of the key, so
- * a cut-off answer would come back also with a higher limit.
+ * Whether the model got to the end of its answer. The key of a caller may leave out the limit of
+ * output tokens, and a cut-off answer would come back also with a higher one. A blocked answer is none.
+ *
+ * @param sent - What the provider sent in a stream, which the entry does not have
  */
-function isComplete({ generateResult, streamChunks }: CacheEntry): boolean {
+function isComplete({ generateResult, streamChunks }: CacheEntry, sent?: SentEnd): boolean {
   if (streamChunks?.some((chunk) => chunk.type === 'error')) return false
   const end = generateResult ?? streamChunks?.find((chunk) => chunk.type === 'finish')
   if (!end) return false
@@ -273,11 +273,13 @@ function isComplete({ generateResult, streamChunks }: CacheEntry): boolean {
     reason === 'unknown' || (typeof reason === 'object' && unified === 'other' && !raw)
   if (streamChunks && isUnknown) return false
   const response = generateResult?.response
-  return !cutOffReason({
+  const known = {
     finishReason: unified,
     rawFinishReason: raw,
+    sent,
     ...(response && { response }),
-  })
+  }
+  return !cutOffReason(known) && !blockedErrorOf(known)
 }
 
 // ============================================================================
@@ -319,7 +321,7 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
     specificationVersion: 'v3',
     async wrapGenerate({ doGenerate, params, model }) {
       if (!enabled) return doGenerate()
-      const key = keyHash(params, model.modelId)
+      const key = keyHash(params, model.modelId, model.provider)
       const cached = store.get(key)
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {
@@ -337,7 +339,7 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
     async wrapStream({ doStream, params, model }) {
       if (!enabled) return doStream()
       // Not the key of a generated answer, which would overwrite this one
-      const key = `${keyHash(params, model.modelId)}:stream`
+      const key = `${keyHash(params, model.modelId, model.provider)}:stream`
       const cached = store.get(key)
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {
@@ -359,16 +361,18 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       const result = await doStream()
       // Tee the stream: forward to caller, accumulate for cache.
       const chunks: LanguageModelV3StreamPart[] = []
+      let sent: SentEnd | undefined
       const transformedStream = result.stream.pipeThrough(
         new TransformStream<LanguageModelV3StreamPart, LanguageModelV3StreamPart>({
           transform(chunk, controller) {
             // streamText() always asks for what the provider sent, which would double the entry
-            if (chunk.type !== 'raw') chunks.push(chunk)
+            if (chunk.type === 'raw') sent = sentEnd(chunk.rawValue, sent)
+            else chunks.push(chunk)
             controller.enqueue(chunk)
           },
           flush() {
             const entry = { streamChunks: chunks, createdAt: Date.now() }
-            if (isComplete(entry)) store.set(key, entry)
+            if (isComplete(entry, sent)) store.set(key, entry)
           },
         })
       )

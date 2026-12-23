@@ -101,6 +101,7 @@ export {
 
 // Generation exports
 export { generateObject, generateText, streamObject, streamText } from './generate.js'
+export { BlockedAnswerError } from './blocked-answer.js'
 export { BrokenStreamError } from './broken-stream.js'
 export { cutOffReason, OutputLimitError } from './output-limit.js'
 

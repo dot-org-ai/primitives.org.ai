@@ -2,7 +2,7 @@
 'ai-functions': minor
 ---
 
-Flex, batch and S3 runs on Bedrock work with models outside the families of Claude, Nova, Titan, Llama and the first Mistral models, such as gpt-oss, DeepSeek, Qwen, Gemma, Mistral Large 3, Ministral and Pixtral. They got the request of Claude, or that of an old Mistral model.
+Flex, batch and S3 runs on Bedrock work with models outside the families of Claude, Nova, Titan, Llama and the first Mistral models, such as gpt-oss, DeepSeek, Qwen, Gemma, Mistral Large 3, Ministral and Pixtral. They got the request of Claude, or that of an old Mistral model. According to AWS, imported Qwen2.5, Qwen2-VL, Qwen2.5-VL and GPT-OSS models do not support Converse.
 
 These models are now asked with the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which has the same form for all. `createBedrockBatchJob()` creates a job of the type `Converse` for them, so its **output has the form of Converse** too: the text is in `modelOutput.output.message.content`.
 

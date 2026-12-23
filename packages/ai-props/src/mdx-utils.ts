@@ -1,35 +1,19 @@
 /**
  * MDX utility functions
  *
- * Internal utilities for MDX parsing, component extraction, and content hashing.
+ * Internal utilities for MDX parsing, component extraction, and cache keys.
  *
  * @packageDocumentation
  */
 
+import { stableText } from 'ai-functions/stable-text'
+import { DEFAULT_MODEL } from './cache.js'
 import type { MDXParseError } from './mdx-types.js'
 
 /**
  * Default cache TTL for MDX parsing (5 minutes)
  */
 export const MDX_CACHE_TTL = 5 * 60 * 1000
-
-/**
- * Create a content hash for cache keys
- *
- * Uses a simple but fast hash algorithm suitable for cache keys.
- *
- * @param content - Content to hash
- * @returns Hash string
- */
-export function hashContent(content: string): string {
-  let hash = 0
-  for (let i = 0; i < content.length; i++) {
-    const char = content.charCodeAt(i)
-    hash = (hash << 5) - hash + char
-    hash = hash & hash // Convert to 32-bit integer
-  }
-  return hash.toString(36)
-}
 
 /**
  * Create an MDX parse error with location information
@@ -419,38 +403,19 @@ export function serializeProps(props: Record<string, unknown>): string {
 }
 
 /**
- * Sort object keys for consistent hashing
- *
- * @param obj - Object to sort
- * @returns Object with sorted keys
- */
-export function sortObject(obj: Record<string, unknown>): Record<string, unknown> {
-  // Without a prototype, `__proto__` is an ordinary key and stays part of the hash
-  const sorted: Record<string, unknown> = Object.create(null)
-  for (const key of Object.keys(obj).sort()) {
-    const value = obj[key]
-    sorted[key] =
-      value && typeof value === 'object' && !Array.isArray(value)
-        ? sortObject(value as Record<string, unknown>)
-        : value
-  }
-  return sorted
-}
-
-/**
  * Create a cache key for MDX props generation
  *
  * @param componentName - Component name
  * @param schema - Component schema
  * @param context - Frontmatter context
+ * @param model - The model that generates the props
  * @returns Cache key string
  */
 export function createMDXCacheKey(
   componentName: string,
   schema: Record<string, string>,
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>,
+  model: string = DEFAULT_MODEL
 ): string {
-  const schemaHash = hashContent(JSON.stringify(sortObject(schema)))
-  const contextHash = context ? hashContent(JSON.stringify(sortObject(context))) : ''
-  return `mdx:${componentName}:${schemaHash}:${contextHash}`
+  return `mdx:${stableText([componentName, schema, context, model])}`
 }
