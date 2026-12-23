@@ -23,11 +23,10 @@ describe('block texts in the frontmatter', () => {
     ['a:\n  - |\n    x\n    y\n  - >-\n    z\n  - 1\nb: 1', { a: ['x\ny\n', 'z', 1], b: 1 }],
     ['a:\n- |-\n  x\n- 2', { a: ['x', 2] }],
     // A key that is not read keeps its lines to itself
-    ['my-key: |\n  b: 2\nb: 1', { b: 1 }],
-    // Such an item stays a text, and its lines hold no keys
-    ['a:\n  - b: |\n      x', { a: ['b: |'] }],
-    ['a:\n  - Weiter: >\n      b: 2\n  - 1\nb: 1', { a: ['Weiter: >', 1], b: 1 }],
-    ['a:\n  - - |\n      x\nb: 1', { a: ['- |'], b: 1 }],
+    ['`a`: |\n  b: 2\nb: 1', { b: 1 }],
+    ['a:\n  - b: |\n      x', { a: [{ b: 'x\n' }] }],
+    ['a:\n  - Weiter: >\n      b: 2\n  - 1\nb: 1', { a: [{ Weiter: 'b: 2\n' }, 1], b: 1 }],
+    ['a:\n  - - |\n      x\nb: 1', { a: [['x\n']], b: 1 }],
     // No block texts
     ['a: "|"\nb: > 90%\nc: |x|', { a: '|', b: '> 90%', c: '|x|' }],
   ])('reads %j', (yaml, expected) => {

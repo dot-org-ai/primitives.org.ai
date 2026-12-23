@@ -48,6 +48,18 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['blank lines in a block text', (n) => `a: >\n  x\n${'\n'.repeat(n)}  y`, parseYAML],
   ['blanks after a block mark', (n) => `a: |${blanks(n)}x\nb-: |${blanks(n)}x`, parseYAML],
   ['block marks in a line', (n) => `- ${': | #\u2028'.repeat(n / 6)}`, parseYAML],
+  ['lists of objects', (n) => `a:\n${parts(n, (i) => `  - b${i}: 1\n    c-d: 2\n`)}`, parseYAML],
+  [
+    'lists in lists',
+    (n) => `a:\n${parts(n, () => `  - - - 1\n      - b:\n        - 2\n`)}`,
+    parseYAML,
+  ],
+  ['a long line of lists', (n) => `a:\n  ${'- '.repeat(n / 2)}x`, parseYAML],
+  ['a long key in lists', (n) => `a:\n  ${'- '.repeat(90)}${'b'.repeat(n)}`, parseYAML],
+  ['many colons', (n) => `a:\n  - ${'b:c '.repeat(n / 4)}`, parseYAML],
+  ['a quoted key without an end', (n) => `"${'\\"'.repeat(n / 2)}`, parseYAML],
+  ['blanks behind a quoted key', (n) => `"a"${blanks(n)}x`, parseYAML],
+  ['blank lines below keys in keys', (n) => `a:\n b:\n  c:\n${'\n'.repeat(n)}`, parseYAML],
   ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {
   await expectFast(label, LENGTH, fill, (text) => {

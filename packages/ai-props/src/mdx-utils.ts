@@ -81,7 +81,7 @@ const indentOf = (line: string) => line.length - line.trimStart().length
 /** The marks of a block text: `|` or `>`, then `-` or `+` and the indent, in any order */
 const BLOCK = /^([|>])(?:([+-])([1-9])?|([1-9])([+-])?)?(?:\s+#[^]*)?$/
 
-/** The same marks behind a key, or in a list item, that is not read here */
+/** The same marks behind a key, or in a list item, that is not read */
 const OTHER_BLOCK = /(?::|^-)\s+([|>][-+1-9]{0,2})(?:\s+#[^]*)?$/
 
 /**
@@ -140,139 +140,180 @@ function folded(lines: string[]): string {
   return text
 }
 
+/** How many objects and lists can be in one another */
+const MAX_YAML_DEPTH = 100
+
+const isItem = (text: string) => /^-(?:\s|$)/.test(text)
+
+/** Splits `key: value`. The key can be in quotes, and any text that YAML allows without them. */
+function splitKey(text: string): { key: string; value: string } | undefined {
+  const quoted = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)')\s*:(?=\s|$)/.exec(text)
+  if (quoted) return { key: quoted[1] ?? quoted[2]!, value: text.slice(quoted[0].length).trim() }
+  if (!/^(?:[^\s\-?:,[\]{}#&*!|>'"%@`]|[-?:]\S)/.test(text)) return undefined
+  const end = text.search(/:(?:\s|$)/)
+  const key = text.slice(0, end).trimEnd()
+  // A comment starts before the colon
+  return end < 0 || /\s#/.test(key) ? undefined : { key, value: text.slice(end + 1).trim() }
+}
+
+/** As splitKey(), and also `key:value`, which YAML reads as a text */
+function splitLooseKey(text: string): { key: string; value: string } | undefined {
+  const key = /^[\w$]+(?=:)/.exec(text)?.[0]
+  return splitKey(text) ?? (key ? { key, value: text.slice(key.length + 1).trim() } : undefined)
+}
+
+/** Reads the lines of the frontmatter from top to bottom. Each method starts at `this.at`. */
+class YAMLReader {
+  private readonly lines: string[]
+  /** The next line that is not blank and no comment */
+  private at = 0
+  private depth = 0
+
+  constructor(private readonly yaml: string) {
+    // The blank lines at the end can belong to a block text
+    this.lines = yaml.trimStart().split('\n')
+    this.goTo(0)
+  }
+
+  /** The keys in the lines with an indent of `min` or more */
+  object(min: number): Record<string, unknown> {
+    const result: Record<string, unknown> = {}
+    this.enter()
+    for (; this.at < this.lines.length; ) {
+      const { indent, text } = this.line()
+      if (indent < min) break
+      const pair = isItem(text) ? undefined : splitLooseKey(text)
+      if (!pair) {
+        this.skip(indent, text)
+        continue
+      }
+      assertSafeKey(pair.key, 'frontmatter')
+      result[pair.key] = pair.value === '' ? this.below(indent) : this.value(pair.value, indent)
+    }
+    this.depth--
+    return result
+  }
+
+  /** The items in the lines with an indent of `min` or more, up to the next key */
+  private list(min: number): unknown[] {
+    const result: unknown[] = []
+    let last = min
+    this.enter()
+    for (; this.at < this.lines.length; ) {
+      const { indent, text } = this.line()
+      if (indent < min) break
+      if (text.startsWith('-')) {
+        last = indent
+        result.push(this.item(indent, text))
+      } else if (splitKey(text) || (indent <= last && splitLooseKey(text))) {
+        break
+      } else {
+        this.skip(indent, text)
+      }
+    }
+    this.depth--
+    return result
+  }
+
+  private item(indent: number, text: string): unknown {
+    const value = text.slice(1).trim()
+    if (!isItem(text)) return this.value(value, indent) // `-x`
+    if (value === '') {
+      this.goTo(this.at + 1)
+      const next = this.at < this.lines.length ? this.line() : undefined
+      if (!next || next.indent <= indent) return ''
+      if (isItem(next.text)) return this.list(indent + 1)
+      return splitKey(next.text) ? this.object(indent + 1) : ''
+    }
+    const isList = isItem(value)
+    if (!isList && !splitKey(value)) return this.value(value, indent)
+    // Its first line is that of the item without the `-`
+    const line = this.lines[this.at]!
+    const column = line.indexOf(value, indent + 1)
+    this.lines[this.at] = ' '.repeat(column) + line.slice(column)
+    return isList ? this.list(indent + 1) : this.object(indent + 1)
+  }
+
+  /** What is below a key without a value */
+  private below(indent: number): unknown {
+    this.goTo(this.at + 1)
+    const next = this.at < this.lines.length ? this.line() : undefined
+    if (next && next.indent >= indent && next.text.startsWith('-')) return this.list(indent)
+    return this.object(indent + 1)
+  }
+
+  /** The value of a key or an item in this line */
+  private value(value: string, indent: number): unknown {
+    const marks = BLOCK.exec(value)
+    if (marks) {
+      const block = readBlock(this.lines, this.at + 1, indent, marks)
+      this.goTo(block.next)
+      if (this.isDeeper(indent)) this.fail('its indent is less than that of the text before')
+      return block.text
+    }
+    const start = this.at
+    this.goTo(start + 1)
+    if (/^[|>]/.test(value) && this.isDeeper(indent)) {
+      this.at = start
+      this.fail('expected only | or > with - or + and an indent before a block text')
+    }
+    return parseYAMLValue(value)
+  }
+
+  /** Goes past a line that is not read. The text below `? |` holds no keys. */
+  private skip(indent: number, text: string): void {
+    const marks = OTHER_BLOCK.exec(text)?.[1]
+    if (marks) this.value(marks, indent)
+    else this.goTo(this.at + 1)
+  }
+
+  private line(): { indent: number; text: string } {
+    const line = this.lines[this.at]!
+    return { indent: indentOf(line), text: line.trim() }
+  }
+
+  private isDeeper(indent: number): boolean {
+    return this.at < this.lines.length && indentOf(this.lines[this.at]!) > indent
+  }
+
+  private goTo(index: number): void {
+    while (isSkipped(this.lines[index])) index++
+    this.at = index
+  }
+
+  private enter(): void {
+    if (++this.depth > MAX_YAML_DEPTH) this.fail('too many objects and lists in one another')
+  }
+
+  private fail(problem: string): never {
+    // Each line has the length that it had, also without the `-` of an item
+    const before = this.yaml.length - this.yaml.trimStart().length
+    const position = this.lines
+      .slice(0, this.at)
+      .reduce((sum, line) => sum + line.length + 1, before)
+    const lines = this.yaml.slice(0, position).split('\n')
+    const text = this.yaml.slice(position).split('\n', 1)[0]!.trim().slice(0, 80)
+    throw createParseError(
+      `Invalid YAML in line ${lines.length} of the frontmatter: ${problem}: ${text}`,
+      this.yaml,
+      position
+    )
+  }
+}
+
 /**
  * Parse YAML frontmatter
  *
- * Handles basic YAML types: strings, block texts (`|` and `>`), numbers, booleans, arrays, and
- * nested objects.
+ * Handles strings, block texts (`|` and `>`), numbers, booleans, and lists and objects in one another.
+ * It reads no lists and objects in brackets, no comments behind a value, and no other text over several
+ * lines.
  *
  * @param yaml - YAML content string
  * @returns Parsed key-value pairs
  * @throws Error if YAML is invalid
  */
 export function parseYAML(yaml: string): Record<string, unknown> {
-  const result: Record<string, unknown> = {}
-  // The blank lines at the end can belong to a block text
-  const text = yaml.trimStart()
-  const lines = text.split('\n')
-
-  const fail = (index: number, problem: string): never => {
-    const before = yaml.length - text.length
-    const position = lines.slice(0, index).reduce((sum, line) => sum + line.length + 1, before)
-    const line = yaml.slice(0, position).split('\n').length
-    throw createParseError(
-      `Invalid YAML in line ${line} of the frontmatter: ${problem}: ${lines[index]!.trim()}`,
-      yaml,
-      position
-    )
-  }
-  /** The next line from `index` that is not blank and no comment */
-  const significant = (index: number) => {
-    while (isSkipped(lines[index])) index++
-    return index
-  }
-  const isDeeper = (index: number, indent: number) =>
-    index < lines.length && indentOf(lines[index]!) > indent
-
-  /** The value of a key or a list item in line `index` */
-  const readValue = (value: string, index: number, indent: number): unknown => {
-    const marks = BLOCK.exec(value)
-    if (marks) {
-      const block = readBlock(lines, index + 1, indent, marks)
-      nextIndex = significant(block.next)
-      if (isDeeper(nextIndex, indent))
-        fail(nextIndex, 'its indent is less than that of the text before')
-      return block.text
-    }
-    if (/^[|>]/.test(value) && isDeeper(significant(index + 1), indent)) {
-      fail(index, 'expected only | or > with - or + and an indent before a block text')
-    }
-    return parseYAMLValue(value)
-  }
-
-  // Stack for tracking nested objects
-  // Each entry stores: the parent object, the parent indent level, and the current object's indent
-  const stack: Array<{
-    parentObj: Record<string, unknown>
-    parentIndent: number
-    thisIndent: number
-  }> = []
-  let currentObj: Record<string, unknown> = result
-  let currentIndent = -1 // Use -1 for root level
-  let currentArray: unknown[] | null = null
-
-  let nextIndex = 0
-  for (let index = significant(0); index < lines.length; index = significant(nextIndex)) {
-    const line = lines[index]!
-    nextIndex = index + 1
-
-    // Calculate indentation
-    const indent = indentOf(line)
-
-    // Pop stack if we've dedented (back to a parent level or sibling)
-    while (stack.length > 0 && indent <= stack[stack.length - 1]!.thisIndent) {
-      const popped = stack.pop()!
-      currentObj = popped.parentObj
-      currentIndent = popped.parentIndent
-      currentArray = null
-    }
-
-    // Check for array item
-    const arrayMatch = line.match(/^(\s*)-\s*(?!\s)(.*)$/)
-    if (arrayMatch && arrayMatch[2] !== undefined && currentArray !== null) {
-      const value = arrayMatch[2].trim()
-      // A list item with a key, such as `- note: |`, stays a text. The lines of its block hold no keys.
-      const inner = BLOCK.exec(OTHER_BLOCK.exec(value)?.[1] ?? '')
-      if (inner) {
-        const column = line.indexOf(value, indent + 1)
-        nextIndex = readBlock(lines, index + 1, column, inner).next
-      }
-      currentArray.push(inner ? parseYAMLValue(value) : readValue(value, index, indent))
-      continue
-    }
-
-    // Check for key-value pair (supporting special chars like $)
-    const keyMatch = line.match(/^(\s*)([\w$]+):\s*(?!\s)(.*)$/)
-    if (keyMatch && keyMatch[2] !== undefined && keyMatch[3] !== undefined) {
-      const key = keyMatch[2]
-      assertSafeKey(key, 'frontmatter')
-      const value = keyMatch[3].trim()
-
-      // If the value is empty, this might be a nested object or array
-      if (value === '') {
-        // Check if this is an array or nested object by looking at the next line
-        const nextLine = lines[significant(index + 1)]
-
-        if (nextLine && nextLine.trim().startsWith('-')) {
-          // It's an array
-          currentArray = []
-          currentObj[key] = currentArray
-        } else {
-          // It's a nested object
-          const nestedObj: Record<string, unknown> = {}
-          currentObj[key] = nestedObj
-          stack.push({
-            parentObj: currentObj,
-            parentIndent: currentIndent,
-            thisIndent: indent,
-          })
-          currentObj = nestedObj
-          currentIndent = indent
-          currentArray = null
-        }
-      } else {
-        currentObj[key] = readValue(value, index, indent)
-        currentArray = null
-      }
-      continue
-    }
-
-    // The text of a key that is not read, such as `my-key: |`, holds no keys
-    const marks = OTHER_BLOCK.exec(line.trim())?.[1]
-    if (marks) readValue(marks, index, indent)
-  }
-
-  return result
+  return new YAMLReader(yaml).object(0)
 }
 
 /**
