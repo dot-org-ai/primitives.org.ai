@@ -379,7 +379,7 @@ As in MDX, a tag or a `{name}` in code is only text. It stays as it is written, 
 
 A `\<` or `\{` starts no tag or place either.
 
-In `<Link title="{title}">` the value is filled in, with `&quot;` for each `"` in it.
+In `<Link title="{title}">` the value is filled in, with `&quot;` for each `"` in it, or `&#39;` for each `'` in a string in single quotes. Write `title="{title}"`, not `title={title}`: without a renderer for the component, that becomes `title=Hello`, which is no valid MDX.
 
 ---
 

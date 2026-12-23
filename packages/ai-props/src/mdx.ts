@@ -752,13 +752,11 @@ function renderComponents(
       // Use custom renderer
       // The text of a string in the page is not rendered again
       const strings = Object.values(parsed.componentProps[name] ?? {})
-      output = replaceSelfClosing(output, name, () => page.holdStrings(renderer(props), strings))
-      output = replaceElements(output, name, (held) =>
-        page.holdStrings(
-          page.renderChildren(held, (children) => renderer({ ...props, children })),
-          strings
-        )
-      )
+      output = replaceSelfClosing(output, name, () => page.holdResult(renderer(props), strings))
+      output = replaceElements(output, name, (held) => {
+        const result = renderer({ ...props, children: page.restore(held) })
+        return page.holdResult(result, strings, held)
+      })
     } else {
       // Default: inject props into the self-closing tags. The text of a prop is not rendered again.
       const tag = page.hold(`<${name} ${serializeProps(props)} />`)

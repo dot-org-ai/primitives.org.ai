@@ -60,6 +60,8 @@ describe('code in a page', () => {
     ['a ` b\n\n<B/> `', 'a ` b\n\n[B] `'],
     ['# a ` b\n<B/> `', '# a ` b\n[B] `'],
     ['- a ` b\n- <B/> `', '- a ` b\n- [B] `'],
+    [`a\n2. ${F}\n<B/>`, `a\n2. ${F}\n[B]`],
+    ['a ` b\n2. c\n*\n<A>` <B/></A>`', 'a ` b\n2. c\n*\n<A>` [B]</A>`'],
     ['``<B/>`', '``[B]`'],
     ['\\`<B/>`', '\\`[B]`'],
     ['\\\\<B/> \\\\{name}', '\\\\[B] \\\\T'],
@@ -72,6 +74,50 @@ describe('code in a page', () => {
     ['"<B/>"', '"[B]"'],
   ])('reads what is not in code: %j', async (body, expected) => {
     expect(await render(body)).toBe(expected)
+  })
+
+  it.each([
+    [`- ${F}js\n\t<B/>\n\t${F}\n\n<B/>`, `- ${F}js\n\t<B/>\n\t${F}\n\n[B]`],
+    [`- ${F}\n\t<B/>\n\n<B/>`, `- ${F}\n\t<B/>\n\n[B]`],
+    [`-\t${F}\n\t<B/>\n\t${F}\n\n<B/>`, `-\t${F}\n\t<B/>\n\t${F}\n\n[B]`],
+    [`-\t${F}\n    <B/>\n<B/>`, `-\t${F}\n    <B/>\n[B]`],
+    [`1.\t${F}\n\t<B/>\n\t${F}\n2. <B/>`, `1.\t${F}\n\t<B/>\n\t${F}\n2. [B]`],
+    [`- a\n\t- ${F}\n\t\t<B/>\n\t\t${F}\n\t- <B/>`, `- a\n\t- ${F}\n\t\t<B/>\n\t\t${F}\n\t- [B]`],
+    [`- a\n\n\t${F}\n\t<B/>\n<B/>`, `- a\n\n\t${F}\n\t<B/>\n[B]`],
+    [`> -\t${F}\n> \t<B/>\n> <B/>`, `> -\t${F}\n> \t<B/>\n> [B]`],
+  ])('counts a tab in a list up to the next column: %j', async (body, expected) => {
+    expect(await render(body)).toBe(expected)
+  })
+
+  it.each(['\n', '\r\n'])('sees what is below a backslash at the end of a line: %j', async (br) => {
+    for (const [body, expected] of [
+      [`a\\\n${F}\n<B/>\n${F}\n<B/>`, `a\\\n${F}\n<B/>\n${F}\n[B]`],
+      ['a ` b\\\n- <B/> `', 'a ` b\\\n- [B] `'],
+      ['a ` b\\\n# <B/> `', 'a ` b\\\n# [B] `'],
+      ['a\\\n`<B/>` <B/>', 'a\\\n`<B/>` [B]'],
+    ]) {
+      expect(await render(body!.replaceAll('\n', br))).toBe(expected!.replaceAll('\n', br))
+    }
+  })
+
+  it('puts what a renderer returns into the page as a text', async () => {
+    for (const value of [null, undefined, 5]) {
+      const options = { components: { A: () => value as unknown as string } }
+      const mdx = '<A /> <A x="<B/>" /> <A>`<B/>`</A>'
+      expect(await renderMDXWithProps(mdx, {}, options)).toBe(`${value} ${value} ${value}`)
+      expect((await compileMDX(mdx, options))({})).toBe(`${value} ${value} ${value}`)
+    }
+  })
+
+  it.each([false, true])('takes no text for the mark of held code, in the page: %s', async (is) => {
+    const mark = ['\uE0000:0;', '\uE0000;', '\uE0001;', '\uE000'].join(' ')
+    const inPage = is ? mark : ''
+    const value = mark.replaceAll('\uE000', '\\uE000')
+    const mdx = `---\nt: "${value}"\n---\n\`<A/>\` {t} ${inPage} <L x="{t}">\`${inPage}\`</L> <A /> <A>${inPage}{t}\`<A/>\`</A>`
+    const A = ({ children }: Record<string, unknown>) => `(${children ?? ''}${mark})`
+    expect(await renderMDXWithProps(mdx, {}, { components: { A } })).toBe(
+      `\`<A/>\` ${mark} ${inPage} <L x="${mark}">\`${inPage}\`</L> (${mark}) (${inPage}${mark}\`<A/>\`${mark})`
+    )
   })
 
   it('stays in the children of a component', async () => {

@@ -62,11 +62,11 @@ function pageText(value: unknown): string {
  * @returns The page with marks for its code. Call `restore()` when the rest is rendered.
  */
 export function fillFrontmatter(body: string, frontmatter: Record<string, unknown>): HeldPage {
-  const fill = (text: string) => {
+  const fill = (text: string, asText = (value: string) => value) => {
     let filled = text
     for (const [name, value] of Object.entries(frontmatter)) {
       // By a function, because `$&` in a value is no reference to the place
-      filled = filled.replaceAll(`{${name}}`, () => pageText(value))
+      filled = filled.replaceAll(`{${name}}`, () => asText(pageText(value)))
     }
     return filled
   }
