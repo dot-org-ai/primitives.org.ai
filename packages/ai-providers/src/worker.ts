@@ -15,7 +15,8 @@ import {
   type ProviderId,
   type ProviderConfig,
 } from './registry.js'
-import { cloudflareEmbedding } from './providers/cloudflare.js'
+import { workersAIName } from 'language-models/workers-ai'
+import { cloudflareEmbedding, cloudflareLanguageModel } from './providers/cloudflare.js'
 
 /**
  * Environment bindings for the worker
@@ -103,6 +104,7 @@ export class ProviderServiceCore extends RpcTarget {
    * Supports multiple formats:
    * - Provider:model format: 'anthropic:claude-sonnet-4-20250514', 'openai:gpt-4o'
    * - Aliases: 'sonnet', 'opus', 'gpt-4o'
+   * - Cloudflare Workers AI: '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
    * - OpenRouter format: 'meta-llama/llama-3.3-70b-instruct'
    *
    * @example
@@ -113,6 +115,12 @@ export class ProviderServiceCore extends RpcTarget {
    * ```
    */
   async model(id: string): Promise<LanguageModel> {
+    const onWorkersAI = workersAIName(id) ?? /^cloudflare:(.+)/s.exec(id)?.[1]
+    if (onWorkersAI) {
+      const { cloudflareAccountId: accountId, cloudflareApiToken: apiToken } = this.getConfig()
+      return cloudflareLanguageModel(onWorkersAI, { accountId, apiToken })
+    }
+
     const registry = await this.getRegistry()
 
     // Check for direct provider:model format (e.g., anthropic:claude-sonnet-4-20250514)
@@ -173,7 +181,9 @@ export class ProviderServiceCore extends RpcTarget {
    * const cf = await core.embeddingModel('cloudflare:@cf/baai/bge-m3')
    * ```
    */
-  async embeddingModel(id: string): Promise<EmbeddingModel<string>> {
+  async embeddingModel(model: string): Promise<EmbeddingModel<string>> {
+    const onWorkersAI = workersAIName(model)
+    const id = onWorkersAI ? `cloudflare:${onWorkersAI}` : model
     const registry = await this.getRegistry()
 
     // Check for cloudflare provider - use AI binding if available
