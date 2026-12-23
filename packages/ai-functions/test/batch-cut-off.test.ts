@@ -108,6 +108,13 @@ const cases: Array<
     (stop_reason) => [{ content: [{ text }], stop_reason }],
     async () => (await cloudflareAdapter.submit([item], { model: 'claude-x' } as never)).completion,
   ],
+  [
+    'Bedrock Claude with a full context window',
+    'model_context_window_exceeded',
+    'end_turn',
+    (end) => [claude(end)],
+    bedrock('anthropic.claude'),
+  ],
   ['Bedrock Claude', 'max_tokens', 'end_turn', (end) => [claude(end)], bedrock('anthropic.claude')],
   [
     'Bedrock Titan',

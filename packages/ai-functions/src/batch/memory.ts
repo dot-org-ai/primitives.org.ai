@@ -17,7 +17,7 @@ import {
   type BatchSubmitResult,
 } from './provider.js'
 import { generateObject, generateText } from '../generate.js'
-import { completeText } from '../output-limit.js'
+import { completeText, OutputLimitError } from '../output-limit.js'
 
 // ============================================================================
 // Types
@@ -230,6 +230,10 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
         customId: item.id,
         status: 'failed',
         error: error instanceof Error ? error.message : 'Unknown error',
+        ...(error instanceof OutputLimitError && {
+          cutOff: error.reason,
+          ...(error.text !== undefined && { result: error.text }),
+        }),
       })
     }
   }

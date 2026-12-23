@@ -911,6 +911,7 @@ export function createPromptPromise<T>(
       type: type === 'text' || type === 'boolean' || type === 'list' ? type : 'object',
       schema: rules ? rules.schema(new Set()) : options.baseSchema,
       system: options.system,
+      maxTokens: options.maxTokens,
       finish: rules?.finish,
       source: {
         promise: raw,
@@ -1091,8 +1092,7 @@ function createStreamingAIPromise<T>(
         yield chunk
       }
 
-      const finishReason = await streamEnd(result.finishReason)
-      completeText({ text: fullText, finishReason }, promiseOptions.maxTokens)
+      completeText({ text: fullText, ...(await streamEnd(result)) }, promiseOptions.maxTokens)
       finalValue = finish(fullText, true) as T
       resultResolve!(finalValue)
     } catch (error) {

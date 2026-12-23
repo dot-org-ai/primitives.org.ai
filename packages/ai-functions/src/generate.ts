@@ -18,7 +18,7 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
-import { completeText, cutOffMessage, streamEnd } from './output-limit.js'
+import { completeText, cutOffMessage, cutOffReason, streamEnd } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
 type ModelArg = string | LanguageModel
@@ -65,7 +65,8 @@ interface GenerateOptions extends CallSettings {
   messages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
   system?: string
   /**
-   * The most tokens that the model may generate in one call. Thinking counts too, so a low limit
+   * The most tokens that the model may generate in one call. Without it, the default of the provider
+   * counts, which is only 4096 for a Claude model that the provider package does not know. Thinking counts too, so a low limit
    * can leave no room for the answer. The same as `maxOutputTokens`, which wins if both are there.
    */
   maxTokens?: number
@@ -84,7 +85,8 @@ interface GenerateTextOptions
   toolChoice?: 'auto' | 'none' | 'required' | { type: 'tool'; toolName: string }
   /**
    * The most calls of the model, for `tools` whose results go back to the model. Without this and
-   * `stopWhen` there is one call: tools run, but the model does not see their results.
+   * `stopWhen` there is one call: tools run, but the model does not see their results. With more
+   * than one call, `usage` of the result is that of the last call, and `totalUsage` that of all.
    */
   maxSteps?: number
 }
@@ -109,6 +111,11 @@ function toSdkOptions<T extends { maxTokens?: number; maxSteps?: number } & Call
 
 /** The limit that the caller gave, for an error */
 const limitOf = ({ maxOutputTokens, maxTokens }: GenerateOptions) => maxOutputTokens ?? maxTokens
+
+function warnIfCutOff(result: Parameters<typeof cutOffReason>[0], options: GenerateOptions): void {
+  const reason = cutOffReason(result)
+  if (reason) console.warn(cutOffMessage(limitOf(options), reason))
+}
 
 /**
  * Resolve model string to LanguageModel instance
@@ -225,7 +232,7 @@ export async function generateText(
     ...toSdkOptions(options),
     model,
   } as Parameters<typeof sdkGenerateText>[0])
-  if (result.finishReason === 'length') console.warn(cutOffMessage(limitOf(options)))
+  warnIfCutOff(result, options)
   return result
 }
 
@@ -264,8 +271,7 @@ export async function streamObject<T>(
   } as unknown as Parameters<typeof sdkStreamText>[0])
   async function* partialObjectStream(): AsyncGenerator<T> {
     yield* result.partialOutputStream as AsyncIterable<T>
-    const finishReason = await streamEnd(result.finishReason)
-    completeText({ text: '', finishReason }, limitOf(options))
+    completeText({ text: '', ...(await streamEnd(result)) }, limitOf(options))
   }
   return { partialObjectStream: partialObjectStream() }
 }
@@ -300,7 +306,7 @@ export async function streamText(
   return sdkStreamText({
     ...sdkOptions,
     onFinish: (event) => {
-      if (event.finishReason === 'length') console.warn(cutOffMessage(limitOf(options)))
+      warnIfCutOff(event, options)
       return sdkOptions.onFinish?.(event)
     },
   })

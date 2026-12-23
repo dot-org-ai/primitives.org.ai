@@ -167,6 +167,8 @@ export interface BatchResult<T = unknown> {
   result?: T
   /** Error message (if failed) */
   error?: string
+  /** Why the model stopped before the end of the answer, if it did */
+  cutOff?: string
   /** Token usage */
   usage?: {
     promptTokens: number

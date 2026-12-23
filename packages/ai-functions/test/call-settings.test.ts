@@ -179,6 +179,27 @@ describe('an answer that was cut off', () => {
     }
   })
 
+  it('also ends at a full context window, which only the raw reason tells', async () => {
+    const full = { unified: 'other' as const, raw: 'model_context_window_exceeded' }
+    const model = answering('Once upon')
+    const { doGenerate } = model
+    model.doGenerate = async (options) => ({ ...(await doGenerate(options)), finishReason: full })
+    await generateText({ model, prompt: 'Hi' })
+    expect(warn.mock.calls[0]![0]).toContain('context window')
+    await expect(generateObject({ model, prompt: 'Hi', schema })).rejects.toThrow('context window')
+    // Older packages give only the answer of the provider
+    model.doGenerate = async (options) => ({
+      ...(await doGenerate(options)),
+      finishReason: { unified: 'other', raw: undefined },
+      response: { body: { stop_reason: full.raw } },
+    })
+    named.model = model
+    await expect(generate('text', 'Hi')).rejects.toMatchObject({
+      name: 'OutputLimitError',
+      reason: full.raw,
+    })
+  })
+
   it('is an error where the caller gets only the text', async () => {
     named.model = answering('Once upon', 'length')
     const error = { name: 'OutputLimitError', text: 'Once upon', retryable: false }
@@ -212,7 +233,7 @@ describe('an answer that was cut off', () => {
     const items = [{ id: '1', prompt: 'Hi', status: 'pending' as const }]
     const { completion } = await memoryAdapter.submit(items, { provider: 'openai' })
     expect(await completion).toMatchObject([
-      { status: 'failed', error: expect.stringContaining('cut off') },
+      { status: 'failed', result: 'Once upon', error: expect.stringContaining('cut off') },
     ])
   })
 })
