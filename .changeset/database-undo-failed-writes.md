@@ -8,3 +8,4 @@ If a `create()` or a transaction fails, the undo now also covers the write that 
 
 - If the failed write stored nothing, nothing changes. What it stored on records that the `create()` made itself is taken back.
 - On other records, and on a record with an id that you chose, the undo cannot tell the failed write from the same write by another caller. So it leaves it and names it after `Could not undo:`. `DurableProvider` cannot look up relations outside a snapshot, so a failed relation between existing records is always named there.
+- A write that reaches the store only after the undo, for example after a timeout, stays and is not named.

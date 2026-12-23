@@ -409,7 +409,7 @@ included. The message says whether no model is configured or the call failed, an
 original error. If a record cannot be removed, the message names it.
 
 This is an undo, not a transaction: other readers can see a record before it is removed, and a
-process that dies during the cascade leaves what it had stored.
+process that dies during the cascade leaves what it had stored. A write that reaches the store only after the undo, for example after a timeout, stays and is not named.
 
 To keep the part that worked, pass `stopOnError: false`. The cascade skips what failed and lists it:
 
