@@ -92,7 +92,7 @@ interface GenerateOptions extends CallSettings {
   system?: string
   /**
    * The most tokens that the model may generate in one call. Without it, the default of the provider
-   * counts, which is only 4096 for a Claude model that the provider package does not know. Thinking counts too, so a low limit
+   * counts, which can be far below what the model can do. Thinking counts too, so a low limit
    * can leave no room for the answer. The same as `maxOutputTokens`, which wins if both are there.
    */
   maxTokens?: number

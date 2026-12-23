@@ -46,7 +46,7 @@
   },
   "optionalDependencies": {
     "@ai-sdk/amazon-bedrock": "^3.0.0",
-    "@ai-sdk/anthropic": "^2.0.0",
+    "@ai-sdk/anthropic": "^2.0.118",
     "@ai-sdk/google": "^2.0.0",
     "@ai-sdk/openai": "^2.0.0"
   },
