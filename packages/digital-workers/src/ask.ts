@@ -37,6 +37,7 @@ import type {
   AskOptions,
   Contacts,
 } from './types.js'
+import { checkDelay } from './delay.js'
 import {
   channelToTransport,
   resolveAddress,
@@ -100,6 +101,7 @@ async function askWith<T>(
   choices: string[] = []
 ): Promise<AskResult<T>> {
   const { via, schema, timeout, context } = options
+  checkDelay('timeout', timeout)
   const transports = transportsOf(options)
 
   // Resolve a Role slot to its current filler before dispatching. Per

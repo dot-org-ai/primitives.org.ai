@@ -729,11 +729,13 @@ export async function requestFromAgent<TReq, TRes>(
       }
     })
 
-    // Setup timeout
-    timeoutId = startTimer(() => {
-      unsubscribe?.()
-      reject(new Error('Request timeout'))
-    }, timeout)
+    // Setup timeout, where 0 means none
+    if (timeout > 0) {
+      timeoutId = startTimer(() => {
+        unsubscribe?.()
+        reject(new Error('Request timeout'))
+      }, timeout)
+    }
 
     // Send request
     const message: AgentMessage<TReq> = {

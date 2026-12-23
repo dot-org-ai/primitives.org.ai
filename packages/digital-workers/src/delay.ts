@@ -1,5 +1,13 @@
 /**
- * Time limits in milliseconds. `Infinity` means no limit.
+ * Time limits in milliseconds. In every timeout option, `Infinity`, 0 and leaving it out mean:
+ *
+ * - `Infinity`: no limit.
+ * - 0: no limit too, except where a caller may compute the time that is left until a person must
+ *   answer. `submitRequest()` refuses 0, and `approve.withDeadline()` takes the date itself.
+ * - Left out: the default of the option, or else no limit.
+ *
+ * A delay, an interval, a grace period or a target, such as `slaMs`, is not a timeout: 0 means
+ * at once.
  *
  * `setTimeout()` runs after 1 ms when its delay is above 2^31 - 1, `Infinity` or `NaN`, so a
  * limit from a caller must not go to it unchecked. human-in-the-loop uses this module too.

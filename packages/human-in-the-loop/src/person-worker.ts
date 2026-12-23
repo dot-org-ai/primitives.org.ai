@@ -266,7 +266,7 @@ export function personAsWorker(person: Human, options: PersonWorkerAdapterOption
   return worker
 }
 
-/** Time out an item whose answer came at or after the timeout of the call, and throw */
+/** Time out an item at or after the timeout of the call, and throw */
 async function refuseExpired(store: LifecycleStore, item: LifecycleItem): Promise<void> {
   if (!item.expiresAt || Date.now() < item.expiresAt.getTime()) return
   await store.update(item.id, { status: 'timeout' })
@@ -347,7 +347,8 @@ function personDispatcher(
     // 1. Persist the pending Function.
     const created = await store.create(item)
 
-    // 2. Deliver to the human via the configured channel (best-effort).
+    // 2. Deliver to the human via the configured channel (best-effort), unless it is too late.
+    await refuseExpired(store, created)
     if (options.channelAdapter) {
       try {
         await options.channelAdapter.deliver(created, store)
@@ -514,7 +515,8 @@ function personDispatcher(
       // 1. Persist the pending approval Function.
       const created = await store.create(item)
 
-      // 2. Deliver to the human via the configured channel (best-effort).
+      // 2. Deliver to the human via the configured channel (best-effort), unless it is too late.
+      await refuseExpired(store, created)
       if (options.channelAdapter) {
         try {
           await options.channelAdapter.deliver(created, store)

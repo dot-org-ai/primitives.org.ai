@@ -338,7 +338,7 @@ export interface WorkerAskInput {
   schema?: SimpleSchema
   /** Optional context object (becomes system context for an Agent filler). */
   context?: Record<string, unknown>
-  /** Optional timeout in milliseconds. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -367,7 +367,7 @@ export interface WorkerApproveInput {
   request: string
   /** Optional context object (decision pros/cons, deadline, etc.). */
   context?: Record<string, unknown>
-  /** Optional timeout in milliseconds (becomes the lifecycle SLA window). */
+  /** Optional timeout in milliseconds (becomes the lifecycle SLA window). 0 means no limit. */
   timeout?: number
   /** Whether rejection or timeout should escalate to the next tier. */
   escalate?: boolean
@@ -431,7 +431,7 @@ export interface WorkerDoInput {
   context?: Record<string, unknown>
   /** Optional structured-response schema. */
   schema?: SimpleSchema
-  /** Optional timeout in milliseconds. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -455,7 +455,7 @@ export interface WorkerDecideInput<T = string> {
   context?: string | Record<string, unknown>
   /** Optional structured-response schema (override). */
   schema?: SimpleSchema
-  /** Optional timeout in milliseconds. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -481,7 +481,7 @@ export interface WorkerGenerateInput {
   system?: string
   /** Optional context. */
   context?: Record<string, unknown>
-  /** Optional timeout. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -505,7 +505,7 @@ export interface WorkerIsInput {
   type: string | SimpleSchema
   /** Optional context. */
   context?: Record<string, unknown>
-  /** Optional timeout. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -958,6 +958,7 @@ export interface WorkerContext {
  */
 export interface ActionOptions {
   via?: ContactChannel | ContactChannel[]
+  /** Milliseconds until an answer comes too late. 0 or `Infinity` means no limit. */
   timeout?: number
   context?: Record<string, unknown>
 }
@@ -1226,6 +1227,7 @@ export type ApprovalOptions = ApproveOptions
  */
 export interface DoOptions {
   maxRetries?: number
+  /** Milliseconds that each attempt may take. 0 or `Infinity` means no limit. */
   timeout?: number
   background?: boolean
   context?: Record<string, unknown>

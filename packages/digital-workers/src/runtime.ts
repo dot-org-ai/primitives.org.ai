@@ -324,6 +324,7 @@ export interface SubmitRequestData {
   context?: Record<string, unknown>
   requestedBy?: WorkerRef
   notifyChannel?: string
+  /** Milliseconds until a response comes too late. Must be more than 0. */
   timeout?: number
 }
 
@@ -404,7 +405,7 @@ export interface ProcessorConfig {
    * still counts, and the result of `handleWebhook()` and `onComplete` have a `noticeError`.
    */
   notifyRequestor?: boolean
-  /** Interval for checking expired requests (ms). `Infinity` turns the checks off. */
+  /** Interval for checking expired requests (ms). `Infinity` turns the checks off, and 0 checks all the time. */
   checkIntervalMs?: number
   /**
    * How long to wait for a store without `updatePending()` to record a decision (ms, 30
@@ -416,7 +417,7 @@ export interface ProcessorConfig {
    * It also limits the read before `onComplete`, for every store. If that read fails or takes
    * longer, `onComplete` gets the request as it was read before, with the decision added.
    *
-   * `Infinity` means no limit. The longest limit is 2^31 - 1, almost 25 days.
+   * `Infinity` or 0 means no limit. The longest limit is 2^31 - 1, almost 25 days.
    */
   storeTimeoutMs?: number
 }
@@ -482,6 +483,7 @@ export class HumanRequestProcessor {
     this.storeTimeoutMs = config.storeTimeoutMs ?? 30000
     checkDelay('checkIntervalMs', this.checkIntervalMs)
     checkDelay('storeTimeoutMs', this.storeTimeoutMs)
+    if (this.storeTimeoutMs === 0) this.storeTimeoutMs = Infinity
 
     // Start timeout checker if onTimeout callback is provided
     if (this.onTimeoutCallback) {
@@ -511,6 +513,14 @@ export class HumanRequestProcessor {
       checkDelay('timeout', data.timeout)
     } catch (error) {
       return { success: false, error: (error as Error).message }
+    }
+    // The time left until a deadline is 0 when it has passed, so 0 must not mean no limit here
+    if (data.timeout === 0) {
+      return {
+        success: false,
+        error:
+          'A request with timeout 0 expires at once. For no limit, use Infinity or no timeout.',
+      }
     }
     // JSON turns Infinity into null
     if (data.timeout != null && data.timeout !== Infinity) {
@@ -545,6 +555,11 @@ export class HumanRequestProcessor {
     }
 
     const request = await this.store.create(createData)
+    if (expiresAt && Date.now() >= expiresAt.getTime()) {
+      await this.close(request.id, { status: 'expired', completedAt: new Date() })
+      const error = `Request '${request.id}' expired before it was sent`
+      return { success: false, requestId: request.id, error }
+    }
 
     // Send via transport
     let deliveryResult: DeliveryResult

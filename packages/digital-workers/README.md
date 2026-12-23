@@ -261,6 +261,19 @@ The first decision counts, and later ones return `success: false`. If several pr
 
 Without `updatePending()`, the processor waits at most 30 seconds (`storeTimeoutMs`) for the store to record a decision, and then returns `success: false`. If a write had started, it refuses every other decision for that request at once until the store answers, because two could then count.
 
+### Timeouts
+
+Timeouts are in milliseconds, in this package and in human-in-the-loop:
+
+| Value | Meaning |
+|---|---|
+| Left out | The default of the option, or else no limit |
+| `Infinity` | No limit |
+| `0` | No limit. `submitRequest()` refuses it, because the time left until a deadline is 0 when it has passed |
+| `NaN` or negative | Refused with an error |
+
+If you have a date, use `approve.withDeadline(request, target, date)`. It throws a `TimeoutError` when the date has passed, and asks nobody then. For a delay, an interval, a grace period or a target such as `slaMs`, `0` means at once.
+
 ### Email senders
 
 Anyone can write any address in a From header. The library sees only the parsed message, so **your code must say which domain it verified**, in `verifiedDomain`:

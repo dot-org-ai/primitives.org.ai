@@ -17,8 +17,11 @@ vi.mock('ai-functions', async (importOriginal) => {
 })
 
 import { AgentMessageBus, requestFromAgent, type AgentMessage } from '../src/agent-comms.js'
+import { approve } from '../src/approve.js'
+import { ask } from '../src/ask.js'
 import { browse } from '../src/browse.js'
 import { doTask } from '../src/do.js'
+import { createAgentAvailabilityTracker } from '../src/load-balancing.js'
 import {
   createHumanRequestProcessor,
   InMemoryRequestStore,
@@ -45,44 +48,45 @@ async function after<T>(ms: number, promise: Promise<T>): Promise<T | 'waiting'>
   return settled.value
 }
 
-describe('HumanRequestProcessor', () => {
-  /** A store without updatePending() that takes a minute to write */
-  function setup(options: Partial<ProcessorConfig>) {
-    const memory = new InMemoryRequestStore()
-    const listExpired = vi.fn(() => memory.listExpired())
-    const store: HumanRequestStore = {
-      create: (data) => memory.create(data),
-      get: (id) => memory.get(id),
-      update: async (id, data) => {
-        await new Promise((resolve) => setTimeout(resolve, 60_000))
-        return memory.update(id, data)
-      },
-      findByExternalId: (id) => memory.findByExternalId(id),
-      listPending: () => memory.listPending(),
-      listExpired,
-    }
-    const slack = {
-      sendApprovalRequest: async () => ({ success: true, transport: 'slack' }),
-    } as unknown as NonNullable<ProcessorConfig['transports']['slack']>
-    const processor = createHumanRequestProcessor({ store, transports: { slack }, ...options })
-    const submit = (timeout?: number) =>
-      processor.submitRequest({
-        type: 'approval',
-        target: 'UANN',
-        content: 'Deploy',
-        transport: 'slack',
-        ...(timeout !== undefined && { timeout }),
-      })
-    const approve = (requestId: string) =>
-      processor.handleWebhook('slack', {
-        type: 'approval_response',
-        requestId,
-        approved: true,
-        respondedBy: { id: 'UANN' },
-      })
-    return { memory, processor, listExpired, submit, approve }
+/** A store without updatePending() that takes a minute to write */
+function setup(options: Partial<ProcessorConfig>) {
+  const memory = new InMemoryRequestStore()
+  const listExpired = vi.fn(() => memory.listExpired())
+  const store: HumanRequestStore = {
+    create: (data) => memory.create(data),
+    get: (id) => memory.get(id),
+    update: async (id, data) => {
+      await new Promise((resolve) => setTimeout(resolve, 60_000))
+      return memory.update(id, data)
+    },
+    findByExternalId: (id) => memory.findByExternalId(id),
+    listPending: () => memory.listPending(),
+    listExpired,
   }
+  const send = vi.fn(async () => ({ success: true, transport: 'slack' }))
+  const slack = { sendApprovalRequest: send } as unknown as NonNullable<
+    ProcessorConfig['transports']['slack']
+  >
+  const processor = createHumanRequestProcessor({ store, transports: { slack }, ...options })
+  const submit = (timeout?: number) =>
+    processor.submitRequest({
+      type: 'approval',
+      target: 'UANN',
+      content: 'Deploy',
+      transport: 'slack',
+      ...(timeout !== undefined && { timeout }),
+    })
+  const approve = (requestId: string) =>
+    processor.handleWebhook('slack', {
+      type: 'approval_response',
+      requestId,
+      approved: true,
+      respondedBy: { id: 'UANN' },
+    })
+  return { memory, processor, listExpired, send, submit, approve }
+}
 
+describe('HumanRequestProcessor', () => {
   it.each(LONG)('waits for the store with storeTimeoutMs %s', async (storeTimeoutMs) => {
     const { submit, approve } = setup({ storeTimeoutMs })
     const { requestId } = await submit()
@@ -119,6 +123,56 @@ describe('HumanRequestProcessor', () => {
     })
     expect(await memory.listPending()).toEqual([])
   })
+})
+
+describe('a timeout of 0', () => {
+  it('waits for the store without a limit', async () => {
+    const { submit, approve } = setup({ storeTimeoutMs: 0 })
+    const { requestId } = await submit()
+    expect(await after(61_000, approve(requestId!))).toMatchObject({ success: true })
+  })
+
+  // A host that computes the time left gets 0 when it is over, which must not mean no limit
+  it('is refused by submitRequest(), which would send a request that nobody can answer', async () => {
+    const { memory, send, submit } = setup({})
+    expect(await submit(0)).toEqual({ success: false, error: expect.stringMatching(/Infinity/) })
+    expect(send).not.toHaveBeenCalled()
+    expect(await memory.listPending()).toEqual([])
+  })
+
+  it('waits for an agent without a limit', async () => {
+    const bus = new AgentMessageBus()
+    bus.subscribe('b', () => {})
+    expect(await after(60_000, requestFromAgent(bus, 'a', 'b', {}, { timeout: 0 }))).toBe('waiting')
+  })
+
+  it('keeps an agent available without a heartbeat', async () => {
+    const agent = { id: 'a', status: 'available', currentLoad: 0, maxLoad: 1 } as never
+    const tracker = createAgentAvailabilityTracker([agent], { heartbeatTimeout: 0 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    tracker.checkTimeouts()
+    expect(tracker.getAvailableAgents()).toHaveLength(1)
+    expect(() => createAgentAvailabilityTracker([], { heartbeatTimeout: NaN })).toThrow(/0 or more/)
+  })
+})
+
+it('sends no request that expired while the store saved it', async () => {
+  const { memory, send, submit } = setup({ storeTimeoutMs: Infinity })
+  const { create } = memory
+  memory.create = async (data) => {
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    return create.call(memory, data)
+  }
+  const result = (await after(65_000, submit(1000))) as { success: boolean; requestId: string }
+  expect(result).toMatchObject({ success: false, error: expect.stringMatching(/expired/) })
+  expect(send).not.toHaveBeenCalled()
+  expect((await memory.get(result.requestId))?.status).toBe('expired')
+})
+
+it.each(INVALID)('approve() and ask() refuse timeout %s before they send', async (timeout) => {
+  const worker = { id: 'w', name: 'W', type: 'human', status: 'available', contacts: {} } as never
+  await expect(approve('Deploy', worker, { timeout })).rejects.toThrow(/timeout.*0 or more/)
+  await expect(ask(worker, 'When?', { timeout })).rejects.toThrow(/timeout.*0 or more/)
 })
 
 describe('doTask() and browse()', () => {
