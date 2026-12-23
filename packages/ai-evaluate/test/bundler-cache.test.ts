@@ -68,6 +68,62 @@ describe('the bundler caches', () => {
     expect(hadPackages).toBe(false)
     expect(second.modules['bundle.js']).toContain('registry its-dependency@1.0.0')
   })
+
+  describe('and files that a program rarely needs', () => {
+    const root = 'node_modules/lodash/'
+    const rare = ['index.js.map', 'README.md', 'index.d.ts', 'index.d.mts', 'index.d.cts']
+    let installs = 0
+    /** Installs lodash with documentation, and reads the files that the entry names */
+    const withDocs: CreateWorker = async ({ files }) => {
+      if (files.read(`${root}package.json`) === null) {
+        installs++
+        for (const name of ['package.json', 'index.js', 'types.ts', ...rare]) {
+          files.write(root + name, `text of ${name}`)
+        }
+      }
+      const names = files.read(BUNDLER_ENTRY)!.split(' ')
+      const texts = names.map((name) => files.read(root + name) ?? `${name} is missing`)
+      return { mainModule: 'bundle.js', modules: { 'bundle.js': texts.join('\n') } }
+    }
+    const build = async (entry: string) =>
+      (await resolveImports({ entry, dependencies: LODASH, createWorker: withDocs })).modules[
+        'bundle.js'
+      ]
+    /** What the next build finds installed */
+    async function kept() {
+      let names: string[] = []
+      const createWorker: CreateWorker = async ({ files }) => {
+        names = files.list(root).map((path) => path.slice(root.length))
+        return { mainModule: 'bundle.js', modules: {} }
+      }
+      await resolveImports({ entry: `list ${Math.random()}`, dependencies: LODASH, createWorker })
+      return names.sort()
+    }
+    beforeEach(() => {
+      installs = 0
+    })
+
+    it('do not keep source maps, documentation and declarations', async () => {
+      await build('index.js')
+      expect(await kept()).toEqual(['index.js', 'package.json', 'types.ts'])
+      expect(await build('types.ts')).toBe('text of types.ts')
+      expect(installs).toBe(1)
+    })
+
+    it('keep one that the first program imports', async () => {
+      await build('README.md')
+      expect(await kept()).toEqual(['README.md', 'index.js', 'package.json', 'types.ts'])
+    })
+
+    it('install again for a later program that imports one, and then keep it', async () => {
+      await build('README.md')
+      for (const name of rare) expect(await build(`index.js ${name}`)).toContain(`text of ${name}`)
+      expect(installs).toBe(rare.length)
+      // Every one is there now
+      expect(await build(rare.join(' '))).toBe(rare.map((name) => `text of ${name}`).join('\n'))
+      expect(installs).toBe(rare.length)
+    })
+  })
 })
 
 describe('BoundedCache', () => {

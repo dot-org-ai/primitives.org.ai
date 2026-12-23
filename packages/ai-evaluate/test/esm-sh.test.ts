@@ -60,7 +60,34 @@ describe('esm.sh fallback', () => {
     expect(requested).toHaveLength(3)
   })
 
+  it('follows a redirect to a subdomain of esm.sh', async () => {
+    responses.set(PACKAGE, redirect('https://cdn.esm.sh/is-number@7.0.0/bundle.mjs'))
+    responses.set(
+      'https://cdn.esm.sh/is-number@7.0.0/bundle.mjs',
+      () => new Response('export default 1')
+    )
+    expect((await run({ dependencies: { 'is-number': '7.0.0' } })).error).toBe('loaded')
+  })
+
+  it.each(['https', 'http'])('bundles an import from %s://cdn.esm.sh', async (protocol) => {
+    responses.set(
+      'https://cdn.esm.sh/is-number@7.0.0?bundle',
+      () => new Response('export * from "/is-number@7.0.0/bundle.mjs"')
+    )
+    responses.set(
+      'https://cdn.esm.sh/is-number@7.0.0/bundle.mjs',
+      () => new Response('export default 1')
+    )
+    const result = await run({ imports: [`${protocol}://cdn.esm.sh/is-number@7.0.0`] })
+    expect(result.error).toBe('loaded')
+    expect(requested).toHaveLength(2)
+  })
+
   it.each([
+    ['a host that ends like esm.sh', redirect('https://evil-esm.sh/x')],
+    ['a host that starts like esm.sh', redirect('https://cdn.esm.sh.any.host/x')],
+    ['another port of esm.sh', redirect('https://cdn.esm.sh:8443/x')],
+    ['a subdomain over http', redirect('http://cdn.esm.sh/x')],
     ['a stub', () => new Response('export * from "//any.host/x"')],
     ['a stub with a backslash', () => new Response('export * from "/\\any.host/x"')],
     ['a redirect', redirect('https://any.host/x')],
@@ -108,6 +135,23 @@ describe('a bundler error', () => {
     expect((await run(options)).error).toBe(
       'SyntaxError: Expected identifier but found "=" (const = ;)'
     )
+    expect(requested).toEqual([])
+  })
+
+  it('about a missing export of a package falls back to esm.sh', async () => {
+    // The bundler has one version of each package, so the right one can be missing
+    failure(
+      'virtual:index.js',
+      'No matching export in "virtual:node_modules/is-number/index.js" for import "x"'
+    )
+    responses.set(PACKAGE, () => new Response('export default 1'))
+    expect((await run(options)).error).toBe('loaded')
+    expect(requested).toEqual([PACKAGE])
+  })
+
+  it("about a missing export of the caller's own module does not", async () => {
+    failure('virtual:index.js', 'No matching export in "virtual:own.js" for import "x"')
+    expect((await run(options)).error).toMatch(/^SyntaxError: No matching export/)
     expect(requested).toEqual([])
   })
 
