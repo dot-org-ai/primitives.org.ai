@@ -21,7 +21,7 @@ import type {
   CampaignReportData,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 /**
  * Mailchimp provider info
@@ -40,7 +40,7 @@ export const mailchimpInfo: ProviderInfo = {
 /**
  * Create Mailchimp marketing provider
  */
-export function createMailchimpProvider(_config: ProviderConfig): MarketingProvider {
+export function createMailchimpProvider(config: ProviderConfig): MarketingProvider {
   let apiKey: string
   let serverPrefix: string
   let baseUrl: string
@@ -97,6 +97,7 @@ export function createMailchimpProvider(_config: ProviderConfig): MarketingProvi
     info: mailchimpInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg['apiKey'] as string
       serverPrefix = cfg['serverPrefix'] as string
 

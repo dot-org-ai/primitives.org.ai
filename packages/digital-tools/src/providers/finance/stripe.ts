@@ -23,7 +23,7 @@ import type {
   PaginatedResult,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
 
@@ -57,7 +57,7 @@ export const stripeInfo: ProviderInfo = {
 /**
  * Create Stripe finance provider
  */
-export function createStripeProvider(_config: ProviderConfig): FinanceProvider {
+export function createStripeProvider(config: ProviderConfig): FinanceProvider {
   let apiKey: string
 
   /**
@@ -197,6 +197,7 @@ export function createStripeProvider(_config: ProviderConfig): FinanceProvider {
     info: stripeInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
 
       if (!apiKey) {
