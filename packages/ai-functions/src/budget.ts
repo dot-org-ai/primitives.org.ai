@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from 'crypto'
+import { getLogger } from './logger.js'
 import { findModelPricing } from './model-pricing.js'
 
 // ============================================================================
@@ -41,7 +42,7 @@ export interface BudgetConfig {
   alertThresholds?: number[]
   /** Callback when threshold is reached */
   onAlert?: (alert: BudgetAlert) => void
-  /** Prices by exact model name, before those of `findModelPricing`. Unknown models cost $1/$3. */
+  /** Prices by exact model name, before those of `findModelPricing`. Unknown models cost $1/$3, with a warning. */
   customPricing?: Record<string, ModelPricing>
   /** Maximum number of requests to keep in history */
   maxRequestHistory?: number
@@ -116,6 +117,21 @@ export interface IRequestContext {
 
 /** The price of a model that neither the caller nor the catalog knows. */
 const DEFAULT_PRICING: ModelPricing = { inputPricePerMillion: 1, outputPricePerMillion: 3 }
+
+/** The name of the usage of requests that name no model */
+const NO_MODEL = 'default'
+
+const unknownModels = new Set<string>()
+
+function warnUnknownModel(model: string): void {
+  if (model === NO_MODEL || unknownModels.has(model)) return
+  unknownModels.add(model)
+  getLogger().warn(
+    `The price of the model "${model}" is unknown, so budgets count the default of $1 per million ` +
+      'input tokens and $3 per million output tokens. A maxCost may not stop it in time. ' +
+      'Set its price in customPricing.'
+  )
+}
 
 // ============================================================================
 // Token Counter
@@ -230,7 +246,7 @@ export class BudgetTracker {
    * Record token usage from a request
    */
   recordUsage(usage: TokenUsage): void {
-    const { inputTokens, outputTokens, model = 'default' } = usage
+    const { inputTokens, outputTokens, model = NO_MODEL } = usage
 
     this.totalInputTokens += inputTokens
     this.totalOutputTokens += outputTokens
@@ -291,7 +307,7 @@ export class BudgetTracker {
    * Check if a proposed request would exceed budget
    */
   checkBudget(options: CheckBudgetOptions): void {
-    const { estimatedTokens = 0, model = 'default' } = options
+    const { estimatedTokens = 0, model = NO_MODEL } = options
 
     // Check token limit
     if (this.config.maxTokens !== undefined) {
@@ -519,7 +535,9 @@ export class BudgetTracker {
       return customPricing[model]!
     }
 
-    return findModelPricing(model) ?? DEFAULT_PRICING
+    const pricing = findModelPricing(model)
+    if (!pricing) warnUnknownModel(model)
+    return pricing ?? DEFAULT_PRICING
   }
 
   /**
