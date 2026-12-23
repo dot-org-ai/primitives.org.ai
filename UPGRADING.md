@@ -574,6 +574,7 @@ This is for you if you use version 0.1.0.
 | `createDeal(` of HubSpot with `contactId` or `companyId`                                                                 | **Next:** It throws if HubSpot refuses the link. It made the deal without the link.                                                                                                                |
 | `createChannel(` of Slack with `topic` or `description`                                                                  | **Next:** It throws if Slack does not set them, after it created the channel. The error has its ID as `channelId`.                                                                                 |
 | `deleteSheet(`, `renameSheet(` of Google Sheets                                                                          | **Next:** A text is the name of a sheet and a number its ID, as for `getSheet()`. Pass `sheet.name`, not `sheet.id`, which is a text.                                                              |
+| `renameSheet(`, `addSheet(`, `create(`, `writeRange(`, `batchWrite(` of the XLSX provider                                | **Next:** They throw for a sheet name that is taken or that Excel refuses, and for values that do not fit into a range such as `A1:B2`.                                                            |
 
 ### ai-experiments
 
