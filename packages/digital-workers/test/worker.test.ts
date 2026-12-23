@@ -626,6 +626,45 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
   // Worker Coordination Patterns
   // ===========================================================================
 
+  describe('a task for workers that do not exist', () => {
+    const patterns = {
+      fanOut: async (ids: string[], from?: string) =>
+        core.fanOut(from ?? (await core.spawn()).id, ids, 'work', {}),
+      pipeline: (ids: string[]) => core.pipeline(ids, 'work', {}),
+      race: (ids: string[]) => core.race(ids, 'work', {}),
+      consensus: (ids: string[]) => core.consensus(ids, 'work', {}),
+    }
+
+    for (const [name, start] of Object.entries(patterns)) {
+      it(`is refused by ${name}(), because nobody got it`, async () => {
+        await expect(start(['nobody'])).rejects.toThrow(/reached no worker.*"nobody" not found/)
+      })
+    }
+
+    it('is refused by pipeline() when the first worker does not exist', async () => {
+      const { id } = await core.spawn()
+      await expect(core.pipeline(['nobody', id], 'work', {})).rejects.toThrow(/reached no worker/)
+    })
+
+    it('is refused by fanOut() from a sender that does not exist', async () => {
+      const { id } = await core.spawn()
+      await expect(patterns.fanOut([id], 'nobody')).rejects.toThrow(/Sender worker "nobody"/)
+      expect(await core.receive(id)).toEqual([])
+    })
+
+    it('names the workers that did not get it when others did', async () => {
+      const { id } = await core.spawn()
+      for (const start of [patterns.fanOut, patterns.race, patterns.consensus]) {
+        const task = await start([id, 'nobody'])
+        expect(task.errors?.map(({ message }) => message)).toEqual([
+          expect.stringMatching(/"nobody" not found/),
+        ])
+        expect(await core.getTaskStatus(task.id)).toEqual(task)
+      }
+      expect(await patterns.race([id])).not.toHaveProperty('errors')
+    })
+  })
+
   describe('fanOut()', () => {
     let coordinatorId: string
     let workerIds: string[]
