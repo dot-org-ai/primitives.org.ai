@@ -189,9 +189,38 @@ function generateId(): string {
 
 // ==================== AgentStateDO ====================
 
+const isActing = (agentId: string, runs: Map<string, Run>) =>
+  [...runs.values()].some((run) => run.acting && run.agentId === agentId)
+
 const missing = (agentId: string) => ({ denied: `Agent not found: ${agentId}` })
 const unplanned = (agentId: string) => ({ denied: `No plan exists for agent: ${agentId}` })
 const REPLACED = { denied: 'The plan was replaced while it was executing' }
+
+/** How often a session says that its run goes on, and how long the run lives without that */
+const RENEW_MS = 15_000
+const LEASE_MS = 60_000
+const INTERRUPTED =
+  'The run was interrupted: its Worker gave no sign of life for 60 s. Nothing was repeated.'
+
+/** Work of a session, which ends as failed when the session no longer renews it */
+interface Run {
+  agentId: string
+  /** Whether it has the agent marked as acting */
+  acting?: boolean
+  planId?: string
+  /** Whether it executes the whole plan */
+  wholePlan?: boolean
+  /** The step of the plan that it executes */
+  stepId?: string
+  until: number
+}
+
+/** Names the run that a change belongs to. The first change starts it, and the last ends it. */
+export interface RunPart {
+  id: string
+  first?: boolean
+  last?: boolean
+}
 
 /**
  * Durable Object that owns every agent in one scope, with its goals, plan and memory.
@@ -228,6 +257,81 @@ export class AgentStateDO extends DurableObject<Env> {
     return answer
   }
 
+  async #runs(): Promise<Map<string, Run>> {
+    return this.ctx.storage.list<Run>({ prefix: 'run:' })
+  }
+
+  /**
+   * Like {@link #change}, for a part of a run. `marks` is what the run then holds. When the run
+   * has ended, `isEnded` tells whether the agent is already as the part would leave it, as after
+   * a repetition. If not, the part is refused.
+   */
+  async #changeInRun<T>(
+    agentId: string,
+    part: RunPart | undefined,
+    marks: Partial<Run>,
+    isEnded: (agent: AgentState) => boolean,
+    change: (agent: AgentState) => Answer<T>
+  ): Promise<Answer<T>> {
+    if (!part) return this.#change(agentId, change)
+    const agent = await this.get(agentId)
+    if (!agent) return missing(agentId)
+    const key = `run:${part.id}`
+    const run = await this.ctx.storage.get<Run>(key)
+    if (!run && !part.first) {
+      const ended = isEnded(agent)
+      const answer = change(agent)
+      return ended || 'denied' in answer ? answer : { denied: INTERRUPTED }
+    }
+    const answer = change(agent)
+    if ('denied' in answer) return answer
+    const until = Date.now() + LEASE_MS
+    await putAll(this.ctx.storage, [
+      [`agent:${agentId}`, { ...agent, updatedAt: this.#now() }],
+      [key, { ...run, ...marks, agentId, until }],
+    ])
+    if (part.last) await this.ctx.storage.delete(key)
+    else if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(until)
+    return answer
+  }
+
+  /** Says that the Worker of a run still works on it. */
+  async renewRun(runId: string): Promise<void> {
+    const run = await this.ctx.storage.get<Run>(`run:${runId}`)
+    if (run) await this.ctx.storage.put(`run:${runId}`, { ...run, until: Date.now() + LEASE_MS })
+  }
+
+  /** Ends the runs that nobody has renewed. It repeats no work. */
+  override async alarm(): Promise<void> {
+    const runs = await this.#runs()
+    const now = Date.now()
+    for (const [key, run] of runs) {
+      if (run.until > now) continue
+      runs.delete(key)
+      const agent = await this.get(run.agentId)
+      if (agent) {
+        const { plan } = agent
+        if (plan && plan.id === run.planId) {
+          const step = plan.steps.find(({ id }) => id === run.stepId)
+          if (step?.status === 'in_progress') {
+            Object.assign(step, { status: 'failed', result: INTERRUPTED })
+          }
+          if (run.wholePlan && plan.status === 'executing') plan.status = 'failed'
+          plan.updatedAt = this.#now()
+        }
+        if (run.acting && agent.status === 'acting' && !isActing(agent.id, runs)) {
+          agent.status = 'idle'
+        }
+        await this.#save(agent)
+        console.warn(`[autonomous-agents] Agent ${agent.id}: ${INTERRUPTED}`)
+      }
+      await this.ctx.storage.delete(key)
+    }
+    // Read again, as a run can have started or ended meanwhile
+    const next = Math.min(...[...(await this.#runs()).values()].map(({ until }) => until))
+    if (next !== Infinity) await this.ctx.storage.setAlarm(next)
+  }
+
   async create(config: AgentConfig): Promise<AgentState> {
     const id = config.id || generateId()
     const now = this.#now()
@@ -258,15 +362,28 @@ export class AgentStateDO extends DurableObject<Env> {
     return limit ? agents.slice(0, limit) : agents
   }
 
-  /** Marks an agent as working or not. A terminated agent stays terminated. */
+  /**
+   * Marks an agent as working or not. A terminated agent stays terminated, and an agent that
+   * another run uses stays acting.
+   */
   async setStatus(
     agentId: string,
-    status: 'idle' | 'acting' | 'terminated'
+    status: 'idle' | 'acting' | 'terminated',
+    run?: RunPart
   ): Promise<Answer<AgentState>> {
-    return this.#change(agentId, (agent) => {
-      if (agent.status !== 'terminated') agent.status = status
-      return { value: agent }
-    })
+    const others = run ? await this.#runs() : new Map<string, Run>()
+    if (run) others.delete(`run:${run.id}`)
+    return this.#changeInRun(
+      agentId,
+      run,
+      { acting: status === 'acting' },
+      () => status === 'idle',
+      (agent) => {
+        const isUsed = status === 'idle' && isActing(agentId, others)
+        if (agent.status !== 'terminated' && !isUsed) agent.status = status
+        return { value: agent }
+      }
+    )
   }
 
   async setGoal(
@@ -329,13 +446,22 @@ export class AgentStateDO extends DurableObject<Env> {
   async updatePlan(
     agentId: string,
     updates: Partial<ActionPlan>,
-    planId?: string
+    planId?: string,
+    run?: RunPart
   ): Promise<Answer<ActionPlan>> {
-    return this.#change(agentId, (agent) => {
-      if (!agent.plan) return unplanned(agentId)
-      if (planId && agent.plan.id !== planId) return REPLACED
-      return { value: Object.assign(agent.plan, updates, { updatedAt: this.#now() }) }
-    })
+    const marks: Partial<Run> = { wholePlan: true }
+    return this.#changeInRun(
+      agentId,
+      run,
+      marks,
+      ({ plan }) => updates.status !== 'executing' && plan?.status === updates.status,
+      (agent) => {
+        if (!agent.plan) return unplanned(agentId)
+        if (planId && agent.plan.id !== planId) return REPLACED
+        marks.planId = agent.plan.id
+        return { value: Object.assign(agent.plan, updates, { updatedAt: this.#now() }) }
+      }
+    )
   }
 
   /** Changes one step, also of a plan that must still be the one with `planId`. */
@@ -343,17 +469,28 @@ export class AgentStateDO extends DurableObject<Env> {
     agentId: string,
     stepId: string,
     updates: Pick<PlanStep, 'status' | 'result'>,
-    planId?: string
+    planId?: string,
+    run?: RunPart
   ): Promise<Answer<{ step: PlanStep; planId: string }>> {
-    return this.#change(agentId, ({ plan }) => {
-      if (!plan) return unplanned(agentId)
-      if (planId && plan.id !== planId) return REPLACED
-      const step = plan.steps.find((s) => s.id === stepId)
-      if (!step) return { denied: `Step not found: ${stepId}` }
-      Object.assign(step, updates)
-      plan.updatedAt = this.#now()
-      return { value: { step, planId: plan.id } }
-    })
+    const marks: Partial<Run> = { stepId }
+    return this.#changeInRun(
+      agentId,
+      run,
+      marks,
+      ({ plan }) =>
+        updates.status !== 'in_progress' &&
+        plan?.steps.find(({ id }) => id === stepId)?.status === updates.status,
+      ({ plan }) => {
+        if (!plan) return unplanned(agentId)
+        if (planId && plan.id !== planId) return REPLACED
+        const step = plan.steps.find((s) => s.id === stepId)
+        if (!step) return { denied: `Step not found: ${stepId}` }
+        marks.planId = plan.id
+        Object.assign(step, updates)
+        plan.updatedAt = this.#now()
+        return { value: { step, planId: plan.id } }
+      }
+    )
   }
 
   async updateMemory(agentId: string, updates: Partial<AgentMemory>): Promise<Answer<AgentMemory>> {
@@ -617,6 +754,26 @@ Only output the JSON, nothing else.`,
   }
 
   /**
+   * Does work as one run, which the owner ends as failed when this Worker stops. A run within
+   * `outer` is a part of that one.
+   */
+  async #inRun<T>(
+    owner: AgentStateDO,
+    outer: string | undefined,
+    work: (id: string, first: RunPart, last: RunPart) => Promise<T>
+  ): Promise<T> {
+    if (outer) return work(outer, { id: outer }, { id: outer })
+    const id = crypto.randomUUID()
+    // A renewal that fails is repeated by the next one
+    const timer = setInterval(() => void settle(() => owner.renewRun(id)).catch(() => {}), RENEW_MS)
+    try {
+      return await work(id, { id, first: true }, { id, last: true })
+    } finally {
+      clearInterval(timer)
+    }
+  }
+
+  /**
    * Execute an action. Only `think` and `reason` can succeed, and they need a model. A
    * failure has the status `failure` and an `error`.
    */
@@ -625,8 +782,30 @@ Only output the JSON, nothing else.`,
     action: string,
     params?: Record<string, unknown>
   ): Promise<ActionResult> {
+    return this.#execute(agentId, action, params)
+  }
+
+  async #execute(
+    agentId: string,
+    action: string,
+    params?: Record<string, unknown>,
+    outer?: string
+  ): Promise<ActionResult> {
     const owner = await this.#owner()
-    const agent = accepted(await owner.setStatus(agentId, 'acting'))
+    return this.#inRun(owner, outer, (_, first, last) =>
+      this.#act(owner, agentId, action, params, first, last)
+    )
+  }
+
+  async #act(
+    owner: AgentStateDO,
+    agentId: string,
+    action: string,
+    params: Record<string, unknown> | undefined,
+    first: RunPart,
+    last: RunPart
+  ): Promise<ActionResult> {
+    const agent = accepted(await owner.setStatus(agentId, 'acting', first))
     const startTime = Date.now()
 
     let result: unknown
@@ -657,7 +836,7 @@ Only output the JSON, nothing else.`,
     }
 
     // Recorded before the check, so that revoked access does not leave the agent acting
-    accepted(await settle(() => owner.setStatus(agentId, 'idle')))
+    accepted(await settle(() => owner.setStatus(agentId, 'idle', last)))
     await this.#owner()
 
     return {
@@ -679,24 +858,31 @@ Only output the JSON, nothing else.`,
   }
 
   /** With `planId`, refuses to run a step of a plan that has replaced that one. */
-  async #runStep(agentId: string, stepId: string, planId?: string): Promise<ActionResult> {
+  async #runStep(
+    agentId: string,
+    stepId: string,
+    planId?: string,
+    outer?: string
+  ): Promise<ActionResult> {
     const owner = await this.#owner()
-    const started = accepted(
-      await owner.updateStep(agentId, stepId, { status: 'in_progress' }, planId)
-    )
-    const finish = (outcome: Pick<PlanStep, 'status' | 'result'>) =>
-      settle(() => owner.updateStep(agentId, stepId, outcome, started.planId))
-    try {
-      const { action, description } = started.step
-      const result = await this.execute(agentId, action, { step: description })
-      const status = result.status === 'success' ? 'completed' : 'failed'
-      accepted(await finish({ status, result: result.result }))
-      return result
-    } catch (error) {
-      const result = error instanceof Error ? error.message : String(error)
-      await finish({ status: 'failed', result }).catch(() => {})
-      throw error
-    }
+    return this.#inRun(owner, outer, async (run, first, last) => {
+      const started = accepted(
+        await owner.updateStep(agentId, stepId, { status: 'in_progress' }, planId, first)
+      )
+      const finish = (outcome: Pick<PlanStep, 'status' | 'result'>) =>
+        settle(() => owner.updateStep(agentId, stepId, outcome, started.planId, last))
+      try {
+        const { action, description } = started.step
+        const result = await this.#execute(agentId, action, { step: description }, run)
+        const status = result.status === 'success' ? 'completed' : 'failed'
+        accepted(await finish({ status, result: result.result }))
+        return result
+      } catch (error) {
+        const result = error instanceof Error ? error.message : String(error)
+        await finish({ status: 'failed', result }).catch(() => {})
+        throw error
+      }
+    })
   }
 
   /**
@@ -704,20 +890,25 @@ Only output the JSON, nothing else.`,
    */
   async executePlan(agentId: string): Promise<ActionResult[]> {
     const owner = await this.#owner()
-    const plan = accepted(await owner.updatePlan(agentId, { status: 'executing' }))
-    const finish = (status: 'completed' | 'failed') =>
-      settle(() => owner.updatePlan(agentId, { status }, plan.id))
-    const results: ActionResult[] = []
-    try {
-      for (const step of plan.steps) {
-        results.push(await this.#runStep(agentId, step.id, plan.id))
-        if (results.at(-1)?.status === 'failure') break
+    const results = await this.#inRun(owner, undefined, async (run, first, last) => {
+      const plan = accepted(
+        await owner.updatePlan(agentId, { status: 'executing' }, undefined, first)
+      )
+      const finish = (status: 'completed' | 'failed') =>
+        settle(() => owner.updatePlan(agentId, { status }, plan.id, last))
+      const results: ActionResult[] = []
+      try {
+        for (const step of plan.steps) {
+          results.push(await this.#runStep(agentId, step.id, plan.id, run))
+          if (results.at(-1)?.status === 'failure') break
+        }
+        accepted(await finish(results.at(-1)?.status === 'failure' ? 'failed' : 'completed'))
+      } catch (error) {
+        await finish('failed').catch(() => {})
+        throw error
       }
-      accepted(await finish(results.at(-1)?.status === 'failure' ? 'failed' : 'completed'))
-    } catch (error) {
-      await finish('failed').catch(() => {})
-      throw error
-    }
+      return results
+    })
     await this.#owner()
     return results
   }

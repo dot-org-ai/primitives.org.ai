@@ -7,6 +7,7 @@ Primitives for building and orchestrating autonomous AI agents. Implements the `
 ## Overview
 
 Autonomous agents are AI Workers that can:
+
 - Execute tasks and make decisions autonomously
 - Work in teams with other agents and humans
 - Track goals and metrics (KPIs, OKRs)
@@ -22,6 +23,7 @@ pnpm add autonomous-agents
 ## Integration with digital-workers
 
 Autonomous agents implement the `Worker` interface from `digital-workers`, enabling them to:
+
 - Receive notifications, questions, and approval requests
 - Be targeted by Worker Actions in workflows
 - Communicate through configured contact channels
@@ -47,16 +49,14 @@ const codeReviewer = agentAsWorker(
 )
 
 // Use in workflows
-const workflow = Workflow(workflow => {
+const workflow = Workflow((workflow) => {
   const $ = createDollar({ workflow }).extend(workers)
 
   $.on.PR.opened<PullRequest>(async (pr, $) => {
     // Ask the AI agent to review
-    const review = await $.ask(
-      codeReviewer,
-      `Review PR #${pr.number}: ${pr.title}`,
-      { schema: { approved: 'boolean', comments: ['string'] } }
-    )
+    const review = await $.ask(codeReviewer, `Review PR #${pr.number}: ${pr.title}`, {
+      schema: { approved: 'boolean', comments: ['string'] },
+    })
 
     if (!review.answer.approved) {
       await $.notify(pr.author, `Code review needs changes: ${review.answer.comments.join(', ')}`)
@@ -94,9 +94,7 @@ const agent = Agent({
   name: 'ProductAgent',
   role: productManager,
   mode: 'autonomous',
-  goals: [
-    { id: 'g1', description: 'Define Q1 roadmap', target: '100%' }
-  ],
+  goals: [{ id: 'g1', description: 'Define Q1 roadmap', target: '100%' }],
 })
 
 // Execute tasks
@@ -188,12 +186,8 @@ const engineeringTeam = Team({
       type: 'agent',
     },
   ],
-  goals: [
-    { id: 'velocity', description: 'Increase velocity by 20%', target: '20%' },
-  ],
-  channels: [
-    { id: 'slack', type: 'slack', config: { channel: '#engineering' } },
-  ],
+  goals: [{ id: 'velocity', description: 'Increase velocity by 20%', target: '20%' }],
+  channels: [{ id: 'slack', type: 'slack', config: { channel: '#engineering' } }],
 })
 
 // Find best team member for a task
@@ -373,6 +367,12 @@ stores the description of a tool but no code, so a tool, and a plan step with an
 action, ends with the status `failure` and an `error`. `coordinate()` then has the status
 `failed`, with the reason for each agent in `errors`. It throws without agents, and for an
 unknown type.
+
+`execute()`, `executeStep()` and `executePlan()` run in the Worker of the session, and may take as long
+as that Worker lives. When it gives no sign of life for 60 s, the object ends the run: the agent is
+`idle` again, and the step and the plan are `failed`, with the reason in the `result` of the step. It
+repeats nothing. The object uses its alarm for this, so a subclass with an `alarm()` of its own must
+also call `super.alarm()`.
 
 Everyone with access to a scope can read, change and terminate all of its agents. One agent
 can hold up to 2 MB, including its memory and plan.
