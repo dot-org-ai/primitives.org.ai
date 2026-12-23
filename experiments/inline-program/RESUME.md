@@ -6844,3 +6844,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `89d93b542fea6fa513ae26c5ad40eefbf1c927b7` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`, independent archive Node/Bun **4/4** each, three files, zero skips. No broad.
 - Actual neutral/socketless comparison before projection: three frozen cyclic lanes yield four ordered membership/read pairs (var undefined then number, early let TDZ, deferred let number); two acyclic star artifacts show ambiguity omitted and exact explicit override, with no read of that member. Maps only queried keys and their defining cells; the evaluation cycle is not an export-star edge. No observed missing-member read or rival perturbation and no coverage claim across the entire abstract domain.
+
+### Exact constrained generic identity source erasure
+
+- R `1ea169c6c0cb7d5863e7f3ed2298ad4bb0fff1db` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`; all 20 held files byte-match `f08b5f8c0ad917cea4a911c86404b867d6870e3e`. Independent archive Node/Bun **5/5** each across two files, zero skips, no broad.
+- Both exact original typed forms, strict TS5.9.3 emitted JS, authored erasure and inert YAML converge to old numeric direct /1 bytes. Actual neutral/socketless resolved callable and value formal read agree. Exact source AST binder/constraint/call-role gate only; strict-legal narrower bounds and bad generic roles remain inert denials. No source rewrite, general inference, generic ABI, decoder/interpreter, or transport change.
