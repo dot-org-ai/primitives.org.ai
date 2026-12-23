@@ -36,6 +36,7 @@ import {
   acceptsTheWrongType,
   deletesActionsWithTheLastRecord,
   deletesOnlyItsRelations,
+  keepsOneEdgePerRelation,
   searchesVectorsOfTheType,
   tellsTypesApart,
 } from './relations-of-two-types.js'
@@ -394,6 +395,7 @@ describe.runIf(chUrl)('ClickHouse', () => {
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
   it('tells the types of relations apart', async () => tellsTypesApart(await open()))
   it('deletes only the relations of the record', async () => deletesOnlyItsRelations(await open()))
+  it('keeps one Edge per relation', async () => keepsOneEdgePerRelation(await open()))
   it('deletes actions with the last record', async () =>
     deletesActionsWithTheLastRecord(await open()))
   it('searches only the vectors of the type', async () => searchesVectorsOfTheType(await open()))

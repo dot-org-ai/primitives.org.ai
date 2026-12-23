@@ -4,6 +4,7 @@ import { createRDBAdapter } from '../src/rdb-provider-adapter.js'
 import {
   acceptsTheWrongType,
   deletesOnlyItsRelations,
+  keepsOneEdgePerRelation,
   tellsTypesApart,
 } from './relations-of-two-types.js'
 import { rdbBackends } from './utils/rdb-backends.js'
@@ -13,6 +14,9 @@ it('MemoryProvider tells the types of relations apart', () =>
 
 it('MemoryProvider deletes only the relations of the record', () =>
   deletesOnlyItsRelations(createMemoryProvider()))
+
+it('MemoryProvider keeps one Edge per relation', () =>
+  keepsOneEdgePerRelation(createMemoryProvider()))
 
 it('MemoryProvider accepts the wrong type of a union', () =>
   acceptsTheWrongType(createMemoryProvider()))

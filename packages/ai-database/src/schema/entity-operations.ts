@@ -296,10 +296,14 @@ export interface PendingRelation {
   matchedType?: string
 }
 
-/** Both creation paths write through the selected provider or transaction.
- * Keep each path's existing Edge IDs so retries find the same records. */
+/**
+ * Both creation paths write through the selected provider or transaction.
+ *
+ * Keep each path's existing Edge IDs so retries find the same records. Only if another relation has
+ * the ID, because its target has the same ID but another type, the type of the target is added.
+ */
 export async function writeRelations(
-  target: Pick<DBProvider, 'create' | 'relate'>,
+  target: Pick<DBProvider, 'create' | 'get' | 'relate'>,
   typeName: string,
   entityId: string,
   exact: PendingRelation[],
@@ -310,31 +314,53 @@ export async function writeRelations(
     await target.relate(typeName, entityId, fieldName, targetType, targetId)
   }
 
-  const created = new Set<string>()
+  type EdgeEnd = { to?: unknown; toId?: unknown }
+  const known = new Map<string, EdgeEnd>()
+
+  /** A union can name the wrong type, so another type only counts if both have a record */
+  async function isSameTarget(edge: EdgeEnd, targetType: string, targetId: string) {
+    if (edge.toId !== undefined && edge.toId !== targetId) return false
+    if (typeof edge.to !== 'string' || edge.to === targetType) return true
+    return !(await target.get(edge.to, targetId)) || !(await target.get(targetType, targetId))
+  }
+
+  /** False if the ID belongs to the Edge of another relation */
+  async function writeEdge(edgeId: string, edge: { to: string; toId: string }): Promise<boolean> {
+    let existing = known.get(edgeId)
+    if (!existing) {
+      try {
+        await target.create('Edge', edgeId, edge)
+        known.set(edgeId, edge)
+        return true
+      } catch (error) {
+        if (!isEntityExistsError(error)) throw wrapDatabaseError(error, 'create', 'Edge', edgeId)
+      }
+      existing = (await target.get('Edge', edgeId)) ?? {}
+      known.set(edgeId, existing)
+    }
+    return isSameTarget(existing, edge.to, edge.toId)
+  }
+
   for (const { fieldName, targetType, targetId, ...metadata } of fuzzy) {
     await target.relate(typeName, entityId, fieldName, targetType, targetId, {
       matchMode: 'fuzzy',
       ...metadata,
     })
 
-    const edgeId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
-    if (created.has(edgeId)) continue
-    created.add(edgeId)
-    try {
-      await target.create('Edge', edgeId, {
-        from: typeName,
-        name: fieldName,
-        to: targetType,
-        direction: 'forward',
-        matchMode: 'fuzzy',
-        similarity: metadata.similarity,
-        matchedType: metadata.matchedType,
-        fromId: entityId,
-        toId: targetId,
-      })
-    } catch (error) {
-      if (!isEntityExistsError(error)) throw wrapDatabaseError(error, 'create', 'Edge', edgeId)
+    const edge = {
+      from: typeName,
+      name: fieldName,
+      to: targetType,
+      direction: 'forward',
+      matchMode: 'fuzzy',
+      similarity: metadata.similarity,
+      matchedType: metadata.matchedType,
+      fromId: entityId,
+      toId: targetId,
     }
+    const edgeId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
+    if (await writeEdge(edgeId, edge)) continue
+    await writeEdge([edgeId, targetType].join(edgeSeparator), edge)
   }
 }
 

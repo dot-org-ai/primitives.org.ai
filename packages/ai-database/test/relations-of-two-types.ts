@@ -3,6 +3,7 @@ import { expect } from 'vitest'
 import type { ClickHouseProvider } from '../src/ch-adapter.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import type { DBProviderSVO } from '../src/db-provider-port.js'
+import { writeRelations } from '../src/schema/entity-operations.js'
 import { recordWrites } from '../src/schema/recorded-writes.js'
 import { dynamicDB } from './utils/dynamic-db.js'
 
@@ -108,4 +109,57 @@ export async function searchesVectorsOfTheType(store: ClickHouseProvider): Promi
 
   const hits = await store.vectorSearch('Person', [0, 1])
   expect(hits.map(({ entity, score }) => [entity.$type, score])).toEqual([['Person', 0]])
+}
+
+/** Every relation of a `~>` field has one Edge, also if two targets have the same id */
+export async function keepsOneEdgePerRelation(store: DBProvider): Promise<void> {
+  const edges = async () =>
+    (await store.list('Edge')).map((edge) => `${edge['$id']} to ${edge['to']}`).sort()
+  const { db } = dynamicDB(
+    { Job: { needs: ['~>Skill|Tool'] }, Skill: { name: 'string' }, Tool: { name: 'string' } },
+    { provider: store, aiGeneration: { enabled: false } }
+  )
+  await store.create('Skill', 'x', { name: 'one' })
+  await store.create('Tool', 'x', { name: 'two' })
+
+  await db.Job.create('j', { needsHint: ['one', 'two'] })
+  const both = ['Job-needs-j-x to Skill', 'Job-needs-j-x-Tool to Tool']
+  expect(await edges()).toEqual(both)
+  // The Edges outlive the record. A new one finds them, whatever the order of its targets.
+  await store.delete('Job', 'j')
+  await db.Job.create('j', { needsHint: ['two', 'one'] })
+  expect(await edges()).toEqual(both)
+
+  // Edges from before: the second target had none
+  await store.delete('Job', 'j')
+  await store.delete('Edge', 'Job-needs-j-x-Tool')
+  await db.Job.create('j', { needsHint: ['two', 'one'] })
+  expect(await edges()).toEqual(both)
+
+  // An Edge that names the wrong type of a union is still that of the relation
+  const wrong = { from: 'Job', name: 'needs', to: 'Skill', fromId: 'k', toId: 'y' }
+  await store.create('Edge', 'Job-needs-k-y', wrong)
+  await store.create('Tool', 'y', { name: 'three' })
+  await db.Job.create('k', { needsHint: ['three'] })
+  expect(await edges()).toEqual([...both, 'Job-needs-k-y to Skill'])
+
+  // The id of a target can look like an id with a type
+  await store.create('Skill', 'x-Tool', { name: 'four' })
+  await store.delete('Job', 'j')
+  await db.Job.create('j', { needsHint: ['one', 'two', 'four'] })
+  expect(await edges()).toEqual([
+    ...[both[0], 'Job-needs-j-x-Tool to Tool', 'Job-needs-j-x-Tool-Skill to Skill'],
+    'Job-needs-k-y to Skill',
+  ])
+
+  // Undo leaves none behind
+  const { provider, undo } = recordWrites(store)
+  const before = await edges()
+  const targets = ['Skill', 'Tool'].map((targetType) => ({
+    ...{ fieldName: 'needs', targetType, targetId: 'x' },
+  }))
+  await writeRelations(provider, 'Job', 'l', [], targets, '_')
+  expect(await edges()).toHaveLength(before.length + 2)
+  await undo(new Error('disk full'))
+  expect(await edges()).toEqual(before)
 }
