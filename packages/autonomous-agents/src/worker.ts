@@ -1155,10 +1155,13 @@ function agentDispatcher(
           : undefined
       const opts = composeOptions()
       const { options } = input
-      // A text with a line break or a bar could look like several options
-      const areWords = options.every(
-        (option) => typeof option === 'string' && !/[\r\n]| \| /.test(option)
-      )
+      // The model sees such words as `a | b`. A text that would not come back as it is, or that
+      // looks like several options or like a type, needs a number instead.
+      const areWords =
+        options.every(
+          (option) => typeof option === 'string' && !/[\r\n]| \| |^[\s|]|[\s|]$/.test(option)
+        ) &&
+        !(options.length === 1 && /\((number|integer|boolean|date)\)$/i.test(String(options[0])))
       const decision = areWords
         ? ((await runDecide<string>(options as string[], ctx, opts)) as T)
         : await runDecideByNumber(options, ctx, opts)
