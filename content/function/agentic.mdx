@@ -167,6 +167,7 @@ const refund = {
   },
   handler: async (input: unknown) => {
     const { orderId, amount } = input as { orderId: string; amount: number }
+    if (!(amount > 0)) return { refused: 'The amount must be more than 0' }
     return await db.transaction(async (tx) => {
       const refunded = await tx.refundedTotal(orderId) // Locks the order
       if (refunded + amount > 1000) {
