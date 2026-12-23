@@ -6802,3 +6802,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Composed comma broad provenance
 
 - Exact R `75555875520fa54254e5c5c036c2eb546acaf9ea` / P `7973f7ea65376540a79debdfdbf525b2cbbe342a` scoped broad **1653/1654** across 673 files (417.75s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Inert protected comma correspondence
+
+- R `f4ac1acf16450f46cca552a20f5c883af9bc0ac9` / P `7973f7ea65376540a79debdfdbf525b2cbbe342a`: both held files byte-match `23626f795432fed5c6d52b0bf88a549fbb6968ec`. Independent archived Node/Bun **5/5** each across three scoped files, zero skips. No broad.
+- 72 inert cases, strict TS5.9.3 40 TS2304/no emit and 32 emits. Typed original/erasure/actual emit: three common exact byte admissions and 29 well-typed exclusions; independent checked carriers admit three and reject 69. Source rejects unresolved/foreign in either position even when dormant. Abstract prefix and normal-only installation tested separately from the three older authored paired trajectories. No generated case runs and no production changes.
