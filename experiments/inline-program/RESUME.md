@@ -6445,3 +6445,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - P `ec73592bb7e4f1d2dda7bd811680ac081e3cb12b` / R `cf22569312c8cedea08659261384e26e74021342`; all four held paths byte-identical to `2256c825c5d0bf746fbdc166f3d1e08b54d12d8e`. Independent Node/Bun **15/15** across same eight scoped archive files, no skips or duplicate broad.
 - Exact original strict ES2022 emission plus actual neutral/socketless distinct constructor and carried identity. Base executes for First/Twin targets and observes before receiver choice. Derived observes after bind and field write on actual selected receiver, including returned replacement; same [2,3,5]/5 cannot transfer identity. Abrupt [2]/17 has no derived probe, malformed source/checked versions inert. Native-only direct new.target hold is separate, no direct /6 or arbitrary newTarget/Reflect claim.
+
+### Derived construction-target terminal and native Find hold
+
+- Exact P `ec73592bb7e4f1d2dda7bd811680ac081e3cb12b` / R `cf22569312c8cedea08659261384e26e74021342` scoped terminal **1482/1483**, sole historical authored-mock provenance failure. No duplicate.
+- Native-only Find peer `e4370316d6c1be169e296802d66a1e2acebc4ed4` exact hole, own-undefined and controlled abrupt, strict TS5.9.3 emit and annotation-erased Node/Bun **2/2**. Both normal [0]/seen11, abrupt Throw17/no publication/seen11. Held phase differentiates source presence with same undefined predicate operand and enforces no visit at index2; native public effects are not a private visit journal. Await exact portable pin separately.
