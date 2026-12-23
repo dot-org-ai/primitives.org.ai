@@ -4,6 +4,10 @@
 
 ### Minor Changes
 
+- **Security:** `parseApprovalReply()` reads an email with a text and an HTML version in time that grows with its
+  length. In builds of 2.6.0 before this change, one specially made email of 400 KB could take a minute of
+  processor time. Version 2.4.0 is not affected.
+
 - e69814a: **Breaking:** agents no longer report thoughts, actions and verdicts that never happened.
 
   - `approve` of an agent with an `approvePolicy` now **throws** when the model fails or gives no verdict. It returned a refusal in the name of the agent, and a `Worker.rejected` event could follow. If you set `defaultApproved`, you still get that answer, now with `byDefault: true` and without `approvedBy`. `ApprovalResult` and `WorkerApproveOutput` of `digital-workers` have the new field, and `approve.all` counts such answers in its notes. If another approver still has an open request, `approve.any` returns `pending` although there is a default approval, and does not apply the default later.
