@@ -328,6 +328,23 @@ export function promptWithSchema({ prompt, schema }: BatchItem): string {
 // ============================================================================
 
 /**
+ * The code block that is the answer: many models put JSON into one. There can be text around it, but
+ * only for an object or an array, because a single word in a block can be an example. From the first
+ * fence to the last, because a text in the JSON can have a fence too. So two blocks are no JSON.
+ */
+function codeBlock(text: string): string | undefined {
+  const start = text.indexOf('```')
+  const end = text.lastIndexOf('```')
+  if (end <= start) return undefined
+  const block = text
+    .slice(start + 3, end)
+    .replace(/^json\b/i, '')
+    .trim()
+  const around = text.slice(0, start) + text.slice(end + 3)
+  return !around.trim() || /^[{[]/.test(block) ? block : undefined
+}
+
+/**
  * Try to parse `text` as JSON when it looks like JSON or a schema is expected,
  * otherwise return the text unchanged. Never throws.
  */
@@ -336,14 +353,9 @@ export function tryParseJson(text: string | undefined, expectJson = false): unkn
   const trimmed = text.trim()
   const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[')
   if (!expectJson && !looksLikeJson) return text
-  // Many models put JSON into a code block. Before it there can be a sentence, but only for an object
-  // or an array: a single word in a block can be an example, not the answer.
-  const [, before, block] =
-    (expectJson && /^([^`]*)```(?:json)?\s*([^`]*)```\s*$/i.exec(text)) || []
-  const isAnswer = block !== undefined && (!before!.trim() || /^[{[]/.test(block))
-  for (const json of isAnswer ? [text, block] : [text]) {
+  for (const json of [text, expectJson ? codeBlock(text) : undefined]) {
     try {
-      return JSON.parse(json)
+      if (json !== undefined) return JSON.parse(json)
     } catch {
       // Not this one
     }

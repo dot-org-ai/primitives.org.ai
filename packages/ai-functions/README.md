@@ -80,12 +80,20 @@ const ideas = await list`5 startup ideas`.map(idea => ({
 // Result: Array of { idea, viable, market } objects
 ```
 
-Return the promises, and do not `await` them in the callback. `.map()` collects what all the callbacks ask for, and sends it together. An `await`, `.then()`, `Promise.all()` or `.stream()` in the callback asks before that, so its request goes out at once, on its own and at the full price. The result is the same, and no request is sent twice, but it is not in the batch. `.map()` warns once if that happens in a flex or batch run. If the map fails, `resolve()` on it asks again only for what failed, but not for what the callback awaited. To use one answer in another prompt, put the promise in the template. The first request still goes out before the batch, and the second is in it:
+Return the promises, and do not `await` them in the callback. `.map()` collects what all the callbacks ask for, and sends it together. An `await`, `.then()`, `Promise.all()` or `.stream()` in the callback asks before that, so its request goes out at once, on its own and at the full price. The result is the same, and what you only `await` is asked for once, but it is not in the batch. A second `.stream()` of the same promise, or a `.stream()` after an `await` of it, is one more request. `.map()` warns once if that happens in a flex or batch run. If the map fails, `resolve()` on it asks again only for what failed, but not for what the callback awaited. To use one answer in another prompt, put the promise in the template. The first request still goes out before the batch, and the second is in it:
 
 ```typescript
 const reviews = await ideas.map(idea => {
   const { summary } = ai`summarize ${idea}`
   return { summary, good: is`${summary} is a good idea` } // no await
+})
+```
+
+An answer needs every field that the callback reads, also in every item of a list. If one is missing, the item fails, and `.map()` throws with the `results` of the others. For a field that can be missing, make a function with a Zod schema:
+
+```typescript
+const review = createAITemplateFunction<{ summary: string; score?: number }>('object', {
+  baseSchema: { summary: z.string(), score: z.number().optional() },
 })
 ```
 

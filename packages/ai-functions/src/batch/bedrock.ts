@@ -313,7 +313,7 @@ async function processBedrockItem(
     throw new Error(`Bedrock API error: ${response.status} ${error}`)
   }
 
-  return parseBedrockResponse(item, await response.json())
+  return parseBedrockResponse(item, model, await response.json())
 }
 
 /**
@@ -351,7 +351,7 @@ async function processBedrockItemViaGateway(
     throw new Error(`Bedrock via Gateway error: ${response.status} ${error}`)
   }
 
-  return parseBedrockResponse(item, await response.json())
+  return parseBedrockResponse(item, model, await response.json())
 }
 
 /** The prompt in the form of Llama 3, for a system prompt before it */
@@ -363,6 +363,17 @@ const llamaPrompt = (system: string, prompt: string): string =>
     '',
   ].join('\n\n')
 
+/** The lowest temperature that Nova takes */
+const LEAST_OF_NOVA = 0.00001
+
+/** The limit of output tokens to send. Some models refuse a higher one than their own. */
+function outputLimit(item: BatchItem, model: string): number {
+  const limit = item.options?.maxTokens || 4096
+  if (model.includes('anthropic')) return limit
+  if (model.includes('meta')) return Math.min(limit, 2048)
+  return model.includes('titan-text-premier') ? Math.min(limit, 3072) : limit
+}
+
 /**
  * Build the Bedrock invoke body for the model family. Titan and the text completion of Mistral have
  * no place for a system prompt, so it goes in front of the prompt.
@@ -371,7 +382,7 @@ const llamaPrompt = (system: string, prompt: string): string =>
 function buildBedrockRequestBody(item: BatchItem, model: string): Record<string, unknown> {
   const prompt = promptWithSchema(item)
   const { system, temperature } = item.options ?? {}
-  const maxTokens = item.options?.maxTokens || 4096
+  const maxTokens = outputLimit(item, model)
   const together = system ? `${system}\n\n${prompt}` : prompt
 
   // Before the other families, because an id can have the names of two
@@ -379,30 +390,34 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
     // @see https://docs.aws.amazon.com/nova/latest/userguide/complete-request-schema.html
     if (model.includes('amazon.nova')) {
       return {
-        schemaVersion: 'messages-v1',
+        // The examples of AWS have this for the first version only
+        ...(!model.includes('nova-2') && { schemaVersion: 'messages-v1' }),
         messages: [{ role: 'user', content: [{ text: prompt }] }],
         ...(system && { system: [{ text: system }] }),
-        inferenceConfig: { maxTokens, ...(temperature !== undefined && { temperature }) },
+        inferenceConfig: {
+          maxTokens,
+          ...(temperature !== undefined && { temperature: Math.max(temperature, LEAST_OF_NOVA) }),
+        },
       }
     }
     if (model.includes('amazon')) {
       return {
         inputText: together,
-        textGenerationConfig: { maxTokenCount: maxTokens, temperature: temperature || 0.7 },
+        textGenerationConfig: { maxTokenCount: maxTokens, temperature: temperature ?? 0.7 },
       }
     }
     if (model.includes('meta')) {
       return {
         prompt: system ? llamaPrompt(system, prompt) : prompt,
         max_gen_len: maxTokens,
-        temperature: temperature || 0.7,
+        temperature: temperature ?? 0.7,
       }
     }
     if (model.includes('mistral')) {
       return {
         prompt: `<s>[INST] ${together} [/INST]`,
         max_tokens: maxTokens,
-        temperature: temperature || 0.7,
+        temperature: temperature ?? 0.7,
       }
     }
   }
@@ -417,7 +432,7 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
 }
 
 /** Parse a Bedrock invoke response across model families. */
-function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
+function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): BatchResult {
   const data = raw as {
     content?: Array<{ type: string; text?: string }>
     usage?: {
@@ -512,7 +527,7 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
       ...(usage && { usage }),
     },
     stopReason,
-    { maxTokens: item.options?.maxTokens || 4096, hasSchema: !!item.schema }
+    { maxTokens: outputLimit(item, model), hasSchema: !!item.schema }
   )
 }
 

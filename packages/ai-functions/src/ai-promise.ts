@@ -1112,6 +1112,9 @@ function createStreamingAIPromise<T>(
     return getNestedValue(finish(value, true), path) as T
   }
 
+  const stopped = (): void =>
+    resultReject!(new Error('The stream was stopped before the end of the answer'))
+
   // Create text stream that collects chunks for result
   async function* createTextStream(): AsyncGenerator<string> {
     if (cachedTextChunks !== null) {
@@ -1161,7 +1164,7 @@ function createStreamingAIPromise<T>(
       throw error
     } finally {
       // Without an effect after the end
-      resultReject!(new Error('The stream was stopped before the end of the answer'))
+      stopped()
     }
   }
 
@@ -1217,21 +1220,27 @@ function createStreamingAIPromise<T>(
       throw error
     } finally {
       // Without an effect after the end
-      resultReject!(new Error('The stream was stopped before the end of the answer'))
+      stopped()
     }
   }
+
+  // The result of a map can need the answer although the callback leaves the stream open
+  const readText = isOfMap ? readToEnd(createTextStream, stopped) : createTextStream
+  const readObjects = isOfMap
+    ? readToEnd(createPartialObjectStream, stopped)
+    : createPartialObjectStream
 
   // Create main stream based on type
   async function* createMainStream(): AsyncGenerator<T extends string ? string : Partial<T>> {
     if (isText) {
-      for await (const chunk of createTextStream()) {
+      for await (const chunk of readText()) {
         // When type is 'text', T is string, so the conditional type resolves to string
         yield chunk as T extends string ? string : Partial<T>
       }
     } else if (promiseOptions.type === 'list' && path.length === 0) {
       // For lists, yield new items as they appear
       let lastLength = 0
-      for await (const partial of createPartialObjectStream()) {
+      for await (const partial of readObjects()) {
         const items = (partial as { items?: string[] }).items || []
         for (let i = lastLength; i < items.length; i++) {
           // List items are strings, cast to the conditional return type
@@ -1240,7 +1249,7 @@ function createStreamingAIPromise<T>(
         lastLength = items.length
       }
     } else {
-      for await (const partial of createPartialObjectStream()) {
+      for await (const partial of readObjects()) {
         // For object types, T is not string, so conditional type resolves to Partial<T>
         yield partial as T extends string ? string : Partial<T>
       }
@@ -1254,7 +1263,7 @@ function createStreamingAIPromise<T>(
       if (isText) {
         ;(async () => {
           try {
-            for await (const _ of createTextStream()) {
+            for await (const _ of readText()) {
               // consume
             }
           } catch {
@@ -1264,7 +1273,7 @@ function createStreamingAIPromise<T>(
       } else {
         ;(async () => {
           try {
-            for await (const _ of createPartialObjectStream()) {
+            for await (const _ of readObjects()) {
               // consume
             }
           } catch {
@@ -1300,11 +1309,11 @@ function createStreamingAIPromise<T>(
   // Create the streaming object
   const streamingPromise: StreamingAIPromise<T> = {
     textStream: {
-      [Symbol.asyncIterator]: createTextStream,
+      [Symbol.asyncIterator]: readText,
     },
 
     partialObjectStream: {
-      [Symbol.asyncIterator]: createPartialObjectStream,
+      [Symbol.asyncIterator]: readObjects,
     },
 
     result: lazyResult,
@@ -1327,4 +1336,59 @@ function createStreamingAIPromise<T>(
     root['_stream'] = lazyResult
   }
   return streamingPromise
+}
+
+/**
+ * The same stream, but once somebody reads it, it is read to its end into a buffer, however slow or
+ * often the readers are. A reader that stops before the end stops it: `onStop` is called.
+ */
+function readToEnd<C>(start: () => AsyncGenerator<C>, onStop: () => void): () => AsyncGenerator<C> {
+  const chunks: C[] = []
+  let source: AsyncGenerator<C> | undefined
+  let failure: { error: unknown } | undefined
+  let isDone = false
+  let wake = (): void => {}
+  let news = Promise.resolve()
+  const tell = (): void => {
+    const waiting = wake
+    news = new Promise((resolve) => {
+      wake = resolve
+    })
+    waiting()
+  }
+  const fill = async (from: AsyncGenerator<C>): Promise<void> => {
+    try {
+      for await (const chunk of from) {
+        chunks.push(chunk)
+        tell()
+      }
+    } catch (error) {
+      failure = { error }
+    }
+    isDone = true
+    tell()
+  }
+
+  return async function* () {
+    if (!source) {
+      tell()
+      source = start()
+      void fill(source)
+    }
+    let isStopped = true
+    try {
+      for (let i = 0; ; ) {
+        if (i < chunks.length) yield chunks[i++]!
+        else if (isDone) break
+        else await news
+      }
+      isStopped = false
+      if (failure) throw failure.error
+    } finally {
+      if (isStopped && !isDone) {
+        onStop()
+        void source.return(undefined)
+      }
+    }
+  }
 }
