@@ -642,7 +642,7 @@ class RemoteSubscriber {
       const goesOn = await Promise.race([this.#call(event, isAllowed), timeout])
       if (goesOn === true) return
       if (goesOn === HANDLER_TIMED_OUT)
-        console.warn(`[ai-database] Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
+        logWarn(`Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
     } finally {
       clearTimeout(timer)
     }

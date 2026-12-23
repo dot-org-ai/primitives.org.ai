@@ -2,11 +2,14 @@
 import { inspect } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryProvider, DB, type EmbeddingProvider } from '../src/index.js'
-import { createConsoleLogger, setLogger } from '../src/logger.js'
+import { createConsoleLogger, getLogger, setLogger } from '../src/logger.js'
 import { createWorkerProvider } from '../src/worker/db-provider.js'
 
+/** The one of a process that sets none */
+const standard = getLogger()
+
 afterEach(() => {
-  setLogger(null)
+  setLogger(standard)
   vi.restoreAllMocks()
 })
 
