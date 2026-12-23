@@ -32,6 +32,7 @@ import { recordWrites } from '../src/schema/recorded-writes.js'
 import { filtersActions } from './action-filters.js'
 import { linksEqualText } from './exact-references.js'
 import { createProviderComplianceSuite } from './provider-compliance-suite.js'
+import { acceptsTheWrongType, tellsTypesApart } from './relations-of-two-types.js'
 import { sortsRecords } from './sort-order.js'
 
 const NAME = 'ai_database_test'
@@ -340,6 +341,7 @@ describe.runIf(pgUrl)('Postgres', () => {
   })
 
   createProviderComplianceSuite('PostgresProvider', { factory: open })
+  it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
   it('is asked by a helper that takes long queries and reports errors', async () => {
     const long = 'é'.repeat(2 ** 20)
     expect(await psql('SELECT length($1::text) AS length', [long])).toEqual([{ length: 2 ** 20 }])
@@ -383,6 +385,8 @@ describe.runIf(chUrl)('ClickHouse', () => {
   })
 
   createProviderComplianceSuite('ClickHouseProvider', { factory: open })
+  it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
+  it('tells the types of relations apart', async () => tellsTypesApart(await open()))
   createQueryParitySuite(open, async (json) => {
     await fetcher(
       `INSERT INTO ${NAME}.things (ns, id, type, data, version)

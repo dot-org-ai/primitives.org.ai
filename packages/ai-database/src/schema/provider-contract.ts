@@ -140,7 +140,12 @@ export interface DBProvider {
    */
   undoCreate?(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
-  /** Whether a relation exists (optional). For providers whose related() cannot answer that. */
+  /**
+   * Whether a relation exists (optional). For providers that can hold two records with the same id,
+   * of two types, or whose related() cannot answer. `toType` is wrong if a union names another type
+   * than that of the record. If no such record exists, a relation to one of another type with that
+   * id counts.
+   */
   hasRelation?(
     fromType: string,
     fromId: string,

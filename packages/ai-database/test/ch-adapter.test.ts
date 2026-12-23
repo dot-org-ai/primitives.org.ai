@@ -20,6 +20,7 @@
  * Integration tests against a real ClickHouse instance are out of scope.
  */
 
+import { acceptsTheWrongType, tellsTypesApart } from './relations-of-two-types.js'
 import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
@@ -222,7 +223,7 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
         const ns = matchEq(trimmed, 'a.ns') ?? ''
         const subject = matchEq(trimmed, 'a.subject') ?? ''
         const verb = matchEq(trimmed, 'a.verb') ?? ''
-        const matches: Array<{ id: string; type: string; data: string }> = []
+        const matches: Array<Record<string, string>> = []
         for (const a of store.actions.values()) {
           if (a.ns !== ns) continue
           if (a.subject !== subject) continue
@@ -231,7 +232,10 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
           // Find any thing with id == a.object in this ns
           for (const t of store.things.values()) {
             if (t.ns === ns && t.id === a.object) {
-              matches.push({ id: t.id, type: t.type, data: JSON.stringify(t.data) })
+              matches.push({
+                ...{ id: t.id, type: t.type, data: JSON.stringify(t.data) },
+                ...{ relation_id: a.id, relation_data: JSON.stringify(a.data) },
+              })
             }
           }
         }
@@ -243,6 +247,11 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
       }
       // The store keeps one row per id, so there is never a second creation to find
       if (/^SELECT count\(\)/i.test(trimmed)) return jsonResp([{ count: '0' }])
+      if (/^SELECT DISTINCT type/i.test(trimmed)) {
+        const [ns, id] = [matchEq(trimmed, 'ns'), matchEq(trimmed, 'id')]
+        const found = [...store.things.values()].filter((t) => t.ns === ns && t.id === id)
+        return jsonResp(found.map(({ type }) => ({ record_type: type })))
+      }
       // things reads
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
         return jsonResp(queryThingsFromStore(store, trimmed, params))
@@ -266,15 +275,11 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
         // Two shapes: cascade-from-thing (subject = X OR object = X) and unrelate
         const ns = matchEq(trimmed, 'ns') ?? ''
-        const verb = matchEq(trimmed, 'verb')
-        if (verb) {
+        const list = trimmed.match(/ id IN \((.*)\)/)?.[1]
+        if (list) {
           // unrelate
-          const subject = matchEq(trimmed, 'subject') ?? ''
-          const object = matchEq(trimmed, 'object') ?? ''
-          for (const [aid, a] of store.actions) {
-            if (a.ns === ns && a.verb === verb && a.subject === subject && a.object === object) {
-              store.actions.delete(aid)
-            }
+          for (const [, aid] of list.matchAll(/'([^']*)'/g)) {
+            if (store.actions.get(aid!)?.ns === ns) store.actions.delete(aid!)
           }
           return ''
         }
@@ -1260,6 +1265,13 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['words']).toBe(3)
   })
 })
+
+for (const check of [tellsTypesApart, acceptsTheWrongType]) {
+  it(`${check.name}()`, () =>
+    check(
+      new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' })
+    ))
+}
 
 createUndoSuite('ClickHouseProvider', {
   factory: () =>

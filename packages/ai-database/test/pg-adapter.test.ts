@@ -19,6 +19,7 @@
  * for this adapter-logic suite.
  */
 
+import { acceptsTheWrongType } from './relations-of-two-types.js'
 import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
@@ -1339,6 +1340,11 @@ describe('PostgresProvider duplicate ids', () => {
     )
   })
 })
+
+it('accepts the wrong type of a union', () =>
+  acceptsTheWrongType(
+    new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' })
+  ))
 
 createUndoSuite('PostgresProvider', {
   factory: () =>
