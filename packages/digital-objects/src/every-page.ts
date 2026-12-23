@@ -50,28 +50,107 @@ export async function everyThing(
   return all.slice(offset, offset + limit)
 }
 
+/** Everything of one kind in a provider without `exportPage()`, through its ordinary methods */
+export async function* listed<Item extends { id: string }>(
+  read: (page: { limit: number; offset: number }) => Promise<Item[]>
+): AsyncGenerator<Item> {
+  const size = DEFAULT_LIMIT
+  let last: Item | undefined
+  for (let offset = 0; ; ) {
+    // Read the last record again: if it has moved, others have too, and some would be missed
+    const page = await read(
+      last ? { limit: size + 1, offset: offset - 1 } : { limit: size, offset }
+    )
+    if (last && page.shift()?.id !== last.id)
+      throw new Error('The records changed while they were read. Try again while nothing writes.')
+    if (!page.length) {
+      // The last record alone is also what a provider gives that never returns more than one
+      if (offset === 1 && (await read({ limit: size, offset })).length)
+        throw new Error(
+          'The provider gives only one record per page, or one was added. It needs exportPage(), or pages of at least 2 records.'
+        )
+      // A short page does not mean the end: the provider can have a lower limit of its own
+      return
+    }
+    yield* page
+    offset += page.length
+    last = page.at(-1)
+  }
+}
+
 /**
- * Every action with exactly this subject, verb and object
+ * The actions with exactly this subject, verb and object, a page at a time. A page can be empty.
  *
  * listActions() takes an empty or missing value for no filter, so its answer can hold the relations
  * of others. A caller that deletes must not use it as it is.
+ *
+ * The caller must delete what it gets before it asks for more, or stop.
  */
-export async function relationActions(
+async function* relationPages(
   provider: DigitalObjectsProvider,
   subject: string,
   verb: string,
   object: string
-): Promise<Action<unknown>[]> {
+): AsyncGenerator<Action<unknown>[]> {
   for (const [field, value] of Object.entries({ subject, verb, object })) {
     if (typeof value !== 'string')
       throw new ValidationError(`The ${field} of a relation must be a string`, [
         { field, message: 'Expected a string' },
       ])
   }
-  const actions = await everyPage((page) =>
-    provider.listActions<unknown>({ verb, subject, object, ...page })
-  )
-  return actions.filter(
-    (action) => action.subject === subject && action.verb === verb && action.object === object
-  )
+  const exact = (action: Action<unknown>) =>
+    action.subject === subject && action.verb === verb && action.object === object
+  const filter = { subject, verb, object }
+
+  if (subject && verb && object) {
+    // The first page each time, as the caller has deleted the one before. An offset could skip some.
+    let first: string | undefined
+    for (;;) {
+      const page = await provider.listActions<unknown>({ ...filter, limit: MAX_LIMIT })
+      if (first !== undefined && page[0]?.id === first)
+        throw new Error('The provider did not delete an action')
+      first = page[0]?.id
+      yield page.filter(exact)
+      // A page of 100 or more can be the most that a provider gives, and not the last one
+      if (page.length < DEFAULT_LIMIT) return
+    }
+  }
+
+  if (provider.exportPage) {
+    // By position, so that a deletion meanwhile skips nothing
+    let after: number | undefined
+    do {
+      const page = await provider.exportPage('actions', after)
+      yield page.items.filter(exact)
+      after = page.next
+    } while (after !== undefined)
+    return
+  }
+
+  // A deletion would move the rest, so all of them come at the end
+  const found: Action<unknown>[] = []
+  for await (const action of listed((page) =>
+    provider.listActions<unknown>({ ...filter, ...page })
+  ))
+    if (exact(action)) found.push(action)
+  yield found
+}
+
+/** Whether there is an action with exactly this subject, verb and object */
+export async function hasRelation(...relation: Parameters<typeof relationPages>): Promise<boolean> {
+  for await (const actions of relationPages(...relation)) if (actions.length) return true
+  return false
+}
+
+/** Delete every action with exactly this subject, verb and object. True if there was one. */
+export async function removeRelation(
+  ...relation: Parameters<typeof relationPages>
+): Promise<boolean> {
+  let removed = false
+  for await (const actions of relationPages(...relation))
+    for (const { id } of actions) {
+      await relation[0].deleteAction(id)
+      removed = true
+    }
+  return removed
 }

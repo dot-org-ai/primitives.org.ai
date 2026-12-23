@@ -5,9 +5,9 @@
  * using Cloudflare R2 object storage.
  */
 
+import { listed } from './every-page.js'
 import { putThing } from './put-thing.js'
 import { ReplayGapError, ValidationError } from './errors.js'
-import { DEFAULT_LIMIT } from './types.js'
 import type { DigitalObjectsProvider, ExportPage, Noun, Verb, Thing, Action } from './types.js'
 
 // The root entry point also serves ordinary Node consumers. Expose only
@@ -76,27 +76,6 @@ export interface SnapshotResult {
 }
 
 type Kinds = { things: Thing<unknown>; actions: Action<unknown> }
-
-/** Everything of one kind in a provider without `exportPage()`, through its ordinary methods */
-async function* listed<Item extends { id: string }>(
-  read: (page: { limit: number; offset: number }) => Promise<Item[]>
-): AsyncGenerator<Item> {
-  const size = DEFAULT_LIMIT
-  let last: Item | undefined
-  for (let offset = 0; ; ) {
-    // Read the last record again: if it has moved, others have too, and some would be missed
-    const page = await read(
-      last ? { limit: size + 1, offset: offset - 1 } : { limit: size, offset }
-    )
-    if (last && page.shift()?.id !== last.id)
-      throw new Error('The records changed during the export. Export again while nothing writes.')
-    // A short page does not mean the end: the provider can have a lower limit of its own
-    if (!page.length) return
-    yield* page
-    offset += page.length
-    last = page.at(-1)
-  }
-}
 
 /** All things or all actions, a page at a time */
 async function* everything<Kind extends keyof Kinds>(
