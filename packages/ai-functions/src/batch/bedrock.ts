@@ -26,7 +26,7 @@ import {
   type AnswerPart,
   textOf,
   tryParseJson,
-  usageOf,
+  usageWithCache,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -507,10 +507,10 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
 
   if (data.content) {
     content = joinedText(data.content)
-    usage = usageOf(data.usage?.input_tokens, data.usage?.output_tokens).usage
+    usage = usageWithCache(data.usage, data.usage?.output_tokens).usage
   } else if (data.output) {
     content = joinedText(data.output.message?.content)
-    usage = usageOf(data.usage?.inputTokens, data.usage?.outputTokens).usage
+    usage = usageWithCache(data.usage, data.usage?.outputTokens).usage
   } else if (data.results?.[0]) {
     content = data.results[0].outputText
     usage = {

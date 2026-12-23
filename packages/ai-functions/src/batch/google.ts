@@ -25,7 +25,7 @@ import {
   type AnswerPart,
   textOf,
   tryParseJson,
-  usageOf,
+  usageWithCache,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -258,8 +258,8 @@ async function processGoogleItemViaGateway(
 }
 
 function geminiUsage(usage: GeminiResponse['usageMetadata'] = {}): Pick<BatchResult, 'usage'> {
-  const { promptTokenCount, candidatesTokenCount: answer, thoughtsTokenCount: thoughts } = usage
-  return usageOf(promptTokenCount, answer === undefined ? thoughts : answer + (thoughts ?? 0))
+  const { candidatesTokenCount: answer, thoughtsTokenCount: thoughts } = usage
+  return usageWithCache(usage, answer === undefined ? thoughts : answer + (thoughts ?? 0))
 }
 
 function buildGeminiBody(item: BatchItem): Record<string, unknown> {

@@ -122,6 +122,21 @@ export function completeText(result: { text: string } & End, maxTokens?: number)
   return result.text
 }
 
+/** As the AI SDK has it, so that `cacheTokens()` can read the error */
+function sdkUsage(used: NonNullable<ReturnType<typeof unreadUsage>>) {
+  const { inputTokens, outputTokens, cachedInputTokens, cacheWriteInputTokens } = used
+  const usage = { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens }
+  if (cachedInputTokens === undefined || cacheWriteInputTokens === undefined) return usage
+  return {
+    ...usage,
+    inputTokenDetails: {
+      noCacheTokens: Math.max(0, inputTokens - cachedInputTokens - cacheWriteInputTokens),
+      cacheReadTokens: cachedInputTokens,
+      cacheWriteTokens: cacheWriteInputTokens,
+    },
+  }
+}
+
 /**
  * What to throw for an error of a request. The packages for OpenAI and Google cannot read a response that
  * has only a refusal, or only the reason why the prompt was blocked.
@@ -130,7 +145,7 @@ export function requestErrorOf(error: unknown): unknown {
   const answer = unreadAnswer(error)
   if (answer === undefined) return error
   const used = unreadUsage(error)
-  const usage = used && { ...used, totalTokens: used.inputTokens + used.outputTokens }
+  const usage = used && sdkUsage(used)
   return blockedError([], sentEnd(answer), { text: '', usage, cause: error }) ?? error
 }
 

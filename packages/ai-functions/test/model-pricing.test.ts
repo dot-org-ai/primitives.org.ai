@@ -21,7 +21,8 @@ const catalog = (id: string) => {
     ...(cached !== undefined && {
       cachedInputPricePerMillion: expect.closeTo(Number(cached) * 1_000_000) as number,
     }),
-    ...(written !== undefined && {
+    // Gemini has a fee for storage there, which is lower than the price of the input
+    ...(Number(written) >= Number(prompt) && {
       cacheWriteInputPricePerMillion: expect.closeTo(Number(written) * 1_000_000) as number,
     }),
     inputPricePerMillion: expect.closeTo(Number(prompt) * 1_000_000) as number,
@@ -342,7 +343,7 @@ describe('a model of another vendor on Bedrock', () => {
         ...(pricing.input_cache_read !== undefined && {
           cachedInputPricePerMillion: Number(pricing.input_cache_read) * 1_000_000,
         }),
-        ...(pricing.input_cache_write !== undefined && {
+        ...(Number(pricing.input_cache_write) >= Number(pricing.prompt) && {
           cacheWriteInputPricePerMillion: Number(pricing.input_cache_write) * 1_000_000,
         }),
         outputPricePerMillion: Number(pricing.completion) * 1_000_000,
@@ -422,6 +423,20 @@ describe('BudgetTracker', () => {
       // The catalog has 0 for it, although the input is not free
       const model = 'qwen/qwen3-vl-30b-a3b-thinking'
       expect(cost({ ...mine, model })).toBe(cost({ ...request, model }))
+    })
+
+    it('never cost less than the input when they are written to the cache', () => {
+      const cheaper = list().filter(({ id }) => {
+        const { inputPricePerMillion = 0, cacheWriteInputPricePerMillion = Infinity } =
+          findModelPricing(id) ?? {}
+        return cacheWriteInputPricePerMillion < inputPricePerMillion
+      })
+      expect(cheaper.map(({ id }) => id)).toEqual([])
+      const gemini = { inputTokens: 1000, outputTokens: 0, model: 'google/gemini-3.1-pro-preview' }
+      for (const inputTokens of [1000, 300_000]) {
+        const plain = { ...gemini, inputTokens }
+        expect(cost({ ...plain, cacheWriteInputTokens: 900 })).toBeCloseTo(cost(plain), 9)
+      }
     })
 
     it('have their own price when they are written to the cache', () => {

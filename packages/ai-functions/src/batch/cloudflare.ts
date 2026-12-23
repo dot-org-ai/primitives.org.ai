@@ -23,7 +23,7 @@ import {
   type AnswerPart,
   textOf,
   tryParseJson,
-  usageOf,
+  usageWithCache,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -243,10 +243,7 @@ async function processCloudflareItem(
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...usageOf(
-        data.usage?.prompt_tokens ?? data.usage?.input_tokens,
-        data.usage?.completion_tokens ?? data.usage?.output_tokens
-      ),
+      ...usageWithCache(data.usage, data.usage?.completion_tokens ?? data.usage?.output_tokens),
     },
     stopReason,
     { maxTokens: limit, hasSchema: !!item.schema, refusal: choice?.message?.refusal ?? null }

@@ -25,7 +25,7 @@ import {
   joinedText,
   textOf,
   tryParseJson,
-  usageOf,
+  usageWithCache,
   zodToJsonSchema,
   type BatchAdapter,
   type BatchItem,
@@ -314,7 +314,7 @@ function parseAnthropicResult(line: string): BatchResult {
         customId: result.custom_id,
         status: 'completed',
         result: extractedResult,
-        ...usageOf(message.usage?.input_tokens, message.usage?.output_tokens),
+        ...usageWithCache(message.usage, message.usage?.output_tokens),
       },
       message.stop_reason
     )
