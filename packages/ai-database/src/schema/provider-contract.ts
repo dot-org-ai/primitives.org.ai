@@ -91,10 +91,9 @@ export interface DBProvider {
    * taken, and then changes nothing. A provider that keeps `createdAt` and `updatedAt` sets both itself and
    * ignores values in `data`, here and in update(). Store a date of your own under another name.
    *
-   * If a provider stores the entity under another id all the same, undo needs the `createdAt` that it
-   * returns, to tell a new entity from one that it already had. Without it, or if the clock of the
-   * provider differs, undo keeps and names every such entity. If the provider also reports an error,
-   * nobody knows the id, so the entity stays and is not named.
+   * If a provider returns another `$id` than it was given, even only in another spelling, undo never
+   * removes that entity, because the provider could have had it before. It names it. If the provider
+   * reports an error instead, nobody knows the id, so the entity stays and is not named.
    */
   create(
     type: string,
