@@ -168,7 +168,7 @@ export async function doTask<T = unknown>(
   while (retries <= maxRetries) {
     try {
       // Use generateObject directly for more reliable execution
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
 
       const executeTask = async (): Promise<{
         result: T

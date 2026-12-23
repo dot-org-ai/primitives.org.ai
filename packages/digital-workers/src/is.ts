@@ -26,8 +26,9 @@
  * @module
  */
 
-import { generateObject } from 'ai-functions'
-import { schema as convertSchema, type SimpleSchema } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring a sandbox and more into a Worker
+import { generateObject } from 'ai-functions/generate'
+import { schema as convertSchema, type SimpleSchema } from 'ai-functions/schema'
 import type { TypeCheckResult, IsOptions, Worker, ActionTarget, RoleTarget } from './types.js'
 
 /**

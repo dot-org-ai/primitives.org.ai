@@ -26,7 +26,8 @@
 
 import { askOverChannels, TookTooLong } from './channels.js'
 import { generateRequestId } from './utils/id.js'
-import { generateObject } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring a sandbox and more into a Worker
+import { generateObject } from 'ai-functions/generate'
 import type { SimpleSchema } from 'ai-functions'
 import type {
   Worker,

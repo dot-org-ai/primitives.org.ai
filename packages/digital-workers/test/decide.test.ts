@@ -11,8 +11,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest'
-import type * as AiFunctions from 'ai-functions'
-import { generateObject } from 'ai-functions'
+import type * as AiFunctions from 'ai-functions/generate'
+import { generateObject } from 'ai-functions/generate'
 import { decide } from '../src/index.js'
 import type {
   Worker,
@@ -24,7 +24,7 @@ import type {
 import { hasGateway } from './support/live.js'
 
 // The real function, unless a test gives it an answer
-vi.mock('ai-functions', async (importOriginal) => {
+vi.mock('ai-functions/generate', async (importOriginal) => {
   const original = await importOriginal<typeof AiFunctions>()
   return { ...original, generateObject: vi.fn(original.generateObject) }
 })

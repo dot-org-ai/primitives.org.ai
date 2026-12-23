@@ -1,10 +1,10 @@
 /** setTimeout() runs after 1 ms when its delay is above 2^31 - 1, Infinity or NaN. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type * as AiFunctions from 'ai-functions'
+import type * as AiFunctions from 'ai-functions/generate'
 
 const DAY = 24 * 60 * 60 * 1000
 const model = vi.hoisted(() => ({ takes: 0 }))
-vi.mock('ai-functions', async (importOriginal) => {
+vi.mock('ai-functions/generate', async (importOriginal) => {
   const answer = async <T>(value: T) => {
     await new Promise((resolve) => setTimeout(resolve, model.takes))
     return value

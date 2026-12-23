@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest'
-import { generateObject } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
 import { approve } from '../src/approve.js'
 import { decide } from '../src/decide.js'
 
-vi.mock('ai-functions', () => ({ generateObject: vi.fn() }))
+vi.mock('ai-functions/generate', () => ({ generateObject: vi.fn() }))
 vi.mock('../src/approve.js', () => ({ approve: vi.fn() }))
 
 it('says that the approver has not answered yet', async () => {

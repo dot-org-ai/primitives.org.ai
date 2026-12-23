@@ -4,12 +4,15 @@
 'autonomous-agents': minor
 ---
 
-The Workers of `digital-workers` and `autonomous-agents` are smaller, because they no longer ship parts of `ai-functions` that they do not use. Bundled and compressed:
+The Workers of `digital-workers` and `autonomous-agents` are much smaller, because they no longer reach the code sandbox of `ai-functions`, which has a large WebAssembly file. The compressed upload of `wrangler deploy --minify` with `nodejs_compat`:
 
-- `digital-workers/worker`: 19 KB instead of 1,667 KB
-- `autonomous-agents/worker`, only the service and the Durable Object: 5 KB instead of 1,666 KB
-- `autonomous-agents/worker` with `agentAsWorker()`, which needs the model providers: 384 KB instead of 1,668 KB. A Worker that also imports `Agent` from `autonomous-agents` does not get smaller yet.
+- `digital-workers/worker`: 24 KB instead of 5,417 KB
+- `autonomous-agents/worker`, only the service and the Durable Object: 9 KB instead of 5,416 KB
+- `autonomous-agents/worker` with everything, also as the `main` of a Worker: 403 KB instead of 5,419 KB. `agentAsWorker()` needs the model providers.
+- `agentAsWorker()` with `Agent` from `autonomous-agents`: 434 KB instead of 5,462 KB
+
+All of them now also build without `nodejs_compat`. Calls to a model through the model providers, such as those of `agentAsWorker()`, still need that flag.
 
 New: `ai-functions/schema` with `schema()` and `SimpleSchema`, for code that needs only those.
 
-A test that mocks `ai-functions` to replace the model of `autonomous-agents` must mock `ai-functions/generate` now.
+A test that mocks `ai-functions` to replace the model of `digital-workers` or `autonomous-agents` must mock `ai-functions/generate` now.

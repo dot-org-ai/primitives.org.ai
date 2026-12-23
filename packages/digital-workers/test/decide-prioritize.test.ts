@@ -1,9 +1,9 @@
 /** decide.prioritize() ranks the items that it was given, and no others. */
-import { generateObject } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
 import { expect, it, vi } from 'vitest'
 import { decide } from '../src/decide.js'
 
-vi.mock('ai-functions', () => ({ generateObject: vi.fn() }))
+vi.mock('ai-functions/generate', () => ({ generateObject: vi.fn() }))
 
 const items = [{ id: 'bug' }, { id: 'feature' }]
 const rank = (...order: unknown[]) => {

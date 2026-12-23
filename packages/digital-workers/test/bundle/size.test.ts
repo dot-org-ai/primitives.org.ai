@@ -20,9 +20,14 @@ it('digital-workers/worker stays small', async () => {
     format: 'esm',
     platform: 'browser',
     conditions: ['workerd', 'worker'],
-    external: ['cloudflare:*', 'node:*', ...builtinModules, '*.wasm'],
+    external: ['cloudflare:*', 'node:*', ...builtinModules],
+    // Wrangler uploads every .wasm that any file imports, also when the code around it is dropped
+    loader: { '.wasm': 'empty' },
     logLevel: 'silent',
   })
+  // The sandbox of ai-functions, which no imported file may reach
+  const sandbox = /\.wasm$|miniflare|\/ai-evaluate\//
+  expect(Object.keys(metafile.inputs).filter((file) => sandbox.test(file))).toEqual([])
   const output = Object.values(metafile.outputs)[0]!
   const used = Object.keys(output.inputs).filter((input) => input.includes('ai-functions/'))
   // The conversion of short schemas, and the check for a Zod schema
