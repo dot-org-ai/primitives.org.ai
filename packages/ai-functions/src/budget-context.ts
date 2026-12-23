@@ -8,12 +8,6 @@
 import { asyncLocal } from './async-local.js'
 import type { BudgetTracker, TokenUsage } from './budget.js'
 
-/** One answer of a model that was recorded by itself */
-export interface CountedStep extends TokenUsage {
-  /** `recordUsage()` was called for it too, which counted nothing */
-  claimed?: boolean
-}
-
 /**
  * A call that records by itself: one request to a model, or what has several of them, such as a call with
  * tools. All that runs inside it can see it.
@@ -30,8 +24,8 @@ export interface BudgetCall {
   usage?: TokenUsage
   /** The answer came from `cacheMiddleware()` */
   isCached?: boolean
-  /** The answers in it. Their usage, or its sum, can come again in `recordUsage()`. */
-  steps: CountedStep[]
+  /** The usage of the answers in it, for the warning when `recordUsage()` gets it again */
+  steps: TokenUsage[]
 }
 
 interface BudgetScope {

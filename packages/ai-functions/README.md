@@ -257,16 +257,35 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 - **When it stops:** the limit is checked before each request to a model, also between the steps of a call with tools. Once nothing is left, the call throws a `BudgetExceededError` and sends nothing. The request that passes the limit still gives its answer, and so do requests that are already on their way, so the total can end above the limit.
 - **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, an estimate counts. An answer from `cacheMiddleware()` counts nothing.
 - **Nested budgets** each count what is inside them, and the limit of each one stops it.
-- **With `budgetMiddleware()` or `recordUsage()`** for the same budget, a call still counts once. `recordUsage()` takes usage with the same numbers as an earlier call, or as the sum of its steps, for that call.
-- **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`. It throws as soon as a limit is passed, and so does `budgetMiddleware()`.
+- **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`, as below.
+- **`recordUsage()` always counts**, so do not use it for the calls that `withBudget()` counts. They would count twice, and the first time there is a warning. With `budgetMiddleware()` for the same budget, a call still counts once. Both throw as soon as a limit is passed.
 - **Prices:** a batch counts at the full price, without the discount of the provider. For `AgenticLoop`, set `modelId` next to `generate`, or the price of an unknown model counts.
 - **In a Cloudflare Worker**, this needs the compatibility flag `nodejs_compat` or `nodejs_als`. Without it, `withBudget()` warns once and counts only what you record.
 
-**OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list and of `customPricing`. The price list can be too low, because OpenRouter has several hosts for a model:
+```typescript
+import OpenAI from 'openai'
+
+const openai = new OpenAI()
+
+await withBudget({ maxCost: 5.00 }, async (tracker) => {
+  const story = await write`a story about a lighthouse` // Counts by itself
+
+  // A call of another library: record it
+  const { usage } = await openai.responses.create({ model: 'gpt-4o', input: `Review: ${story}` })
+  tracker.recordUsage({
+    inputTokens: usage?.input_tokens ?? 0,
+    outputTokens: usage?.output_tokens ?? 0,
+    model: 'gpt-4o',
+  })
+})
+```
+
+**OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list and of `customPricing`. The price list can be too low, because OpenRouter has several hosts for a model. With a tracker of your own, outside `withBudget()`:
 
 ```typescript
 import { BudgetTracker, generateText, reportedCost } from 'ai-functions'
 
+const tracker = new BudgetTracker({ maxCost: 10.00 })
 const { steps } = await generateText({ model: 'deepseek/deepseek-chat', prompt, tools, maxSteps: 5 })
 for (const { usage, providerMetadata } of steps) {
   tracker.recordUsage({

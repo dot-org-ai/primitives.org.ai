@@ -481,55 +481,78 @@ describe('nothing counts twice', () => {
     expect(await tokensOf(() => text({ model: measured(own) }))).toBe(15)
     expect(own.getTotalTokens()).toBe(15)
   })
+})
 
-  it('with recordUsage() for each step, or for all of them', async () => {
-    const replyTwice = () => replies.splice(0, 9, { tool: true, input: 20 }, { text: 'Sun' })
-    const run = async (tracker: BudgetTracker) => {
-      replyTwice()
-      const { steps } = await text({ tools, maxSteps: 5 })
-      for (const { usage } of steps) {
-        tracker.recordUsage({ inputTokens: usage.inputTokens!, outputTokens: usage.outputTokens! })
-      }
-      replyTwice()
-      const { totalUsage } = await text({ tools, maxSteps: 5 })
-      tracker.recordUsage({
-        inputTokens: totalUsage.inputTokens!,
-        outputTokens: totalUsage.outputTokens!,
-        model: 'openai/gpt-4o',
-      })
-    }
-    expect(await tokensOf(run)).toBe(80)
-  })
+describe('recordUsage() inside withBudget()', () => {
+  const usage = { inputTokens: 10, outputTokens: 5 }
 
-  it('with recordUsage() in the onFinish of a stream', async () => {
+  it('always counts, also with the numbers of a call that is counted already', async () => {
     const run = async (tracker: BudgetTracker) => {
-      const onFinish = ({ usage }: { usage: { inputTokens: number; outputTokens: number } }) =>
-        tracker.recordUsage(usage)
+      await text()
+      tracker.recordUsage(usage)
+      const onFinish = (event: { usage: typeof usage }) => tracker.recordUsage(event.usage)
       const { textStream } = await streamText({ model: 'any', prompt: 'Hi', onFinish } as never)
       await readAll(textStream)
     }
-    expect(await tokensOf(run)).toBe(15)
+    expect(await tokensOf(run)).toBe(60)
   })
 
-  it('but recordUsage() counts a call of another library', async () => {
-    const usage = { inputTokens: 10, outputTokens: 5 }
+  it('throws when it passes the limit', async () => {
     const run = async (tracker: BudgetTracker) => {
+      await text()
+      tracker.recordUsage(usage)
+    }
+    await expect(tokensOf(run, { maxTokens: 20 })).rejects.toThrow(BudgetExceededError)
+  })
+
+  /** The warnings of a new copy of the package, which has not warned yet */
+  async function warningsOf(
+    run: (tracker: BudgetTracker, lib: { generateText: typeof generateText }) => Promise<unknown>
+  ) {
+    vi.resetModules()
+    const lib = await import('../src/index.js')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await lib.withBudget({}, (tracker) => run(tracker as never, lib))
+      return warn.mock.calls.filter(([message]) => /recordUsage\(\)/.test(message))
+    } finally {
+      warn.mockRestore()
+    }
+  }
+  const call = { model: scripted, prompt: 'Hi' }
+
+  it('warns once when it gets a call, a step or the sum of the steps again', async () => {
+    const one = await warningsOf(async (tracker, lib) => {
+      await lib.generateText(call)
+      tracker.recordUsage({ ...usage, model: 'openai/gpt-4o' })
+      tracker.recordUsage(usage)
+    })
+    expect(one).toEqual([[expect.stringMatching(/withBudget\(\) counts .* by itself.*[Rr]emove/)]])
+    for (const manual of [
+      { inputTokens: 20, outputTokens: 5 },
+      { inputTokens: 30, outputTokens: 10 },
+    ]) {
+      replies.splice(0, 9, { tool: true, input: 20 }, { text: 'Sun' })
+      const warnings = await warningsOf(async (tracker, lib) => {
+        await lib.generateText({ ...call, tools, maxSteps: 5 })
+        tracker.recordUsage(manual)
+      })
+      expect(warnings).toHaveLength(1)
+    }
+  })
+
+  it('does not warn for another call, or for budgetMiddleware()', async () => {
+    const warnings = await warningsOf(async (tracker, lib) => {
       tracker.recordUsage(usage) // before
-      await text()
-      tracker.recordUsage(usage) // that call
-      tracker.recordUsage(usage) // another one
-      await text()
+      await lib.generateText(call)
+      tracker.recordUsage({ inputTokens: 11, outputTokens: 5 })
       tracker.recordUsage({ ...usage, model: 'claude-opus-4-5' }) // another price
-    }
-    expect(await tokensOf(run)).toBe(75)
-  })
-
-  it('and recordUsage() still throws at the limit', async () => {
-    const run = async (tracker: BudgetTracker) => {
-      await text()
-      tracker.recordUsage({ inputTokens: 10, outputTokens: 5 })
-    }
-    await expect(tokensOf(run, { maxTokens: 12 })).rejects.toThrow(BudgetExceededError)
+      await lib.generateText({
+        ...call,
+        model: wrapLanguageModel({ model: scripted, middleware: budgetMiddleware({ tracker }) }),
+      })
+    })
+    expect(warnings).toEqual([])
   })
 })
 
@@ -564,12 +587,7 @@ describe('batches', () => {
     await withBudget({}, async (tracker) => {
       const batch = createBatchOf('One', 'Two')
       const { completion } = await batch.submit()
-      for (const { usage: each } of await completion) {
-        tracker.recordUsage({
-          inputTokens: each!.promptTokens,
-          outputTokens: each!.completionTokens,
-        })
-      }
+      await completion
       await batch.wait()
       expect(tracker.getTotalTokens()).toBe(30)
       expect(Object.keys(tracker.getCostByModel())).toEqual(['gpt-4o'])
@@ -655,27 +673,22 @@ describe('AgenticLoop', () => {
     expect(generate).toHaveBeenCalledTimes(1)
   })
 
-  it('counts once when its model calls generateText() or recordUsage(), or its total is recorded', async () => {
-    const total = async (tracker: BudgetTracker, generate: () => Promise<unknown>) => {
-      const result = await loop().run({ model: { generate } as never, prompt: 'Hi' })
-      tracker.recordUsage({
-        inputTokens: result.usage!.promptTokens,
-        outputTokens: result.usage!.completionTokens,
-      })
-    }
-    expect(await tokensOf((tracker) => total(tracker, external()))).toBe(30)
+  it('counts a step once when its model calls generateText() or recordUsage()', async () => {
     const own = external()
     const viaText = async () => (await text(), own())
-    expect(await tokensOf((tracker) => total(tracker, viaText))).toBe(30)
+    expect(await tokensOf(() => loop().run({ model: { generate: viaText }, prompt: 'Hi' }))).toBe(
+      30
+    )
     const again = external()
     const byHand = async (tracker: BudgetTracker) => {
       const generate = async () => {
-        tracker.recordUsage({ inputTokens: 10, outputTokens: 5 })
+        // Other numbers than the answer has: it is known by its place
+        tracker.recordUsage({ inputTokens: 12, outputTokens: 5 })
         return again()
       }
       await loop().run({ model: { generate }, prompt: 'Hi' })
     }
-    expect(await tokensOf(byHand)).toBe(30)
+    expect(await tokensOf(byHand)).toBe(34)
   })
 })
 

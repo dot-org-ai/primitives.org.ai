@@ -20,10 +20,9 @@ import { reportedCost } from './reported-cost.js'
 
 const counter = new TokenCounter()
 
-/** Keeps the usage of an answer, to know it again in `recordUsage()` */
+/** Keeps the usage of an answer, for the warning when `recordUsage()` gets it again */
 function addStep(call: BudgetCall, usage: TokenUsage): void {
-  const step = { ...usage }
-  for (let each: BudgetCall | undefined = call; each; each = each.parent) each.steps.push(step)
+  for (let each: BudgetCall | undefined = call; each; each = each.parent) each.steps.push(usage)
 }
 
 /** Counts an answer in each budget that does not have it yet */

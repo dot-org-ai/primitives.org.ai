@@ -151,8 +151,10 @@ const DEFAULT_PRICING: ModelPricing = { inputPricePerMillion: 1, outputPricePerM
 /** The name of the usage of requests that name no model */
 const NO_MODEL = 'default'
 
-/** How many calls a tracker keeps, to know their usage again in `recordUsage()` */
-const MAX_CALLS = 1000
+/** How many calls a tracker keeps, to warn when `recordUsage()` gets one of them again */
+const MAX_CALLS = 100
+
+let hasWarnedOfRepeat = false
 
 const chargedCost = (reported = 0): number | undefined =>
   Number.isFinite(reported) && reported > 0 ? reported : undefined
@@ -287,7 +289,7 @@ export class BudgetTracker {
   /** Streams that have not ended, whose usage is an estimate */
   private pending: Set<{ usage: () => TokenUsage; model: string; pricing: ModelPricing }> =
     new Set()
-  /** The last calls that were recorded by themselves, for `recordUsage()` */
+  /** The last calls that were recorded by themselves, for a warning of `recordUsage()` */
   private calls: BudgetCall[] = []
 
   private readonly config: BudgetConfig
@@ -303,18 +305,17 @@ export class BudgetTracker {
   /**
    * Record token usage from a request. Throws a `BudgetExceededError` if a limit is passed.
    *
-   * `withBudget()` records the calls of this package by itself. Usage with the same numbers as such a
-   * call, or as the sum of its steps, is taken for that call and not counted again.
+   * `withBudget()` records the calls of this package by itself, so use this there only for calls of other
+   * libraries. It always counts, also what is counted already. Then it warns once.
    */
   recordUsage(usage: TokenUsage): void {
     const call = currentCall()
     if (call?.isRequest) call.usage = usage
+    else this.warnIfCounted(usage)
     const trackers = this.withParents()
-    if (call?.isRequest || !this.claim(usage)) {
-      for (const each of trackers) {
-        markCounted(call, each)
-        each.add(usage)
-      }
+    for (const each of trackers) {
+      markCounted(call, each)
+      each.add(usage)
     }
 
     // After all have it, so that an outer budget knows what passed the limit of an inner one
@@ -361,7 +362,7 @@ export class BudgetTracker {
     return () => this.pending.delete(entry)
   }
 
-  /** @internal Keeps a call whose steps `recordUsage()` can get too */
+  /** @internal Keeps a call, for a warning when `recordUsage()` gets it too */
   remember(call: BudgetCall): void {
     for (const each of this.withParents()) {
       each.calls.push(call)
@@ -369,17 +370,20 @@ export class BudgetTracker {
     }
   }
 
-  /** Whether this is the usage of a call that was recorded by itself. It is only once. */
-  private claim(usage: TokenUsage): boolean {
-    if (usage.inputTokens + usage.outputTokens === 0) return false
-    for (const { steps } of this.calls) {
-      const open = steps.filter((step) => !step.claimed && this.hasSamePrice(step, usage))
-      const step = open.find((each) => isSameUsage(each, usage))
-      const claimed = step ? [step] : isSameUsage(sumOf(open), usage) ? open : []
-      for (const each of claimed) each.claimed = true
-      if (claimed.length > 0) return true
-    }
-    return false
+  /** Warns once if this looks like the usage of a call that is counted already */
+  private warnIfCounted(usage: TokenUsage): void {
+    if (hasWarnedOfRepeat || usage.inputTokens + usage.outputTokens === 0) return
+    const isRepeat = this.calls.some(({ steps }) => {
+      const same = steps.filter((step) => this.hasSamePrice(step, usage))
+      return [...same, sumOf(same)].some((each) => isSameUsage(each, usage))
+    })
+    if (!isRepeat) return
+    hasWarnedOfRepeat = true
+    getLogger().warn(
+      'recordUsage() got the usage of a call that seems to be counted already. withBudget() counts the ' +
+        'calls of ai-functions by itself, so this one counts twice. Remove recordUsage() for them, and keep ' +
+        'it for calls of other libraries.'
+    )
   }
 
   /** Whether both can be the same model. A name can be an alias of the other. */
