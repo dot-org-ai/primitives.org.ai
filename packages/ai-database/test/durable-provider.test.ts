@@ -1109,10 +1109,14 @@ function journal() {
 test('sorts as every provider does', () => {
   const { client } = journal()
   const provider = createDurableProvider({ client, scope, route: () => 'one' })
-  return sortsRecords({
-    create: (...record) => provider.create(...record),
-    list: (...query) => provider.snapshot().list(...query),
-  })
+  return sortsRecords(
+    {
+      create: (...record) => provider.create(...record),
+      list: (...query) => provider.snapshot().list(...query),
+    },
+    // create() rejects it with unsafe_number
+    { acceptsInfinity: false }
+  )
 })
 
 describe('timestamps', () => {
