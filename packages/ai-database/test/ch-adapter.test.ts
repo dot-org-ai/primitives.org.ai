@@ -20,7 +20,13 @@
  * Integration tests against a real ClickHouse instance are out of scope.
  */
 
-import { acceptsTheWrongType, tellsTypesApart } from './relations-of-two-types.js'
+import {
+  acceptsTheWrongType,
+  deletesActionsWithTheLastRecord,
+  deletesOnlyItsRelations,
+  searchesVectorsOfTheType,
+  tellsTypesApart,
+} from './relations-of-two-types.js'
 import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
@@ -273,7 +279,7 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
         return ''
       }
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
-        // Two shapes: cascade-from-thing (subject = X OR object = X) and unrelate
+        // Two shapes: cascade-from-thing (subject = X OR object = X, with types or not) and unrelate
         const ns = matchEq(trimmed, 'ns') ?? ''
         const list = trimmed.match(/ id IN \((.*)\)/)?.[1]
         if (list) {
@@ -284,12 +290,13 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
           return ''
         }
         // cascade
-        const idMatch = trimmed.match(/subject\s*=\s*'([^']+)'\s+OR\s+object\s*=\s*'\1'/)
-        const id = idMatch?.[1] ?? ''
+        const id = matchEq(trimmed, 'subject')
+        const fromType = trimmed.match(/'fromType'\) = '([^']+)'/)?.[1]
+        const toType = trimmed.match(/'toType'\) = '([^']+)'/)?.[1]
         for (const [aid, a] of store.actions) {
-          if (a.ns === ns && (a.subject === id || a.object === id)) {
-            store.actions.delete(aid)
-          }
+          const isFrom = a.subject === id && (!fromType || a.data['fromType'] === fromType)
+          const isTo = a.object === id && (!toType || a.data['toType'] === toType)
+          if (a.ns === ns && (isFrom || isTo)) store.actions.delete(aid)
         }
         return ''
       }
@@ -444,7 +451,8 @@ function vectorSearchFromChStore(store: FakeChStore, sql: string): Array<Record<
   const hits: Row[] = []
   for (const e of store.embeddings.values()) {
     if (e.ns !== ns) continue
-    if (e.type !== type) continue
+    // The join is by id, unless the statement also compares the types
+    if (/t\.type = e\.type/.test(sql) && e.type !== type) continue
     const t = store.things.get(store.thingKey(ns, type, e.thing_id))
     if (!t) continue
     const score = computeChScore(e.embedding, queryVec, metric)
@@ -1266,7 +1274,13 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
   })
 })
 
-for (const check of [tellsTypesApart, acceptsTheWrongType]) {
+for (const check of [
+  tellsTypesApart,
+  acceptsTheWrongType,
+  deletesOnlyItsRelations,
+  deletesActionsWithTheLastRecord,
+  searchesVectorsOfTheType,
+]) {
   it(`${check.name}()`, () =>
     check(
       new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' })

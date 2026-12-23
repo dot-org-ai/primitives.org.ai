@@ -1,6 +1,8 @@
 /** What a provider does with relations if it can hold two records with the same id, of two types */
 import { expect } from 'vitest'
+import type { ClickHouseProvider } from '../src/ch-adapter.js'
 import type { DBProvider } from '../src/schema/provider.js'
+import type { DBProviderSVO } from '../src/db-provider-port.js'
 import { recordWrites } from '../src/schema/recorded-writes.js'
 import { dynamicDB } from './utils/dynamic-db.js'
 
@@ -52,4 +54,58 @@ export async function acceptsTheWrongType(store: DBProvider): Promise<void> {
   expect(await related()).toEqual(['Tool/t'])
   await undo(new Error('disk full'))
   expect(await related()).toEqual(['Tool/t'])
+}
+
+/** delete() takes the relations of the record, and not those of another type with the same id */
+export async function deletesOnlyItsRelations(store: DBProvider): Promise<void> {
+  const related = async (type: string, id: string) =>
+    (await store.related(type, id, 'has')).map((row) => `${row['$type']}/${row['$id']}`).sort()
+
+  for (const type of ['Company', 'Person', 'Team']) await store.create(type, '1', { name: type })
+  await store.create('Company', '2', {})
+  await store.relate('Company', '2', 'has', 'Person', '1')
+  await store.relate('Company', '2', 'has', 'Team', '1')
+  await store.relate('Person', '1', 'has', 'Team', '1')
+  await store.relate('Team', '1', 'has', 'Company', '2')
+  await store.relate('Team', '1', 'has', 'Person', '1')
+
+  expect(await store.delete('Person', '1')).toBe(true)
+  expect(await related('Company', '2')).toEqual(['Team/1'])
+  expect(await related('Team', '1')).toEqual(['Company/2'])
+
+  // Nothing of the deleted record comes back with a new one
+  await store.create('Person', '1', {})
+  expect(await related('Company', '2')).toEqual(['Team/1'])
+  expect(await related('Team', '1')).toEqual(['Company/2'])
+  expect(await related('Person', '1')).toEqual([])
+}
+
+/** An action without types belongs to every record with the id, so it goes with the last one */
+export async function deletesActionsWithTheLastRecord(
+  store: DBProvider & Pick<DBProviderSVO, 'queryActions' | 'recordAction'>
+): Promise<void> {
+  const verbs = async () => (await store.queryActions()).map(({ verb }) => verb).sort()
+  await store.create('Person', '1', {})
+  await store.create('Team', '1', {})
+  await store.recordAction({ verb: 'approve', subject: '1' })
+  await store.recordAction({ verb: 'review', object: '1' })
+  await store.relate('Person', '1', 'has', 'Team', '1')
+  // A union can name a type that has no record with the id
+  await store.relate('Job', 'j', 'main', 'Skill', '1')
+
+  await store.delete('Person', '1')
+  expect(await verbs()).toEqual(['approve', 'main', 'review'])
+  await store.delete('Team', '1')
+  expect(await verbs()).toEqual([])
+}
+
+/** vectorSearch() scores a record by its own vector, not by that of another type with the same id */
+export async function searchesVectorsOfTheType(store: ClickHouseProvider): Promise<void> {
+  await store.create('Person', '1', {})
+  await store.create('Team', '1', {})
+  await store.upsertEmbedding('Person', '1', [1, 0])
+  await store.upsertEmbedding('Team', '1', [0, 1])
+
+  const hits = await store.vectorSearch('Person', [0, 1])
+  expect(hits.map(({ entity, score }) => [entity.$type, score])).toEqual([['Person', 0]])
 }

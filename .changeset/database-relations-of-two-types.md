@@ -6,5 +6,7 @@
 
 - `create()` with an id of your own left out a relation if the same relation to a record of another type with that id existed. It now writes it.
 - With ClickHouse, `related()` returned the records of every type with the id, and also what a record of another type with the same id as the first was related to. `unrelate()` removed all of those relations. Both now go by type.
+- With ClickHouse, `delete()` also removed the relations of a record of another type with the same id. It now removes only those that name the type of the deleted record. An action from `recordAction()` that names the id without a type stays until the last record with that id is deleted.
+- With ClickHouse, `vectorSearch()` also scored a record by the vector of another type with the same id, and could return it twice. If you insert into `embeddings` yourself, set `type` to the type of the record.
 
 If a relation names a type that has no record with the id, as can happen with a union such as `~>Skill|Tool`, the record of the other type still counts. In a provider of your own that can hold such records, implement `hasRelation()`. No stored data has to be changed.

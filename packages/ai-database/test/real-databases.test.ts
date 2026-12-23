@@ -32,7 +32,13 @@ import { recordWrites } from '../src/schema/recorded-writes.js'
 import { filtersActions } from './action-filters.js'
 import { linksEqualText } from './exact-references.js'
 import { createProviderComplianceSuite } from './provider-compliance-suite.js'
-import { acceptsTheWrongType, tellsTypesApart } from './relations-of-two-types.js'
+import {
+  acceptsTheWrongType,
+  deletesActionsWithTheLastRecord,
+  deletesOnlyItsRelations,
+  searchesVectorsOfTheType,
+  tellsTypesApart,
+} from './relations-of-two-types.js'
 import { sortsRecords } from './sort-order.js'
 
 const NAME = 'ai_database_test'
@@ -387,6 +393,10 @@ describe.runIf(chUrl)('ClickHouse', () => {
   createProviderComplianceSuite('ClickHouseProvider', { factory: open })
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
   it('tells the types of relations apart', async () => tellsTypesApart(await open()))
+  it('deletes only the relations of the record', async () => deletesOnlyItsRelations(await open()))
+  it('deletes actions with the last record', async () =>
+    deletesActionsWithTheLastRecord(await open()))
+  it('searches only the vectors of the type', async () => searchesVectorsOfTheType(await open()))
   createQueryParitySuite(open, async (json) => {
     await fetcher(
       `INSERT INTO ${NAME}.things (ns, id, type, data, version)

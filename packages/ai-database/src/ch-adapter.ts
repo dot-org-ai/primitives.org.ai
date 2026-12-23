@@ -738,12 +738,20 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     return { ...merged, $id: id, $type: type }
   }
 
+  /**
+   * Delete an entity and the actions that name it. While a record of another type has the same id,
+   * only the relations that name this type go. Other actions with the id could be about that record.
+   */
   async delete(type: string, id: string): Promise<boolean> {
     validateTypeName(type)
     validateEntityId(id)
 
-    const existing = await this.get(type, id)
-    if (!existing) return false
+    const types = await this.typesWithId(id)
+    if (!types.delete(type)) return false
+    const isEnd = (end: 'subject' | 'object', typeKey: 'fromType' | 'toType') =>
+      types.size === 0
+        ? `${end} = ${quote(id)}`
+        : `(${end} = ${quote(id)} AND JSONExtractString(data, '${typeKey}') = ${quote(type)})`
 
     // ALTER ... DELETE is asynchronous on MergeTree; for synchronous
     // visibility we use lightweight DELETE (CH 23.3+) with mutations
@@ -754,9 +762,10 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       )} AND id = ${quote(id)}`
     )
     await this.fetcher(
-      `DELETE FROM ${this.database}.actions WHERE ns = ${quote(
-        this.namespace
-      )} AND (subject = ${quote(id)} OR object = ${quote(id)})`
+      `DELETE FROM ${this.database}.actions WHERE ns = ${quote(this.namespace)} AND (${isEnd(
+        'subject',
+        'fromType'
+      )} OR ${isEnd('object', 'toType')})`
     )
     return true
   }
@@ -828,11 +837,16 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     relations: Array<{ relation: Record<string, unknown> }>
   ): Promise<(relation: Record<string, unknown>) => boolean> {
     if (relations.every(({ relation }) => (relation[end] ?? type) === type)) return () => true
+    const types: Set<unknown> = await this.typesWithId(id)
+    return ({ [end]: other = type }) => other === type || !types.has(type) || !types.has(other)
+  }
+
+  /** The types that have a record with this id */
+  private async typesWithId(id: string): Promise<Set<string>> {
     const sql = `SELECT DISTINCT type AS record_type FROM ${this.database}.things FINAL
        WHERE ns = ${quote(this.namespace)} AND id = ${quote(id)} FORMAT JSON`
     const rows = parseJsonResponse<{ record_type: string }>(await this.fetcher(sql))
-    const types = new Set<unknown>(rows.map((row) => row.record_type))
-    return ({ [end]: other = type }) => other === type || !types.has(type) || !types.has(other)
+    return new Set(rows.map((row) => row.record_type))
   }
 
   /** The ids of the actions that hold a relation */
@@ -1347,7 +1361,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     const sql = `SELECT t.id AS id, t.type AS type, t.data AS data, ${scoreExpr} AS score
        FROM ${this.database}.embeddings AS e FINAL
        INNER JOIN ${this.database}.things AS t FINAL
-         ON t.ns = e.ns AND t.id = e.thing_id
+         ON t.ns = e.ns AND t.type = e.type AND t.id = e.thing_id
        WHERE e.ns = ${quote(this.namespace)} AND t.type = ${quote(type)}
        ORDER BY ${orderExpr}
        LIMIT ${Number(limit)}

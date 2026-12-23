@@ -1,11 +1,18 @@
 import { describe, it } from 'vitest'
 import { createDigitalObjectsProvider, createMemoryProvider } from '../src/index.js'
 import { createRDBAdapter } from '../src/rdb-provider-adapter.js'
-import { acceptsTheWrongType, tellsTypesApart } from './relations-of-two-types.js'
+import {
+  acceptsTheWrongType,
+  deletesOnlyItsRelations,
+  tellsTypesApart,
+} from './relations-of-two-types.js'
 import { rdbBackends } from './utils/rdb-backends.js'
 
 it('MemoryProvider tells the types of relations apart', () =>
   tellsTypesApart(createMemoryProvider()))
+
+it('MemoryProvider deletes only the relations of the record', () =>
+  deletesOnlyItsRelations(createMemoryProvider()))
 
 it('MemoryProvider accepts the wrong type of a union', () =>
   acceptsTheWrongType(createMemoryProvider()))
