@@ -146,6 +146,7 @@ interface CoordinationTask<T = unknown> {
   workers: string[]
   status: 'pending' | 'running' | 'completed' | 'failed'
   result?: T | undefined
+  /** Set when the task starts: why some of its workers did not get it */
   errors?: Error[] | undefined
   /** How many workers must agree, if `consensus()` got a quorum. Without one, all must. */
   quorum?: number
@@ -285,6 +286,11 @@ function isSerializable(obj: unknown): boolean {
 // =============================================================================
 
 const missing = (workerId: string) => ({ denied: `Worker "${workerId}" not found` })
+
+/** The refusal of a task that nobody got */
+const unreached = (errors: Error[]) => ({
+  denied: `The task reached no worker: ${errors.map(({ message }) => message).join('; ')}`,
+})
 
 /**
  * Durable Object that owns every worker, message and coordination task in one scope.
@@ -451,7 +457,8 @@ export class WorkerStateDO extends DurableObject<Env> {
   }
 
   /**
-   * Record a task and give its first message to the workers that exist. Only a named
+   * Record a task and give its first message to the workers that exist. The `errors` of the
+   * task name the others. If it reaches nobody, it is refused and not recorded. Only a named
    * sender is checked, and it reaches no terminated worker.
    */
   async coordinate<T>(
@@ -475,16 +482,29 @@ export class WorkerStateDO extends DurableObject<Env> {
     }
     if (fromId !== undefined) {
       await this.#put([[`task:${task.id}`, task]])
-      await this.broadcast(fromId, workerIds, message.type, message.payload)
-      return { value: task }
+      const sent = await this.broadcast(fromId, workerIds, message.type, message.payload)
+      const errors = sent.flatMap(({ error }) => (error === undefined ? [] : [new Error(error)]))
+      if (errors.length === sent.length) {
+        await this.ctx.storage.delete(`task:${task.id}`)
+        return unreached(errors)
+      }
+      if (errors.length === 0) return { value: task }
+      const partial = { ...task, errors }
+      await this.#put([[`task:${task.id}`, partial]])
+      return { value: partial }
     }
     const entries: [string, unknown][] = [[`task:${task.id}`, task]]
+    const errors: Error[] = []
     for (const id of type === 'pipeline' ? workerIds.slice(0, 1) : workerIds) {
       const receiver = await this.#worker(id)
       if (receiver) {
         entries.push(this.#message('system', receiver, message.type, message.payload))
+      } else {
+        errors.push(new Error(`Receiver worker "${id}" not found`))
       }
     }
+    if (entries.length === 1) return unreached(errors)
+    if (errors.length > 0) task.errors = errors
     await this.#put(entries)
     return { value: task }
   }

@@ -21,6 +21,7 @@ import {
 } from './cron-parser.js'
 import { MAX_TIMEOUT_MS } from './local-timer.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 /**
  * Scheduled job handle
@@ -162,7 +163,7 @@ function armTimer(job: CronJob, deadline: number): void {
       if (job.onError) {
         job.onError(error instanceof Error ? error : new Error(String(error)))
       } else {
-        getLogger().error(`[cron] Error in job ${job.id}:`, error)
+        getLogger().error(`[cron] Error in job ${job.id}:`, thrownError(error, 'The job'))
       }
     } finally {
       job.running = false

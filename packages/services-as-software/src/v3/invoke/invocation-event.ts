@@ -96,13 +96,14 @@ export interface ClarificationResponse {
  * - `evaluator-signoff`    — an EvaluatorPanel persona returned a verdict.
  *                            `'approve'` and `'reject'` are load-bearing;
  *                            `'advisory'` denotes an informational sign-off
- *                            that does not block downstream cascade steps
- *                            (e.g. supervised-mode agentic Functions whose UI
- *                            gate has not yet been implemented).
+ *                            that does not block downstream cascade steps.
+ *                            `invoke()` asks no reviewer yet, so it does not
+ *                            emit this event.
  * - `delivered`            — terminal-success event carrying the final
  *                            `TOut`; the handle's `result` resolves with it.
  *                            `notReviewed` is set when the service has
- *                            `evaluators`, because nothing asks them yet.
+ *                            `evaluators` or a supervised agentic step,
+ *                            because nothing asks a reviewer yet.
  * - `failed`               — terminal-failure event; the handle's `result`
  *                            rejects with the reason + detail. Nothing emits
  *                            the reason `'budget-exceeded'` yet, because no

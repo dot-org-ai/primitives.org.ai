@@ -72,7 +72,31 @@ describe('without aiGatewayUrl', () => {
   })
 })
 
+describe('the logs', () => {
+  it('get what $.error() and $.warn() say, like the console', async () => {
+    const script = `
+      $.error('Failed:', new Error('boom'))
+      $.warn('Slow', { ms: 5 })
+      const { error, warn } = $
+      error('alone')
+      await $.scope({ ns: 'other' }, () => warn('in a scope'))`
+    const { logs, error } = await run(script)
+    expect(error).toBeUndefined()
+    expect(logs.map(({ level, message }) => [level, message])).toEqual([
+      ['error', 'Failed: Error: boom'],
+      ['warn', 'Slow {"ms":5}'],
+      ['error', 'alone'],
+      ['warn', 'in a scope'],
+    ])
+  })
+})
+
 describe('with aiGatewayUrl', () => {
+  it('says which address did not answer', async () => {
+    const result = await run("return ai.generate('hi')", { aiGatewayUrl: 'http://127.0.0.1:1/v1' })
+    expect(result.error).toMatch(/^AI Gateway: no answer from http:\/\/127\.0\.0\.1:1: Network/)
+  })
+
   const ask = (script: string, text = '') => {
     answer = text
     return run(script, { aiGatewayUrl })

@@ -14,6 +14,7 @@ import { DurablePromise, getCurrentContext, setBatchScheduler } from './durable-
 import { Semaphore } from './memory-provider.js'
 import { EntityNotFoundError } from './errors.js'
 import { logError, logInfo } from './logger.js'
+import { thrownError } from '@org.ai/types'
 import { rejectPrototypeKeys, ValidationError } from './validation.js'
 
 // =============================================================================
@@ -200,7 +201,9 @@ export class ClickHouseDurableProvider implements BatchScheduler {
 
     // Auto-recover on init
     if (this.config.autoRecover) {
-      this.recover().catch((err) => logError('Auto-recover failed:', err))
+      this.recover().catch((err) =>
+        logError('Auto-recover failed:', thrownError(err, 'The storage'))
+      )
     }
   }
 

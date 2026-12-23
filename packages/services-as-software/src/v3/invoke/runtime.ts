@@ -202,11 +202,14 @@ async function driveInvocation<TIn, TOut>(
     transition(handle, 'QUALITY_REVIEW')
     transition(handle, 'DELIVERED')
 
-    // `svc.evaluators` are not asked here, so there is no `evaluator-signoff` for them
+    // Neither `svc.evaluators` nor a supervisor is asked here, so there is no `evaluator-signoff`
+    const reviewExpected =
+      svc.evaluators !== undefined ||
+      svc.binding.cascade.some((fn) => fn.kind === 'agentic' && fn.mode === 'supervised')
     const deliveredEvent: InvocationEvent<TOut> = {
       kind: 'delivered',
       payload,
-      ...(svc.evaluators !== undefined && { notReviewed: true }),
+      ...(reviewExpected && { notReviewed: true }),
     }
     handle.emit(deliveredEvent)
   } catch (err) {

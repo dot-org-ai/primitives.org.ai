@@ -1,4 +1,5 @@
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 import type { EventRegistration, ParsedEvent, WorkflowContext } from './types.js'
 
 export type EventBinding = Pick<EventRegistration, 'noun' | 'event' | 'handler'>
@@ -34,7 +35,7 @@ export function createEventDispatcher(
         try {
           await handler(data, $)
         } catch (error) {
-          getLogger().error(`Error in handler for ${event}:`, error)
+          getLogger().error(`Error in handler for ${event}:`, thrownError(error, 'The handler'))
           onFailure?.(event, error, async () => {
             await handler(data, $)
           })
@@ -68,7 +69,11 @@ export function createEventDispatcher(
       if (db && typeof id === 'string') await db.completeAction(id, result)
       return result as TResult
     } catch (error) {
-      if (durable) getLogger().error(`[${source}] Durable action failed for ${event}:`, error)
+      if (durable)
+        getLogger().error(
+          `[${source}] Durable action failed for ${event}:`,
+          thrownError(error, 'The handler')
+        )
       throw error
     }
   }

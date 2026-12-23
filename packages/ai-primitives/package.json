@@ -15,6 +15,13 @@
       "import": "./dist/assembly.js"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "vitest run",

@@ -50,6 +50,7 @@ import {
   registerProcessCleanup,
 } from './timer-registry.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 /**
  * Durable workflow state stored in digital-objects
@@ -294,7 +295,10 @@ export class DurableWorkflow {
             await this.addHistory('schedule', name)
             await handler(this.$)
           } catch (error) {
-            getLogger().error('[durable-workflow] Schedule handler error:', error)
+            getLogger().error(
+              '[durable-workflow] Schedule handler error:',
+              thrownError(error, 'The workflow')
+            )
           }
         })
       }
@@ -412,7 +416,10 @@ export class DurableWorkflow {
       send: (event, data) => {
         const { eventId, delivery } = this.publish(event, data)
         delivery.catch((err) => {
-          getLogger().error(`[durable-workflow] Failed to send event ${event}:`, err)
+          getLogger().error(
+            `[durable-workflow] Failed to send event ${event}:`,
+            thrownError(err, 'The workflow')
+          )
         })
         return eventId
       },
@@ -443,7 +450,10 @@ export class DurableWorkflow {
         this.state.context[key] = value
         if (this.autoPersist && this.initialization === 'ready') {
           this.update({ context: structuredClone(this.state.context) }).catch((err) => {
-            getLogger().error(`[durable-workflow] Failed to persist state:`, err)
+            getLogger().error(
+              `[durable-workflow] Failed to persist state:`,
+              thrownError(err, 'The workflow')
+            )
           })
         }
       },

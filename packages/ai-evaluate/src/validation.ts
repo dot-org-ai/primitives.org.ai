@@ -176,6 +176,15 @@ export function validateOptions(options: EvaluateOptions): void {
   ) {
     throw new ValidationError('sdk.aiGatewayUrl must be an http(s) URL')
   }
+  if (aiGatewayUrl) {
+    const { username, password } = new URL(aiGatewayUrl as string)
+    if (username || password) {
+      // The runtime leaves it out of the request without a word
+      throw new ValidationError(
+        'sdk.aiGatewayUrl must not have a login, which is not sent; use sdk.aiGatewayToken'
+      )
+    }
+  }
 
   // Validate limits (Dynamic Workers resource limits)
   if (options.limits !== undefined && options.limits !== null) {

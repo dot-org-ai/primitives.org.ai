@@ -20,8 +20,7 @@
  * The walker is decoupled from the FSM transitions in `runtime.ts`: the
  * caller (`runtime.ts`) emits `state-changed` events around the call, and
  * this module emits the per-step `cascade-progress`, `cost-incurred`,
- * `preview-available`, `clarification-needed`, and `evaluator-signoff`
- * events.
+ * `preview-available` and `clarification-needed` events.
  *
  * **Cost capture is wire-only.** A `cost-incurred` event is emitted with a
  * {@link Money} amount derived from the LLM response (when available);
@@ -101,9 +100,9 @@ export interface RunCascadeOpts<TIn, TOut> {
  *                     resolves `toolPermissions` against the `digital-tools`
  *                     registry and stops after 10 model calls. The step
  *                     fails at that limit and without a text at the end.
- *                     Honours `fn.modelHint` (round 8). `mode: 'supervised'`
- *                     additionally emits an `evaluator-signoff` event with
- *                     `verdict: 'advisory'` (UI gate lands round 9).
+ *                     Honours `fn.modelHint` (round 8). Nobody supervises
+ *                     `mode: 'supervised'` yet, so the `delivered` event has
+ *                     `notReviewed: true` then.
  *   - `human`       — emits `clarification-needed` and pauses on the
  *                     {@link ClarificationInbox} until the buyer calls
  *                     `handle.clarify(response)`. The response payload
@@ -206,17 +205,6 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           slot: fn.name,
           payload: isLast ? (value as Partial<TOut>) : ({} as Partial<TOut>),
         })
-        // Supervised mode: emit an advisory sign-off event after the loop
-        // completes. Round 8 widened the InvocationEvent union to include
-        // `'advisory'` directly; the real supervision UI gate lands round 9.
-        if (fn.mode === 'supervised') {
-          emit({
-            kind: 'evaluator-signoff',
-            reviewer: fn.persona ?? fn.name,
-            verdict: 'advisory',
-            rationale: 'supervised-mode auto-advisory — UI gate lands round 9',
-          })
-        }
         break
       }
 
