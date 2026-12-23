@@ -857,14 +857,22 @@ const __aiGateway__ = {
 
 function getAiMethodsTemplate(): string {
   return `
+// Without maxTokens, the limit is the largest that the model allows
+const __complete__ = (result) => {
+  if (result.stopReason === 'max_tokens') {
+    throw new Error('The answer was cut off: the model reached its limit of output tokens. Allow more with maxTokens.');
+  }
+};
+
 // AI implementation - callable as function or via methods
 const __aiMethods__ = {
   async generate(prompt, options = {}) {
     const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
     const result = await __aiGateway__.fetch('aws-bedrock', '/model/' + model + '/converse', {
       messages: [{ role: 'user', content: [{ text: prompt }] }],
-      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
+      ...(options.maxTokens && { inferenceConfig: { maxTokens: options.maxTokens } })
     });
+    __complete__(result);
     const text = result.output?.message?.content?.[0]?.text || '';
     return { text, model, usage: result.usage };
   },
@@ -892,8 +900,9 @@ const __aiMethods__ = {
     const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
     const result = await __aiGateway__.fetch('aws-bedrock', '/model/' + model + '/converse', {
       messages: messages.map(m => ({ role: m.role, content: [{ text: m.content }] })),
-      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
+      ...(options.maxTokens && { inferenceConfig: { maxTokens: options.maxTokens } })
     });
+    __complete__(result);
     const content = result.output?.message?.content?.[0]?.text || '';
     return { role: 'assistant', content, usage: result.usage };
   },
@@ -903,7 +912,7 @@ const __aiMethods__ = {
   },
   async classify(text, labels, options = {}) {
     const prompt = 'Classify the following text into one of these categories: ' + labels.join(', ') + '\\n\\nText: ' + text + '\\n\\nRespond with just the category name.';
-    const result = await ai.generate(prompt, { ...options, maxTokens: 50 });
+    const result = await ai.generate(prompt, options);
     const label = labels.find(l => result.text.toLowerCase().includes(l.toLowerCase())) || labels[0];
     return { label, confidence: 0.9 };
   },
@@ -918,7 +927,7 @@ const __aiMethods__ = {
   },
   async summarize(text, options = {}) {
     const prompt = 'Summarize the following text concisely:\\n\\n' + text;
-    const result = await ai.generate(prompt, { ...options, maxTokens: options.maxTokens || 256 });
+    const result = await ai.generate(prompt, options);
     return result.text;
   },
   createDatabaseTools(database) {
