@@ -144,8 +144,15 @@ describe('OpenAI', () => {
       completion_tokens: 100,
       prompt_tokens_details: { cached_tokens: 10_000 },
     }
-    const cost = 1000 * 1.25 + 10_000 * 0.125 + 100 * 7.5
-    expect(await costOf('openai', 'gpt-5.4')).toBeCloseTo(cost, 6)
+    const cost = 1000 * 0.875 + 10_000 * 0.0875 + 100 * 7
+    expect(await costOf('openai', 'gpt-5.2')).toBeCloseTo(cost, 6)
+    // Its price list rounds up here, but not for a long prompt
+    const rounded = 1000 * 1.25 + 10_000 * 0.13 + 100 * 7.5
+    expect(await costOf('openai', 'gpt-5.4')).toBeCloseTo(rounded, 6)
+    expect(await costOf('openai', 'openai/gpt-5.4-2026-03-05')).toBeCloseTo(rounded, 6)
+    sent.openai.prompt_tokens = 300_000
+    const long = 290_000 * 2.5 + 10_000 * 0.25 + 100 * 11.25
+    expect(await costOf('openai', 'gpt-5.4')).toBeCloseTo(long, 6)
   })
 
   it.each([
@@ -189,6 +196,10 @@ describe('OpenAI', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await costOf('openai', 'my-model')).toBeCloseTo(1000 * 1 + 100 * 3, 6)
     expect(known).toBeGreaterThan(0)
+  })
+
+  it('does not halve the price of a name that is that of a batch already', async () => {
+    expect(await costOf('openai', 'gpt-4o:batch')).toBeCloseTo(1000 * 1.25 + 100 * 5, 6)
   })
 
   it('counts the full price with flex, whose requests are ordinary ones', async () => {
@@ -246,4 +257,19 @@ it('gives no discount to an adapter of your own, unless it has a price', async (
   const pricing = () => ({ inputPricePerMillion: 1, outputPricePerMillion: 2 })
   registerBatchAdapter('openai', { ...memoryAdapter, submit, pricing })
   expect(await costOf('openai', 'gpt-4o')).toBeCloseTo(1000 * 1 + 100 * 2, 6)
+})
+
+it('asks an adapter of your own for the price before it sends anything', async () => {
+  const submit = vi.fn()
+  const pricing = () => {
+    throw new Error('No price')
+  }
+  registerBatchAdapter('openai', { ...memoryAdapter, submit, pricing })
+  await withBudget({}, async () => {
+    const batch = createBatch({ provider: 'openai', model: 'gpt-4o' })
+    batch.add('Hi')
+    await expect(batch.submit()).rejects.toThrow('No price')
+    expect(batch.isSubmitted).toBe(false)
+  })
+  expect(submit).not.toHaveBeenCalled()
 })

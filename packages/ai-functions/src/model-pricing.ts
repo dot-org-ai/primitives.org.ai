@@ -278,10 +278,14 @@ export function batchPricing(
   vendor: keyof typeof OWN_MODELS,
   model: string
 ): ModelPricing | undefined {
+  // The catalog has the price of a batch under such a name
+  if (/:batch$/i.test(model.trim())) return undefined
   const price = OWN_MODELS[vendor].test(model.trim()) ? findModelPricing(model) : undefined
   // The price of another model says nothing about this one
   if (!price || price.assumedModel) return undefined
   const half = wholeTimesFactor(price, 0.5)
+  // The price list has $0.13, not half of $0.25
+  if (price === findModelPricing('openai/gpt-5.4')) half.cachedInputPricePerMillion = 0.13
   if (vendor === 'anthropic' || cachedInBatch.has(price)) return half
   for (const each of [half, ...(half.longPrompts ?? [])]) delete each.cachedInputPricePerMillion
   return half

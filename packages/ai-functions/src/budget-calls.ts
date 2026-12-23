@@ -130,11 +130,13 @@ interface BatchAnswer {
  * Several requests that code of others can make, such as those of a batch. Throws if the budget has
  * nothing left.
  *
- * @param batchPrice - Gives the price of the model in `record()`, if it is not the list price
+ * @param batchPrice - Gives the price of the model, if it is not the list price
  */
 export function countGroup(model?: string, batchPrice?: () => ModelPricing | undefined) {
   const tracker = currentBudget()
   tracker?.assertSomethingLeft()
+  // Before anything is sent: an error of it afterwards would lose answers that are paid for
+  const pricing = tracker && batchPrice?.()
   const group = openGroup()
   tracker?.remember(group)
   let isDone = false
@@ -178,7 +180,7 @@ export function countGroup(model?: string, batchPrice?: () => ModelPricing | und
         const inputTokens = estimateText(prompt) + estimateText(options?.system ?? '')
         return [named({ inputTokens, outputTokens: estimateText(result ?? '') })]
       })
-      recordRest(tracker, group, usages, batchPrice?.())
+      recordRest(tracker, group, usages, pricing)
     },
   }
 }

@@ -259,9 +259,9 @@ describe('a batch', () => {
     }
     const status = { id: 'b', status: 'completed', output_file_id: 'f', request_counts: {} }
     const line = { custom_id: 'item_1', response: { status_code: 200, body: reply }, error: null }
-    // Dollars per million, half in a batch: 2.50, 0.25 from the cache and 15, and for Gemini 0.30, 0.03 and 2.50
+    // Dollars per million in a batch: 1.25, 0.13 from the cache and 7.50, and for Gemini 0.30, 0.03 and 2.50
     const cases = [
-      ['openai', 'gpt-5.4', (1000 * 2.5 + 100_000 * 0.25 + 10 * 15) / 1e6 / 2],
+      ['openai', 'gpt-5.4', (1000 * 1.25 + 100_000 * 0.13 + 10 * 7.5) / 1e6],
       ['google', 'gemini-2.5-flash', (1000 * 0.3 + 100_000 * 0.03 + 10 * 2.5) / 1e6],
     ] as const
     beforeEach(() => {
@@ -442,7 +442,7 @@ describe('cacheTokens', () => {
   it('says nothing if the other tokens can be missing in inputTokens', () => {
     const inputTokenDetails = { cacheReadTokens: 100_000 }
     expect(cacheTokens({ usage: { inputTokens: 1000, inputTokenDetails } })).toEqual({})
-    expect(cacheTokens({ usage: { inputTokens: 1000, cachedInputTokens: 100_000 } })).toEqual({})
+    expect(cacheTokens({ usage: { inputTokens: 1000, cachedInputTokens: 900 } })).toEqual({})
     expect(cacheTokens({ usage: undefined })).toEqual({})
   })
 })

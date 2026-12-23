@@ -669,9 +669,12 @@ export interface BatchAdapter {
   acceptedId?: RegExp
   /**
    * The price of a model in a batch of this provider, for the budget. Without it, or if it gives nothing, the
-   * list price counts, so leave it out if there is no discount.
+   * list price counts, so leave it out if there is no discount. It is asked before the batch is sent.
+   *
+   * A copy of an adapter, such as `{ ...openaiAdapter, submit }`, has the discount of that adapter too. Set
+   * `pricing: undefined` if your `submit` sends ordinary requests.
    */
-  pricing?(model: string): ModelPricing | undefined
+  pricing?: ((model: string) => ModelPricing | undefined) | undefined
   /** Submit a batch to the provider */
   submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>
   /** Get the status of a batch */
