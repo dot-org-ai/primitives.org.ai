@@ -80,6 +80,15 @@ const ideas = await list`5 startup ideas`.map(idea => ({
 // Result: Array of { idea, viable, market } objects
 ```
 
+Return the promises, and do not `await` them in the callback. `.map()` collects what all the callbacks ask for, and sends it together. An `await`, `.then()` or `Promise.all()` in the callback needs its answer before that, so its request goes out at once, on its own and at the full price. The result is the same, and no request is sent twice, but it is not in the batch. `.map()` warns once if that happens in a flex or batch run. To use one answer in another prompt, put the promise in the template. The first request still goes out before the batch, and the second is in it:
+
+```typescript
+const reviews = await ideas.map(idea => {
+  const { summary } = ai`summarize ${idea}`
+  return { summary, good: is`${summary} is a good idea` } // no await
+})
+```
+
 ### Boolean Checks with `is`
 
 ```typescript

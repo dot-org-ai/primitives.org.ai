@@ -182,6 +182,12 @@ export class AIPromise<T> implements PromiseLike<T> {
   /** Whether we're in recording mode */
   private _isRecording = false
 
+  /** For an operation of `.map()`: who asks the model for it, so that only one does */
+  private _asker: 'callback' | 'map' | undefined
+
+  /** Whether a failure stays until the map is done, so that nobody asks again meanwhile */
+  private _keepsFailure = false
+
   constructor(prompt: string, options: AIPromiseOptions = {}) {
     this._prompt = prompt
     this._options = options
@@ -237,8 +243,9 @@ export class AIPromise<T> implements PromiseLike<T> {
     if (this._isResolved) {
       return this._resolvedValue as T
     }
+    this._asker ??= 'callback'
     this._resolution ??= this._generate().finally(() => {
-      this._resolution = null
+      if (!this._keepsFailure || this._isResolved) this._resolution = null
     })
     return this._resolution
   }
@@ -566,6 +573,8 @@ export class AIPromise<T> implements PromiseLike<T> {
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
   ): Promise<TResult1 | TResult2> {
     if (!this._resolver) {
+      // Before the next microtask, when a map may already collect what to ask
+      getRoot(this as AIPromise<unknown>)['_asker'] ??= 'callback'
       // Schedule batch resolution on next microtask
       this._resolver = new Promise<T>((resolve, reject) => {
         queueMicrotask(async () => {
@@ -914,6 +923,9 @@ export function createPromptPromise<T>(
   if (isInRecordingMode()) {
     const { type, rules } = options
     const raw = getRawPromise(promise)
+    raw['_keepsFailure'] = true
+    /** Settles the resolution that waits for the map */
+    let waiting: { resolve: (value: T) => void; reject: (error: unknown) => void } | undefined
     captureOperation({
       prompt,
       type: type === 'text' || type === 'boolean' || type === 'list' ? type : 'object',
@@ -930,9 +942,34 @@ export function createPromptPromise<T>(
         resolve: () => raw.resolve(),
         schema: () => raw['_buildSchema'](),
         needsFields: () => !rules && raw['_accessedProps'].size > 0,
-        accept: (generated) => raw['_accept'](generated),
-        acceptNothing: () => {
+        isAsked: () => raw['_asker'] === 'callback',
+        claim: () => {
+          // Again when a run falls back to another way to ask
+          if (raw['_asker'] === 'map') return
+          raw['_asker'] = 'map'
+          const resolution = new Promise<T>((resolve, reject) => {
+            waiting = { resolve, reject }
+          })
+          // Often nobody waits
+          resolution.catch(() => {})
+          raw['_resolution'] = resolution
+        },
+        accept: (generated) => {
+          const value = raw['_accept'](generated)
+          waiting?.resolve(value)
+          return value
+        },
+        acceptNothing: (error) => {
           raw['_isResolved'] = true
+          waiting?.reject(error)
+        },
+        release: (error) => {
+          waiting?.reject(error)
+          waiting = undefined
+          raw['_keepsFailure'] = false
+          if (raw['_asker'] === 'callback' && raw['_isResolved']) return
+          raw['_asker'] = undefined
+          raw['_resolution'] = null
         },
       },
     })
