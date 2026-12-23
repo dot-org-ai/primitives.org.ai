@@ -22,7 +22,7 @@ import type {
 } from '../transports.js'
 import { registerTransport, type TransportRegistry } from '../transports.js'
 import type { Logger } from '../logger.js'
-import { noopLogger } from '../logger.js'
+import { noopLogger, safeLogger } from '../logger.js'
 import { withoutBroadcasts } from '../utils/slack-text.js'
 import { generateRequestId } from '../utils/id.js'
 
@@ -445,7 +445,7 @@ export class SlackTransport {
       transport: 'slack',
     }
     this.apiBaseUrl = config.apiUrl || 'https://slack.com/api'
-    this.logger = config.logger ?? noopLogger
+    this.logger = safeLogger(config.logger ?? noopLogger)
   }
 
   // ===========================================================================

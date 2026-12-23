@@ -1,15 +1,24 @@
 /**
  * System Tools - Filesystem, Git, and Shell operations
  *
- * Integrates fsx.do, gitx.do, and bashx.do primitives for the dotdo ecosystem.
- * These tools provide edge-compatible filesystem, git, and bash operations
- * that work in Cloudflare Workers and Durable Objects.
+ * This package runs no commands and has no file system: only the host can decide
+ * about that. Give the handlers, such as for fsx.do, gitx.do and bashx.do, to
+ * {@link createSystemTools}. Without one, a tool describes itself, and throws when
+ * somebody runs it. Only `bashAnalyze` has a handler of its own.
  *
  * @packageDocumentation
  */
 
-import { defineTool } from '../define.js'
+import { defineTool, ToolNotConfiguredError } from '../define.js'
 import type { AnyTool } from '../types.js'
+
+/** The handler of a tool for which the host gave none */
+const needsHost = (toolId: string) => async (): Promise<never> => {
+  throw new ToolNotConfiguredError(
+    toolId,
+    'nothing was done, because the host supplied no handler (createSystemTools)'
+  )
+}
 
 // ============================================================================
 // Filesystem Tools (fsx.do integration)
@@ -40,16 +49,7 @@ export const fsRead = defineTool<
     },
     required: ['path'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/fsx
-    // In production, this connects to the fsx.do Durable Object
-    const encoding = input.encoding || 'utf-8'
-    return {
-      content: `[fsx.do] Content of ${input.path}`,
-      size: 0,
-      encoding,
-    }
-  },
+  handler: needsHost('system.fs.read'),
   options: {
     audience: 'both',
     tags: ['fs', 'read', 'file', 'fsx'],
@@ -88,14 +88,7 @@ export const fsWrite = defineTool<
     },
     required: ['path', 'content'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/fsx
-    return {
-      success: true,
-      path: input.path,
-      size: input.content.length,
-    }
-  },
+  handler: needsHost('system.fs.write'),
   options: {
     audience: 'both',
     tags: ['fs', 'write', 'file', 'fsx'],
@@ -127,13 +120,7 @@ export const fsList = defineTool<
     },
     required: ['path'],
   },
-  handler: async (_input) => {
-    // Placeholder - actual implementation will use @dotdo/fsx
-    return {
-      entries: [],
-      count: 0,
-    }
-  },
+  handler: needsHost('system.fs.list'),
   options: {
     audience: 'both',
     tags: ['fs', 'list', 'directory', 'fsx'],
@@ -161,14 +148,7 @@ export const fsDelete = defineTool<
     },
     required: ['path'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/fsx
-    return {
-      success: true,
-      path: input.path,
-      deleted: 1,
-    }
-  },
+  handler: needsHost('system.fs.delete'),
   options: {
     audience: 'both',
     tags: ['fs', 'delete', 'remove', 'fsx'],
@@ -197,13 +177,7 @@ export const fsGlob = defineTool<
     },
     required: ['pattern'],
   },
-  handler: async (_input) => {
-    // Placeholder - actual implementation will use @dotdo/fsx
-    return {
-      matches: [],
-      count: 0,
-    }
-  },
+  handler: needsHost('system.fs.glob'),
   options: {
     audience: 'both',
     tags: ['fs', 'glob', 'search', 'fsx'],
@@ -233,13 +207,7 @@ export const fsGrep = defineTool<
     },
     required: ['pattern'],
   },
-  handler: async (_input) => {
-    // Placeholder - actual implementation will use @dotdo/fsx
-    return {
-      matches: [],
-      count: 0,
-    }
-  },
+  handler: needsHost('system.fs.grep'),
   options: {
     audience: 'both',
     tags: ['fs', 'grep', 'search', 'regex', 'fsx'],
@@ -270,13 +238,7 @@ export const gitInit = defineTool<
       bare: { type: 'boolean', description: 'Create a bare repository', default: false },
     },
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      success: true,
-      path: input.path || '.',
-    }
-  },
+  handler: needsHost('system.git.init'),
   options: {
     audience: 'both',
     tags: ['git', 'init', 'repository', 'gitx'],
@@ -306,14 +268,7 @@ export const gitClone = defineTool<
     },
     required: ['url'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      success: true,
-      path: input.path || '.',
-      branch: input.branch || 'main',
-    }
-  },
+  handler: needsHost('system.git.clone'),
   options: {
     audience: 'both',
     tags: ['git', 'clone', 'repository', 'gitx'],
@@ -347,18 +302,7 @@ export const gitStatus = defineTool<
       path: { type: 'string', description: 'Repository path' },
     },
   },
-  handler: async (_input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      branch: 'main',
-      clean: true,
-      staged: [],
-      modified: [],
-      untracked: [],
-      ahead: 0,
-      behind: 0,
-    }
-  },
+  handler: needsHost('system.git.status'),
   options: {
     audience: 'both',
     tags: ['git', 'status', 'gitx'],
@@ -390,13 +334,7 @@ export const gitAdd = defineTool<
     },
     required: ['files'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      success: true,
-      staged: input.files,
-    }
-  },
+  handler: needsHost('system.git.add'),
   options: {
     audience: 'both',
     tags: ['git', 'add', 'stage', 'gitx'],
@@ -432,14 +370,7 @@ export const gitCommit = defineTool<
     },
     required: ['message'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      success: true,
-      sha: 'abc1234',
-      message: input.message,
-    }
-  },
+  handler: needsHost('system.git.commit'),
   options: {
     audience: 'both',
     tags: ['git', 'commit', 'gitx'],
@@ -474,12 +405,7 @@ export const gitLog = defineTool<
       branch: { type: 'string', description: 'Branch to get log from' },
     },
   },
-  handler: async (_input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      commits: [],
-    }
-  },
+  handler: needsHost('system.git.log'),
   options: {
     audience: 'both',
     tags: ['git', 'log', 'history', 'gitx'],
@@ -508,15 +434,7 @@ export const gitDiff = defineTool<
       file: { type: 'string', description: 'Specific file to diff' },
     },
   },
-  handler: async (_input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      diff: '',
-      additions: 0,
-      deletions: 0,
-      files: [],
-    }
-  },
+  handler: needsHost('system.git.diff'),
   options: {
     audience: 'both',
     tags: ['git', 'diff', 'gitx'],
@@ -545,13 +463,7 @@ export const gitCheckout = defineTool<
     },
     required: ['ref'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      success: true,
-      ref: input.ref,
-    }
-  },
+  handler: needsHost('system.git.checkout'),
   options: {
     audience: 'both',
     tags: ['git', 'checkout', 'branch', 'gitx'],
@@ -580,15 +492,7 @@ export const gitPush = defineTool<
       force: { type: 'boolean', description: 'Force push', default: false },
     },
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      success: true,
-      remote: input.remote || 'origin',
-      branch: input.branch || 'main',
-      commits: 0,
-    }
-  },
+  handler: needsHost('system.git.push'),
   options: {
     audience: 'both',
     tags: ['git', 'push', 'remote', 'gitx'],
@@ -618,16 +522,7 @@ export const gitPull = defineTool<
       rebase: { type: 'boolean', description: 'Rebase instead of merge', default: false },
     },
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use @dotdo/gitx
-    return {
-      success: true,
-      remote: input.remote || 'origin',
-      branch: input.branch || 'main',
-      commits: 0,
-      conflicts: [],
-    }
-  },
+  handler: needsHost('system.git.pull'),
   options: {
     audience: 'both',
     tags: ['git', 'pull', 'remote', 'gitx'],
@@ -640,7 +535,7 @@ export const gitPull = defineTool<
 // ============================================================================
 
 /**
- * Execute a bash command with AI-enhanced safety
+ * Execute a bash command
  */
 export const bashExec = defineTool<
   {
@@ -659,7 +554,7 @@ export const bashExec = defineTool<
 >({
   id: 'system.bash.exec',
   name: 'Execute Bash Command',
-  description: 'Execute a bash command with AI-enhanced safety and intent understanding (bashx.do)',
+  description: 'Execute a bash command (bashx.do)',
   category: 'system',
   subcategory: 'shell',
   input: {
@@ -677,19 +572,7 @@ export const bashExec = defineTool<
     },
     required: ['command'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use bashx.do
-    // bashx.do provides:
-    // - AI safety analysis (warns about destructive commands)
-    // - Intent understanding (suggests corrections)
-    // - Intelligent error recovery
-    return {
-      stdout: `[bashx.do] Would execute: ${input.command}`,
-      stderr: '',
-      exitCode: 0,
-      duration: 0,
-    }
-  },
+  handler: needsHost('system.bash.exec'),
   options: {
     audience: 'both',
     tags: ['bash', 'shell', 'exec', 'command', 'bashx'],
@@ -699,8 +582,16 @@ export const bashExec = defineTool<
   },
 })
 
+const DANGEROUS = [
+  { parts: ['rm -rf'], risk: 'high', warning: 'Recursive force delete detected' },
+  { parts: ['chmod 777'], risk: 'medium', warning: 'Overly permissive file permissions' },
+  { parts: ['| bash', '| sh'], risk: 'high', warning: 'Pipe to shell execution detected' },
+]
+
 /**
- * Analyze command safety before execution
+ * Look for a few known dangerous patterns in a command. This is a text search and no
+ * analysis, so `safe` is always `false`: a command without a match can still do harm.
+ * A host with a real analyzer gives it to {@link createSystemTools}.
  */
 export const bashAnalyze = defineTool<
   { command: string },
@@ -714,7 +605,8 @@ export const bashAnalyze = defineTool<
 >({
   id: 'system.bash.analyze',
   name: 'Analyze Bash Command',
-  description: 'Analyze a bash command for safety using AI (bashx.do)',
+  description:
+    'Warn about a bash command. By default this only searches for a few known dangerous patterns, and never says that a command is safe.',
   category: 'system',
   subcategory: 'shell',
   input: {
@@ -724,34 +616,17 @@ export const bashAnalyze = defineTool<
     },
     required: ['command'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use bashx.do AI analysis
-    // Detect patterns like:
-    // - rm -rf / (destructive)
-    // - chmod 777 (security risk)
-    // - curl | bash (execution risk)
-    const warnings: string[] = []
-    let riskLevel: 'low' | 'medium' | 'high' | 'critical' = 'low'
-
-    if (input.command.includes('rm -rf')) {
-      warnings.push('Recursive force delete detected')
-      riskLevel = 'high'
-    }
-    if (input.command.includes('chmod 777')) {
-      warnings.push('Overly permissive file permissions')
-      riskLevel = 'medium'
-    }
-    if (input.command.includes('| bash') || input.command.includes('| sh')) {
-      warnings.push('Pipe to shell execution detected')
-      riskLevel = 'high'
-    }
-
+  handler: async ({ command }) => {
+    const found = DANGEROUS.filter(({ parts }) => parts.some((part) => command.includes(part)))
+    const isHigh = found.some(({ risk }) => risk === 'high')
     return {
-      safe: warnings.length === 0,
-      riskLevel,
-      warnings,
+      safe: false,
+      riskLevel: isHigh ? 'high' : 'medium',
+      warnings: found.length
+        ? found.map(({ warning }) => warning)
+        : ['Not analyzed: no known dangerous pattern matches, but the command can still do harm'],
       suggestions: [],
-      intent: `Execute: ${input.command}`,
+      intent: `Not analyzed: ${command}`,
     }
   },
   options: {
@@ -800,14 +675,7 @@ export const bashScript = defineTool<
     },
     required: ['script'],
   },
-  handler: async (input) => {
-    // Placeholder - actual implementation will use bashx.do
-    return {
-      stdout: `[bashx.do] Would execute script with args: ${input.args?.join(' ') || '(none)'}`,
-      stderr: '',
-      exitCode: 0,
-    }
-  },
+  handler: needsHost('system.bash.script'),
   options: {
     audience: 'both',
     tags: ['bash', 'script', 'execute', 'bashx'],
@@ -835,15 +703,7 @@ export const bashEnv = defineTool<
       filter: { type: 'string', description: 'Filter variables by prefix' },
     },
   },
-  handler: async (_input) => {
-    // Placeholder - actual implementation will use bashx.do
-    return {
-      variables: {},
-      shell: '/bin/bash',
-      cwd: '/',
-      user: 'unknown',
-    }
-  },
+  handler: needsHost('system.bash.env'),
   options: {
     audience: 'both',
     tags: ['bash', 'environment', 'env', 'bashx'],
@@ -885,3 +745,59 @@ export const bashxTools: AnyTool[] = [bashExec, bashAnalyze, bashScript, bashEnv
  * All system tools (fsx + gitx + bashx)
  */
 export const systemTools: AnyTool[] = [...fsxTools, ...gitxTools, ...bashxTools]
+
+const byName = {
+  fsRead,
+  fsWrite,
+  fsList,
+  fsDelete,
+  fsGlob,
+  fsGrep,
+  gitInit,
+  gitClone,
+  gitStatus,
+  gitAdd,
+  gitCommit,
+  gitLog,
+  gitDiff,
+  gitCheckout,
+  gitPush,
+  gitPull,
+  bashExec,
+  bashAnalyze,
+  bashScript,
+  bashEnv,
+}
+
+/** What the host does for each tool, by the name of its export */
+export type SystemToolHandlers = {
+  [K in keyof typeof byName]?: (typeof byName)[K]['handler']
+}
+
+/**
+ * The system tools of one host. A tool without a handler throws a `ToolNotConfiguredError`.
+ * A handler gets only the fields that the tool describes. It decides what may run: these tools
+ * do not check the values.
+ *
+ * @example
+ * ```ts
+ * const files = $.extend(tools(createSystemTools({ fsRead: ({ path }) => sandbox.read(path) })))
+ * ```
+ */
+export function createSystemTools(handlers: SystemToolHandlers = {}): AnyTool[] {
+  return (Object.entries(byName) as Array<[keyof SystemToolHandlers, AnyTool]>).map(
+    ([name, tool]) => {
+      const handler = handlers[name] as AnyTool['handler'] | undefined
+      if (!handler) return tool
+      const described = new Set(tool.parameters.map((parameter) => parameter.name))
+      return {
+        ...tool,
+        handler: async (input: object, ...context) =>
+          handler(
+            Object.fromEntries(Object.entries(input).filter(([key]) => described.has(key))),
+            ...context
+          ),
+      }
+    }
+  )
+}

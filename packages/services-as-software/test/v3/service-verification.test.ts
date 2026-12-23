@@ -156,7 +156,7 @@ describe('Service.verify', () => {
       actor: 'role:verifier',
       action: 'verify-step',
       object: service.$id,
-      objectData: { event: 'delivered', payload: { payload: 'receipt-42' } },
+      objectData: { event: 'delivered', payload: { payload: 'receipt-42', notReviewed: true } },
       meta: { tags: ['test'] },
     })
   })

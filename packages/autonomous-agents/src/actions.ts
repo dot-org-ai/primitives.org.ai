@@ -14,10 +14,17 @@ import {
   type JSONSchema,
 } from 'ai-functions'
 import { ask as askWorker } from 'digital-workers'
-import type { Worker, WorkerDispatcher, WorkerAskInput, WorkerAskOutput } from 'digital-workers'
+import type {
+  Worker,
+  WorkerDispatcher,
+  WorkerAskInput,
+  WorkerAskOutput,
+  WorkerNotifyOutput,
+} from 'digital-workers'
 import { warnDeprecatedOnce, resetDeprecationTelemetry } from 'digital-workers/deprecation'
 import type { ApprovalRequest, ApprovalResult, NotificationOptions } from './types.js'
 import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
+import { ONLY_LOGGED } from './only-logged.js'
 
 // Re-export the shared telemetry surface so existing callers
 // (`import { warnDeprecatedOnce } from '../src/actions.js'`) keep working.
@@ -269,30 +276,15 @@ export async function is(value: unknown, type: string | SimpleSchema): Promise<b
 }
 
 /**
- * Send a notification
- *
- * @example
- * ```ts
- * import { notify } from 'autonomous-agents'
- *
- * await notify({
- *   message: 'Task completed successfully!',
- *   channel: 'slack',
- *   recipients: ['#general'],
- *   priority: 'high',
- *   data: { taskId: '123', duration: '5 minutes' },
- * })
- * ```
- */
-/**
- * Send a notification.
+ * Let the model format a notification, and write it to the console. This delivers
+ * nothing, and says so in its result.
  *
  * @deprecated Import `notify` from `digital-workers` instead. The action verbs
  * are dispatched through the unified Worker port; for an Agent target, the
  * dispatcher logs via console (or a custom `notifyHandler`). PRD: route
  * Layer 5 through digital-workers (aip-qozi, slice aip-9l4r).
  */
-export async function notify(options: NotificationOptions): Promise<void> {
+export async function notify(options: NotificationOptions): Promise<WorkerNotifyOutput> {
   warnDeprecatedOnce(
     'autonomous-agents.notify',
     "[autonomous-agents] DEPRECATED: `notify` is now dispatched through the unified Worker port. Import `notify` from 'digital-workers' (e.g. `notify(agentAsWorker(agent), message)`). This re-export will be removed in the next minor release."
@@ -317,8 +309,8 @@ ${JSON.stringify(data, null, 2)}
 Generate the appropriate ${channel} notification format.`,
   })
 
-  // In a real implementation, this would send via the specified channel
   console.log(`[Notification] [${channel}] ${message}`, result.object)
+  return ONLY_LOGGED
 }
 
 /**

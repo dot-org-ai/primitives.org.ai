@@ -41,6 +41,11 @@ it('fails when a step names an action, which nothing runs', async () => {
 it('reports no approval by evaluators that were not asked', async () => {
   const evaluators = { personas: [{ name: 'Legal' }], quorum: 'all' }
   const events = await run(define(Code({ name: 'work', handler: () => 'done' }), { evaluators }))
-  expect(events.at(-1)).toMatchObject({ kind: 'delivered', payload: 'done' })
+  expect(events.at(-1)).toEqual({ kind: 'delivered', payload: 'done', notReviewed: true })
   expect(events.filter(({ kind }) => kind === 'evaluator-signoff')).toEqual([])
+})
+
+it('does not call a delivery unreviewed when the service has no evaluators', async () => {
+  const events = await run(define(Code({ name: 'work', handler: () => 'done' })))
+  expect(events.at(-1)).toEqual({ kind: 'delivered', payload: 'done' })
 })

@@ -371,8 +371,10 @@ describe('Team', () => {
       })
       const log = vi.spyOn(console, 'log').mockImplementation(() => {})
       try {
-        await team.sendTo(['ann'], 'Hi', type)
+        const unsent = { sent: false, notes: expect.stringMatching(/console/) }
+        expect(await team.sendTo(['ann'], 'Hi', type)).toEqual(unsent)
         expect(log.mock.calls.flat()).toEqual(lines)
+        expect(await team.broadcast('Hi', type)).toEqual(unsent)
       } finally {
         log.mockRestore()
       }

@@ -124,8 +124,8 @@ export interface ServiceInstance<TIn, TOut> {
   // ---- evaluation + outcome (readonly) -----------------------------------
 
   /**
-   * Materialised EvaluatorPanel value. Placeholder type until the
-   * EvaluatorPanel agent ships the real shape.
+   * Nothing asks the panel during `invoke()` yet: run it yourself, with `panel.run()`.
+   * Until then, the `delivered` event has `notReviewed: true`.
    */
   readonly evaluators?: EvaluatorPanel
   readonly outcomeContract?: OutcomeContract
