@@ -96,16 +96,24 @@ export function toolInputSchema(
 ): JSONSchema {
   const full = fullInputSchema(tool)
   const names = Object.keys(full.properties ?? {})
-  const { dependentRequired = {} } = full as { dependentRequired?: Record<string, string[]> }
-  const refused = Object.keys(full).filter(
-    (key) =>
-      REFUSED_AT_TOP.includes(key) ||
-      // These can require a field that is no parameter
-      key === '$ref' ||
-      key === 'dependentSchemas' ||
-      (key === 'dependentRequired' &&
-        Object.values(dependentRequired).some((each) => each.some((name) => !names.includes(name))))
-  )
+  /** Whether a rule such as `dependentRequired` is broken, or can require a field that is no parameter */
+  const requiresOther = (rule: unknown) =>
+    typeof rule !== 'object' ||
+    rule === null ||
+    Object.values(rule).some(
+      (each) => !Array.isArray(each) || each.some((name) => !names.includes(name))
+    )
+  const refused = Object.entries(full)
+    .filter(
+      ([key, rule]) =>
+        REFUSED_AT_TOP.includes(key) ||
+        // These can require a field that is no parameter
+        key === '$ref' ||
+        key === 'dependentSchemas' ||
+        // The second is the older form of both, so it can also have schemas
+        (['dependentRequired', 'dependencies'].includes(key) && requiresOther(rule))
+    )
+    .map(([key]) => key)
   return Object.fromEntries(
     Object.entries(full).filter(([key, rule]) => {
       if (key === 'patternProperties') return false

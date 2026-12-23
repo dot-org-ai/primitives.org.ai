@@ -119,6 +119,19 @@ describe('what a schema says beside its properties', () => {
     expect(toolInputSchema(define(contact))).toHaveProperty('dependentRequired')
   })
 
+  it.each<[string, object]>([
+    ['is no object', { dependentRequired: null }],
+    ['has no list', { dependentRequired: { phone: null } }],
+    ['has a text in place of a list', { dependentRequired: { phone: 'email' } }],
+    ['names no parameter in its older form', { dependencies: { phone: ['fax'] } }],
+    ['has a schema in its older form', { dependencies: { phone: { required: ['fax'] } } }],
+  ])('has no rule for a model that %s', (_, rule) => {
+    const { dependentRequired: _known, ...rest } = contact
+    expect(toolInputSchema(define({ ...rest, ...rule }))).toEqual(toolInputSchema(define(rest)))
+    const older = { ...rest, dependencies: { phone: ['email'] } }
+    expect(toolInputSchema(define(older))).toHaveProperty('dependencies')
+  })
+
   it('tells a model only of fields that arrive', async () => {
     const open = {
       ...contact,
