@@ -136,3 +136,72 @@ it('gives a tool the result for its own arguments', async () => {
   await tool.execute(new Map([['a', 2]]))
   expect(handler.mock.calls).toHaveLength(2)
 })
+
+describe('two calls with the same prompt that differ in', () => {
+  const tool = { type: 'function', name: 't', inputSchema: { type: 'object' } }
+  const differences: Array<[string, object, string?]> = [
+    ['tools', { tools: [tool] }],
+    ['tool choice', { toolChoice: { type: 'none' } }],
+    ['provider options', { providerOptions: { openai: { user: 'Ann' } } }],
+    ['temperature', { temperature: 0.5 }],
+    ['limit of tokens', { maxOutputTokens: 5 }],
+    ['response format', { responseFormat: { type: 'json' } }],
+    ['a setting that comes later', { newSetting: 1 }],
+    ['features to try', { headers: { 'Anthropic-Beta': 'x' } }],
+    ['provider', {}, 'other'],
+  ]
+  /** How often the model is asked for the two */
+  const asked = async (more: object, provider = 'p') => {
+    const { wrapGenerate, wrapStream } = cacheMiddleware({ enabled: true })
+    const finish = { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: {} }
+    const doGenerate = vi.fn(async () => ({ ...finish, content: [] }))
+    const doStream = vi.fn(async () => ({ stream: ReadableStream.from([finish]) }))
+    for (const [params, model] of [
+      [{ prompt: [] }, { modelId: 'm', provider: 'p' }],
+      [
+        { prompt: [], ...more },
+        { modelId: 'm', provider },
+      ],
+    ]) {
+      const input = { doGenerate, doStream, params, model } as never
+      await wrapGenerate!(input)
+      for await (const _ of (await wrapStream!(input)).stream);
+    }
+    return [doGenerate.mock.calls.length, doStream.mock.calls.length]
+  }
+  it.each(differences)('%s have their own answers', async (_, more, provider) => {
+    expect(await asked(more, provider)).toEqual([2, 2])
+  })
+
+  it('what does not change the answer share it', async () => {
+    const more = {
+      abortSignal: new AbortController().signal,
+      headers: { 'user-agent': 'x', authorization: 'y' },
+      includeRawChunks: true,
+      temperature: undefined,
+    }
+    expect(await asked(more)).toEqual([1, 1])
+  })
+
+  it.each([
+    ['provider options', { providerOptions: { openai: { dimensions: 5 } } }, 'p', 2],
+    ['provider', {}, 'other', 2],
+    ['nothing that counts', { abortSignal: new AbortController().signal }, 'p', 1],
+  ])('%s, for embeddings', async (_, more, provider, times) => {
+    const { wrapEmbed } = embeddingCacheMiddleware({ enabled: true })
+    const doEmbed = vi.fn(async () => ({ embeddings: [[1]], warnings: [] }))
+    const first = { params: { values: ['a'] }, model: { modelId: 'm', provider: 'p' } }
+    const second = { params: { values: ['a'], ...more }, model: { modelId: 'm', provider } }
+    for (const each of [first, second]) await wrapEmbed!({ doEmbed, ...each } as never)
+    expect(doEmbed).toHaveBeenCalledTimes(times)
+  })
+
+  it('a setting that GenerationCache does not know', async () => {
+    const cache = new GenerationCache()
+    const params = { prompt: 'a', model: 'm' }
+    await cache.set(params, 'plain')
+    const other = { ...params, maxTokens: 5 }
+    expect(await cache.get(other)).toBeUndefined()
+    expect(await cache.get({ ...params, temperature: undefined } as never)).toBe('plain')
+  })
+})

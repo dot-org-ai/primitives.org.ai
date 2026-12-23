@@ -566,24 +566,9 @@ export class GenerationCache {
    * Create a cache key from generation parameters
    */
   private createKey(params: GenerationParams): string {
-    const keyParams: Record<string, unknown> = {
-      prompt: params.prompt,
-      model: params.model,
-    }
-
-    if (params.system !== undefined) {
-      keyParams['system'] = params.system
-    }
-
-    if (params.temperature !== undefined) {
-      keyParams['temperature'] = params.temperature
-    }
-
-    if (params.schemaVersion !== undefined) {
-      keyParams['schemaVersion'] = params.schemaVersion
-    }
-
-    return createCacheKey('generation', keyParams)
+    // Also what this type does not know
+    const given = Object.entries(params).filter(([, value]) => value !== undefined)
+    return createCacheKey('generation', Object.fromEntries(given))
   }
 }
 
