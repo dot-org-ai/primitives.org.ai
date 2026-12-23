@@ -960,3 +960,25 @@ test('the next delivery must link to the last delivered digest across page bound
   expect(await directory.sends()).toEqual(['1'])
   expect((await owner.inspect(route)).delivered.seq).toBe('1')
 })
+
+test('refuses a version that is too large for a row, and stores nothing', async () => {
+  const { owner, route } = await setup('trial')
+  const links = (from: number) => Array.from({ length: 300 }, (_, i) => (
+    { verb: 'about', ref: String(from + i).padEnd(4000, '-'), deleted: 0 as const }
+  ))
+  await owner.mutate(route, command('first', { data: '{}', rels: links(0) }))
+  await owner.mutate(route, command('second', { rels: links(300), event: 'link' }))
+  const head = await owner.head(route)
+  // A deletion records every link of the record
+  const remove = command('remove', { deleted: 1, event: 'delete' })
+  await expect(owner.mutate(route, remove)).rejects.toThrow('version_too_large')
+  const large = command('large', { id: 'two', data: JSON.stringify({ text: 'x'.repeat(9_000_000) }) })
+  await expect(owner.mutate(route, large)).rejects.toThrow('version_too_large')
+  expect(await owner.head(route)).toEqual(head)
+  expect(await owner.links(route, 'Edition', 'one')).toHaveLength(600)
+  expect(await owner.get(route, 'Edition', 'two')).toBeNull()
+
+  // Without some of the links there is room for the deletion
+  await owner.mutate(route, command('unlink', { rels: links(300).map(link => ({ ...link, deleted: 1 as const })), event: 'unlink' }))
+  expect(await owner.mutate(route, remove)).toMatchObject({ result: { id: 'one' } })
+})

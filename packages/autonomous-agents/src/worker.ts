@@ -255,7 +255,7 @@ export class AgentStateDO extends DurableObject<Env> {
       createdAt: now,
       updatedAt: now,
     }
-    await this.ctx.storage.put(`agent:${id}`, agent)
+    await putAll(this.ctx.storage, [[`agent:${id}`, agent]])
     return agent
   }
 

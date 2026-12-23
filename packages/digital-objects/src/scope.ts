@@ -114,20 +114,52 @@ interface EntryWriter {
   put(entries: Record<string, unknown>): Promise<void>
 }
 
+/** Whether storage refused a value or a row for its size. The second text is that of objects without SQLite. */
+export function isTooLarge(error: unknown): boolean {
+  return /SQLITE_TOOBIG|Values cannot be larger than/.test(String(error))
+}
+
+/** The error for an entry that is too large. It names the entry, whose key can be long itself. */
+export function tooLarge(key: string): Error {
+  const name = key.length > 200 ? `${key.slice(0, 200)}…` : key
+  return Error(`The stored entry "${name}" would be too large, so nothing was changed`)
+}
+
+/**
+ * Write entries within a transaction. If one is too large, the error names it, and the transaction
+ * has to end with that error.
+ */
+export async function putEntries(
+  tx: EntryWriter,
+  entries: [key: string, value: unknown][]
+): Promise<void> {
+  // One call accepts 128 keys
+  for (let i = 0; i < entries.length; i += 128) {
+    const some = entries.slice(i, i + 128)
+    try {
+      await tx.put(Object.fromEntries(some))
+    } catch (error) {
+      if (!isTooLarge(error)) throw error
+      // Storage does not say which one it was
+      for (const [key, value] of some) {
+        await tx.put({ [key]: value }).catch((cause: unknown) => {
+          throw isTooLarge(cause) ? tooLarge(key) : cause
+        })
+      }
+      throw error
+    }
+  }
+}
+
 /**
  * Store all entries or none. Without a transaction, the entries before one that is too
- * large stay written, even within a single `put()`.
+ * large stay written, even within a single `put()`. The error names an entry that is too large.
  */
 export async function putAll(
   storage: { transaction(write: (tx: EntryWriter) => Promise<void>): Promise<void> },
   entries: [key: string, value: unknown][]
 ): Promise<void> {
-  await storage.transaction(async (tx) => {
-    // One call accepts 128 keys
-    for (let i = 0; i < entries.length; i += 128) {
-      await tx.put(Object.fromEntries(entries.slice(i, i + 128)))
-    }
-  })
+  await storage.transaction((tx) => putEntries(tx, entries))
 }
 
 /**

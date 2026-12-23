@@ -350,4 +350,21 @@ describe('StateMachineDurableObject (Miniflare)', () => {
     expect(log.map((e) => e.type)).toEqual(['PING', 'ARM', 'DURING', 'DURING', 'CANCEL'])
     expect(log.map((e) => e.seq)).toEqual([0, 1, 2, 3, 4])
   })
+
+  it('names an event that is too large, and goes on without it', async () => {
+    const stub = stubFor('large-event')
+    await sendEvent(stub, { type: 'PING' })
+    await runInDurableObject(stub, async (instance) => {
+      const body = JSON.stringify({ type: 'ARM', text: 'x'.repeat(9_000_000) })
+      const send = (instance as StateMachineTestDO).fetch(
+        new Request('https://do/', { method: 'POST', body })
+      )
+      await expect(send).rejects.toThrow(
+        `The stored entry "${machineKey}event:0000000001" would be too large`
+      )
+    })
+    expect((await getState(stub)).state).toBe('pinged')
+    expect((await sendEvent(stub, { type: 'ARM' })).state).toBe('armed')
+    expect((await eventLog(stub)).map(({ type }) => type)).toEqual(['PING', 'ARM'])
+  })
 })

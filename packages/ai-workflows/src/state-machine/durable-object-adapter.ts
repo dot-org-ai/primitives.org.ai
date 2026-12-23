@@ -39,6 +39,7 @@
  * @packageDocumentation
  */
 
+import { putEntries } from 'digital-objects/scope'
 import { runActor } from './runtime.js'
 import type { MachineHandle, RunnableMachine } from './runtime.js'
 import type {
@@ -161,13 +162,13 @@ async function writeCheckpoint(
       if (event) {
         added.push({ seq: seq++, timestamp: Date.now(), type: event.type, event: { ...event } })
       }
-      for (let i = 0; i < added.length; i += BATCH) {
-        const entries = added.slice(i, i + BATCH).map((e) => [eventKey(machineId, e.seq), e])
-        await tx.put(Object.fromEntries(entries))
-      }
+      await putEntries(
+        tx,
+        added.map((entry) => [eventKey(machineId, entry.seq), entry])
+      )
       await tx.put({ [eventCountKey(machineId)]: seq })
     }
-    await tx.put({ [snapshotKey(machineId)]: { snapshot, timers } })
+    await putEntries(tx, [[snapshotKey(machineId), { snapshot, timers }]])
     if (unmoved) for (const key of oldKeys(machineId)) await tx.delete(key)
     return added
   })
