@@ -45,6 +45,29 @@ export interface RecordedWrites {
  */
 const newIds = new WeakMap<DBProvider, Set<string>>()
 
+type Rows = Array<Record<string, unknown>>
+
+/** The types that readType() has read for each recorded provider. Nested recorders share them. */
+const readTypes = new WeakMap<DBProvider, Map<string, Promise<Rows>>>()
+
+/**
+ * Every record of a type. A recorded provider reads it once, and then adds what is created through
+ * it. It does not see what others write after that.
+ */
+export async function readType(provider: DBProvider, type: string): Promise<Rows> {
+  const types = readTypes.get(provider)
+  const known = types?.get(type)
+  if (known) return known
+  const rows = provider.list(type)
+  types?.set(type, rows)
+  try {
+    return await rows
+  } catch (error) {
+    types?.delete(type)
+    throw error
+  }
+}
+
 /** An id for a record about to be created through `provider`, which undo can then rely on */
 export function generateId(provider: DBProvider): string {
   const id = crypto.randomUUID()
@@ -131,6 +154,7 @@ async function hasRelation(
 export function recordWrites(target: DBProvider): RecordedWrites {
   const writes: Write[] = []
   const fresh = newIds.get(target) ?? new Set<string>()
+  const types = readTypes.get(target) ?? new Map<string, Promise<Rows>>()
   // An id built from a generated one, such as that of an Edge, is as new
   const isNew = (id: string) => [...fresh].some((part) => id.includes(part))
 
@@ -159,8 +183,12 @@ export function recordWrites(target: DBProvider): RecordedWrites {
       writes.push(write)
       try {
         row = await target.create(type, id, data)
+        const known = await types.get(type)?.catch(() => undefined)
+        // A nested recorder has added it, or the read has found it
+        if (known && !known.some((each) => each['$id'] === id)) known.push({ ...row, $id: id })
         return row
       } catch (error) {
+        types.delete(type)
         // The record belongs to another caller
         if (!isNew(id) && isEntityExistsError(error)) writes.splice(writes.indexOf(write), 1)
         throw error
@@ -182,9 +210,13 @@ export function recordWrites(target: DBProvider): RecordedWrites {
           await restore(target, type, id, values, before?.['createdAt'])
         },
       })
-      const row = await target.update(type, id, data)
-      isDone = true
-      return row
+      try {
+        const row = await target.update(type, id, data)
+        isDone = true
+        return row
+      } finally {
+        types.delete(type)
+      }
     },
 
     async relate(...args) {
@@ -222,6 +254,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
   })
 
   newIds.set(provider, fresh)
+  readTypes.set(provider, types)
 
   return {
     provider,
@@ -234,6 +267,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
           remaining.push(write.label)
         }
       }
+      types.clear()
       if (error instanceof Error) {
         // An inner undo may have added its own list, which this one replaces
         const [message] = error.message.split(NOT_UNDONE)

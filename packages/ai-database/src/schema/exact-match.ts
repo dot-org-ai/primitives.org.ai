@@ -11,6 +11,7 @@
 
 import type { ParsedEntity, ParsedSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
+import { readType } from './recorded-writes.js'
 import { isPromptField } from './resolve.js'
 
 type Row = Record<string, unknown>
@@ -118,9 +119,10 @@ export async function findExact(
 
   const query = searchableText(hint)
   const found: Array<{ id: string; createdAt: string }> = []
-  for await (const row of everyRow((page) =>
-    query ? provider.search(type, query, page) : provider.list(type, page)
-  )) {
+  const rows = provider.searchReadsAll
+    ? await readType(provider, type)
+    : everyRow((page) => (query ? provider.search(type, query, page) : provider.list(type, page)))
+  for await (const row of rows) {
     const isEqual = fields.some((field) => {
       const value = row[field]
       return typeof value === 'string' && comparable(value) === wanted

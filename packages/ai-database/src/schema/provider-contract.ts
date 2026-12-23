@@ -67,6 +67,9 @@ export interface Transaction {
  * Database provider interface that adapters must implement
  */
 export interface DBProvider {
+  /** True if each search() reads every record of the type, so that one list() costs no more */
+  readonly searchReadsAll?: boolean
+
   /** Fields of a record that hold values of the provider (optional), and lose any other */
   readonly reservedFields?: readonly string[]
 
