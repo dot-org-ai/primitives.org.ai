@@ -20,8 +20,8 @@ import { fileURLToPath } from 'node:url'
 const scripts = fileURLToPath(new URL('../../../scripts', import.meta.url))
 const manifest = JSON.stringify({ name: 'a', version: '1.0.0', dependencies: { b: 'workspace:*' } })
 
-/** Runs the publish script. `onNpm` says if npm has the versions, `build` is what pnpm does. */
-function publish(t, { build, onNpm = false }) {
+/** Runs the publish script. `onNpm` says if npm has the versions, `build` is what pnpm does. npm refuses the package `refuses`. */
+function publish(t, { build, onNpm = false, refuses = '' }) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'publish-law-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const write = (path, text, mode) => {
@@ -40,7 +40,10 @@ function publish(t, { build, onNpm = false }) {
     'bin/npm',
     `#!/bin/sh
 if [ "$1" = view ]; then exit ${onNpm ? 0 : 1}; fi
-${log}if [ "$1" = publish ]; then echo "files:" * dist/* >> '${root}/log'; fi
+${log}if [ "$1" = publish ]; then
+  echo "files:" "$(/usr/bin/basename "$PWD")" * dist/* >> '${root}/log'
+  if [ "$(/usr/bin/basename "$PWD")" = '${refuses}' ]; then exit 1; fi
+fi
 `,
     0o755
   )
@@ -68,11 +71,20 @@ test('publishing builds first, from an empty dist and without the cache', (t) =>
   assert.deepEqual(calls, [
     'pnpm build --force',
     'npm whoami',
+    // `a` needs `b`, so `b` goes first
     'npm publish --access public',
-    'files: dist package.json dist/new.js',
+    'files: b dist package.json dist/new.js',
     'npm publish --access public',
-    'files: dist package.json dist/new.js',
+    'files: a dist package.json dist/new.js',
   ])
+  assert.equal(after, manifest)
+})
+
+test('without its dependency, a package is not published', (t) => {
+  const { status, calls, manifest: after } = publish(t, { build: 'exit 0', refuses: 'b' })
+  assert.equal(status, 1)
+  assert.equal(calls.filter((call) => call.startsWith('npm publish')).length, 1)
+  assert.ok(calls.at(-1).startsWith('files: b '))
   assert.equal(after, manifest)
 })
 
