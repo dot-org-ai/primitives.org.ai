@@ -406,6 +406,9 @@ export interface WebhookHandlerResult {
 /** How many answers to a question become buttons */
 export const MAX_CHOICES = 5
 
+/** The longest label that Slack accepts on a button */
+export const MAX_CHOICE_LENGTH = 75
+
 /**
  * Slack Transport for digital-workers communication
  *
