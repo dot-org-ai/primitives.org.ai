@@ -104,6 +104,16 @@ const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
     ).run(step, {})
     return { ...body, inStep }
   },
+  'no-binding-test': (step) =>
+    DurableStep.cascade<unknown, unknown>('no-binding', {
+      generative: (_input, { ai }) => ai.run('model', { messages: [] }),
+      human: (_input, { requestHumanReview }) => requestHumanReview({ type: 'approval', data: 1 }),
+    })
+      .run(step, {})
+      .then(
+        ({ tier, value }) => ({ tier, value }),
+        (error: AllTiersFailed) => error.history.map((result) => String(result.error?.message))
+      ),
   'retry-delays-test': async (step) => {
     const settings: Record<string, StepConfig> = {
       zero: { retries: { limit: 1, delay: 0 } },
@@ -137,7 +147,8 @@ const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
       timeouts: { generative: 50 },
       tierConfig: { code: { timeout: 50 }, generative: { timeout: 60_000 } },
     }).run(step, {})
-    return { tier, timedOut: history.filter((result) => result.timedOut).map((r) => r.tier) }
+    const timedOut = history.filter((result) => result.timedOut)
+    return { tier, timedOut: timedOut.map((result) => [result.tier, result.error?.message]) }
   },
   'cascade-calls-test': async (step) => {
     // The handlers count their own calls, whoever makes them

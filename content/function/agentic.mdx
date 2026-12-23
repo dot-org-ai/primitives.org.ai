@@ -132,15 +132,22 @@ A function becomes an Agentic Function when:
 
 ## Options
 
-Agentic Functions accept additional options:
+Define the function yourself to give it tools and a limit:
 
 ```typescript
-const result = await ai.researchTopic(query, {
-  maxSteps: 10,              // Limit iterations
-  tools: ['browse', 'read'], // Available tools
-  timeout: '5m',             // Execution timeout
-  confirmActions: true,      // Require confirmation
+import { defineFunction } from 'ai-functions'
+
+const researchTopic = defineFunction({
+  type: 'agentic',
+  name: 'researchTopic',
+  args: { topic: 'The topic to research' },
+  returnType: { summary: 'Research summary', sources: ['List of sources'] },
+  instructions: 'Research the topic with the tools.',
+  tools: [searchTool, fetchTool], // Your tools
+  maxIterations: 10,              // Model calls before it throws. 10 is the default
 })
+
+const result = await researchTopic.call({ topic: 'solid-state batteries' })
 ```
 
 ## Safety

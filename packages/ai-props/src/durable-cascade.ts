@@ -24,7 +24,7 @@
  *     throw new Error('No template')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: 'Generate content' }]
  *     })
  *     return { content: result.response }
@@ -229,7 +229,7 @@ export interface AIGatewayConfig {
  * })
  *
  * // Use with AI binding
- * const result = await env.AI.run('@cf/meta/llama-3-8b-instruct', {
+ * const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *   messages: [...],
  *   ...gatewayConfig.toRequestOptions()
  * })
@@ -688,7 +688,7 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
  *     throw new Error('No template')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: `Generate a title for: ${input.topic}` }]
  *     })
  *     return { title: result.response }

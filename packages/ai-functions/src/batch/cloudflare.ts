@@ -12,10 +12,12 @@
  * @packageDocumentation
  */
 
+import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import {
   LocalJobStore,
   processConcurrently,
   registerBatchAdapter,
+  checkCutOff,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -91,7 +93,7 @@ const jobs = new LocalJobStore('cf_batch')
 const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || 'mistral/mistral-7b-instruct-v0.1'
+    const model = options.model || WORKERS_AI_MODEL
     const { id, state } = jobs.create(items, options)
 
     const completion = (async () => {
@@ -163,10 +165,11 @@ async function processCloudflareItem(
     { role: 'user', content: item.prompt },
   ]
 
+  const limit = item.options?.maxTokens || 4096
   const body: Record<string, unknown> = {
     model: model.replace(`${provider}/`, ''),
     messages,
-    max_tokens: item.options?.maxTokens || 4096,
+    max_tokens: limit,
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
     ...(item.schema && { response_format: { type: 'json_object' } }),
   }
@@ -175,6 +178,7 @@ async function processCloudflareItem(
     method: 'POST',
     headers: {
       'cf-aig-authorization': `Bearer ${config.apiToken}`,
+      ...(provider === 'workers-ai' && { Authorization: `Bearer ${config.apiToken}` }),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -186,7 +190,8 @@ async function processCloudflareItem(
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message: { content: string } }>
+    choices?: Array<{ message: { content: string }; finish_reason?: string }>
+    stop_reason?: string
     content?: Array<{ text: string }>
     response?: string
     usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
@@ -196,19 +201,23 @@ async function processCloudflareItem(
   const content =
     data.choices?.[0]?.message?.content ?? data.content?.[0]?.text ?? data.response ?? undefined
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    ...(data.usage && {
-      usage: {
-        promptTokens: data.usage.prompt_tokens,
-        completionTokens: data.usage.completion_tokens,
-        totalTokens: data.usage.total_tokens,
-      },
-    }),
-  }
+  return checkCutOff(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      ...(data.usage && {
+        usage: {
+          promptTokens: data.usage.prompt_tokens,
+          completionTokens: data.usage.completion_tokens,
+          totalTokens: data.usage.total_tokens,
+        },
+      }),
+    },
+    data.choices?.[0]?.finish_reason ?? data.stop_reason,
+    limit
+  )
 }
 
 /** Map a model id to the AI Gateway provider segment + endpoint path. */
@@ -220,10 +229,7 @@ function routeForModel(model: string): { provider: string; endpoint: string } {
     return { provider: 'anthropic', endpoint: '/messages' }
   }
   if (model.startsWith('@cf/') || model.startsWith('workers-ai/')) {
-    return {
-      provider: 'workers-ai',
-      endpoint: `/ai/run/${model.replace('workers-ai/', '').replace('@cf/', '')}`,
-    }
+    return { provider: 'workers-ai', endpoint: '/v1/chat/completions' }
   }
   // Default: assume an OpenAI-compatible downstream.
   return { provider: 'openai', endpoint: '/chat/completions' }
