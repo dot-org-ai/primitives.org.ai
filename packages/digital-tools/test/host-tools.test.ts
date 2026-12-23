@@ -196,16 +196,18 @@ describe('with the providers of the host', () => {
     const push = {
       send: async ({ to }: { to: string }) => {
         if (to === 'broken') throw new Error('offline')
+        if (to === 'odd') throw { code: 'E1', headers: { key: 'sk-secret' } }
         return to === 'refused' ? { success: false, error: 'unknown device' } : { success: true }
       },
     }
-    const recipients = ['ok', 'broken', 'refused']
+    const recipients = ['ok', 'broken', 'odd', 'refused']
     const input = { ...notification, channel: 'push', recipients }
     expect(await run('communication.notify', input, { push })).toMatchObject({
       success: false,
       delivered: ['ok'],
       failed: [
         { recipient: 'broken', error: 'offline' },
+        { recipient: 'odd', error: 'The tool failed (code E1)' },
         { recipient: 'refused', error: 'unknown device' },
       ],
     })

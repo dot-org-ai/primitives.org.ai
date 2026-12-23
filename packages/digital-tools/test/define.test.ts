@@ -353,6 +353,26 @@ describe('createToolExecutor', () => {
     expect(result.error?.message).toBe('Tool error')
   })
 
+  it.each<[string, unknown, string]>([
+    ['an object', { message: 'refused', status: 403, config: 'sk-secret' }, 'refused (status 403)'],
+    ['an object without a text', { config: 'sk-secret' }, 'The tool failed without a message'],
+    ['an Error without a message', new Error(''), 'The tool failed without a message'],
+    ['an Error', Object.assign(new Error('refused'), { status: 403 }), 'refused'],
+    ['a text', 'refused', 'refused'],
+  ])('says what went wrong if a tool throws %s', async (_, thrown, message) => {
+    const tool = {
+      id: 'exec.throws',
+      handler: async () => {
+        throw thrown
+      },
+    }
+    const executor = createToolExecutor(
+      { executor: { type: 'agent', id: 'agent_1', name: 'Test Agent' } },
+      { get: () => tool, query: () => [tool] } as never
+    )
+    expect((await executor.execute('exec.throws', {})).error?.message).toBe(message)
+  })
+
   it('keeps what a tool threw for the host, but out of the JSON for a model', async () => {
     const thrown = Object.assign(new Error('Unauthorized'), {
       config: { headers: { 'x-api-key': 'sk-secret-value' } },

@@ -20,6 +20,7 @@ import type {
   ToolRegistry,
 } from './types.js'
 import { registry } from './registry.js'
+import { errorMessage } from './error-message.js'
 
 /**
  * A tool needs something that the host did not give, such as a provider or a handler.
@@ -220,7 +221,7 @@ export function createToolExecutor(
         const duration = Date.now() - startTime
         const failure = {
           code: error instanceof ToolNotConfiguredError ? error.code : 'EXECUTION_ERROR',
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }
 
         return {
