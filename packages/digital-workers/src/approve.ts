@@ -36,7 +36,7 @@ import type {
   ApprovalOptions,
   Contacts,
 } from './types.js'
-import { checkDelay } from './delay.js'
+import { checkDelay, startTimer } from './delay.js'
 import {
   channelToTransport,
   resolveAddress,
@@ -124,8 +124,6 @@ async function requestApproval(
       ...(timeout !== undefined && { timeout }),
       escalate,
     })
-    // The worker may not have kept to the timeout
-    if (deadline) millisecondsUntil(deadline)
 
     return {
       approved: out.approved,
@@ -227,13 +225,14 @@ approve.batch = async (
 /**
  * Request approval with a deadline
  *
- * An approval at or after the deadline does not count. Nobody is asked when the deadline
- * passes before the request goes out.
+ * An approval at or after the deadline does not count, and this waits no longer than that.
+ * Nobody is asked when the deadline passes before the request goes out.
  *
  * On a channel, such as Slack, this returns when the request is sent, as `approve()` does. Who
  * handles the answer must then compare it with the deadline, which is in the context.
  *
- * @throws {Error} With the name `TimeoutError`, when the deadline has passed
+ * @throws {Error} With the name `TimeoutError`, when the deadline has passed. If the worker or
+ *   the channel failed after the deadline, `cause` is that error. An earlier one is thrown as is.
  * @throws {RangeError} When the deadline is not a valid date
  *
  * @example
@@ -255,16 +254,49 @@ approve.withDeadline = async (
   if (Number.isNaN(deadline.getTime())) throw new RangeError('The deadline must be a valid date')
   millisecondsUntil(deadline)
   const context = { ...options.context, deadline: deadline.toISOString() }
-  return requestApproval(request, target, { ...options, context }, deadline)
+  return beforeDeadline(
+    requestApproval(request, target, { ...options, context }, deadline),
+    deadline
+  )
+}
+
+/** An approval that came too late. Its name is public, but the class is not. */
+class DeadlineError extends Error {
+  override name = 'TimeoutError'
+  constructor(deadline: Date, options?: ErrorOptions) {
+    super(`The approval timed out at its deadline, ${deadline.toISOString()}`, options)
+  }
 }
 
 /** The time until a deadline, which is more than 0. Throws when the deadline has passed. */
 function millisecondsUntil(deadline: Date): number {
   const left = deadline.getTime() - Date.now()
   if (left > 0) return left
-  const error = new Error(`The approval timed out at its deadline, ${deadline.toISOString()}`)
-  error.name = 'TimeoutError'
-  throw error
+  throw new DeadlineError(deadline)
+}
+
+/** Wait for a result until a deadline. What comes later is ignored, also when it is an error. */
+async function beforeDeadline<T>(pending: Promise<T>, deadline: Date): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const passed = new Promise<never>((_, reject) => {
+    // Again if the deadline is further away than a timer can be, or the timer ran early
+    const wait = () => {
+      const left = deadline.getTime() - Date.now()
+      if (left > 0) timer = startTimer(wait, left)
+      else reject(new DeadlineError(deadline))
+    }
+    wait()
+  })
+  try {
+    const result = await Promise.race([pending, passed])
+    millisecondsUntil(deadline)
+    return result
+  } catch (error) {
+    if (error instanceof DeadlineError || Date.now() < deadline.getTime()) throw error
+    throw new DeadlineError(deadline, { cause: error })
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /**
