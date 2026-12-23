@@ -79,11 +79,41 @@ it('gives back the bytes of a Buffer', async () => {
 })
 
 it.each([
+  ['a result with a part that is none', { generateResult: { ...result, content: [7] } }],
+  ['a result with a part without a type', { generateResult: { ...result, content: [{}] } }],
+  ['a result without usage', { generateResult: { ...result, usage: undefined } }],
+  ['a stream with a part that is none', { streamChunks: [7, ...chunks] }],
+  ['a stream without an end', { streamChunks: chunks.slice(0, -1) }],
+  ['a stream without usage', { streamChunks: [{ type: 'finish', finishReason: {} }] }],
+])('asks the model again if its entry is %s', async (_, entry) => {
+  const stream = 'streamChunks' in entry
+  const ask = async () =>
+    stream ? Array.fromAsync((await call('wrapStream')).stream as never) : call('wrapGenerate')
+  await ask()
+  const path = join(folder, 'cache.json')
+  const [key] = Object.keys(JSON.parse(readFileSync(path, 'utf8')))
+  writeFileSync(path, JSON.stringify({ [key!]: { createdAt: Date.now(), ...entry } }))
+  const model = stream ? doStream : doGenerate
+  model.mockClear()
+  expect(await ask()).toEqual(stream ? chunks : result)
+  expect(model).toHaveBeenCalledOnce()
+})
+
+it.each([
   ['null', null],
   ['a string', 'x'],
   ['no time', { generateResult: result }],
   ['neither a result nor a stream', { createdAt: 1 }],
   ['a result without content', { createdAt: 1, generateResult: {} }],
+  [
+    'a result with a part that is none',
+    { createdAt: 1, generateResult: { ...result, content: [7] } },
+  ],
+  ['a result without usage', { createdAt: 1, generateResult: { ...result, usage: undefined } }],
+  [
+    'a result without a finish reason',
+    { createdAt: 1, generateResult: { ...result, finishReason: undefined } },
+  ],
   ['a file without data', { createdAt: 1, streamChunks: [{ type: 'file', data: null }] }],
   ['a stream that is no list', { createdAt: 1, streamChunks: 5 }],
 ])('keeps the other entries if one is %s', async (_, malformed) => {

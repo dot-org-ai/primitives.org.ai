@@ -124,8 +124,15 @@ function reviveBytes(json: object): Uint8Array {
  */
 function revive(entry: CacheEntry): CacheEntry {
   const { generateResult, streamChunks, createdAt } = entry
-  const parts = generateResult ? generateResult.content : streamChunks
-  if (typeof createdAt !== 'number' || !Array.isArray(parts)) {
+  const parts: unknown = generateResult ? generateResult.content : streamChunks
+  const end = generateResult ?? streamChunks?.find((chunk) => chunk.type === 'finish')
+  if (
+    typeof createdAt !== 'number' ||
+    !Array.isArray(parts) ||
+    !parts.every((part) => typeof part?.type === 'string') ||
+    !end?.usage ||
+    !end.finishReason
+  ) {
     throw new Error('Malformed cache entry')
   }
   const metadata = [
