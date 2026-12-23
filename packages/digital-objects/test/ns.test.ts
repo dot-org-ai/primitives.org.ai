@@ -171,9 +171,17 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle SELECT * FROM things WHERE noun = ? (with potential json_extract, ORDER BY, LIMIT, OFFSET)
-    if (sql.includes('SELECT * FROM things WHERE noun = ?')) {
-      let results = tables.get('things')!.filter((t) => t.noun === params[0])
-      let paramIndex = 1
+    const paged = sql.includes(
+      'SELECT rowid AS position, * FROM things WHERE rowid > ? AND noun = ?'
+    )
+    if (paged || sql.includes('SELECT * FROM things WHERE noun = ?')) {
+      let paramIndex = 0
+      const after = paged ? Number(params[paramIndex++]) : 0
+      const noun = params[paramIndex++]
+      let results = tables
+        .get('things')!
+        .map((t, i) => ({ ...t, position: i + 1 } as Row))
+        .filter((t) => t.noun === noun && Number(t.position) > after)
 
       // Handle json_extract WHERE clauses for filtering
       const jsonExtractMatches = sql.match(/json_extract\(data, '\$\.(\w+)'\) = \?/g)
@@ -196,7 +204,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
       if (limitMatch) {
         const limit = params[paramIndex++] as number
         const offset = Number(params[paramIndex] ?? 0)
-        results = results.slice(offset, offset + limit)
+        results = results.slice(offset, limit < 0 ? undefined : offset + limit)
       }
 
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }

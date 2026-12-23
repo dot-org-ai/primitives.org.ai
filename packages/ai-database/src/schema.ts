@@ -218,6 +218,7 @@ import { createNLQueryFn } from './schema/nl-query.js'
 import {
   resolveBackwardFuzzy,
   resolveForwardFuzzy,
+  resolveReferenceList,
   resolveReferenceSpec,
 } from './schema/semantic.js'
 
@@ -2160,11 +2161,10 @@ function createSchemaOperations(
       const resolved: Resolved<Row> = { ...draft, $phase: 'resolved' }
       const errors: Array<{ field: string; error: string }> = []
 
-      // Inject $instructions from entity schema into resolved context for reference resolution
-      const entityInstructions = entity.schema?.['$instructions']
-      if (entityInstructions && typeof entityInstructions === 'string') {
-        resolved['$instructions'] = entityInstructions
-      }
+      // The placeholder text of a referenced record follows the $instructions of this type
+      const instructions = entity.schema?.['$instructions']
+      const withInstructions = (spec: ReferenceSpec): ReferenceSpec =>
+        typeof instructions === 'string' ? { ...spec, sourceInstructions: instructions } : spec
 
       // Remove draft markers
       delete resolved['$refs']
@@ -2178,25 +2178,18 @@ function createSchemaOperations(
         try {
           if (Array.isArray(refSpec)) {
             // Array of references
-            const resolvedIds: string[] = []
-            for (const spec of refSpec) {
-              const resolvedId = await resolveReferenceSpec(
-                spec,
-                resolved,
-                schema,
-                provider,
-                generation
-              )
-              if (resolvedId) {
-                resolvedIds.push(resolvedId)
-                options?.onResolved?.(fieldName, resolvedId)
-              }
-            }
-            resolved[fieldName] = resolvedIds
+            resolved[fieldName] = await resolveReferenceList(
+              refSpec.map(withInstructions),
+              resolved,
+              schema,
+              provider,
+              generation,
+              (id) => options?.onResolved?.(fieldName, id)
+            )
           } else {
             // Single reference
             const resolvedId = await resolveReferenceSpec(
-              refSpec,
+              withInstructions(refSpec),
               resolved,
               schema,
               provider,

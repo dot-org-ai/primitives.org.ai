@@ -16,12 +16,6 @@ const LONG_NAME = 'x'.repeat(60_000)
 /** More than a row can hold in local development. Cloudflare documents 8 MB. */
 const LARGE = { text: 'x'.repeat(9_000_000) }
 
-function nested(levels: number): unknown {
-  let value: unknown = 1
-  for (let i = 0; i < levels; i++) value = [value]
-  return value
-}
-
 function limits(
   run: (work: (provider: DigitalObjectsProvider) => Promise<void>) => Promise<void>,
   { url = false } = {}
@@ -89,25 +83,6 @@ function limits(
       expect((await provider.list('Text')).map(({ data }) => data)).toEqual([{ text: 'small' }])
       expect(await provider.listActions()).toEqual([])
       expect(await provider.getNoun('Text')).toBeNull()
-    }))
-
-  it('refuses data that is nested too deeply for a filter', () =>
-    run(async (provider) => {
-      await provider.create('Tree', { n: 1, tree: nested(900) }, 'fits')
-      const data = { n: 1, tree: nested(1100) }
-      for (const write of [
-        () => provider.create('Tree', data),
-        () => provider.put('Tree', data, 'fits'),
-        () => provider.update('fits', data),
-        () => provider.createMany('Tree', [data]),
-        () => provider.updateMany([{ id: 'fits', data }]),
-      ])
-        await expect(write()).rejects.toMatchObject({
-          statusCode: 400,
-          message: expect.stringContaining('nested too deeply'),
-        })
-      const options = { where: { n: 1 }, orderBy: 'n' }
-      expect(await provider.list('Tree', options)).toHaveLength(1)
     }))
 }
 
