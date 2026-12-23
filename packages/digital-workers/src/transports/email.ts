@@ -17,6 +17,7 @@ import type {
 } from '../transports.js'
 import { registerTransport, type TransportRegistry } from '../transports.js'
 import type { WorkerRef, ApprovalResult, ContactChannel } from '../types.js'
+import { linesNotIn } from '../utils/lines-in-text.js'
 import { generateRequestId } from '../utils/id.js'
 import { readApprovalDecision, type ApprovalDecision } from '../utils/decision.js'
 import {
@@ -737,11 +738,10 @@ export function parseApprovalReply(
     // The plain text version does not show what was struck out or hidden, or images
     const other = read(shown.text, shown.hidden)
     // A line that only the plain text marks as a quote is not in the notes yet
-    const plain = content.replace(/^[^\S\n]*>.*$/gm, '').replace(/\s+/g, ' ')
-    const missing = (other.notes ?? '')
-      .split('\n')
-      .filter((line) => !plain.includes(line.replace(/\s+/g, ' ').trim()))
-    const notes = joinLines(decision.notes, ...missing)
+    // `^` also matches after U+2028 and U+2029, so the blanks must stop there, or it takes minutes
+    const plain = content.replace(/^[^\S\n\u2028\u2029]*>.*$/gm, '').replace(/\s+/g, ' ')
+    const lines = (other.notes ?? '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim())
+    const notes = joinLines(decision.notes, linesNotIn(plain, lines).join('\n'))
     decision = other.approved ? { approved: true, ...(notes && { notes }) } : {}
   }
   const { approved, notes } = senderVerified ? decision : {}
