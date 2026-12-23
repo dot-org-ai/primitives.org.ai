@@ -1,8 +1,22 @@
 /** An invocation reports only what happened. */
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { Code, Human, type FunctionRef } from 'digital-tools'
+import type * as AiFunctions from 'ai-functions'
+import { Agentic, Code, Human, type FunctionRef } from 'digital-tools'
 import { Service, type InvocationEvent } from '../../src/v3/index.js'
+
+/** What the model answers in an agentic step */
+const answers = vi.hoisted(() => ({ text: '' }))
+vi.mock('ai-functions', async (original) => ({
+  ...(await original<typeof AiFunctions>()),
+  generateText: async () => ({
+    text: answers.text,
+    finishReason: 'stop',
+    usage: { inputTokens: 1, outputTokens: 1 },
+    steps: [],
+    toolCalls: [],
+  }),
+}))
 
 function define(step: FunctionRef, options: object = {}) {
   return Service.define({
@@ -65,4 +79,10 @@ it('reports no approval by evaluators that were not asked', async () => {
 it('does not call a delivery unreviewed when the service has no evaluators', async () => {
   const events = await run(define(Code({ name: 'work', handler: () => 'done' })))
   expect(events.at(-1)).toEqual({ kind: 'delivered', payload: 'done' })
+})
+
+it('does not call the work of an autonomous agent unreviewed', async () => {
+  answers.text = 'done'
+  const step = Agentic({ name: 'work', mode: 'autonomous', toolPermissions: [] })
+  expect((await run(define(step))).at(-1)).toEqual({ kind: 'delivered', payload: 'done' })
 })

@@ -48,6 +48,7 @@ import {
 } from './validation.js'
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
+import { thrownError } from '@org.ai/types'
 import { updateEntity } from './merge-entity.js'
 import { sortByField } from './sort-order.js'
 
@@ -776,16 +777,35 @@ export class MemoryProvider implements DBProvider {
   }
 
   /**
+   * Embed a text with the configured provider: `embeddingProvider`, else ai-functions if
+   * `useAiFunctions` is set, else the built-in word vectors.
+   *
+   * Throws if the configured one fails. The word vectors never stand in for it, because they are no
+   * measure of similarity with its embeddings.
+   *
+   * @internal
+   */
+  private async embed(text: string): Promise<{ embedding: number[]; source: string }> {
+    if (!this.embeddingProvider && !this.useAiFunctions) {
+      return { embedding: this.generateEmbedding(text), source: 'mock' }
+    }
+    const [provider, source] = this.embeddingProvider
+      ? [this.embeddingProvider, 'custom-provider']
+      : [await import('ai-functions'), 'ai-functions']
+    const [embedding] = (await provider.embedTexts([text])).embeddings
+    if (!embedding) throw new Error(`The embedding provider (${source}) returned no embedding`)
+    return { embedding, source }
+  }
+
+  /**
    * Auto-generate and store an embedding for an entity
    *
    * Called during create/update operations to automatically generate
    * embeddings for entities based on their text content. The embedding
    * is stored as an artifact associated with the entity.
    *
-   * Priority for embedding generation:
-   * 1. Custom embeddingProvider if set (for testing or alternative services)
-   * 2. ai-functions if useAiFunctions is enabled
-   * 3. Deterministic mock embedding (default for testing)
+   * If the configured provider fails, the record is kept without an embedding, so that a semantic
+   * search does not find it. A warning goes to the logger.
    *
    * @param type - The entity type name
    * @param id - The entity ID
@@ -801,47 +821,27 @@ export class MemoryProvider implements DBProvider {
     const { text, fields: embeddedFields } = extractEmbeddableText(data, fields)
     if (!text.trim()) return
 
-    let embedding: number[]
-    let dimensions: number = this.embeddingDimensions
-    let source: string = 'mock'
-
-    // Priority: embeddingProvider > useAiFunctions > mock
-    if (this.embeddingProvider) {
-      try {
-        const result = await this.embeddingProvider.embedTexts([text])
-        embedding = result.embeddings[0] ?? this.generateEmbedding(text)
-        dimensions = embedding.length
-        source = 'custom-provider'
-      } catch (err) {
-        logWarn('Custom embedding provider failed, falling back to mock:', err)
-        embedding = this.generateEmbedding(text)
-      }
-    } else if (this.useAiFunctions) {
-      try {
-        const { embedTexts } = await import('ai-functions')
-        const result = await embedTexts([text])
-        embedding = result.embeddings[0] ?? this.generateEmbedding(text)
-        dimensions = embedding.length
-        source = 'ai-functions'
-      } catch (err) {
-        // Fallback to mock embedding if ai-functions fails
-        logWarn('ai-functions embedTexts failed, falling back to mock:', err)
-        embedding = this.generateEmbedding(text)
-      }
-    } else {
-      embedding = this.generateEmbedding(text)
+    const url = `${type}/${id}`
+    let embedded: { embedding: number[]; source: string }
+    try {
+      embedded = await this.embed(text)
+    } catch (err) {
+      // Without an embedding, a semantic search leaves the record out. An old one is of the old text.
+      logWarn(`No embedding stored for ${url}:`, thrownError(err, 'The provider'))
+      await this.deleteArtifact(url, 'embedding')
+      return
     }
+    const { embedding, source } = embedded
 
     const contentHash = generateContentHash(text)
 
     // Store as artifact with complete metadata
-    const url = `${type}/${id}`
     await this.setArtifact(url, 'embedding', {
       content: embedding,
       sourceHash: contentHash,
       metadata: {
         fields: embeddedFields,
-        dimensions,
+        dimensions: embedding.length,
         text: text.slice(0, 200),
         source,
       },
@@ -975,6 +975,8 @@ export class MemoryProvider implements DBProvider {
    * 1. Custom embeddingProvider if set
    * 2. ai-functions if useAiFunctions is enabled
    * 3. Local mock implementations (default)
+   *
+   * Throws if the configured provider cannot embed the query.
    */
   async semanticSearch(
     type: string,
@@ -987,27 +989,7 @@ export class MemoryProvider implements DBProvider {
     const minScore = options?.minScore ?? 0
 
     // Generate query embedding
-    let queryEmbedding: number[]
-    if (this.embeddingProvider) {
-      try {
-        const result = await this.embeddingProvider.embedTexts([query])
-        queryEmbedding = result.embeddings[0] ?? this.generateEmbedding(query)
-      } catch (err) {
-        logWarn('Custom embedding provider failed for query, falling back to mock:', err)
-        queryEmbedding = this.generateEmbedding(query)
-      }
-    } else if (this.useAiFunctions) {
-      try {
-        const { embedTexts } = await import('ai-functions')
-        const result = await embedTexts([query])
-        queryEmbedding = result.embeddings[0] ?? this.generateEmbedding(query)
-      } catch (err) {
-        logWarn('ai-functions embedTexts failed for query, falling back to mock:', err)
-        queryEmbedding = this.generateEmbedding(query)
-      }
-    } else {
-      queryEmbedding = this.generateEmbedding(query)
-    }
+    const { embedding: queryEmbedding } = await this.embed(query)
 
     // Get similarity function
     let similarityFn: (a: number[], b: number[]) => number
@@ -1018,7 +1000,10 @@ export class MemoryProvider implements DBProvider {
         const { cosineSimilarity: aiCosineSimilarity } = await import('ai-functions')
         similarityFn = aiCosineSimilarity
       } catch (err) {
-        logWarn('ai-functions cosineSimilarity not available, using local:', err)
+        logWarn(
+          'ai-functions cosineSimilarity not available, using local:',
+          thrownError(err, 'The provider')
+        )
         similarityFn = cosineSimilarity
       }
     } else {
@@ -1055,7 +1040,7 @@ export class MemoryProvider implements DBProvider {
       } catch (err) {
         logWarn(
           'Custom embedding provider findSimilar failed, falling back to manual scoring:',
-          err
+          thrownError(err, 'The provider')
         )
       }
     }
@@ -1071,7 +1056,10 @@ export class MemoryProvider implements DBProvider {
         }))
       } catch (err) {
         // Fall through to manual scoring if findSimilar fails
-        logWarn('ai-functions findSimilar failed, falling back to manual scoring:', err)
+        logWarn(
+          'ai-functions findSimilar failed, falling back to manual scoring:',
+          thrownError(err, 'The provider')
+        )
       }
     }
 

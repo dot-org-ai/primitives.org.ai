@@ -15,6 +15,7 @@ import {
   type BatchScheduler,
 } from './durable-promise.js'
 import { logError, logInfo } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 // =============================================================================
 // Types
@@ -419,7 +420,7 @@ export class ExecutionQueue implements BatchScheduler {
     try {
       return await provider.submitBatch(requests)
     } catch (error) {
-      logError(`Batch submission failed for ${provider.name}:`, error)
+      logError(`Batch submission failed for ${provider.name}:`, thrownError(error, 'The batch'))
       await this.executeFallback(items)
       return null
     }

@@ -8,7 +8,11 @@
  */
 
 import { createInvocationHandle } from '../invoke/runtime.js'
-import type { InvocationEvent } from '../invoke/invocation-event.js'
+import type {
+  ClarificationRequest,
+  ClarificationResponse,
+  InvocationEvent,
+} from '../invoke/invocation-event.js'
 import { LoadBearingPass, OverallFloor, type ProofPredicate } from 'business-as-code/finance'
 
 import type { ServiceInstance } from '../service.js'
@@ -38,6 +42,14 @@ export interface VerifyOpts {
    * come from the process-wide registry. A fixture's own `context` takes priority.
    */
   verifiers?: EvaluationContext['verifiers']
+  /**
+   * Answers a human step or a sign-off, for each fixture. Ask a person here: it
+   * can take as long as it needs. Without it, or if it throws, a fixture with
+   * such a step fails.
+   */
+  onClarification?: (
+    request: ClarificationRequest
+  ) => Omit<ClarificationResponse, 'requestId'> | Promise<Omit<ClarificationResponse, 'requestId'>>
   /**
    * When `true`, verify-time {@link InvocationEvent}s emitted by the cascade
    * walker fan out to the canonical SVO Action log tagged with
@@ -149,7 +161,7 @@ function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionV
 async function runFixture<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   fixture: VerifyFixture,
-  verifiers: EvaluationContext['verifiers'],
+  { verifiers, onClarification }: Pick<VerifyOpts, 'verifiers' | 'onClarification'>,
   events?: InvocationEvent<TOut>[]
 ): Promise<{
   passes: VerificationEvaluatorPass[]
@@ -157,6 +169,7 @@ async function runFixture<TIn, TOut>(
 }> {
   const handle = createInvocationHandle<TIn, TOut>(svc, fixture.input as TIn, {
     tenantRef: '__verify__',
+    clarificationTimeout: Infinity,
   })
 
   // The terminal failure is handled below via the event stream. Observe
@@ -168,7 +181,18 @@ async function runFixture<TIn, TOut>(
 
   for await (const ev of handle.events) {
     events?.push(ev)
-    if (ev.kind === 'evaluator-signoff' && ev.verdict === 'reject') {
+    if (ev.kind === 'clarification-needed') {
+      try {
+        if (!onClarification) {
+          throw new Error(
+            `the service asks a person: "${ev.request.question}". Pass onClarification to verify()`
+          )
+        }
+        await handle.clarify({ ...(await onClarification(ev.request)), requestId: ev.request.id })
+      } catch (error) {
+        await handle.cancel(error instanceof Error ? error.message : String(error))
+      }
+    } else if (ev.kind === 'evaluator-signoff' && ev.verdict === 'reject') {
       failure = {
         reason: 'evaluator-rejected',
         detail: `${ev.reviewer}: ${ev.rationale}`,
@@ -237,7 +261,7 @@ export async function verifyService<TIn, TOut>(
     opts?.emitToCascadeEventLog === true ? [] : undefined
 
   for (const [index, fixture] of fixtures.entries()) {
-    const { passes, failure } = await runFixture(svc, fixture, opts?.verifiers, events)
+    const { passes, failure } = await runFixture(svc, fixture, opts ?? {}, events)
     evaluatorPasses.push(...passes)
     if (failure) failures.push(failure)
     else passingFixtures.push(`${reportId}#fixture-${index}`)

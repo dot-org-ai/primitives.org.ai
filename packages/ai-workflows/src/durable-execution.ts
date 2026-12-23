@@ -123,6 +123,7 @@ import { createCronJob, stopCronJob } from './cron-scheduler.js'
 import { parseDuration } from './durable-duration.js'
 import { localDelay, setLocalTimeout } from './local-timer.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 import type { WorkflowRuntime } from './runtime.js'
 
 // =============================================================================
@@ -611,7 +612,11 @@ function createLocalExecution(
       try {
         await run(name, fn, undefined)
       } catch (err) {
-        if (runtime) getLogger().error(`[durable-execution] Scheduled run "${name}" failed:`, err)
+        if (runtime)
+          getLogger().error(
+            `[durable-execution] Scheduled run "${name}" failed:`,
+            thrownError(err, 'The step')
+          )
       }
     }
 
@@ -817,7 +822,10 @@ async function instrumentedStep<T>(
       })
       actionId = id ?? stepName
     } catch (err) {
-      getLogger().error(`[durable-execution] Failed to record action for step "${stepName}":`, err)
+      getLogger().error(
+        `[durable-execution] Failed to record action for step "${stepName}":`,
+        thrownError(err, 'The step')
+      )
     }
   }
 
@@ -826,7 +834,10 @@ async function instrumentedStep<T>(
     result = await execute()
   } catch (err) {
     cascadeStep.fail(err instanceof Error ? err : new Error(String(err)))
-    getLogger().error(`[durable-execution] Step "${stepName}" failed:`, err)
+    getLogger().error(
+      `[durable-execution] Step "${stepName}" failed:`,
+      thrownError(err, 'The step')
+    )
     throw err
   }
 
@@ -837,7 +848,7 @@ async function instrumentedStep<T>(
     } catch (err) {
       getLogger().error(
         `[durable-execution] Failed to complete action for step "${stepName}":`,
-        err
+        thrownError(err, 'The step')
       )
     }
   }

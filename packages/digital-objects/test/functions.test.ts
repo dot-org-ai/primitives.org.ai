@@ -55,19 +55,6 @@ describe('Generative functions (string shorthand)', () => {
     const fn = Writer.functions.summarize as { mdx: string }
     expect(fn.mdx).toBe('Summarize {text} in {style} style')
   })
-
-  it('returns generation stub from call()', async () => {
-    const Startup = DO({
-      $type: 'Startup',
-      pitch: 'Generate pitch for {name}',
-    })
-
-    const result = await Startup.call('pitch', { name: 'Acme' })
-    expect(result).toMatchObject({
-      _generate: true,
-      mdx: 'Generate pitch for {name}',
-    })
-  })
 })
 
 describe('Generative functions (explicit)', () => {

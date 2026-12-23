@@ -14,6 +14,7 @@
  * @packageDocumentation
  */
 
+import { thrownError } from '@org.ai/types'
 import type {
   TransportConfig,
   MessagePayload,
@@ -750,7 +751,7 @@ export class SlackTransport {
       return response.user?.id || null
     } catch (error) {
       // User not found or other API error - log for debugging
-      this.logger.error('lookupUserByEmail failed', error instanceof Error ? error : undefined, {
+      this.logger.error('lookupUserByEmail failed', thrownError(error, 'The request'), {
         email,
         operation: 'lookupUserByEmail',
       })
@@ -1129,7 +1130,7 @@ export class SlackTransport {
       return request.body as SlackInteractionPayload
     } catch (error) {
       // Parse error - log for debugging
-      this.logger.error('parseWebhookPayload failed', error instanceof Error ? error : undefined, {
+      this.logger.error('parseWebhookPayload failed', thrownError(error, 'The payload'), {
         operation: 'parseWebhookPayload',
         bodyType: typeof request.body,
         bodyPreview: typeof request.body === 'string' ? request.body.slice(0, 100) : '[object]',

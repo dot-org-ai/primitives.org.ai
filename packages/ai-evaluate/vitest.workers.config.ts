@@ -10,11 +10,19 @@
  * The Node pool (`vitest.config.ts`) excludes this directory.
  */
 import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { OFFLINE_WORKER, OFFLINE_WORKER_SOURCE } from './test/support/offline-worker.js'
 
 const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url))
+
+// The workerd that ai-evaluate/node uses, not the older one of the pool: 1.20260815.1 crashes when a
+// sandbox calls connect() and the outbound service is a Worker. Remove this when the pool has a
+// newer one. Miniflare reads the variable when it starts.
+const miniflare = createRequire(import.meta.url).resolve('miniflare')
+const workerd = createRequire(miniflare)('workerd') as { default: string }
+process.env['MINIFLARE_WORKERD_PATH'] ??= workerd.default
 
 /** Wrangler config for the workers pool, relative to this file */
 export const WRANGLER_TEST_CONFIG_PATH = './test/workers/wrangler.test.jsonc'
