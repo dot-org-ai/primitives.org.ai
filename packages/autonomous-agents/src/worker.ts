@@ -187,7 +187,11 @@ export interface CoordinationResult {
   id: string
   pattern: CoordinationPattern
   status: 'pending' | 'running' | 'completed' | 'failed'
+  /** What each agent said */
   results: Record<string, unknown>
+  /** Why an agent, or `consensus`, has no result. Then the status is `failed`. */
+  errors?: Record<string, string>
+  /** With `collaborative`, what the model finds that the agents agree on */
   consensus?: unknown
   duration: number
 }
@@ -642,8 +646,23 @@ Only output the JSON, nothing else.`,
 
   // ==================== Action Execution ====================
 
+  /** Ask the model. Throws when there is none, or when it gives no answer. */
+  async #complete(system: string, content: string): Promise<string> {
+    const ai = this.#env?.AI
+    if (!ai) throw new Error('There is no model: configure the AI binding of the Worker')
+    const answer = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content },
+      ],
+    })) as { response?: string } | undefined
+    if (!answer?.response) throw new Error('The model gave no answer')
+    return answer.response
+  }
+
   /**
-   * Execute an action
+   * Execute an action. Only `think` and `reason` can succeed, and they need a model. A
+   * failure has the status `failure` and an `error`.
    */
   async execute(
     agentId: string,
@@ -663,43 +682,14 @@ Only output the JSON, nothing else.`,
       const tool = agent.config.tools?.find((t) => t.name === action)
 
       if (action === 'think' || action === 'reason') {
-        // Use AI for reasoning
-        const ai = this.#env?.AI
-        if (ai) {
-          const response = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
-            messages: [
-              {
-                role: 'system',
-                content: `You are ${agent.name}. Think carefully and provide your reasoning.`,
-              },
-              { role: 'user', content: `Think about: ${JSON.stringify(params)}` },
-            ],
-          })) as { response?: string }
-          result = response?.response || 'Completed thinking'
-        } else {
-          result = 'Thought process completed'
-        }
+        result = await this.#complete(
+          `You are ${agent.name}. Think carefully and provide your reasoning.`,
+          `Think about: ${JSON.stringify(params)}`
+        )
       } else if (tool) {
-        // Execute tool with AI
-        const ai = this.#env?.AI
-        if (ai) {
-          const response = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
-            messages: [
-              {
-                role: 'system',
-                content: `You are executing the "${tool.name}" tool. ${tool.description}`,
-              },
-              { role: 'user', content: `Execute with parameters: ${JSON.stringify(params)}` },
-            ],
-          })) as { response?: string }
-          result = response?.response || 'Tool executed'
-        } else {
-          result = `Executed ${action} with params: ${JSON.stringify(params)}`
-        }
-      } else if (action === 'longRunningTask') {
-        // Simulated long-running task
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        result = 'Long running task completed'
+        // A model could only make up what the tool returns
+        status = 'failure'
+        error = `The tool "${action}" was not run: an agent of this service stores the description of a tool, but no code for it`
       } else {
         // Unknown action
         status = 'failure'
@@ -821,6 +811,11 @@ Only output the JSON, nothing else.`,
   async coordinate(pattern: CoordinationPattern): Promise<CoordinationResult> {
     const startTime = Date.now()
     const results: Record<string, unknown> = {}
+    const errors: Record<string, string> = {}
+    const record = (agentId: string, { status, result, error }: ActionResult) => {
+      if (status === 'success') results[agentId] = result
+      else errors[agentId] = error ?? 'failed'
+    }
     let consensus: unknown
     const owner = await this.#owner()
 
@@ -830,7 +825,7 @@ Only output the JSON, nothing else.`,
         const agent = await owner.get(agentId)
         if (agent && pattern.goal) {
           const result = await this.execute(agentId, 'think', { about: pattern.goal })
-          results[agentId] = result.result
+          record(agentId, result)
         }
       }
     } else if (pattern.type === 'parallel') {
@@ -840,7 +835,7 @@ Only output the JSON, nothing else.`,
           const agent = await owner.get(agentId)
           if (agent && pattern.goal) {
             const result = await this.execute(agentId, 'think', { about: pattern.goal })
-            results[agentId] = result.result
+            record(agentId, result)
           }
         })
       )
@@ -852,36 +847,46 @@ Only output the JSON, nothing else.`,
       // Lead first
       if (leadId) {
         const leadResult = await this.execute(leadId, 'think', { about: `Lead: ${pattern.goal}` })
-        results[leadId] = leadResult.result
+        record(leadId, leadResult)
       }
 
       // Then subordinates
       for (const subId of subordinates) {
         const result = await this.execute(subId, 'think', { about: pattern.goal })
-        results[subId] = result.result
+        record(subId, result)
       }
     } else if (pattern.type === 'collaborative') {
-      // All agents contribute to consensus
-      const contributions: unknown[] = []
+      // All agents contribute, and then the model compares what they said
       for (const agentId of pattern.agents) {
         const result = await this.execute(agentId, 'think', { about: pattern.goal })
-        results[agentId] = result.result
-        contributions.push(result.result)
+        record(agentId, result)
       }
-      consensus = `Collaborative consensus from ${contributions.length} agents`
+      if (Object.keys(errors).length === 0) {
+        try {
+          consensus = await this.#complete(
+            'State what these contributions agree on. If they do not agree, say so. Add nothing.',
+            JSON.stringify({ goal: pattern.goal, contributions: Object.values(results) })
+          )
+        } catch (error) {
+          errors['consensus'] = error instanceof Error ? error.message : String(error)
+        }
+        await this.#owner()
+      }
     } else if (pattern.type === 'competitive') {
       // Agents compete for best solution
       for (const agentId of pattern.agents) {
         const result = await this.execute(agentId, 'think', { about: pattern.goal })
-        results[agentId] = result.result
+        record(agentId, result)
       }
     }
 
+    const failed = Object.keys(errors).length > 0
     return {
       id: generateId(),
       pattern,
-      status: 'completed',
+      status: failed ? 'failed' : 'completed',
       results,
+      ...(failed && { errors }),
       consensus,
       duration: Math.max(1, Date.now() - startTime),
     }
@@ -1002,8 +1007,8 @@ export interface AgentWorkerAdapterOptions {
    * When supplied, the dispatcher uses `ai-functions.generateObject` with a
    * structured `{ approved, notes }` schema and a system prompt that
    * embeds the policy text verbatim, so the auto-decision is constrained by
-   * an EXPLICIT, AUDITABLE policy. The `defaultApproved` field is the
-   * fail-safe when the LLM refuses to render a verdict.
+   * an EXPLICIT, AUDITABLE policy. If the LLM renders no
+   * verdict, `approve` throws, unless you set `defaultApproved`.
    *
    * Example:
    * ```ts
@@ -1041,9 +1046,9 @@ export interface AgentApprovePolicy {
    */
   instructions: string
   /**
-   * Fail-safe verdict returned when the LLM call fails or returns an invalid
-   * response. Defaults to `false` (deny on failure) — the safe default for
-   * approval flows.
+   * What to answer when the LLM call fails or returns no verdict. This is your choice
+   * and not a decision of the agent, so the result has `byDefault` and no `approvedBy`.
+   * Without it, `approve` throws then.
    */
   defaultApproved?: boolean
   /** Model to use. Defaults to `'sonnet'`. */
@@ -1230,7 +1235,6 @@ function agentDispatcher(
         approved: 'Whether the request should be approved (boolean)',
         notes: 'Reason for the decision, referencing the governing policy',
       }
-      const fallback = approvePolicy.defaultApproved ?? false
       try {
         const result = await generateObject({
           model: approvePolicy.model ?? 'sonnet',
@@ -1244,21 +1248,23 @@ function agentDispatcher(
             `Render a verdict ('approved': true|false) and notes citing the policy.`,
           temperature: approvePolicy.temperature ?? 0,
         })
-        const decision = result.object as unknown as { approved: boolean; notes: string }
+        const decision = result.object as unknown as { approved: unknown; notes: string }
+        if (typeof decision.approved !== 'boolean') throw new Error('the model gave no verdict')
         return {
-          approved: Boolean(decision.approved),
+          approved: decision.approved,
           notes: decision.notes,
           approvedBy: { id, type: 'agent', name },
         }
       } catch (err) {
-        // Fail closed (or open per policy) when the LLM call fails so the
-        // caller still gets a deterministic verdict.
+        const reason = err instanceof Error ? err.message : String(err)
+        const { defaultApproved } = approvePolicy
+        if (defaultApproved === undefined) {
+          throw new Error(`The agent "${name}" did not decide: ${reason}`, { cause: err })
+        }
         return {
-          approved: fallback,
-          notes: `agent approve failed (${
-            err instanceof Error ? err.message : String(err)
-          }); defaultApproved=${fallback}`,
-          approvedBy: { id, type: 'agent', name },
+          approved: defaultApproved,
+          notes: `The agent did not decide (${reason}); defaultApproved=${defaultApproved}`,
+          byDefault: true,
         }
       }
     }

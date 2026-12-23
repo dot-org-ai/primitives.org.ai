@@ -13,8 +13,8 @@
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
 import { createExecutionContext, env } from 'cloudflare:test'
 
-// Without a model the service uses its built-in answers, so these tests cost nothing.
-const hostEnv = { ...env, AI: undefined }
+// No test may call the real model. This one gives every agent the same answer.
+const hostEnv = { ...env, AI: { run: async () => ({ response: 'An answer of the model' }) } }
 
 // Types for expected agent interfaces
 interface AgentConfig {
@@ -541,16 +541,36 @@ describe('AgentServiceCore via connect()', () => {
         expect(result.id).toBeDefined()
         expect(result.action).toBe('think')
         expect(result.status).toBe('success')
+        expect(result.result).toBe('An answer of the model')
         expect(result.duration).toBeGreaterThan(0)
       })
 
-      it('should execute with tool invocation', async () => {
-        const result = await service.execute(agentId, 'analyze', {
-          data: 'Test data for analysis',
-        })
+      it('does not pretend to run a tool, because a tool here has no code', async () => {
+        const result = await service.execute(agentId, 'analyze', { data: 'Test data' })
+        expect(result).toMatchObject({ action: 'analyze', status: 'failure' })
+        expect(result.error).toMatch(/"analyze".*no code/)
+        expect(result.result).toBeUndefined()
+      })
 
-        expect(result.action).toBe('analyze')
-        expect(result.result).toBeDefined()
+      it.each([
+        ['there is no model', undefined, /AI binding/],
+        ['the model says nothing', async () => ({ response: '' }), /no answer/],
+      ])('fails when %s', async (_name, run, error) => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const host = { ...env, AI: run && { run } }
+        const mute = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const ids = [(await mute.create({ name: 'A' })).id, (await mute.create({ name: 'B' })).id]
+
+        const thought = await mute.execute(ids[0]!, 'think', { about: 'life' })
+        expect(thought.status).toBe('failure')
+        expect(thought.error).toMatch(error)
+        expect(thought.result).toBeUndefined()
+
+        const team = await mute.coordinate({ type: 'collaborative', agents: ids, goal: 'Agree' })
+        expect(team).toMatchObject({ status: 'failed', results: {} })
+        expect(team.errors?.[ids[1]!]).toMatch(error)
+        expect(team.consensus).toBeUndefined()
       })
 
       it('should handle action failure gracefully', async () => {
@@ -562,7 +582,7 @@ describe('AgentServiceCore via connect()', () => {
 
       it('should update agent status during execution', async () => {
         // Start action (don't await yet)
-        const actionPromise = service.execute(agentId, 'longRunningTask', {})
+        const actionPromise = service.execute(agentId, 'think', {})
 
         // Check if agent status changes (may need timing adjustment)
         const agent = await service.get(agentId)
@@ -578,7 +598,10 @@ describe('AgentServiceCore via connect()', () => {
           description: 'Test objective',
           priority: 'high',
         })
-        const plan = await service.plan(agentId)
+        const { steps } = await service.plan(agentId)
+        const plan = await service.updatePlan(agentId, {
+          steps: steps.map((step) => ({ ...step, action: 'think' })),
+        })
         const stepId = plan.steps[0]!.id
 
         const result = await service.executeStep(agentId, stepId)
@@ -591,7 +614,10 @@ describe('AgentServiceCore via connect()', () => {
           description: 'Step test objective',
           priority: 'high',
         })
-        const plan = await service.plan(agentId)
+        const { steps } = await service.plan(agentId)
+        const plan = await service.updatePlan(agentId, {
+          steps: steps.map((step) => ({ ...step, action: 'think' })),
+        })
         const stepId = plan.steps[0]!.id
 
         await service.executeStep(agentId, stepId)
@@ -799,7 +825,8 @@ describe('AgentServiceCore via connect()', () => {
         })
 
         expect(result.pattern.type).toBe('collaborative')
-        expect(result.consensus).toBeDefined()
+        expect(result.status).toBe('completed')
+        expect(result.consensus).toBe('An answer of the model')
       })
 
       it('should coordinate competitive selection', async () => {

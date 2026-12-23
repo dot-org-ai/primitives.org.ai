@@ -329,7 +329,7 @@ describe('Actions', () => {
   })
 
   describe('notify', () => {
-    it('sends a notification', async () => {
+    it('writes the notification to the console and says that nothing was sent', async () => {
       mockGenerateObject.mockResolvedValueOnce({
         object: {
           title: 'Notification',
@@ -338,12 +338,11 @@ describe('Actions', () => {
         },
       })
 
-      // Should not throw
       await expect(
         notify({
           message: 'Task completed successfully!',
         })
-      ).resolves.toBeUndefined()
+      ).resolves.toEqual({ sent: false, notes: expect.stringMatching(/console/) })
     })
 
     it('uses specified channel', async () => {

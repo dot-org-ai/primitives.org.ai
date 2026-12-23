@@ -17,7 +17,8 @@ import type {
   ApprovalRequest,
   ApprovalResult,
 } from './types.js'
-import { executeApproval } from './actions.js'
+import { executeApproval, ONLY_LOGGED } from './actions.js'
+import type { WorkerNotifyOutput } from 'digital-workers'
 import type { AIFunctionDefinition } from 'ai-functions'
 
 // ============================================================================
@@ -443,13 +444,12 @@ export function Agent(config: AgentConfig): Agent {
   }
 
   /**
-   * Send notification
+   * Write a notification to the console. It delivers nothing, and says so.
    */
-  async function notify(message: string, channel?: string): Promise<void> {
+  async function notify(message: string, channel?: string): Promise<WorkerNotifyOutput> {
     const startTime = Date.now()
 
     try {
-      // In a real implementation, this would send via the specified channel
       recordHistory({
         type: 'notification',
         action: 'notify',
@@ -457,8 +457,8 @@ export function Agent(config: AgentConfig): Agent {
         duration: Date.now() - startTime,
       })
 
-      // For now, just log
       console.log(`[${config.name}] ${message}`)
+      return ONLY_LOGGED
     } catch (error) {
       recordHistory({
         type: 'error',

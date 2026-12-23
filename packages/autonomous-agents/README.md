@@ -27,25 +27,24 @@ Autonomous agents implement the `Worker` interface from `digital-workers`, enabl
 - Communicate through configured contact channels
 
 ```typescript
-import { Agent } from 'autonomous-agents'
+import { Agent, Role } from 'autonomous-agents'
+import { agentAsWorker } from 'autonomous-agents/worker'
 import { createDollar } from 'business-as-code'
 import { workers } from 'digital-workers'
 import { Workflow } from 'ai-workflows'
 
-// Create an autonomous agent
-const codeReviewer = Agent({
-  name: 'Code Reviewer',
-  role: Role({
-    name: 'Senior Engineer',
-    description: 'Reviews code for quality and security',
-    skills: ['code review', 'security analysis'],
-  }),
-  mode: 'autonomous',
-  contacts: {
-    api: { endpoint: 'https://api.internal/reviewer', auth: 'bearer' },
-    webhook: { url: 'https://hooks.internal/code-review' },
-  },
-})
+// Create an autonomous agent. As a Worker, it can be the target of actions.
+const codeReviewer = agentAsWorker(
+  Agent({
+    name: 'Code Reviewer',
+    role: Role({
+      name: 'Senior Engineer',
+      description: 'Reviews code for quality and security',
+      skills: ['code review', 'security analysis'],
+    }),
+    mode: 'autonomous',
+  })
+)
 
 // Use in workflows
 const workflow = Workflow(workflow => {
@@ -59,12 +58,24 @@ const workflow = Workflow(workflow => {
       { schema: { approved: 'boolean', comments: ['string'] } }
     )
 
-    if (!review.approved) {
-      await $.notify(pr.author, `Code review needs changes: ${review.comments.join(', ')}`)
+    if (!review.answer.approved) {
+      await $.notify(pr.author, `Code review needs changes: ${review.answer.comments.join(', ')}`)
     }
   })
 })
 ```
+
+### Approvals by an agent
+
+An agent decides approvals only under a policy that you give:
+
+```typescript
+const refunds = agentAsWorker(agent, {
+  approvePolicy: { instructions: 'Approve only refunds under $50.' },
+})
+```
+
+If the model fails or gives no verdict, `approve` throws. To get an answer anyway, set `defaultApproved` in the policy. That answer has `byDefault: true` and no `approvedBy`, because the agent did not decide.
 
 ## Creating Agents
 
@@ -280,7 +291,8 @@ const content = await generate({
 // Type validation
 const isValid = await is({ email: 'test@example.com' }, 'valid email address')
 
-// Send notification
+// Write a notification to the console. Returns { sent: false }, because it delivers nothing.
+// To deliver it, use `notify` from `digital-workers`.
 await notify({
   message: 'Task completed!',
   channel: 'slack',
@@ -347,6 +359,11 @@ const service = new AgentServiceCore(env, {
   authorize: () => sessions.isActive(session.id),
 })
 ```
+
+`execute()` can only `think` and `reason`, and needs the `AI` binding for that. An agent here
+stores the description of a tool but no code, so a tool, and a plan step with any other
+action, ends with the status `failure` and an `error`. `coordinate()` then has the status
+`failed`, with the reason for each agent in `errors`.
 
 Everyone with access to a scope can read, change and terminate all of its agents. One agent
 can hold up to 2 MB, including its memory and plan.

@@ -398,6 +398,11 @@ export interface WorkerApproveOutput {
    * populate `ApprovalResult.approvedBy` when the dispatcher supplies it.
    */
   approvedBy?: WorkerRef
+  /**
+   * Set when nobody decided, and `approved` is the default that the host chose for that.
+   * Then `approvedBy` is not set.
+   */
+  byDefault?: true
 }
 
 /**
@@ -819,9 +824,14 @@ export interface AskResult<T = string> {
  * Approve result
  */
 export interface ApprovalResult {
-  /** Without `pending`, `false` is a refusal. With it, nobody has decided. */
+  /** `false` is a refusal, unless `pending` or `byDefault` says that nobody has decided */
   approved: boolean
   approvedBy?: WorkerRef
+  /**
+   * Set when nobody decided, and `approved` is the default that the host chose for that.
+   * Then `approvedBy` is not set.
+   */
+  byDefault?: true
   approvedAt?: Date
   notes?: string
   via?: ContactChannel

@@ -27,7 +27,14 @@
  */
 
 import { generateObject } from 'ai-functions'
-import type { Decision, DecideOptions, Worker, ActionTarget, RoleTarget } from './types.js'
+import type {
+  ActionTarget,
+  ApprovalResult,
+  Decision,
+  DecideOptions,
+  RoleTarget,
+  Worker,
+} from './types.js'
 
 /**
  * A target for `decide` — concrete `ActionTarget` or `RoleTarget`.
@@ -365,7 +372,9 @@ Rank all items from highest to lowest priority.`,
 decide.withApproval = async <T = string>(
   options: DecideOptions<T>,
   approver: string
-): Promise<Decision<T> & { approved: boolean; approvedBy?: string }> => {
+): Promise<
+  Decision<T> & Pick<ApprovalResult, 'approved' | 'byDefault'> & { approvedBy?: string }
+> => {
   // First, make the decision
   const decision = await decide(options)
 
@@ -388,6 +397,7 @@ decide.withApproval = async <T = string>(
   return {
     ...decision,
     approved: approval.approved,
+    ...(approval.byDefault && { byDefault: true }),
     ...(approvedBy !== undefined && { approvedBy }),
   }
 }

@@ -160,6 +160,37 @@ describe('agentAsWorker', () => {
       const result = await worker.dispatch!.approve!({ request: 'r' })
       expect(result.approved).toBe(false)
       expect(result.notes).toContain('rate limit')
+      expect(result.byDefault).toBe(true)
+      expect(result.approvedBy).toBeUndefined()
+    })
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('rate limit')), 'rate limit'],
+      ['gives no verdict', async () => ({ object: { approved: 'no', notes: '' } }), 'no verdict'],
+    ])('throws without defaultApproved when the model %s', async (_name, answer, message) => {
+      const { generateObject } = await import('ai-functions')
+      vi.mocked(generateObject).mockImplementationOnce(answer as any)
+      const worker = agentAsWorker(makeAgent(), { approvePolicy: { instructions: 'p' } })
+      await expect(worker.dispatch!.approve!({ request: 'r' })).rejects.toThrow(
+        new RegExp(`TestAgent.*did not decide.*${message}`)
+      )
+    })
+
+    it('does not name the agent as the approver of a default', async () => {
+      const { generateObject } = await import('ai-functions')
+      const { approve } = await import('digital-workers')
+      vi.mocked(generateObject).mockRejectedValue(new Error('rate limit'))
+      const worker = agentAsWorker(makeAgent(), {
+        approvePolicy: { instructions: 'p', defaultApproved: true },
+      })
+      const result = await approve('Refund', worker)
+      expect(result).toMatchObject({ approved: true, byDefault: true })
+      expect(result.approvedBy).toBeUndefined()
+
+      const all = await approve.all('Refund', [worker, worker])
+      expect(all.approved).toBe(true)
+      expect(all.notes).toContain('2 by default')
+      vi.mocked(generateObject).mockReset()
     })
 
     it('honours defaultApproved=true on LLM failure when configured', async () => {

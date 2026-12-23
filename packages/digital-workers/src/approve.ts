@@ -128,7 +128,7 @@ async function requestApproval(
 
     return {
       approved: out.approved,
-      approvedBy: out.approvedBy ?? approver,
+      ...(out.byDefault ? { byDefault: true } : { approvedBy: out.approvedBy ?? approver }),
       approvedAt: new Date(),
       ...(out.notes !== undefined && { notes: out.notes }),
     }
@@ -364,14 +364,18 @@ approve.all = async (
 ): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
   const results = await Promise.all(targets.map((target) => approve(request, target, options)))
 
-  const allApproved = results.every((r) => r.approved)
+  const rejections = results.filter((r) => !r.approved && !r.byDefault).length
+  const defaults = results.filter((r) => r.byDefault).length
+  const counts = [
+    ...(rejections ? [`${rejections} rejection(s)`] : []),
+    ...(defaults ? [`${defaults} by default`] : []),
+  ]
 
   return {
-    approved: allApproved,
+    approved: results.every((r) => r.approved),
+    ...(defaults && !rejections && { byDefault: true }),
     approvedAt: new Date(),
-    notes: allApproved
-      ? 'All approvers approved'
-      : `${results.filter((r) => !r.approved).length} rejection(s)`,
+    notes: counts.join(', ') || 'All approvers approved',
     approvals: results,
   }
 }

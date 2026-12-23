@@ -21,6 +21,7 @@
  */
 
 import type { AIFunctionDefinition, AIGenerateOptions, SimpleSchema } from 'ai-functions'
+import type { WorkerNotifyOutput } from 'digital-workers'
 
 // Re-export consolidated types from @org.ai/types for interoperability
 // Use these Org-prefixed types when you need compatibility with other packages
@@ -240,8 +241,8 @@ export interface Agent {
   /** Type checking/validation */
   is: (value: unknown, type: string | SimpleSchema) => Promise<boolean>
 
-  /** Send notification */
-  notify: (message: string, channel?: string) => Promise<void>
+  /** Write a notification to the console. It delivers nothing, and says so. */
+  notify: (message: string, channel?: string) => Promise<WorkerNotifyOutput>
 
   /** Update agent state */
   setState: (key: string, value: unknown) => void
