@@ -312,6 +312,11 @@ function hasEnded(scope: Scope): boolean {
   }
 }
 
+/** Whether a time limit holds here */
+function hasLimit(scope: Scope | undefined): boolean {
+  return !!scope && (!!scope.deadline || hasLimit(scope.parent))
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -334,6 +339,11 @@ async function withTimeout<T>(
   })
   try {
     return await Promise.race([fn(scope), limit])
+  } catch (failure) {
+    // The timer cannot fire while a step blocks, so its error can come first
+    if (failure === error || Date.now() < scope.deadline!.time) throw failure
+    error.cause = failure
+    throw error
   } finally {
     clearTimeout(timer)
   }
@@ -796,7 +806,11 @@ const executeInside = (
   body: WorkflowBuilder<unknown, unknown>,
   input: unknown,
   scope: Scope
-): Promise<unknown> => executors.get(body.build())!(input, scope)
+): Promise<unknown> => {
+  const built = body.build()
+  // A workflow of another copy of this package is not in there, and takes no scope
+  return executors.get(built)?.(input, scope) ?? built.execute(input)
+}
 
 /**
  * Execute a workflow
@@ -1008,8 +1022,8 @@ async function runStep(
 
       while (true) {
         assertRunning(scope)
-        // Let timers and other work run if the steps never wait for anything
-        if (iterations % 100 === 99) await sleep(0)
+        // Let the timer of the limit run if the steps never wait for anything
+        if (iterations % 100 === 99 && hasLimit(scope)) await sleep(0)
         const ctx = createContext()
         ctx.result = result
         const shouldContinue = await condition(ctx)

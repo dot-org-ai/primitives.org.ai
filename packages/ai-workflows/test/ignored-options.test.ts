@@ -234,12 +234,84 @@ describe('after the end of the time limit', () => {
   })
 
   it('an error handler does not go on with retry()', async () => {
-    const fn = vi.fn(async () => (await wait(5), Promise.reject(new Error('x'))))
+    const failing = () => vi.fn(async () => (await wait(5), Promise.reject(new Error('x'))))
+    const step = (builder: ReturnType<typeof workflow>, fn: () => Promise<never>, pause = 0) =>
+      builder.step('x', fn).onError(async (_error, ctx) => {
+        if (pause) await wait(pause)
+        return ctx.retry()
+      })
+    const [inLoop, nested, direct, late] = [failing(), failing(), failing(), failing()]
+    const loop = workflow('w').loop(() => true, step(workflow('b'), inLoop))
+    await settles(loop.timeout(20).build().execute({}), 'Timeout', inLoop)
+    const outer = workflow('w').timeout(20)
+    const condition = outer.when(() => true).then(step(workflow('b'), nested))
+    const all = condition.step('after', async () => ({}))
+    await settles(all.build().execute({}), 'Timeout', nested)
+    await settles(step(workflow('w').timeout(20), direct).build().execute({}), 'Timeout', direct)
+    const slow = step(workflow('w').timeout(20), late, 30)
+    expect(await settles(slow.build().execute({}), 'Timeout', late)).toBe(1)
+  })
+
+  it('an error handler does not go on when another item has failed for good', async () => {
+    const other = vi.fn(async () => (await wait(2), Promise.reject(new Error('other'))))
+    const item = workflow('b')
+      .step('x', async (input) =>
+        (input as { index: number }).index === 0
+          ? (await wait(15), Promise.reject(new Error('bad')))
+          : other()
+      )
+      .onError((error, ctx) => {
+        if (error.message === 'bad') throw error
+        return ctx.retry()
+      })
+    // Without retry(), the first item ends at once
+    const first = workflow('b').when((ctx) => (ctx.input as { index: number }).index === 0)
+    const body = first
+      .then(async () => (await wait(15), Promise.reject(new Error('bad'))))
+      .when((ctx) => (ctx.input as { index: number }).index === 1)
+      .then(item)
+    const each = workflow('w').forEach(() => [0, 1], body, { concurrency: 2 })
+    await settles(each.build().execute({}), 'bad', other)
+  })
+
+  it('a step that blocks past the limit and then fails gives the timeout', async () => {
     const run = workflow('w')
-      .timeout(18)
-      .step('x', fn)
-      .onError((_error, ctx) => ctx.retry())
-    expect(await settles(run.build().execute({}), 'Timeout', fn)).toBeLessThan(6)
+      .timeout(10)
+      .step('x', async () => {
+        const end = Date.now() + 20
+        while (Date.now() < end);
+        throw new Error('late')
+      })
+    const error = await run
+      .build()
+      .execute({})
+      .catch((error: unknown) => error)
+    expect(error).toMatchObject({ message: expect.stringContaining('Timeout') })
+    expect((error as Error).cause).toMatchObject({ message: 'late' })
+  })
+
+  it('a loop without a limit needs no timer', async () => {
+    vi.useFakeTimers()
+    try {
+      const body = workflow('b').step('x', async () => ({}))
+      let left = 150
+      await workflow('w')
+        .loop(() => left-- > 0, body)
+        .build()
+        .execute({})
+      expect(left).toBe(-1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('runs a workflow of a second copy of the package', async () => {
+    vi.resetModules()
+    const copy = await import('../src/workflow-builder.js')
+    expect(copy.workflow).not.toBe(workflow)
+    const body = copy.workflow('b').step('x', async () => ({ done: true }))
+    const each = workflow('w').forEach(() => [1], body as unknown as ReturnType<typeof workflow>)
+    expect(JSON.stringify(await each.build().execute({}))).toContain('"done":true')
   })
 
   it('no error handler of the steps inside is asked', async () => {
