@@ -12,7 +12,7 @@ import {
   write,
 } from '../src/index.js'
 import { generate } from '../src/primitives.js'
-import { createTextPromise } from '../src/ai-promise.js'
+import { AIPromise, createTextPromise } from '../src/ai-promise.js'
 import { createBatchMap } from '../src/batch-map.js'
 import { configureMemoryAdapter, memoryAdapter } from '../src/batch/memory.js'
 import type * as aiProvidersModule from 'ai-providers'
@@ -191,6 +191,21 @@ describe('an answer that was cut off', () => {
     const stories = createBatchMap(['a'], (name) => write`about ${name}`, { immediate: true })
     await expect(Promise.resolve(stories)).rejects.toMatchObject(error)
   })
+
+  it.each(['text', 'object'] as const)(
+    'fails a stream of %s each time that it is read, and leaves no rejection unhandled',
+    async (type) => {
+      named.model = answering('{"a":"b"}', 'length')
+      const unhandled = vi.fn()
+      process.on('unhandledRejection', unhandled)
+      const stream = new AIPromise('Hi', { type, baseSchema: { a: 'A' } }).stream()
+      await expect(all(stream)).rejects.toThrow(OutputLimitError)
+      await expect(all(stream)).rejects.toThrow(OutputLimitError)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      process.off('unhandledRejection', unhandled)
+      expect(unhandled).not.toHaveBeenCalled()
+    }
+  )
 
   it('fails in a batch in memory', async () => {
     named.model = answering('Once upon', 'length')

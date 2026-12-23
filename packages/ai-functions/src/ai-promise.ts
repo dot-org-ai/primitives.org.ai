@@ -1002,6 +1002,8 @@ function createStreamingAIPromise<T>(
     resultResolve = resolve
     resultReject = reject
   })
+  // Whoever reads only the stream gets the error there
+  resultPromise.catch(() => {})
 
   // Shared state to prevent multiple API calls
   let streamStarted = false
@@ -1057,6 +1059,7 @@ function createStreamingAIPromise<T>(
       for (const chunk of cachedTextChunks) {
         yield chunk
       }
+      if (streamError) throw streamError
       return
     }
 
@@ -1106,6 +1109,7 @@ function createStreamingAIPromise<T>(
       for (const partial of cachedPartialObjects) {
         yield partial
       }
+      if (streamError) throw streamError
       return
     }
 
