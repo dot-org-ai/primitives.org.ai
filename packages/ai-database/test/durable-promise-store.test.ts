@@ -102,4 +102,13 @@ describe('DurablePromise with a store', () => {
     expect(started).toBe(false)
     expect((await provider.getAction(promise.actionId))?.status).toBe('cancelled')
   })
+
+  it('works with a store that gives its own ID', async () => {
+    const provider = createMemoryProvider()
+    const create = provider.createAction.bind(provider)
+    provider.createAction = (data) => create(data)
+    const promise = new DurablePromise({ method: 'a.b', provider, executor: async () => 1 })
+    expect(await promise).toBe(1)
+    expect(await provider.listActions()).toMatchObject([{ object: 'a.b', status: 'completed' }])
+  })
 })
