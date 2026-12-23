@@ -6419,3 +6419,9 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - P `ccccf8985b47d19c571ec8d069911001c9083270` / R `1afbaa42236619a1ed0209cfe0b96d8bc595db42`: both held paths byte-identical to `e6a9f3ff3718c6e6f1a9ed8c49d4f88ab23a00a5`. Independent immutable scoped archives **10/10** Node and Bun each, same six files, no skips; no broad run.
 - Active common worktable is one key snapshot, role eligibility before live descriptor, Get once and define only on normal; adapters retain Entries symbol filter/pairs and Rest exclusion/fresh definitions. Exact old pre/post artifact/frame pins plus direct callback sequencing controls. Values independent evaluator out of shared path; no admitted spread or new authority. Separate native spread evidence remains independent.
+
+### Own-snapshot terminal and independent exact live-spread audit
+
+- Extraction P `ccccf898` / R `1afbaa42` scoped terminal **1470/1471** across 567 (311.20 s), sole historical authored-mock provenance failure.
+- Exact live spread R `ec199d22d63c395c4135bcab063a709d6a8f2f6d` / unchanged P `ccccf898`, three held paths identical to `12b8f6ecea99d0c02a4f5ad350e0c04d62560f6f`. Independent immutable Node **9/9** over six compatible files; Bun **30/30** over seven including legacy `portable-accessor.test.mjs`, which uses Bun-only imports and is deliberately excluded from Node (implementer's combined Node run lists this loader mismatch). No skips in compatible scopes or broad duplicate.
+- Actual exact typed emit and artifact pin, raw neutral/socketless identity, source/getter Receiver0 and new target1 separate in spread; data defines only 2/z/gate/Symbol; Entries same source snapshot but no target. Deleted/late-added/hidden not copied, one getter, no accessor Set. Malformed source/plan rejected before execution. Primitive unchanged, native public evidence is separate from portable private source/target and descriptor traces.
