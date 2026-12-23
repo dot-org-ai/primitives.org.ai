@@ -1,5 +1,6 @@
 /** setTimeout() runs after 1 ms when its delay is above 2^31 - 1, Infinity or NaN. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as AiFunctions from 'ai-functions'
 
 const DAY = 24 * 60 * 60 * 1000
 const model = vi.hoisted(() => ({ takes: 0 }))
@@ -9,7 +10,7 @@ vi.mock('ai-functions', async (importOriginal) => {
     return value
   }
   return {
-    ...(await importOriginal<typeof import('ai-functions')>()),
+    ...(await importOriginal<typeof AiFunctions>()),
     generateObject: () => answer({ object: { result: 'done', steps: [], success: true } }),
     define: { agentic: () => ({ call: () => answer({ success: true }) }) },
   }
