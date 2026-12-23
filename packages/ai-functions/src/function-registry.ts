@@ -548,7 +548,11 @@ async function executeAgenticFunction<TOutput, TInput>(
 Available tools:
 ${toolDescriptions || 'No tools available'}
 
-Work step by step to accomplish the task. When you have completed the task, provide your final result.`
+Work step by step to accomplish the task. When you have completed the task, call "done" and provide your final result. While you call another tool, finalResult is ignored, so do not guess it.`
+
+  // "done" always ends the work. The other names are what models write when they want no tool.
+  const asksForNone = (name: string) =>
+    name === 'done' || (/^(done|none|null)?$/i.test(name) && !tools.some((t) => t.name === name))
 
   let iteration = 0
   const toolResults: unknown[] = []
@@ -573,25 +577,35 @@ Work step by step to accomplish the task. When you have completed the task, prov
 Previous tool results:
 ${toolResults.map((r, i) => `Step ${i + 1}: ${JSON.stringify(r)}`).join('\n') || 'None yet'}
 
-What is your next step?`,
+${
+  iteration < maxIterations
+    ? 'What is your next step?'
+    : 'This is the last step, and no other tool runs any more. Call "done" and give the final result from what the tools returned.'
+}`,
     })
 
-    const response = result.object as {
-      thinking: string
-      toolCall: { name: string; arguments: string }
-      finalResult: unknown
+    const { toolCall, finalResult } = result.object as {
+      toolCall?: { name?: string | null; arguments?: string } | null
+      finalResult?: unknown
+    }
+    const toolName = (toolCall?.name ?? '').trim()
+
+    // A model fills in a result with a tool call too. It made that one up, because the tool did not run.
+    if (asksForNone(toolName)) {
+      if (/^done$/i.test(toolName) || finalResult != null) return finalResult as TOutput
+      toolResults.push({ error: 'There was neither a tool call nor a final result' })
+      continue
     }
 
-    if (response.toolCall.name === 'done' || response.finalResult) {
-      return response.finalResult as TOutput
-    }
+    // Nobody would read what the tool returns
+    if (iteration >= maxIterations) break
 
     // Execute tool call
-    const tool = tools.find((t) => t.name === response.toolCall.name)
+    const tool = tools.find((t) => t.name === toolName)
     if (tool) {
       let toolArgs: Record<string, unknown>
       try {
-        toolArgs = JSON.parse(response.toolCall.arguments || '{}')
+        toolArgs = JSON.parse(toolCall?.arguments || '{}')
       } catch (e) {
         toolResults.push({
           error: `Invalid tool arguments: ${(e as Error).message}`,
@@ -599,9 +613,9 @@ What is your next step?`,
         continue
       }
       const toolResult = await tool.handler(toolArgs)
-      toolResults.push({ tool: response.toolCall.name, result: toolResult })
+      toolResults.push({ tool: toolName, result: toolResult })
     } else {
-      toolResults.push({ error: `Tool not found: ${response.toolCall.name}` })
+      toolResults.push({ error: `Tool not found: ${toolName}` })
     }
   }
 

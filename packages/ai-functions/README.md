@@ -351,6 +351,8 @@ const research = defineFunction({
 const { answer } = await research.call({ question: 'How many people live in Tokyo?' })
 ```
 
+A result counts only when the model asks for no other tool in the same answer. If it still asks for one in the last call, the function throws, and that tool does not run. An error that a tool throws ends the function too. To let the model go on, return the error from the `handler`.
+
 ### Limits: `maxTokens` and `maxSteps`
 
 ```typescript
