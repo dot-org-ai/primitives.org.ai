@@ -1176,6 +1176,8 @@ describe('Stateless Actions - askAI()', () => {
     [{ type: 'object', properties: { a: { enum: [{ b: 1 }] } } }, '{"a":{"b":2}}'],
     [{ enum: ['red', 'blue'] }, '"pink"'],
     [{ type: ['string', 'null'] }, '3'],
+    [{ const: 'red' }, '"pink"'],
+    [{ type: 'object', properties: { a: { const: { b: 1 } } } }, '{"a":{"b":2}}'],
     [{ type: 'string', examples: ['red'] }, '3'],
     [{ not: 'What it is not', items: ['The items'] }, '"red"'],
     [{ type: 'movie' }, '"red"'],
@@ -1197,6 +1199,38 @@ describe('Stateless Actions - askAI()', () => {
     await expect(serviceWith(reply).core.askAI('Colors?', { schema })).rejects.toThrow(
       /askAI\(\) failed: the answer of the AI does not fit the schema/
     )
+  })
+
+  // The records of this library have fields that start with `$`
+  it.each<[Record<string, unknown>, Record<string, unknown>]>([
+    [
+      { $id: 'The ID', title: 'The title' },
+      { $id: 'a', title: 'b' },
+    ],
+    [
+      { $type: 'The type', title: 'The title' },
+      { $type: 'a', title: 'b' },
+    ],
+    [
+      { $id: 'The ID', $type: 'The type', title: 'The title', description: 'The text' },
+      { $id: 'a', $type: 'b', title: 'c', description: 'd' },
+    ],
+    [
+      { $type: 'The type', items: [{ name: 'The name' }] },
+      { $type: 'a', items: [{ name: 'b' }] },
+    ],
+    [
+      { $id: 'The ID', $type: 'The type' },
+      { $id: 'a', $type: 'b' },
+    ],
+    [{ $price: 'The price (number)' }, { $price: 3 }],
+  ])('checks each field of the record %#', async (schema, record) => {
+    const ask = (reply: unknown) => serviceWith(JSON.stringify(reply)).core.askAI('?', { schema })
+    expect(await ask(record)).toEqual(record)
+    const incomplete = Object.keys(record).map((key) => ({ ...record, [key]: undefined }))
+    for (const reply of [{}, 'x', ...incomplete]) {
+      await expect(ask(reply)).rejects.toThrow(/does not fit the schema/)
+    }
   })
 
   it('accepts an answer that fits a JSON Schema', async () => {
@@ -1262,6 +1296,10 @@ describe('Stateless Actions - askAI()', () => {
     [{ not: { type: 'number' } }, '"red"'],
     [{ if: { type: 'string' }, then: { minLength: 1 } }, '"red"'],
     [{ const: 'red' }, '"red"'],
+    [{ const: { a: 1, b: 2 } }, '{"b":2,"a":1}'],
+    [{ $id: 'https://a.example/color', type: 'string' }, '"red"'],
+    [{ $ref: '#/$defs/A', title: 'Color' }, '"red"'],
+    [{ $schema: 'http://json-schema.org/draft-07/schema#', title: 'Color' }, '"red"'],
     [{ $dynamicRef: '#color', title: 'Color' }, '"red"'],
     [{ contentMediaType: 'application/json', contentSchema: { type: 'string' } }, '"red"'],
   ])('accepts an answer that fits %j: %s', async (schema, reply) => {
