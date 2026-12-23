@@ -89,6 +89,28 @@ test('every published package lists its files', () => {
   )
 })
 
+test('every list ends with what is never published', () => {
+  // `npm publish` in a package takes a log in `dist`, and `pnpm pack` a file in a folder with a dot,
+  // without the last two. TODO: these lists do not have them yet (aip-8cd8).
+  const open = new Set([
+    'ai-database',
+    'ai-functions',
+    'ai-props',
+    'digital-objects',
+    'digital-tools',
+    'digital-workers',
+  ])
+  const never = ['!**/.*', '!**/.*/**', '!**/*.log']
+  assert.deepEqual(
+    getPackageDirs()
+      .map(readPackageJson)
+      .filter(({ private: isPrivate, name, files }) => files && !isPrivate && !open.has(name))
+      .filter(({ files }) => files.slice(-3).join() !== never.join())
+      .map(({ name }) => name),
+    []
+  )
+})
+
 test('no test, log or local file is published', () => {
   assert.deepEqual(
     problems(({ packed }) =>
