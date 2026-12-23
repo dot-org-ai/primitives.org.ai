@@ -17,7 +17,7 @@ import type {
   MeetingListOptions,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 import { signJwt } from '../signing.js'
 
 const DEFAULT_JITSI_SERVER = 'https://meet.jit.si'
@@ -57,7 +57,7 @@ interface StoredMeeting {
 /**
  * Create Jitsi Meet provider
  */
-export function createJitsiProvider(_config: ProviderConfig): VideoConferencingProvider {
+export function createJitsiProvider(config: ProviderConfig): VideoConferencingProvider {
   let serverUrl: string
   let jwtSecret: string | undefined
   let jwtAppId: string | undefined
@@ -141,6 +141,7 @@ export function createJitsiProvider(_config: ProviderConfig): VideoConferencingP
     info: jitsiInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       serverUrl = (cfg['serverUrl'] as string) || DEFAULT_JITSI_SERVER
       jwtSecret = cfg['jwtSecret'] as string | undefined
       hostId = (cfg['hostId'] as string) || 'default-host'

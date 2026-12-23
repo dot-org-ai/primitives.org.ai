@@ -17,7 +17,7 @@ import type {
   MeetingListOptions,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const GRAPH_API_URL = 'https://graph.microsoft.com/v1.0'
 
@@ -100,7 +100,7 @@ interface GraphUser {
 /**
  * Create Microsoft Teams provider
  */
-export function createTeamsProvider(_config: ProviderConfig): VideoConferencingProvider {
+export function createTeamsProvider(config: ProviderConfig): VideoConferencingProvider {
   let accessToken: string
   let clientId: string | undefined
   let clientSecret: string | undefined
@@ -228,6 +228,7 @@ export function createTeamsProvider(_config: ProviderConfig): VideoConferencingP
     info: teamsInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       clientId = cfg['clientId'] as string | undefined
       clientSecret = cfg['clientSecret'] as string | undefined

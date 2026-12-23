@@ -18,7 +18,7 @@ import type {
   PaginatedResult,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const TYPEFORM_API_URL = 'https://api.typeform.com'
 
@@ -39,7 +39,7 @@ export const typeformInfo: ProviderInfo = {
 /**
  * Create Typeform forms provider
  */
-export function createTypeformProvider(_config: ProviderConfig): FormsProvider {
+export function createTypeformProvider(config: ProviderConfig): FormsProvider {
   let accessToken: string
   let workspaceId: string | undefined
 
@@ -47,6 +47,7 @@ export function createTypeformProvider(_config: ProviderConfig): FormsProvider {
     info: typeformInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg['accessToken'] as string
       workspaceId = cfg['workspaceId'] as string | undefined
 

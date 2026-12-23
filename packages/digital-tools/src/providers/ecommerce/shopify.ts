@@ -20,7 +20,7 @@ import type {
   EcommerceCustomerData,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const API_VERSION = '2023-10'
 
@@ -153,7 +153,7 @@ export const shopifyInfo: ProviderInfo = {
 /**
  * Create Shopify e-commerce provider
  */
-export function createShopifyProvider(_config: ProviderConfig): EcommerceProvider {
+export function createShopifyProvider(config: ProviderConfig): EcommerceProvider {
   let shopDomain: string
   let accessToken: string
   let baseUrl: string
@@ -194,6 +194,7 @@ export function createShopifyProvider(_config: ProviderConfig): EcommerceProvide
     info: shopifyInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       shopDomain = cfg['shopDomain'] as string
       accessToken = cfg['accessToken'] as string
 

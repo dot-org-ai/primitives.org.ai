@@ -48,8 +48,10 @@ export interface InvocationHandle<TOut> {
    * Iterator detach (consumer abandons the `for await`) is
    * **subscription-teardown only** — the underlying workflow keeps running.
    *
-   * A stream has the events from its start on. One that starts after a failure,
-   * a cancellation or a settled dispute is empty.
+   * A stream has the events from its start on. It ends with a failure, a
+   * cancellation, the acceptance or a settled dispute, and one that starts
+   * after that is empty. A dispute after the acceptance has events again, for
+   * the streams that start after it.
    */
   readonly events: AsyncIterable<InvocationEvent<TOut>>
   /**
@@ -203,13 +205,14 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
       this.resultDeferred.reject(err)
       this.ended = true
       this.closeAllSubscriptions()
-    } else if (
-      event.kind === 'state-changed' &&
-      (event.state === 'REFUNDED' || event.state === 'CLOSED')
-    ) {
-      // A settled dispute ends the stream of a consumer that attached after delivery.
-      this.ended = true
-      this.closeAllSubscriptions()
+    } else if (event.kind === 'state-changed') {
+      // The end for a consumer that attached after delivery. A failure ends with its own event.
+      if (['ACCEPTED', 'REFUNDED', 'CLOSED'].includes(event.state)) {
+        this.ended = true
+        this.closeAllSubscriptions()
+      } else if (event.state === 'DISPUTED') {
+        this.ended = false
+      }
     }
   }
 
