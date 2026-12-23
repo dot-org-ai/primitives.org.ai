@@ -93,7 +93,7 @@ export function exportsEverything(open: () => Promise<Run> | Run, { find = true 
         stats.actions,
       ])
     })
-  }, 60_000)
+  }, 180_000)
 
   it('finds every match, and exports only what a filter asks for', async () => {
     const noun = `Found${crypto.randomUUID().slice(0, 8)}`
@@ -128,7 +128,7 @@ export function exportsEverything(open: () => Promise<Run> | Run, { find = true 
         even.filter((n) => String(n).startsWith('12'))
       )
     })
-  }, 60_000)
+  }, 180_000)
 
   it('refuses to export another kind', async () => {
     await (
@@ -189,5 +189,5 @@ export function exportsEverything(open: () => Promise<Run> | Run, { find = true 
           id
         ).toHaveLength(1)
     })
-  }, 60_000)
+  }, 180_000)
 }

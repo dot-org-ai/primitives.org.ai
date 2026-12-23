@@ -104,7 +104,14 @@ export {
   exportToR2,
   importFromR2,
 } from './r2-persistence.js'
-export type { Snapshot, WALEntry, SnapshotOptions, SnapshotResult } from './r2-persistence.js'
+export type {
+  RestoreOptions,
+  RestoreResult,
+  Snapshot,
+  WALEntry,
+  SnapshotOptions,
+  SnapshotResult,
+} from './r2-persistence.js'
 
 // ai-database Adapter
 export { createDBProviderAdapter } from './ai-database-adapter.js'

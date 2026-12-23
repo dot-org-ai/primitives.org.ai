@@ -1,9 +1,10 @@
 /** The WAL and snapshots, on a real R2 bucket. */
 import { env, runInDurableObject } from 'cloudflare:test'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, vi } from 'vitest'
 import { createDBProviderAdapter } from '../src/ai-database-adapter.js'
 import { ReplayGapError } from '../src/errors.js'
 import { MemoryProvider } from '../src/memory-provider.js'
+import { testsWithOwn } from './own-scope.js'
 import type { Action, DigitalObjectsProvider } from '../src/types.js'
 import {
   appendWAL,
@@ -26,10 +27,9 @@ type ReplayAfter = Parameters<typeof replayWAL>[3]
 
 const T = 1_766_400_000_000
 const r2 = () => env.BACKUPS
-let ns: string
-beforeEach(() => {
-  ns = crypto.randomUUID()
-})
+const { it, own } = testsWithOwn(() => ({ ns: crypto.randomUUID() as string }))
+// A test that reached its time limit can leave its clock behind
+afterEach(() => void vi.restoreAllMocks())
 
 const set = (n: unknown, timestamp = T, id = 'a'): WALEntry => ({
   type: 'create',
@@ -38,11 +38,12 @@ const set = (n: unknown, timestamp = T, id = 'a'): WALEntry => ({
   data: { n },
   timestamp,
 })
-const append = (n: unknown, timestamp?: number) => appendWAL(r2(), ns, set(n, timestamp))
-const keys = async () => (await r2().list({ prefix: `wal/${ns}/` })).objects.map(({ key }) => key)
+const append = (n: unknown, timestamp?: number) => appendWAL(r2(), own().ns, set(n, timestamp))
+const keys = async () =>
+  (await r2().list({ prefix: `wal/${own().ns}/` })).objects.map(({ key }) => key)
 /** An entry under the key that earlier versions gave it */
 const old = (n: unknown, timestamp: number) =>
-  r2().put(`wal/${ns}/${timestamp}.json`, JSON.stringify(set(n, timestamp)))
+  r2().put(`wal/${own().ns}/${timestamp}.json`, JSON.stringify(set(n, timestamp)))
 
 /** The values of `n` in the order in which a replay stores them */
 async function replayed(after?: Parameters<typeof replayWAL>[3]) {
@@ -53,7 +54,7 @@ async function replayed(after?: Parameters<typeof replayWAL>[3]) {
     order.push(data.n)
     return put(noun, data, id)
   }) as typeof target.put
-  expect(await replayWAL(target, r2(), ns, after)).toBe(order.length)
+  expect(await replayWAL(target, r2(), own().ns, after)).toBe(order.length)
   return order
 }
 
@@ -87,12 +88,12 @@ describe('the order of the WAL', () => {
     } as unknown as R2Bucket
     const numbers = Array.from({ length: 12 }, (_, n) => n)
     for (let round = 0; round < 10; round++) {
-      ns = crypto.randomUUID()
+      own().ns = crypto.randomUUID()
       const theirs = numbers.map(async (n) => {
         await wait()
-        await other(bucket, ns, set(`other ${n}`))
+        await other(bucket, own().ns, set(`other ${n}`))
       })
-      const ours = numbers.map((n) => appendWAL(bucket, ns, set(n)))
+      const ours = numbers.map((n) => appendWAL(bucket, own().ns, set(n)))
       await Promise.all([...theirs, ...ours])
       const order = await replayed()
       expect(order).toHaveLength(24)
@@ -113,17 +114,18 @@ describe('the order of the WAL', () => {
       writers.push((await import('../src/r2-persistence.js')).appendWAL)
     }
     expect(writers[0]).not.toBe(writers[1])
-    for (let n = 0; n < 6; n++) await writers[n % 2]!(r2(), ns, set(n, n % 2 ? T - 60_000 : T))
+    for (let n = 0; n < 6; n++)
+      await writers[n % 2]!(r2(), own().ns, set(n, n % 2 ? T - 60_000 : T))
     expect(await replayed()).toEqual([0, 1, 2, 3, 4, 5])
     // At the same moment, neither loses an entry
     await Promise.all(
-      writers.flatMap((write) => [write(r2(), ns, set('x')), write(r2(), ns, set('x'))])
+      writers.flatMap((write) => [write(r2(), own().ns, set('x')), write(r2(), own().ns, set('x'))])
     )
     expect(await replayed()).toHaveLength(10)
   })
 
   it('counts on in one millisecond without end', async () => {
-    await r2().put(`wal/${ns}/${T}_999999_w_1.json`, JSON.stringify(set(1)))
+    await r2().put(`wal/${own().ns}/${T}_999999_w_1.json`, JSON.stringify(set(1)))
     for (const n of [2, 3]) await append(n)
     expect(await replayed()).toEqual([1, 2, 3])
   })
@@ -149,7 +151,7 @@ describe('the order of the WAL', () => {
 
   it('leaves out namespaces whose name continues this one', async () => {
     await append(1)
-    await appendWAL(r2(), `${ns}/other`, set(2))
+    await appendWAL(r2(), `${own().ns}/other`, set(2))
     expect(await replayed()).toEqual([1])
   })
 
@@ -161,6 +163,7 @@ describe('the order of the WAL', () => {
 
 describe('snapshots and the WAL', () => {
   const at = async <T>(time: number, work: () => Promise<T>) => {
+    own()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
     try {
       return await work()
@@ -169,7 +172,7 @@ describe('snapshots and the WAL', () => {
     }
   }
   const snapshot = (time: number, options?: { timestamp: boolean }) =>
-    at(time, () => createSnapshot(new MemoryProvider(), r2(), ns, options))
+    at(time, () => createSnapshot(new MemoryProvider(), r2(), own().ns, options))
 
   for (const timestamp of [true, false])
     it(`keep what a writer with a slow clock adds after ${
@@ -180,24 +183,24 @@ describe('snapshots and the WAL', () => {
       await append(2, T - 5_000)
       expect(await replayed(time)).toEqual([2])
       expect(await replayed({ timestamp: time, ...result })).toEqual([2])
-      expect(await compactWAL(r2(), ns, time)).toBe(1)
+      expect(await compactWAL(r2(), own().ns, time)).toBe(1)
       expect(await replayed()).toEqual([2])
     })
 
   it('keep the order after the WAL was compacted to nothing', async () => {
     await append(1)
     const first = await snapshot(T + 10)
-    expect(await compactWAL(r2(), ns)).toBe(1)
+    expect(await compactWAL(r2(), own().ns)).toBe(1)
     await append(2, T - 5_000)
     expect(await replayed(first)).toEqual([2])
-    expect(await compactWAL(r2(), ns)).toBe(0)
-    expect(await compactWAL(r2(), ns, T + 10)).toBe(0)
+    expect(await compactWAL(r2(), own().ns)).toBe(0)
+    expect(await compactWAL(r2(), own().ns, T + 10)).toBe(0)
     expect(await replayed(T + 10)).toEqual([2])
 
     // One small object stays, however often this happens
     for (const n of [1, 2]) {
       await snapshot(T + 20 + n)
-      await compactWAL(r2(), ns)
+      await compactWAL(r2(), own().ns)
     }
     expect(await keys()).toHaveLength(1)
   })
@@ -209,7 +212,7 @@ describe('snapshots and the WAL', () => {
       const id = vi.spyOn(crypto, 'randomUUID')
       id.mockReturnValueOnce('ffffffff-ffff-4fff-bfff-ffffffffffff')
       const late = (await import('../src/r2-persistence.js')).appendWAL
-      await late(r2(), ns, set(1))
+      await late(r2(), own().ns, set(1))
       id.mockRestore()
       const first = await snapshot(T + 10)
 
@@ -222,58 +225,61 @@ describe('snapshots and the WAL', () => {
           if (!failed) {
             failed = true
             if (fault === 'a delete failed') throw new Error('R2 is down')
-            await compactWAL(r2(), ns)
+            await compactWAL(r2(), own().ns)
           }
           await r2().delete(batch)
         },
       } as unknown as R2Bucket
-      await compactWAL(bucket, ns).catch(() => {})
+      await compactWAL(bucket, own().ns).catch(() => {})
       expect(failed).toBe(true)
-      await compactWAL(r2(), ns)
+      await compactWAL(r2(), own().ns)
       expect(await keys()).toEqual([expect.stringContaining('compacted')])
 
       await append(2, T - 5_000)
       expect(await replayed(first)).toEqual([2])
-      expect(await compactWAL(r2(), ns)).toBe(0)
+      expect(await compactWAL(r2(), own().ns)).toBe(0)
       expect(await replayed()).toEqual([2])
     })
 
   it('delete nothing without a snapshot that covers it', async () => {
     for (const n of [1, 2, 3]) await append(n, T + n)
-    expect(await compactWAL(r2(), ns)).toBe(0)
-    expect(await compactWAL(r2(), ns, T + 3)).toBe(0)
+    expect(await compactWAL(r2(), own().ns)).toBe(0)
+    expect(await compactWAL(r2(), own().ns, T + 3)).toBe(0)
     // A snapshot of an earlier version does not say what it covers
-    await r2().put(`snapshots/${ns}/latest.json`, JSON.stringify({ version: 1, timestamp: T + 4 }))
-    expect(await compactWAL(r2(), ns, T + 4)).toBe(0)
+    await r2().put(
+      `snapshots/${own().ns}/latest.json`,
+      JSON.stringify({ version: 1, timestamp: T + 4 })
+    )
+    expect(await compactWAL(r2(), own().ns, T + 4)).toBe(0)
     await snapshot(T + 5)
-    expect(await compactWAL(r2(), ns, T + 3)).toBe(2)
+    expect(await compactWAL(r2(), own().ns, T + 3)).toBe(2)
     await append(4, T + 6)
-    expect(await compactWAL(r2(), ns, T + 100)).toBe(1)
+    expect(await compactWAL(r2(), own().ns, T + 100)).toBe(1)
     expect(await replayed()).toEqual([4])
   })
 
   it('refuse a snapshot of another namespace', async () => {
     await append(1)
-    const shop = ns
-    ns = `${shop}/eu"${'x'.repeat(300)}`
+    const shop = own().ns
+    own().ns = `${shop}/eu"${'x'.repeat(300)}`
     for (const n of [1, 2]) await append(n, T + n)
     const other = await snapshot(T + 10, { timestamp: true })
     const stored = await (await r2().get(other.key))!.json<Snapshot>()
     // A copy in the place of this namespace is no better
     await r2().put(`snapshots/${shop}/latest.json`, JSON.stringify(stored))
-    ns = shop
+    own().ns = shop
     for (const call of [
-      () => compactWAL(r2(), ns, other),
-      () => compactWAL(r2(), ns),
-      () => compactWAL(r2(), ns, T + 10),
-      () => replayWAL(new MemoryProvider(), r2(), ns, other),
-      () => replayWAL(new MemoryProvider(), r2(), ns, stored),
-      () => replayWAL(new MemoryProvider(), r2(), ns, T + 10),
+      () => compactWAL(r2(), own().ns, other),
+      () => compactWAL(r2(), own().ns),
+      () => compactWAL(r2(), own().ns, T + 10),
+      () => replayWAL(new MemoryProvider(), r2(), own().ns, other),
+      () => replayWAL(new MemoryProvider(), r2(), own().ns, stored),
+      () => replayWAL(new MemoryProvider(), r2(), own().ns, T + 10),
     ])
       await expect(call(), String(call)).rejects.toThrow('namespace')
     expect(await replayed()).toEqual([1])
-    ns = other.key.slice('snapshots/'.length, other.key.lastIndexOf('/'))
-    expect(await compactWAL(r2(), ns, other)).toBe(2)
+    own().ns = other.key.slice('snapshots/'.length, other.key.lastIndexOf('/'))
+    expect(await compactWAL(r2(), own().ns, other)).toBe(2)
   })
 
   it('count only what the stored snapshot covers when an older one replaced it', async () => {
@@ -285,8 +291,8 @@ describe('snapshots and the WAL', () => {
       await snapshot(T + 20)
       return listVerbs()
     }
-    await at(T + 10, () => createSnapshot(slow, r2(), ns))
-    expect(await compactWAL(r2(), ns)).toBe(1)
+    await at(T + 10, () => createSnapshot(slow, r2(), own().ns))
+    expect(await compactWAL(r2(), own().ns)).toBe(1)
     expect(await replayed()).toEqual([2])
   })
 
@@ -297,17 +303,17 @@ describe('snapshots and the WAL', () => {
     const listVerbs = source.listVerbs.bind(source)
     source.listVerbs = async () => {
       await source.update('a', { n: 2 })
-      await appendWAL(r2(), ns, { type: 'update', id: 'a', data: { n: 2 }, timestamp: T })
+      await appendWAL(r2(), own().ns, { type: 'update', id: 'a', data: { n: 2 }, timestamp: T })
       await source.delete('a')
-      await appendWAL(r2(), ns, { type: 'delete', id: 'a', timestamp: T })
+      await appendWAL(r2(), own().ns, { type: 'delete', id: 'a', timestamp: T })
       await source.create('Post', { n: 3 }, 'b')
-      await appendWAL(r2(), ns, set(3, T, 'b'))
+      await appendWAL(r2(), own().ns, set(3, T, 'b'))
       return listVerbs()
     }
-    const result = await at(T + 10, () => createSnapshot(source, r2(), ns))
+    const result = await at(T + 10, () => createSnapshot(source, r2(), own().ns))
     const target = new MemoryProvider()
-    await restoreSnapshot(target, r2(), ns)
-    expect(await replayWAL(target, r2(), ns, result)).toBe(3)
+    await restoreSnapshot(target, r2(), own().ns)
+    expect(await replayWAL(target, r2(), own().ns, result)).toBe(3)
     expect(await target.get('a')).toBeNull()
     expect((await target.get('b'))?.data).toEqual({ n: 3 })
   })
@@ -315,7 +321,7 @@ describe('snapshots and the WAL', () => {
   it('perform an action once that was made while one ran', async () => {
     const source = new MemoryProvider()
     const log = ({ id, verb, subject }: Action<unknown>) =>
-      appendWAL(r2(), ns, { type: 'perform', id, verb, subject, timestamp: T })
+      appendWAL(r2(), own().ns, { type: 'perform', id, verb, subject, timestamp: T })
     await log(await source.perform('like', 'covered'))
     // This one is stored before the snapshot starts, and logged after
     const early = await source.perform('like', 'early')
@@ -328,23 +334,23 @@ describe('snapshots and the WAL', () => {
     }
     const results = []
     for (const timestamp of [true, false])
-      results.push(await at(T + 10, () => createSnapshot(source, r2(), ns, { timestamp })))
+      results.push(await at(T + 10, () => createSnapshot(source, r2(), own().ns, { timestamp })))
     const result = results[0]!
     await log(await source.perform('like', 'after'))
     const stored = await (await r2().get(result.key))!.json<Snapshot>()
     const subjects = async (after: Parameters<typeof replayWAL>[3]) => {
       const target = new MemoryProvider()
-      await restoreSnapshot(target, r2(), ns, result.key)
-      await replayWAL(target, r2(), ns, after)
+      await restoreSnapshot(target, r2(), own().ns, result.key)
+      await replayWAL(target, r2(), own().ns, after)
       return (await target.listActions()).map(({ subject }) => subject)
     }
     for (const after of [result, stored, result.timestamp, { timestamp: T + 10, wal: result.wal }])
       expect(await subjects(after)).toEqual(['covered', 'early', 'meanwhile', 'after'])
 
     // The snapshot is gone, so nothing tells what it held: twice is better than never
-    await r2().delete([result.key, `snapshots/${ns}/latest.json`])
+    await r2().delete([result.key, `snapshots/${own().ns}/latest.json`])
     const target = new MemoryProvider()
-    expect(await replayWAL(target, r2(), ns, result)).toBe(3)
+    expect(await replayWAL(target, r2(), own().ns, result)).toBe(3)
     expect(await target.listActions()).toHaveLength(3)
   })
 
@@ -354,14 +360,22 @@ describe('snapshots and the WAL', () => {
     const like = async (source: MemoryProvider, subject: string, data?: unknown) => {
       const action = await source.perform('like', subject, 'post', data)
       const { id, verb, object } = action
-      await appendWAL(r2(), ns, { type: 'perform', id, verb, subject, object, data, timestamp: T })
+      await appendWAL(r2(), own().ns, {
+        type: 'perform',
+        id,
+        verb,
+        subject,
+        object,
+        data,
+        timestamp: T,
+      })
       return action
     }
     const remove = async (source: MemoryProvider, { id }: Action<unknown>) => {
       const { verb, subject, object, data } = (await source.getAction(id))!
       await source.deleteAction(id)
       const entry = { type: 'deleteAction', id, verb, subject, object, data, timestamp: T } as const
-      await appendWAL(r2(), ns, entry)
+      await appendWAL(r2(), own().ns, entry)
     }
     const unlike = async (source: MemoryProvider, subject: string) => {
       await createDBProviderAdapter(source).unrelate('User', subject, 'like', 'Post', 'post')
@@ -372,7 +386,7 @@ describe('snapshots and the WAL', () => {
         object: 'post',
         timestamp: T,
       } as const
-      await appendWAL(r2(), ns, entry)
+      await appendWAL(r2(), own().ns, entry)
     }
     /** Runs `work` in the middle of a snapshot, before that reads the actions */
     const during = (source: MemoryProvider, work: () => Promise<unknown>) => {
@@ -382,12 +396,12 @@ describe('snapshots and the WAL', () => {
         await work()
         return listVerbs()
       }
-      return at(T + 10, () => createSnapshot(source, r2(), ns, { timestamp: true }))
+      return at(T + 10, () => createSnapshot(source, r2(), own().ns, { timestamp: true }))
     }
     const restored = async (from: { key: string } | undefined, after?: ReplayAfter) => {
       const target = new MemoryProvider()
-      if (from) await restoreSnapshot(target, r2(), ns, from.key)
-      await replayWAL(target, r2(), ns, after ?? (from as ReplayAfter))
+      if (from) await restoreSnapshot(target, r2(), own().ns, from.key)
+      await replayWAL(target, r2(), own().ns, after ?? (from as ReplayAfter))
       return edges(target)
     }
 
@@ -416,6 +430,7 @@ describe('snapshots and the WAL', () => {
       for (const after of [result, stored, result.timestamp])
         expect(await restored(result, after)).toEqual(expected)
       const sqlite = env.NS.get(env.NS.newUniqueId())
+      const { ns } = own() // The callback runs in another request
       await runInDurableObject(sqlite, async (object) => {
         const target = object as unknown as DigitalObjectsProvider
         await restoreSnapshot(target, r2(), ns, result.key)
@@ -431,7 +446,7 @@ describe('snapshots and the WAL', () => {
       const result = await during(source, async () => {})
       const [kept, gone] = [await source.perform('like', 'a'), await source.perform('like', 'a')]
       const log = (type: 'perform' | 'deleteAction', { id }: Action<unknown>) =>
-        appendWAL(r2(), ns, { type, id, verb: 'like', subject: 'a', timestamp: T })
+        appendWAL(r2(), own().ns, { type, id, verb: 'like', subject: 'a', timestamp: T })
       await log('perform', kept)
       await log('deleteAction', gone)
       await log('perform', gone)
@@ -453,9 +468,9 @@ describe('snapshots and the WAL', () => {
       await like(source, 'a', { n: 0 })
 
       const target = new MemoryProvider()
-      await restoreSnapshot(target, r2(), ns, result.key)
+      await restoreSnapshot(target, r2(), own().ns, result.key)
       const reads = vi.spyOn(target, 'listActions')
-      await replayWAL(target, r2(), ns, result)
+      await replayWAL(target, r2(), own().ns, result)
       expect(reads.mock.calls.length).toBeLessThan(25)
       reads.mockRestore()
       const left = async (provider: MemoryProvider) =>
@@ -477,7 +492,7 @@ describe('snapshots and the WAL', () => {
       await remove(source, liked[0]!)
       await remove(source, liked[1]!)
       const target = new MemoryProvider()
-      await restoreSnapshot(target, r2(), ns, result.key)
+      await restoreSnapshot(target, r2(), own().ns, result.key)
       const ids = (await target.listActions()).map(({ id }) => id)
       const deleteAction = target.deleteAction.bind(target)
       target.deleteAction = async (id) => {
@@ -485,7 +500,7 @@ describe('snapshots and the WAL', () => {
         if (id === ids[0]) await deleteAction(ids[1]!)
         return deleteAction(id)
       }
-      await replayWAL(target, r2(), ns, result)
+      await replayWAL(target, r2(), own().ns, result)
       expect(await target.listActions()).toEqual([])
     })
 
@@ -506,12 +521,12 @@ describe('snapshots and the WAL', () => {
       const result = await during(source, async () => {})
       // Restored actions have new ids, which no snapshot holds
       const second = new MemoryProvider()
-      await restoreSnapshot(second, r2(), ns, result.key)
+      await restoreSnapshot(second, r2(), own().ns, result.key)
       await remove(second, (await second.listActions())[0]!)
       await append('last')
       const target = new MemoryProvider()
-      await restoreSnapshot(target, r2(), ns, result.key)
-      const error = await replayWAL(target, r2(), ns, result).catch((error: unknown) => error)
+      await restoreSnapshot(target, r2(), own().ns, result.key)
+      const error = await replayWAL(target, r2(), own().ns, result).catch((error: unknown) => error)
       expect(error).toBeInstanceOf(ReplayGapError)
       expect((error as ReplayGapError).missing).toHaveLength(1)
       expect(await target.get('a')).not.toBeNull()
@@ -521,21 +536,21 @@ describe('snapshots and the WAL', () => {
 
   it('stop a replay at an entry of a type that this version does not know', async () => {
     await append(1)
-    await appendWAL(r2(), ns, { type: 'rename', id: 'a', timestamp: T } as never)
+    await appendWAL(r2(), own().ns, { type: 'rename', id: 'a', timestamp: T } as never)
     await append(2)
     const target = new MemoryProvider()
-    await expect(replayWAL(target, r2(), ns)).rejects.toThrow(/"rename".*[Uu]pdate/s)
+    await expect(replayWAL(target, r2(), own().ns)).rejects.toThrow(/"rename".*[Uu]pdate/s)
     expect((await target.get('a'))?.data).toEqual({ n: 1 })
   })
 
   it('replay to the end, and then tell which changes had no record', async () => {
     const update = (id: string) =>
-      appendWAL(r2(), ns, { type: 'update', id, data: { n: 0 }, timestamp: T })
+      appendWAL(r2(), own().ns, { type: 'update', id, data: { n: 0 }, timestamp: T })
     for (const id of ['lost', 'replaced', 'lost']) await update(id)
-    await appendWAL(r2(), ns, set(1, T, 'replaced'))
+    await appendWAL(r2(), own().ns, set(1, T, 'replaced'))
     await append(2)
     const target = new MemoryProvider()
-    const error = await replayWAL(target, r2(), ns).then(
+    const error = await replayWAL(target, r2(), own().ns).then(
       () => undefined,
       (error: unknown) => error
     )
@@ -544,19 +559,19 @@ describe('snapshots and the WAL', () => {
     expect(message).toContain('lost')
     expect(replayed).toBe(5)
     expect(missing.map(({ id }) => id)).toEqual(['lost', 'lost'])
-    expect(missing.every(({ key }) => key.startsWith(`wal/${ns}/`))).toBe(true)
+    expect(missing.every(({ key }) => key.startsWith(`wal/${own().ns}/`))).toBe(true)
     expect((await target.get('a'))?.data).toEqual({ n: 2 })
     expect((await target.get('replaced'))?.data).toEqual({ n: 1 })
   })
 
   it('stop a replay at an update that fails for another reason', async () => {
     await append(1)
-    await appendWAL(r2(), ns, { type: 'update', id: 'a', data: { n: 2 }, timestamp: T })
+    await appendWAL(r2(), own().ns, { type: 'update', id: 'a', data: { n: 2 }, timestamp: T })
     const target = new MemoryProvider()
     target.update = async () => {
       throw new Error('The disk is full')
     }
-    await expect(replayWAL(target, r2(), ns)).rejects.toThrow('The disk is full')
+    await expect(replayWAL(target, r2(), own().ns)).rejects.toThrow('The disk is full')
   })
 
   it('of one millisecond have times of their own', async () => {
@@ -564,7 +579,7 @@ describe('snapshots and the WAL', () => {
     const make = async (n: number, timestamp: boolean) => {
       await source.put('Post', { n }, 'a')
       await append(n)
-      return at(T + 10, () => createSnapshot(source, r2(), ns, { timestamp }))
+      return at(T + 10, () => createSnapshot(source, r2(), own().ns, { timestamp }))
     }
     const results = [await make(1, true), await make(2, true), await make(3, false)]
     // Another process, whose clock says the same
@@ -572,7 +587,7 @@ describe('snapshots and the WAL', () => {
     const other = await import('../src/r2-persistence.js')
     await append(4)
     results.push(
-      await at(T + 10, () => other.createSnapshot(source, r2(), ns, { timestamp: true }))
+      await at(T + 10, () => other.createSnapshot(source, r2(), own().ns, { timestamp: true }))
     )
     expect(new Set(results.slice(0, 3).map(({ timestamp }) => timestamp)).size).toBe(3)
     expect(results[3]!.timestamp).toBe(results[2]!.timestamp)
@@ -595,7 +610,7 @@ describe('snapshots and the WAL', () => {
       put: async () => (++puts > 1_000 ? {} : null),
     } as unknown as R2Bucket
     await expect(
-      createSnapshot(new MemoryProvider(), full, ns, { timestamp: true })
+      createSnapshot(new MemoryProvider(), full, own().ns, { timestamp: true })
     ).rejects.toThrow(/not stored after 10 attempts/)
     expect(puts).toBe(10)
   })
@@ -605,12 +620,12 @@ describe('snapshots and the WAL', () => {
     for (const name of ['one', 'two']) {
       const source = new MemoryProvider()
       await source.create('Post', {}, name)
-      results.push(await at(T, () => createSnapshot(source, r2(), ns, { timestamp: true })))
+      results.push(await at(T, () => createSnapshot(source, r2(), own().ns, { timestamp: true })))
     }
-    expect(results[0]!.key).toBe(`snapshots/${ns}/${T}.json`)
+    expect(results[0]!.key).toBe(`snapshots/${own().ns}/${T}.json`)
     for (const [i, name] of ['one', 'two'].entries()) {
       const target = new MemoryProvider()
-      await restoreSnapshot(target, r2(), ns, results[i]!.key)
+      await restoreSnapshot(target, r2(), own().ns, results[i]!.key)
       expect(await target.get(name)).not.toBeNull()
     }
   })
@@ -620,6 +635,6 @@ describe('snapshots and the WAL', () => {
     await append('last', T - 1)
     expect((await replayed()).at(-1)).toBe('last')
     await snapshot(T + 5_000)
-    expect(await compactWAL(r2(), ns)).toBe(1_006)
+    expect(await compactWAL(r2(), own().ns)).toBe(1_006)
   })
 })
