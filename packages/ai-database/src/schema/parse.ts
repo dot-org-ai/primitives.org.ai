@@ -825,6 +825,9 @@ export function parseField(name: string, definition: FieldDefinition): ParsedFie
     type = type.slice(0, -2)
   }
 
+  // `Person|Person` is no union, but one type
+  if (operator && !unionTypes && type.includes('|')) type = type.split('|')[0]!.trim()
+
   // Check for relation (contains a dot for backref)
   if (type.includes('.')) {
     isRelation = true
