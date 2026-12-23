@@ -18,6 +18,7 @@ export const ALIASES: Record<string, string> = {
   'o3': 'openai/o3',
   'o3-mini': 'openai/o3-mini',
   'o4-mini': 'openai/o4-mini',
+  'gpt-5.6': 'openai/gpt-5.6-sol', // https://developers.openai.com/api/docs/models/gpt-5.6-sol
 
   // Gemini (Google)
   'gemini': 'google/gemini-2.5-flash',
@@ -33,16 +34,25 @@ export const ALIASES: Record<string, string> = {
   // DeepSeek
   'deepseek': 'deepseek/deepseek-chat',
   'r1': 'deepseek/deepseek-r1',
+  'deepseek-flash': 'deepseek/deepseek-v4.1-flash-1214', // https://api-docs.deepseek.com/quick_start/pricing
 
   // Mistral
   'mistral': 'mistralai/mistral-large-2411',
   'codestral': 'mistralai/codestral-2501',
+  // https://docs.mistral.ai/getting-started/models/models_overview/
+  'mistral-medium-latest': 'mistralai/mistral-medium-3-5',
+  'codestral-latest': 'mistralai/codestral-2508',
 
   // Qwen
   'qwen': 'qwen/qwen3-235b-a22b',
 
   // Grok
   'grok': 'x-ai/grok-3',
+  // https://docs.grok.com/docs/models
+  'grok-4.7-latest': 'x-ai/grok-4.7',
+  'grok-4.6-latest': 'x-ai/grok-4.6',
+  'grok-4.5-latest': 'x-ai/grok-4.5',
+  'grok-4.3-latest': 'x-ai/grok-4.3',
 
   // Perplexity
   'sonar': 'perplexity/sonar-pro',

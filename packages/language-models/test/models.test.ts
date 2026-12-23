@@ -13,6 +13,7 @@ import {
   resolveWithProvider,
   DIRECT_PROVIDERS,
   type ResolvedModel,
+  modelsFor,
 } from '../src/models.js'
 import { ALIASES } from '../src/aliases.js'
 
@@ -273,16 +274,69 @@ describe('resolve', () => {
       expect(resolve(name)).toBe(id)
     })
 
-    it('takes no variant of a newer model for a part of its name', () => {
-      for (const part of ['claude-fable', 'gpt-6', 'gemini-4', 'claude-sonnet-5.']) {
-        expect(resolve(part)).toMatch(/^[a-z]+\/[^:]+$/)
-      }
+    // The makers say so on their pages, 2026-12-22
+    it.each([
+      ['gpt-5.6', 'openai/gpt-5.6-sol'],
+      ['deepseek-flash', 'deepseek/deepseek-v4.1-flash-1214'],
+      ['mistral-medium-latest', 'mistralai/mistral-medium-3-5'],
+      ['codestral-latest', 'mistralai/codestral-2508'],
+      ['grok-4.7-latest', 'x-ai/grok-4.7'],
+      ['gemini-flash-latest', '~google/gemini-flash-latest'],
+    ])('knows the name %s of the maker for %s', (name, id) => {
+      expect(resolve(name)).toBe(id)
+      expect(get(id)).toBeDefined()
+    })
+
+    it.each([
+      ['gemini-3.8', 'google/gemini-3.8-flash'],
+      ['gemini-hel', 'google/gemini-helium'],
+      ['mistral-large-4', 'mistralai/mistral-large-4-0'],
+    ])('finds the only new model that fits %s: %s', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
+    it.each([
+      ...['gpt-6', 'gpt-6.1', 'gpt-6.2', 'claude-fable', 'gemini-4', 'claude-sonnet-5.'], // several sizes or versions
+      ...['gpt-6.2-cy', 'claude-mythos', 'lyria-4-'], // only special models
+      'elium', // not the start of a word
+    ])('passes on the new name %s, which does not say which model', (name) => {
+      expect(resolve(name)).toBe(name)
+    })
+
+    it.each(['constructor', '__proto__'])('returns %s as it is', (name) => {
+      expect(resolve(name)).toBe(name)
     })
 
     it('returns input as-is if no matches found', () => {
       const input = 'unknown-model-xyz'
       const result = resolve(input)
       expect(result).toBe(input)
+    })
+  })
+
+  describe('modelsFor', () => {
+    const ids = (name: string) => modelsFor(name).map(({ id }) => id)
+
+    it('has the model that a short name runs', () => {
+      expect(ids('claude-opus')).toEqual(['anthropic/claude-opus-4.5'])
+      expect(ids(' Gemini-3.8 ')).toEqual(['google/gemini-3.8-flash'])
+    })
+
+    it('has all normal models that fit a name which runs none', () => {
+      expect(ids('gpt-6.2').sort()).toEqual([
+        'openai/gpt-6.2-astra',
+        'openai/gpt-6.2-astra-pro',
+        'openai/gpt-6.2-sol',
+        'openai/gpt-6.2-sol-pro',
+      ])
+    })
+
+    it('has special models only if no other fits', () => {
+      expect(ids('gpt-6.2-cy')).toEqual(['openai/gpt-6.2-cyber'])
+    })
+
+    it.each(['', 'atest', 'unheard-of', 'openai/gpt-6'])('has none for %j', (name) => {
+      expect(modelsFor(name)).toEqual([])
     })
   })
 

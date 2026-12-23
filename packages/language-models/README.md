@@ -65,7 +65,11 @@ resolve('llama')                     // 'meta-llama/llama-4-maverick'
 resolve('anthropic/claude-opus-4.5') // Pass-through for full IDs
 ```
 
-A partial name such as `claude-opus` keeps the model it had when the list gets newer ones. Name a newer model in full: `claude-opus-5.6`.
+A partial name such as `claude-opus` keeps the model it had when the list gets newer ones. Name a newer model in full: `claude-opus-5.6`. A new name that fits several models, such as `gpt-6`, is returned unchanged.
+
+### `modelsFor(name: string): ModelInfo[]`
+
+Get the models that a short name can mean: the one that `resolve()` finds, or all that fit if it finds none.
 
 ### `resolveWithProvider(input: string): ResolvedModel`
 
@@ -85,6 +89,8 @@ const info = resolveWithProvider('opus')
 ### `list(): ModelInfo[]`
 
 Get the complete model catalog with pricing, context lengths, and capabilities. A model with `delisted: true` is no longer on OpenRouter; its price is the last known one.
+
+`pricing` is the base price of a model. `pricing.overrides` has its other prices, for long prompts or for some hours of the day. The cost estimates of `ai-functions` count the prices for long prompts, but not those by the hour: a model such as `deepseek/deepseek-v4-pro-0813` can cost twice the estimate at peak hours. They also count tokens from a cache at the full input price, without the discount, so an estimate can be too high. For a short name that fits several models, they count the highest input plus output price of the models that fit, with a warning.
 
 ### `get(id: string): ModelInfo | undefined`
 

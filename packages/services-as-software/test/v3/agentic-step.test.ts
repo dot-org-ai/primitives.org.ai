@@ -41,23 +41,42 @@ interface Call {
   tools?: Array<{ name: string }>
   prompt: unknown
 }
-type Reply = { text?: string; tool?: boolean; name?: string; input?: string; finish?: string }
+type Reply = {
+  text?: string
+  tool?: boolean
+  name?: string
+  input?: string
+  finish?: string
+  /** The length of the prompt that the provider counts */
+  promptTokens?: number
+}
 type Answer = Reply | Error | ((options: Call) => Reply)
 const DOLLAR = 100_000_000n
 
 /** Run one agentic step with a model that gives these answers, the last one again and again */
-const run = (...given: Answer[] | [{ permissions: string[]; answers: Answer[] }]) => {
+const run = (
+  ...given: Answer[] | [{ permissions: string[]; answers: Answer[]; modelHint?: string }]
+) => {
   const [first] = given
-  if (first && 'answers' in first) return runWith(first.permissions, first.answers)
+  if (first && 'answers' in first) {
+    return runWith(first.permissions, first.answers, first.modelHint)
+  }
   return runWith(['weather'], given as Answer[])
 }
 
-async function runWith(permissions: string[], answers: Answer[]) {
+async function runWith(permissions: string[], answers: Answer[], modelHint?: string) {
   const doGenerate = vi.fn(async (options: Call) => {
     const answer = answers[Math.min(doGenerate.mock.calls.length, answers.length) - 1]!
     if (answer instanceof Error) throw answer
     const reply: Reply = typeof answer === 'function' ? answer(options) : answer
-    const { text, tool, name = 'weather', input = '{"city":"Rome"}', finish } = reply
+    const {
+      text,
+      tool,
+      name = 'weather',
+      input = '{"city":"Rome"}',
+      finish,
+      promptTokens = 100_000,
+    } = reply
     const call = {
       type: 'tool-call',
       toolCallId: 'c',
@@ -67,7 +86,7 @@ async function runWith(permissions: string[], answers: Answer[]) {
     return {
       content: [...(text === undefined ? [] : [{ type: 'text', text }]), ...(tool ? [call] : [])],
       finishReason: { unified: finish ?? (tool ? 'tool-calls' : 'stop'), raw: undefined },
-      usage: { inputTokens: { total: 100_000 }, outputTokens: { total: 46_667 } },
+      usage: { inputTokens: { total: promptTokens }, outputTokens: { total: 46_667 } },
       warnings: [],
     }
   })
@@ -88,7 +107,12 @@ async function runWith(permissions: string[], answers: Answer[]) {
     schema: { input: z.string(), output: z.string() },
     binding: {
       cascade: [
-        Agentic({ name: 'research', mode: 'autonomous', toolPermissions: permissions }),
+        Agentic({
+          name: 'research',
+          mode: 'autonomous',
+          toolPermissions: permissions,
+          ...(modelHint !== undefined && { modelHint }),
+        }),
         Code({ name: 'next', handler: next }),
       ],
       toolPermissions: permissions,
@@ -254,6 +278,29 @@ describe('an agentic step with tools', () => {
     expect(next).not.toHaveBeenCalled()
     expect(dollars(costs)).toBeCloseTo(1, 3)
   })
+
+  // Haiku 5.5 costs $0.10 and $0.50 per million tokens, above 100,000 prompt tokens $0.50 and $2.50
+  const short = 0.006 + 0.0233335
+  const long = 0.075 + 0.1166675
+  it.each([
+    ['answers', { text: 'Sunny', promptTokens: 60_000 }, 'delivered', short + long + short],
+    ['fails', new Error('model is down'), 'failed', short + long],
+  ])(
+    'prices each call by its own prompt when the last call %s',
+    async (_what, lastAnswer, kind, expected) => {
+      const { costs, last } = await run({
+        permissions: ['weather'],
+        modelHint: 'claude-haiku-5-5',
+        answers: [
+          { tool: true, promptTokens: 60_000 },
+          { tool: true, promptTokens: 150_000 },
+          lastAnswer,
+        ],
+      })
+      expect(last.kind).toBe(kind)
+      expect(dollars(costs)).toBeCloseTo(expected, 6)
+    }
+  )
 
   it('reports no cost when the first call fails', async () => {
     const { costs, last } = await run(new Error('model is down'))
