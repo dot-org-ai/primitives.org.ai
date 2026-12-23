@@ -123,6 +123,52 @@ describe('the bundler caches', () => {
       expect(await build(rare.join(' '))).toBe(rare.map((name) => `text of ${name}`).join('\n'))
       expect(installs).toBe(rare.length)
     })
+
+    it('do not install again for a module such as es.array.map, imported without .js', async () => {
+      const root = 'node_modules/core-js/'
+      let installs = 0
+      // Looks for the exact path first, as the real bundler does
+      const createWorker: CreateWorker = async ({ files }) => {
+        if (files.read(`${root}package.json`) === null) {
+          installs++
+          files.write(`${root}package.json`, '{ "exports": { "./guide": "./guide.md" } }')
+          files.write(`${root}foo.map.js`, 'text of foo.map.js')
+          files.write(`${root}README.md`, 'unused')
+        }
+        const text = files.read(`${root}foo.map`) ?? files.read(`${root}foo.map.js`)!
+        // A file that `exports` names and the package does not contain
+        expect(files.read(`${root}guide.md`)).toBeNull()
+        return { mainModule: 'bundle.js', modules: { 'bundle.js': text } }
+      }
+      for (const entry of ['first', 'second', 'third']) {
+        const { modules } = await resolveImports({
+          entry,
+          dependencies: { 'core-js': '3.38.0' },
+          createWorker,
+        })
+        expect(modules['bundle.js']).toBe('text of foo.map.js')
+      }
+      expect(installs).toBe(1)
+    })
+  })
+})
+
+describe('an installed layer', () => {
+  it('counts the names of the files that it leaves out', () => {
+    const files = new MemoryFiles(null, { 'node_modules/a/a.js': 'code' })
+    const { bytes } = files.installed(() => false)
+    files.write('node_modules/a/a.js.map', 'x'.repeat(1000))
+    const layer = files.installed(() => false)
+    expect(layer.bytes).toBe(bytes + 2 * 'node_modules/a/a.js.map'.length)
+    expect([...layer.leftOut]).toEqual(['node_modules/a/a.js.map'])
+  })
+
+  it('does not collect what the builds over it read', () => {
+    const layer = new MemoryFiles(null, { 'node_modules/a/a.js': 'code' })
+    const build = new MemoryFiles(layer)
+    build.read('node_modules/a/any.map')
+    expect([...build.rareReads]).toEqual(['node_modules/a/any.map'])
+    expect(layer.rareReads.size).toBe(0)
   })
 })
 

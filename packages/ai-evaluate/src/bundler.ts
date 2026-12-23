@@ -123,19 +123,29 @@ export class BundlerUnavailableError extends Error {
 export class MemoryFiles implements BundlerFileSystem {
   private readonly files = new Map<string, string>()
   private readonly deleted = new Set<string>()
-  /** The rarely needed files of packages that a build asked for, found or not */
+  /** The rarely needed files of packages that a build asked for in this layer, found or not */
   readonly rareReads = new Set<string>()
 
-  constructor(private readonly base: MemoryFiles | null = null, seed: Record<string, string> = {}) {
+  constructor(
+    private readonly base: MemoryFiles | null = null,
+    seed: Record<string, string> = {},
+    /** The rarely needed files that were installed and are not kept in this layer */
+    readonly leftOut: ReadonlySet<string> = new Set()
+  ) {
     for (const [path, content] of Object.entries(seed)) this.files.set(path, content)
   }
 
   read(path: string): string | null {
     if (isRarelyNeeded(path)) this.rareReads.add(path)
+    return this.find(path)
+  }
+
+  /** Reads without a record, so that a base that many builds share does not grow */
+  private find(path: string): string | null {
     const own = this.files.get(path)
     if (own !== undefined) return own
     if (this.deleted.has(path)) return null
-    return this.base?.read(path) ?? null
+    return this.base?.find(path) ?? null
   }
 
   write(path: string, content: string | { data: Uint8Array }): void {
@@ -147,7 +157,7 @@ export class MemoryFiles implements BundlerFileSystem {
 
   delete(path: string): void {
     this.files.delete(path)
-    if (this.base?.read(path) !== null && this.base !== null) this.deleted.add(path)
+    if (this.base?.find(path) !== null && this.base !== null) this.deleted.add(path)
   }
 
   list(prefix?: string): string[] {
@@ -169,6 +179,7 @@ export class MemoryFiles implements BundlerFileSystem {
   get bytes(): number {
     let characters = 0
     for (const [path, content] of this.files) characters += path.length + content.length
+    for (const path of this.leftOut) characters += path.length
     return characters * 2
   }
 
@@ -184,13 +195,19 @@ export class MemoryFiles implements BundlerFileSystem {
   }
 
   /**
-   * A new, base-less layer holding only this layer's files that `keep` accepts:
-   * what one build installed, without that build's own sources.
+   * A new, base-less layer holding only this layer's packages: what one build
+   * installed, without that build's own sources. It has the rarely needed files
+   * that `needed` accepts, and only the names of the others.
    */
-  layer(keep: (path: string) => boolean): MemoryFiles {
+  installed(needed: (path: string) => boolean): MemoryFiles {
     const seed: Record<string, string> = {}
-    for (const [path, content] of this.files) if (keep(path)) seed[path] = content
-    return new MemoryFiles(null, seed)
+    const leftOut = new Set<string>()
+    for (const [path, content] of this.files) {
+      if (!path.startsWith('node_modules/')) continue
+      if (isRarelyNeeded(path) && !needed(path)) leftOut.add(path)
+      else seed[path] = content
+    }
+    return new MemoryFiles(null, seed, leftOut)
   }
 }
 
@@ -351,9 +368,12 @@ export async function resolveImports(options: ResolveImportsOptions): Promise<Re
   const cached = installedCache.get(depsKey) ?? null
   let installed = cached
   let { fs, result } = await build(installed)
-  // The bundler leaves an import that it cannot find in the code, without an error. When the file
-  // is one that the cache leaves out, only a new install can tell whether it exists.
-  if (installed && [...fs.rareReads].some((path) => fs.read(path) === null)) {
+  // The bundler leaves an import that it cannot find in the code, without an error. Install again
+  // when the file is one that the cache left out.
+  if (
+    installed &&
+    [...fs.rareReads].some((path) => cached?.leftOut.has(path) && fs.read(path) === null)
+  ) {
     installed = null
     ;({ fs, result } = await build(installed))
   }
@@ -365,13 +385,9 @@ export async function resolveImports(options: ResolveImportsOptions): Promise<Re
   const warnings = result.warnings ?? []
   if (!installed && !suppliesPackages && warnings.length === 0 && fs.hasOwn('node_modules/')) {
     const { rareReads } = fs
-    const needed = (path: string) => rareReads.has(path) || cached?.has(path)
     installedCache.set(
       depsKey,
-      fs.layer(
-        (path) =>
-          path.startsWith('node_modules/') && (!isRarelyNeeded(path) || needed(path) === true)
-      )
+      fs.installed((path) => rareReads.has(path) || cached?.has(path) === true)
     )
   }
 
