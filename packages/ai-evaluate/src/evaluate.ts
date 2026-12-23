@@ -54,7 +54,7 @@ import {
 } from './worker-template/index.js'
 import { CAPNWEB_SOURCE } from './capnweb-bundle.js'
 import { transformOptions } from './transform.js'
-import { buildSandboxEnv, validateOptions, TEST_BINDING_KEY } from './validation.js'
+import { buildSandboxEnv, isRpcStubLike, validateOptions, TEST_BINDING_KEY } from './validation.js'
 import { readOptions } from './read-options.js'
 import { assertEvaluateResult } from './type-guards.js'
 import { resolveImports, BundlerUnavailableError } from './bundler.js'
@@ -72,6 +72,8 @@ import {
   SANDBOX_URL,
   PACKAGE_JSON_MODULE,
   workerCodeId,
+  sha256,
+  stableStringify,
   publicText,
   normalizeImport,
   extractPackageName,
@@ -85,6 +87,7 @@ import {
   SANDBOX_JSON_MODULE,
   SANDBOX_HOST_UNAVAILABLE_ERROR,
   facetBindingName,
+  facetDoorName,
   facetEnvSource,
   generateFacetWorkerCode,
   loopbackSandboxHost,
@@ -623,6 +626,36 @@ export function planImports(options: EvaluateOptions): {
   }
 }
 
+/**
+ * A hash of the `env` and `bindings` that a facet gets. It stays loaded, so without this it would
+ * keep those of an earlier evaluation. An RPC stub counts only as such: two of them cannot be
+ * compared, and the same service has another stub in each isolate of the host.
+ */
+export function envFingerprint(env: Record<string, unknown>): string {
+  const comparable = (value: unknown): unknown => {
+    if (typeof value === 'bigint') return { $bigint: String(value) }
+    if (value === null || typeof value !== 'object') return value
+    if (value instanceof Map) return { $map: [...value].map(comparable) }
+    if (value instanceof Set) return { $set: [...value].map(comparable) }
+    if (Array.isArray(value)) return value.map(comparable)
+    const prototype: unknown = Object.getPrototypeOf(value)
+    if (prototype !== Object.prototype && prototype !== null) return value
+    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, comparable(each)]))
+  }
+  const parts = Object.keys(env)
+    .sort()
+    .map((key) => {
+      if (isRpcStubLike(env[key])) return [key, 'stub']
+      try {
+        return [key, 'value', comparable(env[key])]
+      } catch {
+        // It contains itself
+        return [key, 'other']
+      }
+    })
+  return sha256(stableStringify(parts))
+}
+
 /** A `WorkerCode` plus the host-side warnings that accompany it */
 export interface BuiltWorkerCode {
   code: WorkerCode
@@ -838,12 +871,6 @@ export async function buildWorkerCodeWithWarnings(
       // `sandboxId` is required with `facet` by validateOptions
       const sandboxId = options.sandboxId ?? ''
       const host = sandboxHosts.getByName(sandboxId)
-      // The sandbox identity goes into the script worker's spec: the host stub
-      // is a binding, outside the content-addressed id, and this is what keeps
-      // a 'cached' isolate from serving another sandbox (SANDBOX_JSON_MODULE).
-      sandboxModule = {
-        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class } },
-      }
       const facetCode: WorkerCode = {
         mainModule: facetResolved.mainModule,
         // sandbox.json here too: the facet worker is always loader.get(codeId)
@@ -856,23 +883,36 @@ export async function buildWorkerCodeWithWarnings(
           ...facetResolved.modules,
           ...packageJson,
           ...facetOutboundModule,
-          ...sandboxModule,
+          [SANDBOX_JSON_MODULE]: {
+            json: { sandboxId, facet: facetOptions.class, env: envFingerprint(env) },
+          },
         },
         ...spec,
         globalOutbound: facetOutbound,
         env,
+      }
+      const codeId = workerCodeId(facetCode)
+      // The script can get the stub in its env, so that leads only to a door, which attaches
+      // nothing. Its name has the ID of the facet worker, and so the network policy: once another
+      // evaluation gives the facet another one, this script cannot use it any more.
+      const door = facetDoorName(sandboxId, facetOptions.class, codeId)
+      // The sandbox identity goes into the script worker's spec: the host stub
+      // is a binding, outside the content-addressed id, and this is what keeps
+      // a 'cached' isolate from serving another sandbox (SANDBOX_JSON_MODULE).
+      sandboxModule = {
+        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class, door } },
       }
       built = {
         host,
         name: facetOptions.class,
         spec: {
           code: facetCode,
-          codeId: workerCodeId(facetCode),
+          codeId,
           className: facetOptions.class,
           ...(facetOptions.id !== undefined && { id: facetOptions.id }),
         },
       }
-      scriptEnv = { ...loaderEnv, [SANDBOX_HOST_BINDING_KEY]: host }
+      scriptEnv = { ...loaderEnv, [SANDBOX_HOST_BINDING_KEY]: sandboxHosts.getByName(door) }
     }
   } catch (error) {
     release()

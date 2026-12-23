@@ -374,6 +374,10 @@ Version 2.6.0 has the changes without a mark (`ai-evaluate` 3.1.0, `digital-obje
 
 ### ai-evaluate
 
+**Code in the sandbox can read the tokens in `sdk`,** `aiGatewayToken` and `token`. If you ran code of others or of a model with one of them, replace it. For such code leave the tokens out, or give one that can do nothing else and has a limit. See [what the code can read](./packages/ai-evaluate/README.md#what-the-code-can-read).
+
+A `sandboxId` must not start with `ai-evaluate:door:`. Evaluations with a `facet` that share one and run at the same time need the same `module`, imports, `env`, `bindings` and `fetch` policy, or calls of the facet fail.
+
 Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
 
 | Search for                                         | Now                                                                                                                                                                       |

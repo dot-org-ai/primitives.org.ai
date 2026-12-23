@@ -26,7 +26,14 @@
 
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers'
 import { gatewayFromProps, type OutboundGatewayProps } from './outbound.js'
-import { createFacetHost, type FacetHost, type FacetSpec } from './facets.js'
+import {
+  createFacetHost,
+  loopbackSandboxHost,
+  sandboxHostFor,
+  SANDBOX_HOST_UNAVAILABLE_ERROR,
+  type FacetSpec,
+  type SandboxHostStub,
+} from './facets.js'
 import type { SandboxEnv } from './types.js'
 
 /**
@@ -50,41 +57,42 @@ export class OutboundGateway extends WorkerEntrypoint<unknown, OutboundGatewayPr
  * `evaluate()` attaches (through this worker's own `loader` binding), with
  * SQLite storage of its own that outlives the evaluation.
  *
- * The facet stubs never leave this object (workerd does not serialize them):
- * the loaded worker calls `invoke` / `fetchFacet` through a stub of this
- * object, which the generated worker wraps as `env.<binding>`. The logic is
- * `createFacetHost` (facets.ts), which is what the tests exercise.
+ * The facet stubs never leave this object (workerd does not serialize them).
+ * The loaded worker has a stub of another instance, a door that passes on only
+ * `invoke` and `fetchFacet` for its facet. The logic is `createFacetHost` and
+ * `sandboxHostFor` (facets.ts), which is what the tests exercise.
+ *
+ * Everything public here can be called over RPC, also a getter: keep the rest
+ * behind `#`.
  */
 export class SandboxHost extends DurableObject<SandboxEnv> {
-  #host: FacetHost | undefined
-
-  private get host(): FacetHost {
-    this.#host ??= createFacetHost(this.ctx, this.env.loader)
-    return this.#host
-  }
+  readonly #host: SandboxHostStub = sandboxHostFor(
+    this.ctx.id.name,
+    () => createFacetHost(this.ctx, this.env.loader),
+    async (sandboxId) => {
+      const hosts = await loopbackSandboxHost()
+      if (!hosts) throw new Error(SANDBOX_HOST_UNAVAILABLE_ERROR)
+      return hosts.getByName(sandboxId)
+    }
+  )
 
   /** Register the facet `name` with its worker spec (restarts it when the spec's id changed) */
   attach(name: string, spec: FacetSpec): Promise<void> {
-    return this.host.attach(name, spec)
+    return this.#host.attach(name, spec)
   }
 
-  /** Call `method(...args)` on the facet, starting it on first use */
-  invoke(name: string, method: string, args: unknown[]): Promise<unknown> {
-    return this.host.invoke(name, method, args)
+  /** Call `method(...args)` on the facet, starting it on first use, if it has the worker `codeId` */
+  invoke(name: string, method: string, args: unknown[], codeId?: string): Promise<unknown> {
+    return this.#host.invoke(name, method, args, codeId)
   }
 
-  /** Send a request to the facet's `fetch` handler */
-  fetchFacet(name: string, request: Request): Promise<Response> {
-    return this.host.fetchFacet(name, request)
+  /** Send a request to the facet's `fetch` handler, if it has the worker `codeId` */
+  fetchFacet(name: string, request: Request, codeId?: string): Promise<Response> {
+    return this.#host.fetchFacet(name, request, codeId)
   }
 
   /** Stop the facet and delete its storage */
   detach(name: string): Promise<void> {
-    return this.host.detach(name)
-  }
-
-  /** Names of the facets attached in this object's lifetime */
-  attached(): string[] {
-    return this.host.attached()
+    return this.#host.detach(name)
   }
 }

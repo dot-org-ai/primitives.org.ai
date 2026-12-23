@@ -11,12 +11,12 @@
  * an unhandled error and fail the run.
  *
  * Vitest defers to a second `unhandledRejection` listener when one exists.
- * This one accepts exactly the gateway's own rejections - a policy block, or
- * the transport failure of a forwarded request - and fails the running test
+ * This one accepts exactly the rejections in `EXPECTED` and fails the running test
  * on anything else, which keeps the run at least as strict as the default.
  */
 import { afterEach, expect } from 'vitest'
 import { refuseNetwork } from '../../../config/testing/refuse-network.js'
+import { FACET_DOOR_ERROR, facetChangedError } from '../../src/facets.js'
 import { REFUSED_URL } from '../support/offline-worker.js'
 
 // For what the host asks. A sandbox has a `fetch` of its own, which ends in offline-worker.ts.
@@ -27,8 +27,16 @@ afterEach(async () => {
   if (refused.length > 0) throw new Error(refused.join('\n'))
 })
 
-/** Rejections the gateway raises by design (src/outbound.ts, and workerd's own transport error) */
-const EXPECTED = [/^Network access blocked: /, /^Network connection lost\.?$/]
+/**
+ * Rejections that the host raises by design: of the gateway (src/outbound.ts, and workerd's own
+ * transport error), and of the door to a facet (src/facets.ts)
+ */
+const EXPECTED = [
+  /^Network access blocked: /,
+  /^Network connection lost\.?$/,
+  new RegExp(`^${FACET_DOOR_ERROR}$`),
+  new RegExp(facetChangedError('State').message),
+]
 
 const unexpected: unknown[] = []
 
