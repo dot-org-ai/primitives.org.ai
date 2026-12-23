@@ -550,6 +550,74 @@ describe('SlackTransport', () => {
       expect(result.success).toBe(false)
       expect(result.error).toContain('No target')
     })
+
+    describe('with several recipients', () => {
+      const send = async (payload: object, refused = '') => {
+        const posted: { channel: string; metadata?: { event_payload: { requestId: string } } }[] =
+          []
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+          const message = JSON.parse(String(init!.body)) as (typeof posted)[number]
+          if (message.channel === refused) {
+            return Response.json({ ok: false, error: 'channel_not_found' })
+          }
+          posted.push(message)
+          return Response.json({ ok: true, channel: message.channel, ts: `1.${posted.length}` })
+        })
+        try {
+          const result = await transport.getHandler()(
+            { body: 'Deploy?', type: 'notification', to: [], ...payload },
+            testConfig as any
+          )
+          return { result, posted }
+        } finally {
+          vi.restoreAllMocks()
+        }
+      }
+
+      it('sends to each of them once', async () => {
+        const { result, posted } = await send({ to: ['U1', '#general', 'U1'] })
+        expect(posted.map(({ channel }) => channel)).toEqual(['U1', 'general'])
+        expect(result).toEqual({
+          success: true,
+          transport: 'slack',
+          metadata: {
+            deliveries: [
+              expect.objectContaining({ to: 'U1', success: true, messageId: '1.1' }),
+              expect.objectContaining({ to: '#general', success: true, messageId: '1.2' }),
+            ],
+          },
+        })
+      })
+
+      it('sends to the others if one fails, and says which', async () => {
+        const { result, posted } = await send({ to: ['U1', 'U2', 'U3'] }, 'U1')
+        expect(posted.map(({ channel }) => channel)).toEqual(['U2', 'U3'])
+        expect(result.success).toBe(false)
+        expect(result.error).toContain('U1')
+        expect(result.error).toContain('channel_not_found')
+        expect(result.error).not.toContain('U2')
+        expect(result.metadata?.['deliveries']).toMatchObject([
+          { to: 'U1', success: false },
+          { to: 'U2', success: true },
+          { to: 'U3', success: true },
+        ])
+      })
+
+      it.each(['approval', 'question'])('asks everyone the same %s', async (type) => {
+        const { result, posted } = await send({ to: ['U1', 'U2'], type })
+        const ids = posted.map(({ metadata }) => metadata!.event_payload.requestId)
+        expect(ids).toEqual([result.metadata?.['requestId'], result.metadata?.['requestId']])
+        expect(ids[0]).toBeTruthy()
+        const own = await send({ to: ['U1', 'U2'], type, metadata: { requestId: 'mine' } })
+        expect(own.result.metadata?.['requestId']).toBe('mine')
+      })
+
+      it('sends nothing if one of them is empty', async () => {
+        const { result, posted } = await send({ to: ['U1', ''] })
+        expect(posted).toEqual([])
+        expect(result.error).toContain('No target')
+      })
+    })
   })
 
   describe('register', () => {
