@@ -18,7 +18,7 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
-import { BrokenStreamError, textOrError } from './broken-stream.js'
+import { BrokenStreamError, requireFinish, textOrError } from './broken-stream.js'
 import { BudgetExceededError } from './budget.js'
 import { countRequests } from './budget-calls.js'
 import {
@@ -132,7 +132,10 @@ function warnIfCutOff(result: End, options: GenerateOptions): void {
   if (reason) console.warn(cutOffMessage(limitOf(options), reason))
 }
 
-/** Also what a stream looks like when its connection closed too early, but without an error */
+/**
+ * Also what a stream looks like when its connection closed too early, with a provider package that says
+ * that the answer is done in any case. For the others, see requireFinish().
+ */
 function warnIfNoReason({ finishReason, rawFinishReason }: End): void {
   if (finishReason !== 'other' || rawFinishReason !== undefined) return
   console.warn('We do not know why the answer ended, so it may not be complete.')
@@ -309,7 +312,7 @@ export async function streamObject<T>(
   options: GenerateObjectOptions<T>
 ): Promise<{ partialObjectStream: AsyncIterable<T> }> {
   checkPrompts(options)
-  const model = await resolveModel(options.model)
+  const model = requireFinish(await resolveModel(options.model))
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
@@ -379,7 +382,7 @@ export async function streamText(
   options: GenerateTextOptions
 ): Promise<ReturnType<typeof sdkStreamText>> {
   checkPrompts(options)
-  const model = await resolveModel(options.model)
+  const model = requireFinish(await resolveModel(options.model))
   const sdkOptions = { ...toSdkOptions(options), model } as SdkStreamOptions
   const result = sdkStreamText({
     ...sdkOptions,

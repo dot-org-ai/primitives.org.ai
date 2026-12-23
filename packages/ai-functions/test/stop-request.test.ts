@@ -287,7 +287,7 @@ describe.each(['text', 'object'] as const)('a part of the answer is no answer, %
     })
   })
 
-  it.each(['an error part', 'a broken connection'])(
+  it.each(['an error part', 'a broken connection', 'an end without a finish'])(
     'when the provider fails with %s',
     async (how) => {
       fixture.model = new MockLanguageModelV3({
@@ -300,7 +300,7 @@ describe.each(['text', 'object'] as const)('a part of the answer is no answer, %
               await wait(5)
               const error = new Error('overloaded')
               if (how === 'a broken connection') return controller.error(error)
-              controller.enqueue({ type: 'error', error })
+              if (how === 'an error part') controller.enqueue({ type: 'error', error })
               controller.close()
             },
           }),
