@@ -44,6 +44,7 @@ import {
   assertFilled,
   fill,
   notSettled,
+  orLater,
   placeholdersIn,
   promisesIn,
   promptText,
@@ -603,7 +604,7 @@ export class AIPromise<T> implements PromiseLike<T> {
 // ============================================================================
 
 /** What JSON.stringify(), React and test tools read of every object. It is no use of a field. */
-const PROBED = new Set(['toJSON', 'nodeType', '$$typeof'])
+const PROBED = new Set(['toJSON', '$$typeof'])
 
 /** Whether a schema has a field at a path. The items of a list have the schema of the first. */
 function isInSchema(schema: unknown, path: string[]): boolean {
@@ -658,8 +659,14 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
       return (target as unknown as Record<string, unknown>)[prop]
     }
 
-    if (PROBED.has(prop) && !isInSchema(target['_options'].baseSchema, [...target.path, prop])) {
-      return undefined
+    const isOfObject = Object.hasOwn(Object.prototype, prop)
+    if (
+      (isOfObject || PROBED.has(prop)) &&
+      !isInSchema(target['_options'].baseSchema, [...target.path, prop])
+    ) {
+      // Which throws, because there is no text yet
+      if (prop === 'toString' || prop === 'toLocaleString') return target[Symbol.toPrimitive]
+      return isOfObject ? (target as unknown as Record<string, unknown>)[prop] : undefined
     }
 
     // Track property access for schema inference
@@ -723,7 +730,9 @@ function inferSchema(fields: Fields, baseSchema: SimpleSchema = {}): SimpleSchem
   const schema: { [key: string]: SimpleSchema } = {}
   for (const [prop, inner] of fields) {
     const base =
-      typeof baseSchema === 'object' && !Array.isArray(baseSchema) && prop in baseSchema
+      typeof baseSchema === 'object' &&
+      !Array.isArray(baseSchema) &&
+      Object.hasOwn(baseSchema, prop)
         ? (baseSchema as { [key: string]: SimpleSchema })[prop]
         : undefined
     const item = itemFields(inner)
@@ -856,11 +865,14 @@ export function parseTemplateWithDependencies(
   const dependencies: Dependency[] = []
   let prompt = strings[0] ?? ''
 
-  for (const [i, value] of values.entries()) {
-    const promises = promisesIn(value)
-    if (promises.length === 0) {
-      prompt += promptText(value)
+  for (const [i, given] of values.entries()) {
+    const text = promisesIn(given).length === 0 ? orLater(() => promptText(given)) : undefined
+    if (typeof text === 'string') {
+      prompt += text
     } else {
+      // The failure of promptText(), if that is what it gave
+      const value = text ?? given
+      const promises = promisesIn(value)
       // A rejection is reported when the prompt needs the value
       for (const each of promises) if (each instanceof Promise) each.catch(() => {})
       const promise = isAIPromise(value) ? getRawPromise(value) : laterValue(value)

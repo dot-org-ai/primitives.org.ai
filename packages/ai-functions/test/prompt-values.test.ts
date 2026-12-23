@@ -156,18 +156,136 @@ describe('what libraries read of every object', () => {
     JSON.stringify({ b, title: b.title, author: b.author })
     for (const value of [b, b.author]) {
       const fields = value as unknown as Record<string, unknown>
-      for (const name of ['toJSON', 'nodeType', '$$typeof']) expect(fields[name]).toBeUndefined()
+      for (const name of ['toJSON', '$$typeof']) expect(fields[name]).toBeUndefined()
+      for (const name of Object.getOwnPropertyNames(Object.prototype)) void fields[name]
+      expect(typeof fields['hasOwnProperty']).toBe('function')
+      expect(() => (value as { toString(): string }).toString()).toThrow(/await it first/)
     }
     await b.title
     expect(requests[0]!.schema).toEqual({ title: 'The title', author: 'The author' })
   })
 
   it('is a field when the schema has it', async () => {
-    const baseSchema = { nodeType: 'The type', nodes: [{ nodeType: 'The type' }] }
-    const answer = { nodeType: 'page', nodes: [{ nodeType: 'link' }] }
+    const baseSchema = { toJSON: 'The JSON', nodes: [{ constructor: 'The builder' }] }
+    const answer = { toJSON: 'yes', nodes: [{ constructor: 'Ann' }] }
     vi.mocked(generateObject).mockResolvedValue({ object: answer } as never)
     const page = new AIPromise('a page', { type: 'object', baseSchema }) as unknown as typeof answer
-    expect(await page.nodeType).toBe('page')
-    expect(await page.nodes[0]!.nodeType).toBe('link')
+    expect(await page.toJSON).toBe('yes')
+    expect(await page.nodes[0]!.constructor).toBe('Ann')
+  })
+
+  it('leaves nodeType, which is a field of trees and graphs', async () => {
+    const tree = () => ai`a tree` as unknown as { nodeType: string; root: { nodeType: string } }
+    const nodeType = 'leaf'
+    vi.mocked(generateObject).mockImplementation(async (options) => {
+      requests.push(options as Request)
+      return { object: { nodeType, root: { nodeType } } } as never
+    })
+    expect(await tree().nodeType).toBe('leaf')
+    await ai`about ${tree().root.nodeType}`
+    expect(requests.map(({ schema }) => schema).slice(0, 2)).toEqual([
+      { nodeType: 'The nodeType' },
+      { root: { nodeType: 'The nodeType' } },
+    ])
+    expect(prompts().at(-1)).toBe('about leaf')
+  })
+})
+
+describe('an object that can hold a login', () => {
+  const secret = 's3cret'
+  const headers = { authorization: secret, cookie: secret }
+  const form = new FormData()
+  form.set('password', secret)
+  class CookieJar {
+    store = { session: secret }
+  }
+  class IncomingMessage {
+    rawHeaders = ['authorization', secret]
+  }
+  class HttpResponse {
+    config = secret
+    get headers() {
+      return headers
+    }
+  }
+  const values: Array<[string, object]> = [
+    ['Headers', new Headers(headers)],
+    ['Request', new Request('https://a.test', { headers })],
+    ['Response', new Response(secret, { headers: { 'x-key': secret } })],
+    ['FormData', form],
+    ['a jar of cookies', new CookieJar()],
+    ['a request of Node', new IncomingMessage()],
+    ['a response of a library', new HttpResponse()],
+  ]
+
+  it.each(values)('%s keeps its short text', async (_name, value) => {
+    const text = String(value)
+    expect(text).toMatch(/^\[object \w+\]$/)
+    await ai`about ${value}`
+    await decide`fits ${value}`('a', 'b')
+    items = [value]
+    await list`a list`.map((item) => ai`about ${item}`)
+    expect(prompts()[0]).toBe('about ' + text)
+    expect(prompts().at(-1)).toBe('about ' + text)
+
+    const wrapped = [
+      [value],
+      { a: { b: value } },
+      new Map([['a', value]]),
+      new Map([[value, 'a']]),
+      new Set([value]),
+      { toJSON: () => value },
+      { toJSON: () => ({ value }) },
+    ]
+    for (const outer of wrapped) {
+      await ai`about ${outer}`
+      expect(prompts().at(-1)).toContain(text)
+      await ai`about ${{ title: book().title, outer }}`
+      expect(prompts().at(-1)).toContain(text)
+    }
+    expect(JSON.stringify(requests)).not.toContain(secret)
+  })
+
+  it('a Map that contains itself has a text', async () => {
+    const map = new Map<unknown, unknown>([['name', 'loop']])
+    map.set('self', map)
+    await ai`about ${map}`
+    expect(prompts()).toEqual(['about \n&a1\nname: loop\nself: *a1'])
+  })
+})
+
+describe('a promise where it cannot be filled in', () => {
+  class Post {
+    constructor(public title: unknown) {}
+  }
+  const field = () =>
+    ai('a book', { system: 'secret system' } as never) as unknown as { title: string }
+  const wrap: Array<[string, (promise: unknown) => unknown]> = [
+    ['a class instance', (promise) => new Post(promise)],
+    ['a Map', (promise) => new Map([['title', promise]])],
+    ['a key of a Map', (promise) => new Map([[promise, 1]])],
+    ['a Set', (promise) => new Set([promise])],
+    ['a class instance in an object', (promise) => ({ post: [new Post(promise)] })],
+    ['the answer of toJSON()', (promise) => ({ toJSON: () => ({ promise }) })],
+  ]
+
+  it.each(wrap)('is an error in %s', async (_name, make) => {
+    const calls: Array<() => PromiseLike<unknown>> = [
+      () => ai`about ${make(field().title)}`,
+      () => ai`about ${make(Promise.resolve('x'))}`,
+      () => ai`about ${{ title: book().title, value: make(field().title) }}`,
+      () => decide`fits ${make(field().title)}`('a', 'b'),
+      () => list`a list`.map(() => ai`about ${make(field().title)}`),
+    ]
+    items = ['one']
+    // JSON has no fields of a Map or a Set
+    if (!/Map|Set/.test(_name)) calls.push(() => decide`fits`(make(field().title), 'b'))
+    for (const call of calls) {
+      const promise = call()
+      await expect(promise.then(() => 'sent')).rejects.toThrow(/await it first/)
+    }
+    expect(() => parseTemplate`about ${make(field().title)}`).toThrow(/await it first/)
+    const others = prompts().filter((prompt) => !['a book', 'a list'].includes(prompt))
+    expect(others).toEqual([])
   })
 })

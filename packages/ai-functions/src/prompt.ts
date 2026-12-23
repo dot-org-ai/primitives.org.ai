@@ -47,7 +47,18 @@ function errorField(error: object, field: 'name' | 'message'): string {
   }
 }
 
-/** The text that an object has of its own, such as a URL. Undefined if it has none. */
+/** Whether an object of a class can hold a login, such as a request, its headers or cookies */
+const canHoldLogin = (value: object): boolean =>
+  !isPlain(value) &&
+  ('headers' in value ||
+    'rawHeaders' in value ||
+    'cookies' in value ||
+    /headers|cookie/i.test(String(value.constructor?.name)))
+
+/**
+ * The text that an object has of its own, such as a URL. Undefined if its text is that of its
+ * fields: for an array, a plain object, a Map, a Set and an instance of a class without toString().
+ */
 function ownText(value: object): string | undefined {
   if (Array.isArray(value)) return undefined
   // Not String(error), nor its fields: those can hold secrets, such as the headers of a request
@@ -58,22 +69,61 @@ function ownText(value: object): string | undefined {
   try {
     if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString()
     const text = String(value)
-    return text.startsWith('[object ') ? undefined : text
+    // Others, such as `[object Headers]`, are of the platform. Their fields can hold a login.
+    const hasFields = ['[object Object]', '[object Map]', '[object Set]'].includes(text)
+    return hasFields && !canHoldLogin(value) ? undefined : text
   } catch {
     // No prototype, or a toString() that throws
-    return undefined
+    return canHoldLogin(value) ? '[object Object]' : undefined
   }
 }
 
 /**
  * A value as part of a prompt. An object with a text of its own is that text, also inside others.
  * Arrays and other objects are YAML on lines of their own.
+ *
+ * Throws if a promise is in it. settle() fills in those of arrays and plain objects before.
  */
 export function promptText(value: unknown): string {
   if (typeof value !== 'object' || value === null) return String(value)
-  const inner = (_key: unknown, child: unknown): unknown =>
-    typeof child === 'object' && child !== null ? ownText(child) ?? child : child
+  // The same result for the same object, so that YAML sees when one contains itself
+  const known = new Map<object, unknown>()
+  const inner = (_key: unknown, child: unknown): unknown => {
+    if (isThenable(child)) throw notSettled()
+    if (typeof child !== 'object' || child === null) return child
+    if (known.has(child)) return known.get(child)
+    let result: unknown = ownText(child)
+    if (result === undefined) {
+      const { toJSON } = child as { toJSON?: unknown }
+      if (typeof toJSON === 'function') result = inner('', toJSON.call(child))
+      // YAML asks for the text of the values of a Map, but not of its keys
+      else if (child instanceof Map) result = new Map([...child].map(([k, v]) => [inner('', k), v]))
+      else result = child
+    }
+    known.set(child, result)
+    // YAML asks again for the text of the root
+    if (typeof result === 'object' && result !== null) known.set(result, result)
+    return result
+  }
   return ownText(value) ?? '\n' + stringify(value, inner).trim()
+}
+
+/** A value as JSON. Throws if a promise is in it. */
+export const jsonText = (value: unknown): string | undefined =>
+  JSON.stringify(value, (_key, child: unknown) => {
+    if (isThenable(child)) throw notSettled()
+    return child
+  })
+
+/** What a function gives, or a value that fails later, so that the promise of a prompt rejects */
+export function orLater<T>(make: () => T): T | Later {
+  try {
+    return make()
+  } catch (error) {
+    return new Later(async () => {
+      throw error
+    }, [])
+  }
 }
 
 /** An AIPromise, without an import of it, which would be circular */
@@ -89,12 +139,15 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   ((typeof value === 'object' && value !== null) || typeof value === 'function') &&
   typeof (value as { then?: unknown }).then === 'function'
 
+function isPlain(value: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
 /** The values of an array or a plain object */
 function childrenOf(value: unknown): unknown[] {
   if (Array.isArray(value)) return value
-  if (typeof value !== 'object' || value === null) return []
-  const prototype: unknown = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null ? Object.values(value) : []
+  return typeof value === 'object' && value !== null && isPlain(value) ? Object.values(value) : []
 }
 
 /** A value that is made later, from other promises */
@@ -156,5 +209,6 @@ export function assertSettled(value: unknown): void {
 export const notSettled = (): TypeError =>
   new TypeError(
     'This value is a promise, and has no text yet: await it first, or use it directly in the ' +
-      'template of an AI function, such as ai`about ${value}`'
+      'template of an AI function, such as ai`about ${value}`. An array or a plain object can ' +
+      'have promises in it there, but an instance of a class, a Map or a Set cannot.'
   )
