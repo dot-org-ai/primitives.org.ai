@@ -181,15 +181,18 @@ describe('cancel() called more than once', () => {
       executor: work,
       ...(priority && { priority }),
     })
+  /** Waits for the work itself: on a busy machine it can start late */
+  const started = (work: () => unknown) =>
+    vi.waitFor(() => expect(work).toHaveBeenCalled(), { interval: 1, timeout: 5000 })
   const outcomes = async (calls: Promise<unknown>[]) =>
     (await Promise.allSettled(calls)).map(({ status }) => status)
   const stored = async (provider: Store, { actionId }: DurablePromise<unknown>) =>
     (await provider.getAction(actionId))?.status
 
   // The work is held at the start, or runs already, when they are called
-  for (const [moment, wait] of [
-    ['before the work', 0],
-    ['during the work', 20],
+  for (const [moment, isRunning] of [
+    ['before the work', false],
+    ['during the work', true],
   ] as const) {
     for (const count of [2, 3]) {
       it(`cancels once for ${count} overlapping calls ${moment}`, async () => {
@@ -197,12 +200,12 @@ describe('cancel() called more than once', () => {
         const work = vi.fn(() => later(30))
         const promise = make(provider, work)
         const outcome = expect(promise.then()).rejects.toThrow('Promise cancelled')
-        await later(wait)
+        await (isRunning ? started(work) : later(0))
         const calls = Array.from({ length: count }, () => promise.cancel())
         expect(await outcomes(calls)).toEqual(calls.map(() => 'fulfilled'))
         await outcome
         await later(60)
-        expect(work).toHaveBeenCalledTimes(wait ? 1 : 0)
+        expect(work).toHaveBeenCalledTimes(isRunning ? 1 : 0)
         expect(provider.cancelAction).toHaveBeenCalledOnce()
         expect(await stored(provider, promise)).toBe('cancelled')
         await expect(promise.cancel()).rejects.toThrow('Cannot cancel a resolved or rejected')
@@ -215,7 +218,7 @@ describe('cancel() called more than once', () => {
       const result = new Promise<number>((resolve) => (finish = resolve))
       const work = vi.fn(() => result)
       const promise = make(provider, work)
-      await later(wait)
+      await (isRunning ? started(work) : later(0))
       const calls = [promise.cancel(), promise.cancel(), promise.cancel()]
       expect(await outcomes(calls)).toEqual(['rejected', 'rejected', 'rejected'])
       await expect(promise.cancel()).rejects.toThrow('store is away')
@@ -289,7 +292,7 @@ describe('cancel() called more than once', () => {
       await expect(promise.then()).rejects.toThrow('no paper')
 
       const retries = outcomes([promise.retry(), promise.retry()])
-      await later(20)
+      await vi.waitFor(() => expect(runs).toBe(2), { interval: 1, timeout: 5000 })
       const calls = [promise.cancel(), promise.cancel()]
       expect(new Set(await outcomes(calls))).toEqual(new Set([isAway ? 'rejected' : 'fulfilled']))
       // retry() returns the promise, so it has the same outcome

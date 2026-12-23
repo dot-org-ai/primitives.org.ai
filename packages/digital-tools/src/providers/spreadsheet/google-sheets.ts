@@ -22,6 +22,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const SHEETS_API_URL = 'https://sheets.googleapis.com/v4/spreadsheets'
 const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files'
@@ -262,6 +263,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     },
 
     async list(options?: SpreadsheetListOptions): Promise<PaginatedResult<SpreadsheetData>> {
+      refuseOptions('google-sheets.list', options, ['offset'])
       const params = new URLSearchParams({
         q: `mimeType='application/vnd.google-apps.spreadsheet'${
           options?.query ? ` and name contains '${options.query}'` : ''

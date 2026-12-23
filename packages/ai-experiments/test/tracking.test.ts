@@ -9,7 +9,7 @@
  * - Batch backend
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   track,
   flush,
@@ -371,6 +371,7 @@ describe('a backend that fails', () => {
     const count = 200_000
     const batch = createBatchBackend({
       batchSize: count,
+      maxBacklog: Infinity,
       send: async (events) => {
         sent.push(events)
         if (sent.length === 1) {
@@ -384,9 +385,204 @@ describe('a backend that fails', () => {
     await batch.flush!()
     process.off('unhandledRejection', unhandled)
     expect(unhandled).not.toHaveBeenCalled()
-    expect(sent[1]).toHaveLength(count + 1)
-    expect(sent[1]!.every(({ data }, i) => data['i'] === i)).toBe(true)
+    expect(sent.map(({ length }) => length)).toEqual([count, count, 1])
+    expect(
+      sent
+        .slice(1)
+        .flat()
+        .every(({ data }, i) => data['i'] === i)
+    ).toBe(true)
     expect(logged).toHaveBeenCalledOnce()
     logged.mockRestore()
+  })
+})
+
+describe('the backlog of a batch backend', () => {
+  /** A backend whose `send` fails while `state.offline` is true */
+  function setUp(options: { batchSize: number; maxBacklog?: number; flushInterval?: number }) {
+    const state = { offline: true }
+    const requests: unknown[][] = []
+    const backend = createBatchBackend({
+      ...options,
+      send: async (events) => {
+        requests.push(events.map(({ data }) => data['i']))
+        if (state.offline) throw new Error('offline')
+      },
+    })
+    let i = 0
+    const track = async (count = 1) => {
+      for (let n = 0; n < count; n++) {
+        backend.track({ type: 'experiment.start', timestamp: new Date(), data: { i: i++ } })
+      }
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    return { state, requests, backend, track }
+  }
+
+  let warn: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    vi.useFakeTimers()
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('drops the oldest events over the limit, and warns once until sending works', async () => {
+    const { state, requests, backend, track } = setUp({ batchSize: 2, maxBacklog: 4 })
+    await track(2)
+    await track(5)
+    expect(warn).toHaveBeenCalledOnce()
+    state.offline = false
+    requests.length = 0
+    await backend.flush!()
+    expect(requests).toEqual([
+      [3, 4],
+      [5, 6],
+    ])
+
+    state.offline = true
+    await track(8)
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps 10,000 events by default, and never fewer than a batch', async () => {
+    const { state, requests, backend, track } = setUp({ batchSize: 100 })
+    await track(10_200)
+    state.offline = false
+    requests.length = 0
+    await backend.flush!()
+    expect(requests).toHaveLength(100)
+    expect(requests[0]![0]).toBe(200)
+
+    const small = setUp({ batchSize: 3, maxBacklog: 1 })
+    small.state.offline = false
+    await small.track(3)
+    expect(small.requests).toEqual([[0, 1, 2]])
+  })
+
+  it('waits longer after each failure, up to a minute', async () => {
+    const { requests, track } = setUp({ batchSize: 1 })
+    await track()
+    for (const seconds of [1, 2, 4, 8, 16, 32, 60, 60]) {
+      requests.length = 0
+      vi.setSystemTime(Date.now() + seconds * 1_000 - 1)
+      await track(3)
+      expect(requests).toHaveLength(0)
+      vi.setSystemTime(Date.now() + 1)
+      await track(3)
+      expect(requests).toHaveLength(1)
+    }
+  })
+
+  it('sends all of it in batches once sending works, and then at once again', async () => {
+    const { state, requests, track } = setUp({ batchSize: 2 })
+    await track(5)
+    state.offline = false
+    requests.length = 0
+    vi.setSystemTime(Date.now() + 1_000)
+    await track()
+    expect(requests).toEqual([
+      [0, 1],
+      [2, 3],
+      [4, 5],
+    ])
+    await track(2)
+    expect(requests).toHaveLength(4)
+  })
+
+  it('is tried again by the timer only after the wait', async () => {
+    const { state, requests, track } = setUp({ batchSize: 2, flushInterval: 10 })
+    await track(2)
+    state.offline = false
+    requests.length = 0
+    await track()
+    await vi.advanceTimersByTimeAsync(990)
+    expect(requests).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('is sent at once by flush(), which stops at the first failure and does not reject', async () => {
+    const { requests, backend, track } = setUp({ batchSize: 2 })
+    await track(6)
+    requests.length = 0
+    await expect(backend.flush!()).resolves.toBeUndefined()
+    expect(requests).toHaveLength(1)
+  })
+
+  it('is tried again by the timer without a new event, until sending works', async () => {
+    const { state, requests, track } = setUp({ batchSize: 10, flushInterval: 10 })
+    await track()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(requests).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(requests).toHaveLength(2)
+    state.offline = false
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(requests).toEqual([[0], [0], [0]])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('starts no timer without a flushInterval', async () => {
+    const { track } = setUp({ batchSize: 1 })
+    await track()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('counts batches that fail together as one failure', async () => {
+    const { requests, track } = setUp({ batchSize: 1 })
+    await track(5)
+    requests.length = 0
+    vi.setSystemTime(Date.now() + 1_000)
+    await track()
+    expect(requests).toHaveLength(1)
+  })
+})
+
+describe('flush() of a batch backend while requests are under way', () => {
+  const event = (i: number) => ({
+    type: 'experiment.start' as const,
+    timestamp: new Date(),
+    data: { i },
+  })
+  const later = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  it('waits for them', async () => {
+    let arrived = 0
+    const backend = createBatchBackend({
+      batchSize: 10,
+      send: async (events) => {
+        await later()
+        arrived += events.length
+      },
+    })
+    for (let i = 0; i < 95; i++) backend.track(event(i))
+    await backend.flush!()
+    expect(arrived).toBe(95)
+    for (let i = 0; i < 10; i++) backend.track(event(i))
+    await backend.flush!()
+    expect(arrived).toBe(105)
+  })
+
+  it('sends again what comes back from one that fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const arrived: unknown[] = []
+    let calls = 0
+    const backend = createBatchBackend({
+      batchSize: 2,
+      send: async (events) => {
+        const isFirst = calls++ === 0
+        await later()
+        if (isFirst) throw new Error('offline')
+        arrived.push(...events.map(({ data }) => data['i']))
+      },
+    })
+    for (let i = 0; i < 3; i++) backend.track(event(i))
+    await backend.flush!()
+    expect(arrived.sort()).toEqual([0, 1, 2])
+    vi.restoreAllMocks()
   })
 })

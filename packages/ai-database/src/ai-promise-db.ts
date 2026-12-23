@@ -236,9 +236,22 @@ export interface ForEachOptions<T = unknown> {
   resume?: string
 
   /**
-   * Filter entities before processing
+   * Filter entities before processing. This and the options below are only for `db.Lead.forEach()`:
+   * a list throws, so give them to `db.Lead.list({ where })`.
    */
   where?: Record<string, unknown>
+
+  /** Field to sort the entities by */
+  orderBy?: string
+
+  /** Direction to sort in (default: 'asc') */
+  order?: 'asc' | 'desc'
+
+  /** Process at most this many entities */
+  limit?: number
+
+  /** Skip this many entities */
+  offset?: number
 }
 
 /**
@@ -428,6 +441,12 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     if (!Number.isSafeInteger(concurrency) || concurrency < 1)
       throw new RangeError('concurrency must be a positive integer')
+    for (const name of ['where', 'orderBy', 'order', 'limit', 'offset'] as const) {
+      if (options[name] !== undefined)
+        throw new Error(
+          `forEach() of a list does not take ${name} - give it to the list: list({ ${name} })`
+        )
+    }
     const actions = this._options.actionsAPI
     if ((persist || resume) && !actions)
       throw new Error(
@@ -1146,12 +1165,17 @@ export function wrapEntityOperations<T>(
         ? (callbackOrOpts as (item: T, index: number) => U | Promise<U>)
         : (callbackOrOptions as (item: T, index: number) => U | Promise<U>)
 
-      const options = isOptionsFirst
+      // The list filters, sorts and pages
+      const { where, orderBy, order, limit, offset, ...options } = isOptionsFirst
         ? (callbackOrOptions as ForEachOptions<T>)
         : ((callbackOrOpts ?? {}) as ForEachOptions<T>)
-
-      // Extract where filter and pass to list
-      const listOptions = options.where ? { where: options.where } : undefined
+      const listOptions = {
+        ...(where && { where }),
+        ...(orderBy !== undefined && { orderBy }),
+        ...(order !== undefined && { order }),
+        ...(limit !== undefined && { limit }),
+        ...(offset !== undefined && { offset }),
+      }
 
       const listPromise = query(() => operations.list(listOptions))
       // The callback and options are properly typed for T, but DBPromise.forEach

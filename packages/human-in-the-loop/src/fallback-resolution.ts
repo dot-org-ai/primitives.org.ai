@@ -77,7 +77,6 @@ export interface LogDecisionInput {
  * Compliance report filters
  */
 export interface ComplianceReportFilters {
-  overridesOnly?: boolean
   decisionMaker?: string
   startDate?: Date
   endDate?: Date
@@ -90,6 +89,7 @@ export interface ComplianceReport {
   totalDecisions: number
   overrides: number
   overrideRate: number
+  /** The decisions against the AI. `getAllDecisions()` gives the others too. */
   overrideDecisions: DecisionLog[]
 }
 

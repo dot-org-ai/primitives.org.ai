@@ -626,6 +626,45 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
   // Worker Coordination Patterns
   // ===========================================================================
 
+  describe('a task that names a worker more than once', () => {
+    it('is refused by consensus() when the quorum needs more workers than it names', async () => {
+      const { id } = await core.spawn()
+      await expect(core.consensus([id, id], 'work', {}, { quorum: 2 })).rejects.toThrow(
+        'quorum must be from 1 to the number of different workers, but is 2'
+      )
+      expect(await core.receive(id)).toEqual([])
+    })
+
+    it('does not count a worker twice for the quorum when another is missing', async () => {
+      const { id } = await core.spawn()
+      await expect(core.consensus([id, id, 'nobody'], 'work', {}, { quorum: 2 })).rejects.toThrow(
+        'needs 2 workers, but reaches only 1'
+      )
+    })
+
+    it('goes once to each worker of fanOut(), race() and consensus()', async () => {
+      const from = await core.spawn()
+      for (const start of [
+        (ids: string[]) => core.fanOut(from.id, ids, 'work', {}),
+        (ids: string[]) => core.race(ids, 'work', {}),
+        (ids: string[]) => core.consensus(ids, 'work', {}),
+      ]) {
+        const [first, second] = [await core.spawn(), await core.spawn()]
+        const task = await start([first.id, second.id, first.id])
+        expect(task.workers).toEqual([first.id, second.id])
+        expect(await core.receive(first.id)).toHaveLength(1)
+        expect(await core.receive(second.id)).toHaveLength(1)
+      }
+    })
+
+    it('keeps every step of pipeline(), which may visit a worker again', async () => {
+      const [first, second] = [await core.spawn(), await core.spawn()]
+      const steps = [first.id, second.id, first.id]
+      expect((await core.pipeline(steps, 'work', {})).workers).toEqual(steps)
+      expect(await core.receive(first.id)).toHaveLength(1)
+    })
+  })
+
   describe('a task for workers that do not exist', () => {
     const patterns = {
       fanOut: async (ids: string[], from?: string) =>
@@ -686,6 +725,26 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
         expect(message.length).toBeLessThan(500)
       })
     }
+
+    for (const [name, start] of Object.entries(patterns)) {
+      it(`is refused by ${name}() with the start of a very long id`, async () => {
+        const error = await start(['x'.repeat(100_000)]).catch((reason: Error) => reason)
+        const { message } = error as Error
+        expect(message).toMatch(/"x{60}…" not found$/)
+        expect(message.length).toBeLessThan(200)
+      })
+    }
+
+    it('is refused from a sender with a very long id, with the start of it', async () => {
+      const { id } = await core.spawn()
+      const from = 'x'.repeat(100_000)
+      for (const send of [
+        () => patterns.fanOut([id], from),
+        () => core.send(from, id, 'work', {}),
+      ]) {
+        await expect(send()).rejects.toThrow(/^Sender worker "x{60}…" not found$/)
+      }
+    })
 
     it('names a terminated worker when others got it', async () => {
       const [first, second] = [await core.spawn(), await core.spawn()]

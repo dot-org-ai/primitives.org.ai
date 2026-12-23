@@ -97,7 +97,6 @@ interface SpawnOptions {
   type?: WorkerType
   tier?: string
   metadata?: Record<string, unknown>
-  timeout?: number
 }
 
 /**
@@ -157,7 +156,7 @@ interface CoordinationTask<T = unknown> {
  */
 interface ConsensusOptions {
   /**
-   * How many workers must agree, from 1 to all of them. The task records it for whoever
+   * How many different workers must agree, from 1 to all of them. The task records it for whoever
    * counts the votes, because the service does not count them.
    */
   quorum?: number
@@ -285,14 +284,19 @@ function isSerializable(obj: unknown): boolean {
 // WorkerStateDO
 // =============================================================================
 
-const missing = (workerId: string) => ({ denied: `Worker "${workerId}" not found` })
+/** How an error names a worker: with the start of its id, because a caller may send any text as one */
+const named = (id: string) => `"${id.length > 60 ? `${id.slice(0, 60)}…` : id}"`
+
+const missing = (workerId: string) => ({ denied: `Worker ${named(workerId)} not found` })
 
 const cannotSend = { denied: 'Payload contains circular references or is not serializable' }
 
 /** Why a worker gets no message, or undefined if it gets it */
 function unreachable(id: string, receiver: WorkerInstance | undefined): string | undefined {
-  if (!receiver) return `Receiver worker "${id}" not found`
-  return receiver.status === 'terminated' ? `Cannot send to terminated worker "${id}"` : undefined
+  if (!receiver) return `Receiver worker ${named(id)} not found`
+  return receiver.status === 'terminated'
+    ? `Cannot send to terminated worker ${named(id)}`
+    : undefined
 }
 
 /** How many of the workers that a task does not reach the refusal names */
@@ -374,9 +378,9 @@ export class WorkerStateDO extends DurableObject<Env> {
   ): Promise<Answer<WorkerMessage<T>>> {
     const sender = await this.#worker(fromId)
     const receiver = await this.#worker(toId)
-    if (!sender) return { denied: `Sender worker "${fromId}" not found` }
+    if (!sender) return { denied: `Sender worker ${named(fromId)} not found` }
     if (sender.status === 'terminated') {
-      return { denied: `Cannot send from terminated worker "${fromId}"` }
+      return { denied: `Cannot send from terminated worker ${named(fromId)}` }
     }
     const reason = unreachable(toId, receiver)
     if (reason) return { denied: reason }
@@ -437,7 +441,7 @@ export class WorkerStateDO extends DurableObject<Env> {
     const worker = await this.#worker(workerId)
     if (!worker) return missing(workerId)
     if (worker.status === 'terminated') {
-      return { denied: `Cannot update terminated worker "${workerId}"` }
+      return { denied: `Cannot update terminated worker ${named(workerId)}` }
     }
     const updated: WorkerInstance = {
       ...worker,
@@ -466,18 +470,20 @@ export class WorkerStateDO extends DurableObject<Env> {
 
   /**
    * Record a task and give its first message to the workers that exist and are not terminated. The
-   * `errors` of the task name the others.
+   * `errors` of the task name the others. A worker that is named twice counts once, except in a
+   * pipeline, where each name is a step.
    *
    * A task that nobody can complete is refused, and then nothing is recorded or sent: one that
    * reaches no worker, a pipeline without all of its workers, or a consensus without enough of them.
    */
   async coordinate<T>(
     type: CoordinationTask['type'],
-    workerIds: string[],
+    ids: string[],
     message: { type: string; payload: T },
     fromId?: string,
     quorum?: number
   ): Promise<Answer<CoordinationTask<T>>> {
+    const workerIds = type === 'pipeline' ? ids : [...new Set(ids)]
     if (workerIds.length === 0) {
       return {
         denied: `At least one worker is required for ${type === 'fanout' ? 'fanOut' : type}`,
@@ -486,9 +492,9 @@ export class WorkerStateDO extends DurableObject<Env> {
     if (!isSerializable(message.payload)) return cannotSend
     if (fromId !== undefined) {
       const sender = await this.#worker(fromId)
-      if (!sender) return { denied: `Sender worker "${fromId}" not found` }
+      if (!sender) return { denied: `Sender worker ${named(fromId)} not found` }
       if (sender.status === 'terminated') {
-        return { denied: `Cannot send from terminated worker "${fromId}"` }
+        return { denied: `Cannot send from terminated worker ${named(fromId)}` }
       }
     }
 
@@ -686,9 +692,11 @@ export class DigitalWorkersServiceCore extends RpcTarget {
     const { quorum } = options
     if (
       quorum !== undefined &&
-      !(Number.isInteger(quorum) && quorum >= 1 && quorum <= workerIds.length)
+      !(Number.isInteger(quorum) && quorum >= 1 && quorum <= new Set(workerIds).size)
     ) {
-      throw new RangeError(`quorum must be from 1 to the number of workers, but is ${quorum}`)
+      throw new RangeError(
+        `quorum must be from 1 to the number of different workers, but is ${quorum}`
+      )
     }
     const message = { type, payload }
     return accepted(await owner.coordinate('consensus', workerIds, message, undefined, quorum))

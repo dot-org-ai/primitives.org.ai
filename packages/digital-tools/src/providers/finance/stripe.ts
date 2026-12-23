@@ -24,6 +24,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
 
@@ -52,6 +53,15 @@ export const stripeInfo: ProviderInfo = {
   docsUrl: 'https://stripe.com/docs/api',
   requiredConfig: ['apiKey'],
   optionalConfig: ['webhookSecret'],
+}
+
+/** Filter a list by the time that its objects were created */
+function addCreated(
+  params: Record<string, string>,
+  { since, until }: { since?: Date; until?: Date }
+) {
+  if (since) params['created[gte]'] = String(Math.ceil(since.getTime() / 1000))
+  if (until) params['created[lte]'] = String(Math.floor(until.getTime() / 1000))
 }
 
 /**
@@ -323,6 +333,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       invoiceId: string,
       updates: Partial<CreateInvoiceOptions>
     ): Promise<InvoiceData> {
+      refuseOptions('stripe.updateInvoice', updates, ['customerId', 'lineItems', 'currency'])
       const data: Record<string, unknown> = {}
 
       if (updates.dueDate) {
@@ -359,6 +370,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async listInvoices(options: InvoiceListOptions = {}): Promise<PaginatedResult<InvoiceData>> {
+      refuseOptions('stripe.listInvoices', options, ['offset'])
       const params: Record<string, string> = {}
 
       if (options.limit) {
@@ -376,6 +388,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       if (options.status) {
         params['status'] = options.status
       }
+
+      addCreated(params, options)
 
       const response = await stripeRequest<any>('/invoices', { params })
 
@@ -436,6 +450,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async createPayment(payment: CreatePaymentOptions): Promise<PaymentData> {
+      refuseOptions('stripe.createPayment', payment, ['invoiceId'])
       const data: Record<string, unknown> = {
         amount: Math.round(payment.amount * 100), // Convert to cents
         currency: payment.currency,
@@ -491,6 +506,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async listPayments(options: PaymentListOptions = {}): Promise<PaginatedResult<PaymentData>> {
+      refuseOptions('stripe.listPayments', options, ['status', 'offset'])
       const params: Record<string, string> = {}
 
       if (options.limit) {
@@ -504,6 +520,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       if (options.customerId) {
         params['customer'] = options.customerId
       }
+
+      addCreated(params, options)
 
       const response = await stripeRequest<any>('/payment_intents', { params })
 
@@ -606,6 +624,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     async listCustomers(
       options: PaginationOptions = {}
     ): Promise<PaginatedResult<FinanceCustomerData>> {
+      refuseOptions('stripe.listCustomers', options, ['offset'])
       const params: Record<string, string> = {}
 
       if (options.limit) {

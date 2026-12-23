@@ -38,6 +38,8 @@ describe('the text of an error', () => {
   it.each([
     ['https://u:s3@cret@h', 'https://h'],
     ['https://u:s3/cret@h/x', 'https://h/x'],
+    ['https://me@x.com:s3/cret@h', 'https://h'],
+    ['https://s3cret@h:3000/@x/y', 'https://h:3000/@x/y'],
     ['https://u:s3 cret@h: refused', 'https://h: refused'],
     ['https://s3cret@h and postgres://u:s3cret@h:5432/db', 'https://h and postgres://h:5432/db'],
   ])('has no login for %s', (text, expected) => {

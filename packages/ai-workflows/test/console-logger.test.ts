@@ -12,6 +12,14 @@ afterEach(() => {
 
 const headers = { authorization: 'Bearer hidden' }
 
+/** Values that hid the fields of an error from the logger, or made it throw */
+const hidden = Object.assign(new Error('refused'), { headers })
+const unreadable = new Proxy(hidden, {
+  getPrototypeOf: () => {
+    throw new Error('trap')
+  },
+})
+
 describe('consoleLogger', () => {
   it('prints an error without its request at every level', () => {
     for (const level of ['log', 'warn', 'error'] as const) {
@@ -23,6 +31,17 @@ describe('consoleLogger', () => {
       expect(printed).toMatchObject({ message: 'all failed', code: 'E1' })
       expect(printed.errors).toMatchObject([{ message: 'refused' }])
       expect(inspect(printed, { depth: 9 })).not.toContain('hidden')
+    }
+  })
+
+  it('prints no request of an error in the data, or of one that cannot be read', () => {
+    for (const level of ['log', 'warn', 'error'] as const) {
+      const print = vi.spyOn(console, level).mockImplementation(() => {})
+      for (const data of [{ error: hidden }, unreadable, { error: unreadable }])
+        consoleLogger[level]('Failed:', data)
+      expect(print).toHaveBeenCalledTimes(3)
+      expect(inspect(print.mock.calls, { depth: 9 })).toContain('refused')
+      expect(inspect(print.mock.calls, { depth: 9 })).not.toContain('hidden')
     }
   })
 

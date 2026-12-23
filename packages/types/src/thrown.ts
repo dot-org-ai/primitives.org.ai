@@ -60,12 +60,15 @@ function withoutLogins(text: string): string {
     hostEnd.lastIndex = from
     const end = hostEnd.exec(text)?.index ?? text.length
     const authority = text.slice(from, end)
+    // The usual form of an address for git, with a path and no port after the colon
+    const isGit =
+      authority.startsWith('git@') && /ssh$/i.test(text.slice(Math.max(0, start - 3), start))
     const at = afterLastAt(authority)
     // An `@` at the start, as in the name of a package, has no login before it
     let cut = at > 1 ? from + at : from
 
     const host = text.slice(cut, end)
-    const colon = host.startsWith('[') ? null : COLON.exec(host)
+    const colon = isGit || host.startsWith('[') ? null : COLON.exec(host)
     if (colon) {
       const port = host.slice(colon.index + colon[0].length)
       const isLastWord = end === text.length || /\s/.test(text[end]!)
@@ -226,6 +229,12 @@ const UNREADABLE = '[a value that cannot be read]'
 
 /** How many levels of objects and lists `printableValue()` looks into */
 const MAX_LEVELS = 10
+/** How many values in them it looks at, because a log can have a list with a million rows */
+const MAX_VALUES = 10_000
+/** How many items of each list, and fields of each object, are in a copy. Node.js prints 100 items. */
+const MAX_ITEMS = 100
+const MAX_FIELDS = 1_000
+const moreLeftOut = (count: number) => `${count} more left out`
 
 /** Whether the console may print an object as it is, once the values in it are printable */
 function kindOf(value: object): 'error' | 'list' | 'data' | 'other' | 'unreadable' {
@@ -235,67 +244,124 @@ function kindOf(value: object): 'error' | 'list' | 'data' | 'other' | 'unreadabl
     const prototype = Object.getPrototypeOf(value) as object | null
     const isData = prototype === null || Object.hasOwn(prototype, 'hasOwnProperty')
     // Fails here for a proxy that hides its fields
-    return isData && Object.getOwnPropertyDescriptors(value) ? 'data' : 'other'
+    return isData && Reflect.ownKeys(value) ? 'data' : 'other'
   })
   return kind ?? 'unreadable'
 }
 
 /**
  * What the console may print of any value in a log: an error, also one inside objects and lists, is
- * there as `printableError()` gives it. A value without an error, and not too deep, is returned
- * itself, and nothing is changed in place. It never throws, also not for a proxy that cannot be read.
+ * there as `printableError()` gives it. A value without an error, and not too deep or large, is
+ * returned itself, and nothing is changed in place. It never throws, also not for a proxy that cannot be read.
  *
- * What is more than 10 levels deep is left out. An error inside anything else, such as a `Map` or
- * an instance of a class, stays whole.
+ * Otherwise a copy has 100 items of each list and 1,000 fields of each object, down to 10 levels, and
+ * 10,000 values in all, the upper levels first. An error in a field comes before these limits.
+ * An error inside anything else, such as a `Map` or an instance of a class, stays whole.
  */
 export function printableValue(value: unknown): unknown {
   const isObject = (item: unknown): item is object => typeof item === 'object' && item !== null
-  /** The values in an object or list, without calling a getter */
-  const valuesIn = (item: object, kind: 'list' | 'data'): unknown[] =>
-    kind === 'list'
-      ? (item as unknown[])
-      : Object.values(Object.getOwnPropertyDescriptors(item)).map((field) => field.value as unknown)
+  /** Without calling a getter, and with the symbols, which the console prints too */
+  const fieldsOf = (item: object): Array<[PropertyKey, PropertyDescriptor]> =>
+    Reflect.ownKeys(item).flatMap((key): Array<[PropertyKey, PropertyDescriptor]> => {
+      const field = Object.getOwnPropertyDescriptor(item, key)
+      return field ? [[key, field]] : []
+    })
+  // To list the names of the fields of a longer list takes too long
+  const isLong = (item: object) => Array.isArray(item) && item.length > MAX_VALUES
 
   const seen = new Set<object>()
+  let looked = 0
   function mustCopy(item: unknown, level: number): boolean {
+    if (++looked > MAX_VALUES) return true
     if (!isObject(item) || seen.has(item)) return false
     seen.add(item)
     const kind = kindOf(item)
     if (kind === 'other') return false
-    if (kind === 'error' || kind === 'unreadable' || level > MAX_LEVELS) return true
-    return valuesIn(item, kind).some((inner) => mustCopy(inner, level + 1))
+    if (kind === 'error' || kind === 'unreadable' || level > MAX_LEVELS || isLong(item)) return true
+    return fieldsOf(item).some(([, field]) => mustCopy(field.value, level + 1))
   }
 
+  /** What is copied next. A list comes after all objects that are found without looking into it. */
+  type Copying<T, C> = { item: T; target: C; level: number }
+  let objects: Array<Copying<object, object>> = []
+  let lists: Array<Copying<unknown[], unknown[]>> = []
   const copies = new Map<object, unknown>()
-  function copy(item: unknown, level: number): unknown {
-    if (!isObject(item)) return item
-    if (copies.has(item)) return copies.get(item)
-    const kind = kindOf(item)
-    if (kind === 'other') return item
+  let copied = 0
+
+  /** The copy of a value. That of an object or list is empty until its turn. */
+  function copyOf(item: unknown, level: number): unknown {
+    if (isObject(item) && copies.has(item)) return copies.get(item)
+    const kind = isObject(item) ? kindOf(item) : 'other'
+    // An error at an upper level must be there, however much there is beside it
+    if (++copied > MAX_VALUES && kind !== 'error') return '[left out]'
+    if (!isObject(item) || kind === 'other') return item
     if (kind === 'error' || kind === 'unreadable') {
       const error = printableError(item as Error)
-      copies.set(item, error)
-      return error
+      const isEmpty = !(error instanceof Error) && Object.keys(error).length === 0
+      const result = isEmpty ? UNREADABLE : error
+      copies.set(item, result)
+      return result
     }
     if (level > MAX_LEVELS) return '[nested too deeply]'
     if (kind === 'list') {
-      const list: unknown[] = []
-      copies.set(item, list)
-      for (const inner of item as unknown[]) list.push(copy(inner, level + 1))
-      return list
+      const target: unknown[] = []
+      lists.push({ item: item as unknown[], target, level })
+      copies.set(item, target)
+      return target
     }
-    const fields = Object.getOwnPropertyDescriptors(item) as Record<string, PropertyDescriptor>
-    const data = Object.create(Object.getPrototypeOf(item) as object | null) as object
-    copies.set(item, data)
-    for (const field of Object.values(fields)) {
-      if ('value' in field) field.value = copy(field.value, level + 1)
+    const target = Object.create(Object.getPrototypeOf(item) as object | null) as object
+    objects.push({ item, target, level })
+    copies.set(item, target)
+    return target
+  }
+
+  function copyItems({ item: items, target, level }: Copying<unknown[], unknown[]>): void {
+    const count = Math.min(items.length, MAX_ITEMS)
+    for (let i = 0; i < count; i++) target.push(copyOf(items[i], level + 1))
+    if (items.length > count) target.push(moreLeftOut(items.length - count))
+    if (isLong(items)) return
+    const isOther = ([key]: [PropertyKey, unknown]) =>
+      key !== 'length' && !/^\d+$/.test(String(key))
+    copyFields(fieldsOf(items).filter(isOther), target, level)
+  }
+
+  function copyFields(fields: ReturnType<typeof fieldsOf>, target: object, level: number): void {
+    const isError = ([, { value: field }]: (typeof fields)[number]) =>
+      isObject(field) && kindOf(field) === 'error'
+    const errors = fields.filter(isError)
+    const kept = new Set(
+      [...errors, ...fields.filter((field) => !isError(field))].slice(0, MAX_FIELDS)
+    )
+    for (const entry of kept) {
+      const [, field] = entry
+      if ('value' in field) field.value = copyOf(field.value, level + 1)
     }
-    return Object.defineProperties(data, fields)
+    // In their own order
+    for (const entry of fields) if (kept.has(entry)) Object.defineProperty(target, ...entry)
+    if (fields.length > kept.size) {
+      Object.defineProperty(target, '…', {
+        value: moreLeftOut(fields.length - kept.size),
+        enumerable: true,
+      })
+    }
+  }
+
+  function copy(item: unknown): unknown {
+    const result = copyOf(item, 1)
+    while (objects.length > 0 || lists.length > 0) {
+      // Grows while it runs, so that the upper levels come first
+      for (const { item, target, level } of objects) copyFields(fieldsOf(item), target, level)
+      const next = lists
+      objects = []
+      lists = []
+      for (const list of next) copyItems(list)
+    }
+    return result
   }
 
   // A proxy can also fail at the second look
   return (
-    attempt(() => ({ value: mustCopy(value, 1) ? copy(value, 1) : value }))?.value ??
+    attempt(() => ({ value: mustCopy(value, 1) ? copy(value) : value }))?.value ??
     (value == null ? value : UNREADABLE)
   )
 }

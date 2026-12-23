@@ -42,7 +42,6 @@ import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
-import { matchedType, typesOfGivenIds } from './dataloader.js'
 import { logError, logWarn } from './logger.js'
 import { thrownError } from '@org.ai/types'
 
@@ -199,6 +198,7 @@ import {
   createNounEntityOperations,
   createVerbEntityOperations,
 } from './schema/entity-operations.js'
+import { relationsOfGivenIds } from './schema/union-types.js'
 
 import {
   providerFor,
@@ -1634,34 +1634,13 @@ async function resolveForwardExact(
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '->' && field.direction === 'forward') {
-      // Resolve supplied IDs once, respecting explicit union members even
-      // when a different collection contains a record with the same ID.
-      const supplied = resolved[fieldName]
-      if (supplied != null) {
-        const ids = field.isArray ? supplied : [supplied]
-        if (!Array.isArray(ids)) continue
-        const matches: string[] = []
-        const types = await typesOfGivenIds(field, ids, provider.get.bind(provider), {
-          known: (index) =>
-            matchedType(resolved, fieldName, field.unionTypes!, field.isArray ? index : undefined),
-        })
-        for (const [index, targetId] of ids.entries()) {
-          const match = types[index]
-          // Array edges require a concrete type. An unresolved scalar ID can
-          // still match any declared member when its target is created later.
-          if (!match && !field.isArray) {
-            delete resolved[`${fieldName}$matchedType`]
-            continue
-          }
-          const targetType = match ?? field.relatedType!
-          if (field.isArray) pendingRelations.push({ fieldName, targetType, targetId })
-          matches.push(targetType)
-        }
-        if (field.unionTypes && matches.length) {
-          if (field.isArray) resolved[`${fieldName}$matchedTypes`] = matches
-          else resolved[`${fieldName}$matchedType`] = matches[0]
-        }
-      }
+      const relations = await relationsOfGivenIds(
+        resolved,
+        fieldName,
+        field,
+        provider.get.bind(provider)
+      )
+      if (field.isArray) pendingRelations.push(...relations)
     }
   }
   return { data: resolved, pendingRelations }

@@ -192,10 +192,8 @@ interface SlackMessageInput {
   text: string
   blocks?: unknown[]
   threadTs?: string
-  unfurlLinks?: boolean
 }
 
-/** `unfurlLinks` has no effect: `MessagingProvider` has no option for it. */
 const slackHandler = (providers: CommunicationProviders) => async (input: SlackMessageInput) => {
   checkInput(input, 'communication.slack.send', 'channel, text')
   const { channel, text, blocks, threadTs } = input
@@ -230,7 +228,6 @@ export const sendSlackMessage = defineTool<
       text: { type: 'string', description: 'Message text' },
       blocks: { type: 'array', description: 'Slack Block Kit blocks' },
       threadTs: { type: 'string', description: 'Thread timestamp for replies' },
-      unfurlLinks: { type: 'boolean', description: 'Unfurl URLs in the message' },
     },
     required: ['channel', 'text'],
   },
