@@ -185,7 +185,7 @@ const WAIT_UNITS = new Map<string, number>(
  * would skip the wait.
  */
 export function parseWaitDuration(duration: string): number {
-  const text = duration.replace(/\d+(?:\.\d+)?\s*(?:-|–|to)\s*(?=\.?\d)/g, '')
+  const text = duration.replace(/(?<!\d)\d+(?:\.\d+)?\s*(?:-|–|to)\s*(?=\.?\d)/g, '')
   const unreadable = () => new RangeError(`Cannot read the wait duration "${duration}"`)
   let total: number | undefined
   let end = 0
@@ -230,7 +230,9 @@ export function evaluateCondition(condition: string, context: Record<string, unk
  * Fill template with context values
  */
 export function fillTemplate(template: string, context: Record<string, unknown>): string {
-  return template.replace(/\{\{([^}]+)\}\}/g, (_, path) => {
+  // Also takes a name without an end, so that a text with many `{{` is not read again for each of them
+  return template.replace(/\{\{([^}]+)(\}\})?/g, (found, path, end) => {
+    if (!end) return found
     const value = readField(context, path.trim()).value
     return String(value ?? '')
   })

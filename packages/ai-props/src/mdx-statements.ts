@@ -10,7 +10,7 @@ import { blankNonCode } from './mdx-metadata.js'
 
 const NAME = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$]*`
 const FROM = String.raw`from\s*(?:"[^"\n]*"|'[^'\n]*')(?:\s*(?:with|assert)\s*\{[^{}]*\})?`
-const END = String.raw`[ \t]*;?[ \t]*(?:\/\/[^\n]*)?\r?(?=\n|$)`
+const END = String.raw`[ \t]*(?:;[ \t]*)?(?:\/\/[^\n]*)?\r?(?=\n|$)`
 
 /** Imports and re-exports, which a pattern can match whole */
 const WHOLE_STATEMENTS = [
@@ -22,7 +22,7 @@ const WHOLE_STATEMENTS = [
 
 /** Declarations that end with the brace that closes their body */
 const BLOCK_DECLARATION = new RegExp(
-  String.raw`export\s+(?:default\s+)?(?:(?:async\s+)?function\b\s*\*?\s*(?:${NAME}\s*)?[(<]|(?:abstract\s+)?class\b(?:\s+(?!extends\b)${NAME})?(?:\s+extends\s[^{\n]*)?\s*\{|(?:interface|enum)\s+${NAME}[^{\n]*\{)`,
+  String.raw`export\s+(?:default\s+)?(?:(?:async\s+)?function\b\s*(?:\*\s*)?(?:${NAME}\s*)?[(<]|(?:abstract\s+)?class\b(?:\s+(?!extends\b)${NAME})?(?:\s+extends\s[^{\n]*)?\s*\{|(?:interface|enum)\s+${NAME}[^{\n]*\{)`,
   'uy'
 )
 

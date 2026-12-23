@@ -1,4 +1,5 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { nodeTests } from './vitest.node.config'
 import { site } from './test/support/site'
 
 export default defineWorkersConfig({
@@ -24,7 +25,7 @@ export default defineWorkersConfig({
     setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // These need a bundler, see vitest.bundle.config.ts
-    exclude: ['test/bundle/**'],
+    exclude: ['test/bundle/**', ...nodeTests],
 
     // Coverage configuration
     coverage: {

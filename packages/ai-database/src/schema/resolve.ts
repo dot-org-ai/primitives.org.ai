@@ -97,7 +97,8 @@ export async function resolveInstructions(
   let resolved = ''
   let end = 0
 
-  for (const match of instructions.matchAll(/\{([^}]+)\}/g)) {
+  for (const match of instructions.matchAll(/\{([^}]+)(\})?/g)) {
+    if (!match[2]) break // The text ends first
     const value = await resolveContextPath(match[1]!, entity, typeName, schema, provider)
     resolved += instructions.slice(end, match.index) + templateText(value)
     end = match.index + match[0].length

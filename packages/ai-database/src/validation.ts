@@ -188,10 +188,9 @@ const EVENT_PATTERN_REGEX =
  */
 const SQL_INJECTION_PATTERNS = [
   /;\s*(DROP|DELETE|UPDATE|INSERT|ALTER|CREATE|TRUNCATE)/i,
-  /'\s*OR\s*'?\d*'?\s*=\s*'?\d*/i,
-  /"\s*OR\s*"?\d*"?\s*=\s*"?\d*/i,
+  /'\s*OR\s*(?:(?:'\d*'?|\d+'?)\s*)?=/i,
+  /"\s*OR\s*(?:(?:"\d*"?|\d+"?)\s*)?=/i,
   /UNION\s+(ALL\s+)?SELECT/i,
-  /\/\*.*\*\//,
   /--/,
   /EXEC\s+/i,
   /EXECUTE\s+/i,
@@ -247,11 +246,19 @@ export { ValidationError }
 // Validation Functions
 // =============================================================================
 
+/** Whether a line has a comment between a slash with a star and a star with a slash */
+function hasComment(value: string): boolean {
+  return value.split(/[\n\r\u2028\u2029]/).some((line) => {
+    const start = line.indexOf('/*')
+    return start >= 0 && line.includes('*/', start + 2)
+  })
+}
+
 /**
  * Check if a string contains SQL injection patterns
  */
 function containsSqlInjection(value: string): boolean {
-  return SQL_INJECTION_PATTERNS.some((pattern) => pattern.test(value))
+  return hasComment(value) || SQL_INJECTION_PATTERNS.some((pattern) => pattern.test(value))
 }
 
 /**
