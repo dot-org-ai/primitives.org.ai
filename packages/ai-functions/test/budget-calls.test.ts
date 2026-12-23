@@ -336,6 +336,30 @@ describe('a call without a complete answer', () => {
     expect(await tokensOf(run)).toBe(30)
   })
 
+  it.each([
+    ['was cut off', { text: '{"n":', finish: 'length' }],
+    ['does not fit', { text: '{"n":"no"}' }],
+  ])('counts all steps once if the last answer %s, as its error does', async (_what, last) => {
+    const options = { model: 'any', schema: z.object({ n: z.number() }), prompt: 'Hi' }
+    const withTools = { ...options, tools, maxSteps: 3 } as never
+    replies.push({ tool: true }, last)
+    const usage = { inputTokens: 20, outputTokens: 10 }
+    const run = () => expect(generateObject(withTools)).rejects.toMatchObject({ usage })
+    expect(await tokensOf(run)).toBe(30)
+  })
+
+  it('counts all steps of a stream once if it was cut off, as its error does', async () => {
+    const usage = { inputTokens: 20, outputTokens: 10 }
+    const options = { model: 'any', schema: z.object({ n: z.number() }), prompt: 'Hi' }
+    const withTools = { ...options, tools, maxSteps: 3 } as never
+    replies.push({ tool: true }, { text: '{"n":', finish: 'length' })
+    const run = async () => {
+      const { partialObjectStream } = await streamObject(withTools)
+      await expect(readAll(partialObjectStream)).rejects.toMatchObject({ usage })
+    }
+    expect(await tokensOf(run)).toBe(30)
+  })
+
   it('counts the steps before the one that failed', async () => {
     replies.push({ tool: true }, new Error('model is down'))
     const run = () => text({ tools, maxSteps: 5, maxRetries: 0 }).catch(() => {})
