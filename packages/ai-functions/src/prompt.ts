@@ -261,9 +261,14 @@ export function promisesIn(value: unknown): PromiseLike<unknown>[] {
 
 /**
  * The value with all its promises resolved. Throws if an AIPromise has no value, or if an object
- * with a promise in it contains itself. `parents` are the objects that the value is in.
+ * with a promise in it contains itself. `parents` are the objects that the value is in. `copies` has
+ * the copy of each object, so that a shared one is copied once.
  */
-export async function settle(value: unknown, parents: unknown[] = []): Promise<unknown> {
+export async function settle(
+  value: unknown,
+  parents: unknown[] = [],
+  copies = new Map<unknown, Promise<unknown>>()
+): Promise<unknown> {
   if (isThenable(value)) {
     if (!isResolvable(value)) return value
     // Not then(), which keeps a failure. This tries again.
@@ -278,11 +283,19 @@ export async function settle(value: unknown, parents: unknown[] = []): Promise<u
   }
   if (promisesIn(value).length === 0) return value
   checkParents(value, parents)
-  const inside = [...parents, value]
-  if (Array.isArray(value)) return Promise.all(value.map((child) => settle(child, inside)))
-  const entries = Object.entries(value as object)
+  let copy = copies.get(value)
+  if (!copy) {
+    copy = copyWithValues(value as object, (child) => settle(child, [...parents, value], copies))
+    copies.set(value, copy)
+  }
+  return copy
+}
+
+async function copyWithValues(value: object, settled: (child: unknown) => Promise<unknown>) {
+  if (Array.isArray(value)) return Promise.all(value.map(settled))
+  const entries = Object.entries(value)
   return Object.fromEntries(
-    await Promise.all(entries.map(async ([key, child]) => [key, await settle(child, inside)]))
+    await Promise.all(entries.map(async ([key, child]) => [key, await settled(child)]))
   )
 }
 

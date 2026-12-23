@@ -49,6 +49,8 @@ it.each([
   ['claude-opus-5-6', 128_000],
   ['claude-opus-4-5-20251101', 64_000],
   ['claude-sonnet-4-20250514', 64_000],
+  ['claude-sonnet-4-0', 64_000],
+  ['claude-opus-4-0', 32_000],
   ['claude-opus-4-1', 32_000],
   ['claude-3-haiku-20240307', 4096],
   ['claude-of-next-year', 4096],

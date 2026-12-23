@@ -383,6 +383,20 @@ describe('a large value', () => {
     expect(searches).toBe(1)
   })
 
+  it('is a clear error if a shared object with a promise is in too many places', async () => {
+    // Copied at each place, 2 to the power of 24 values filled the memory before the limit
+    let value: unknown = { title: book().title }
+    for (let i = 0; i < 24; i++) value = [value, value]
+    await expect(ai`about ${value}`).rejects.toThrow('values')
+    expect(prompts()).toEqual(['a book'])
+  })
+
+  it('has the text of a shared object with a promise at each place', async () => {
+    const shared = { title: book().title }
+    await ai`about ${[shared, shared]}`
+    expect(prompts()).toEqual(['a book', 'about \n- title: Dune\n- title: Dune'])
+  })
+
   it('can have 500 levels', async () => {
     await ai`about ${nested(500)}`
     expect(prompts()[0]).toMatch(/^about \n[^]*end$/)

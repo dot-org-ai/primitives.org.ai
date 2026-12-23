@@ -64,9 +64,8 @@ export interface BudgetMiddlewareOptions {
   tracker: BudgetTracker
   /**
    * Pricing overlay (per-model rates). When supplied, takes precedence over
-   * the BudgetTracker's own default pricing for any matching model id. Pass
-   * the language-models catalog overlay here to extend pricing without
-   * mutating the tracker.
+   * the BudgetTracker's `customPricing` and the known prices for any matching
+   * model id. Extends pricing without mutating the tracker.
    */
   pricing?: PricingOverlay
   /**
@@ -92,6 +91,9 @@ function coerceUsage(usage: LanguageModelV3Usage | undefined): {
   }
 }
 
+const priceIn = (pricing: PricingOverlay | undefined, model: string): ModelPricing | undefined =>
+  pricing && Object.hasOwn(pricing, model) ? pricing[model] : undefined
+
 function record(
   tracker: BudgetTracker,
   pricing: PricingOverlay | undefined,
@@ -103,14 +105,13 @@ function record(
   const { inputTokens, outputTokens } = coerceUsage(usage)
   const charged = reportedCost(providerMetadata)
   if (inputTokens === 0 && outputTokens === 0 && charged === undefined) return
-  // The pricing overlay is wired in via the tracker's `customPricing`
-  // already (set at BudgetTracker construction time by the caller). When
-  // the caller wants per-call pricing override, they install
-  // `pricing[modelId]` ahead of time. We expose `pricing` here as a
-  // forward-looking hook so we can later add per-call pricing without a
-  // breaking change.
-  void pricing
-  const recorded = { inputTokens, outputTokens, model: modelId, reportedCost: charged }
+  const recorded = {
+    inputTokens,
+    outputTokens,
+    model: modelId,
+    reportedCost: charged,
+    pricing: priceIn(pricing, modelId),
+  }
   recordAnswer({ around, answer: usage }, () => tracker.recordUsage(recorded))
 }
 
@@ -154,7 +155,7 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
       } catch (error) {
         const usage = unreadUsage(error)
         if (usage) {
-          const recorded = { ...usage, model: modelId, reportedCost: undefined }
+          const recorded = { ...usage, model: modelId, pricing: priceIn(pricing, modelId) }
           recordAnswer({ around, answer: error }, () => tracker.recordUsage(recorded))
         }
         throw error

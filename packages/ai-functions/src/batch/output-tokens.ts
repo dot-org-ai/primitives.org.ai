@@ -16,6 +16,7 @@ const claudeOf = (model: string): string | undefined =>
     .replaceAll('.', '-')
     .replace(/-v\d+$/, '')
     .replace(/-(\d{8}|latest)$/, '')
+    .replace(/^(claude-[a-z]+-\d+)-0$/, '$1') // claude-opus-4-0 is claude-opus-4
 
 let limits: Map<string, number> | undefined
 
