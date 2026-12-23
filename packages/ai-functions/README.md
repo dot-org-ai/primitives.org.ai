@@ -145,6 +145,8 @@ const results = await batch.wait()
 
 A batch can fail after it was sent. Catch the error of `batch.wait()`, or listen to it with `batch.on('error', handler)`.
 
+Call `wait()` right after `submit()`, or add an `error` handler first: a batch that fails before anybody listens is an unhandled rejection.
+
 Or use the `withBatchQueue` helper, which returns the results of the items you return:
 
 ```typescript

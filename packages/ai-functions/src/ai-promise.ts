@@ -32,6 +32,7 @@
 
 import { generateObject, streamObject, streamText } from './generate.js'
 import { completeText, streamEnd } from './output-limit.js'
+import { shareStream } from './shared-stream.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
 import {
@@ -538,6 +539,10 @@ export class AIPromise<T> implements PromiseLike<T> {
    *
    * // Get final result after streaming
    * const finalResult = await stream.result
+   *
+   * // Read a stream as often as you like: each reader gets all of it, from one request. It stops when
+   * // all readers stopped. Then the result and later readers get an error.
+   * // The model can go on after that: only an `abortSignal` stops its request.
    * ```
    */
   stream(options?: StreamOptions): StreamingAIPromise<T> {
@@ -1066,10 +1071,9 @@ function createStreamingAIPromise<T>(
   resultPromise.catch(() => {})
 
   // Shared state to prevent multiple API calls
-  let streamStarted = false
-  let cachedTextChunks: string[] | null = null
-  let cachedPartialObjects: Partial<T>[] | null = null
-  let streamError: unknown = null
+  /** Reads the stream that somebody read first, of the text or of the partial objects */
+  let readStarted: (() => AsyncGenerator<unknown>) | undefined
+  let streamError: { error: unknown } | undefined
   let finalValue: T | undefined
 
   // Apply the rules of the function
@@ -1112,9 +1116,6 @@ function createStreamingAIPromise<T>(
     return getNestedValue(finish(value, true), path) as T
   }
 
-  const stopped = (): void =>
-    resultReject!(new Error('The stream was stopped before the end of the answer'))
-
   /** An aborted stream ends without an error, but what a map got of it is no answer */
   const assertNotAborted = (): void => {
     const signal = options?.abortSignal
@@ -1124,21 +1125,8 @@ function createStreamingAIPromise<T>(
 
   // Create text stream that collects chunks for result
   async function* createTextStream(): AsyncGenerator<string> {
-    if (cachedTextChunks !== null) {
-      // Return cached chunks if we already streamed
-      for (const chunk of cachedTextChunks) {
-        yield chunk
-      }
-      if (streamError) throw streamError
-      return
-    }
-
-    if (streamStarted && streamError) {
-      throw streamError
-    }
-
-    streamStarted = true
-    cachedTextChunks = []
+    // Of the other stream
+    if (streamError) throw streamError.error
 
     try {
       const finalPrompt = await root['_fillPrompt']()
@@ -1156,7 +1144,6 @@ function createStreamingAIPromise<T>(
 
       let fullText = ''
       for await (const chunk of result.textStream) {
-        cachedTextChunks!.push(chunk)
         fullText += chunk
         yield chunk
       }
@@ -1167,32 +1154,16 @@ function createStreamingAIPromise<T>(
       if (isOfMap) root['_accept']({ text: fullText })
       resultResolve!(finalValue)
     } catch (error) {
-      streamError = error
+      streamError = { error }
       resultReject!(error)
       throw error
-    } finally {
-      // Without an effect after the end
-      stopped()
     }
   }
 
   // Create partial object stream that collects objects for result
   async function* createPartialObjectStream(): AsyncGenerator<Partial<T>> {
-    if (cachedPartialObjects !== null) {
-      // Return cached partials if we already streamed
-      for (const partial of cachedPartialObjects) {
-        yield partial
-      }
-      if (streamError) throw streamError
-      return
-    }
-
-    if (streamStarted && streamError) {
-      throw streamError
-    }
-
-    streamStarted = true
-    cachedPartialObjects = []
+    // Of the other stream
+    if (streamError) throw streamError.error
 
     try {
       const finalPrompt = await root['_fillPrompt']()
@@ -1215,7 +1186,6 @@ function createStreamingAIPromise<T>(
         const part = getNestedValue(finish(partial, false), path) as Partial<T>
         lastPartial = partial as Partial<T>
         if (part === undefined) continue // The field is not there yet
-        cachedPartialObjects!.push(part)
         yield part
       }
 
@@ -1224,20 +1194,26 @@ function createStreamingAIPromise<T>(
       if (isOfMap) root['_accept'](lastPartial)
       resultResolve!(finalValue)
     } catch (error) {
-      streamError = error
+      streamError = { error }
       resultReject!(error)
       throw error
-    } finally {
-      // Without an effect after the end
-      stopped()
     }
   }
 
-  // The result of a map can need the answer although the callback leaves the stream open
-  const readText = isOfMap ? readToEnd(createTextStream, stopped) : createTextStream
-  const readObjects = isOfMap
-    ? readToEnd(createPartialObjectStream, stopped)
-    : createPartialObjectStream
+  /** The first reader of either stream decides which one the result comes from */
+  const share = <C>(start: () => AsyncGenerator<C>): (() => AsyncGenerator<C>) => {
+    const read = shareStream(
+      () => {
+        readStarted ??= read
+        return start()
+      },
+      // The result of a map can need the answer although the callback leaves the stream open
+      { isEager: isOfMap, onStop: (error) => resultReject(error) }
+    )
+    return read
+  }
+  const readText = share(createTextStream)
+  const readObjects = share(createPartialObjectStream)
 
   // Create main stream based on type
   async function* createMainStream(): AsyncGenerator<T extends string ? string : Partial<T>> {
@@ -1265,32 +1241,20 @@ function createStreamingAIPromise<T>(
     }
   }
 
-  // Start the stream collection in background if result is awaited
-  const ensureStreamStarted = (): void => {
-    if (!streamStarted) {
-      // Start consuming the appropriate stream to populate result
-      if (isText) {
-        ;(async () => {
-          try {
-            for await (const _ of readText()) {
-              // consume
-            }
-          } catch {
-            // Error already handled in stream
-          }
-        })()
-      } else {
-        ;(async () => {
-          try {
-            for await (const _ of readObjects()) {
-              // consume
-            }
-          } catch {
-            // Error already handled in stream
-          }
-        })()
+  // Who waits for the result is a reader too: it goes on when the others stop
+  let isReadForResult = false
+  const readForResult = (): void => {
+    if (isReadForResult) return
+    isReadForResult = true
+    ;(async () => {
+      try {
+        for await (const _ of (readStarted ?? (isText ? readText : readObjects))()) {
+          // consume
+        }
+      } catch {
+        // The result has the error
       }
-    }
+    })()
   }
 
   // Create a lazy result promise that starts streaming when accessed
@@ -1299,17 +1263,17 @@ function createStreamingAIPromise<T>(
       onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
       onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
     ): Promise<TResult1 | TResult2> {
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.then(onfulfilled, onrejected)
     },
     catch<TResult = never>(
       onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null
     ): Promise<T | TResult> {
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.catch(onrejected)
     },
     finally(onfinally?: (() => void) | null): Promise<T> {
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.finally(onfinally)
     },
     [Symbol.toStringTag]: 'Promise' as const,
@@ -1334,7 +1298,7 @@ function createStreamingAIPromise<T>(
       onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
     ): Promise<TResult1 | TResult2> {
       // If result is awaited before stream consumption, start the stream
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.then(onfulfilled, onrejected)
     },
   }
@@ -1342,63 +1306,13 @@ function createStreamingAIPromise<T>(
   // In the callback of a map, the stream asks instead of the map
   if (isOfMap) {
     root['_asker'] = 'callback'
-    root['_stream'] = lazyResult
+    // The map waits for the answer, but does not keep a stream going that the callback stops
+    root['_stream'] = {
+      then: (onfulfilled, onrejected) => {
+        if (!readStarted) readForResult()
+        return resultPromise.then(onfulfilled, onrejected)
+      },
+    }
   }
   return streamingPromise
-}
-
-/**
- * The same stream, but once somebody reads it, it is read to its end into a buffer, however slow or
- * often the readers are. A reader that stops before the end stops it: `onStop` is called.
- */
-function readToEnd<C>(start: () => AsyncGenerator<C>, onStop: () => void): () => AsyncGenerator<C> {
-  const chunks: C[] = []
-  let source: AsyncGenerator<C> | undefined
-  let failure: { error: unknown } | undefined
-  let isDone = false
-  let wake = (): void => {}
-  let news = Promise.resolve()
-  const tell = (): void => {
-    const waiting = wake
-    news = new Promise((resolve) => {
-      wake = resolve
-    })
-    waiting()
-  }
-  const fill = async (from: AsyncGenerator<C>): Promise<void> => {
-    try {
-      for await (const chunk of from) {
-        chunks.push(chunk)
-        tell()
-      }
-    } catch (error) {
-      failure = { error }
-    }
-    isDone = true
-    tell()
-  }
-
-  return async function* () {
-    if (!source) {
-      tell()
-      source = start()
-      void fill(source)
-    }
-    let isStopped = true
-    try {
-      for (let i = 0; ; ) {
-        if (i < chunks.length) yield chunks[i++]!
-        else if (isDone) break
-        else await news
-      }
-      isStopped = false
-      if (failure) throw failure.error
-    } finally {
-      if (isStopped && !isDone) {
-        onStop()
-        // The provider can refuse to cancel, and nobody waits for that
-        source.return(undefined).catch(() => {})
-      }
-    }
-  }
 }
