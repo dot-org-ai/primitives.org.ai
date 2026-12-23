@@ -174,7 +174,8 @@ const RETRY_REFUSED_MS = 5 * 60_000
 
 /**
  * Tells the caller of a search or list that it is incomplete: how many records it left out because
- * they have no embedding of the model. Not there if it left out none.
+ * they have no embedding of the model. Not there if it left out none. The list needs an
+ * `entity_type` for it: without one, it does not look for records that have no embedding.
  */
 const LEFT_OUT_HEADER = 'X-Records-Left-Out'
 
@@ -3285,9 +3286,11 @@ export class DatabaseDO extends DurableObjectBase {
         `INSERT OR REPLACE INTO _meta (key, value) VALUES ('embeddings_model', ?)`,
         model
       )
-      this.embeddingsConfig.model = model
-      this.typesWithOutdatedWarning.clear()
-      this.refusedTexts.clear()
+      if (model !== this.embeddingsConfig.model) {
+        this.embeddingsConfig.model = model
+        this.typesWithOutdatedWarning.clear()
+        this.refusedTexts.clear()
+      }
     }
 
     return Response.json(this.embeddingsConfig)
@@ -3352,7 +3355,9 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   /**
-   * Warm up embedding cache for a type
+   * Generate the embeddings of a type that are missing or of an earlier model. `errors` is how many
+   * records still have none that a search can use. Without an `AI` binding those are also the records
+   * with a vector of a model, because searches fail while there is one.
    */
   private async handleEmbeddingsWarmup(request: Request): Promise<Response> {
     let body: Record<string, unknown>
@@ -3372,7 +3377,21 @@ export class DatabaseDO extends DurableObjectBase {
     this.checkSources(type)
     const { made: warmed, errors } = await this.embedMissing(type, this.idsOf(type), true)
 
-    return Response.json({ warmed, errors })
+    let unusable = 0
+    if (!this.ai) {
+      const [row] = this.sql
+        .exec(
+          `SELECT COUNT(*) AS count FROM _embeddings
+           WHERE entity_type = ? AND source = 'ai@' || updated_at
+             AND entity_id IN (SELECT id FROM _data WHERE type = ?)`,
+          type,
+          type
+        )
+        .toArray() as CountRow[]
+      unusable = row?.count ?? 0
+    }
+
+    return Response.json({ warmed, errors: errors + unusable })
   }
 
   /**
@@ -4174,6 +4193,8 @@ export class DatabaseDO extends DurableObjectBase {
    * similarity with those of the model. Whatever needs an embedding then makes it again. Once for
    * each type, as no new ones come. A vector of unknown source whose record has another text now goes
    * too, because nothing tells where it is from.
+   *
+   * This runs after every start of the object, so it must not write a row that is as it should be.
    */
   private checkSources(entityType: string): void {
     const hasAI = this.ai !== undefined
@@ -4181,8 +4202,11 @@ export class DatabaseDO extends DurableObjectBase {
     if (this.typesWithKnownSources.has(key)) return
     const ids = this.sql
       .exec(
-        `SELECT entity_id FROM _embeddings WHERE entity_type = ? AND source IS NOT 'ai@' || updated_at`,
-        entityType
+        `SELECT entity_id FROM _embeddings
+         WHERE entity_type = ? AND source IS NOT 'ai@' || updated_at
+           AND (? OR source IS NOT 'mock@' || updated_at)`,
+        entityType,
+        hasAI ? 1 : 0
       )
       .toArray() as Pick<EmbeddingRow, 'entity_id'>[]
     for (const { entity_id: id } of ids) {

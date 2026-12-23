@@ -10,7 +10,7 @@ Older versions stored the vectors of the word table under the name of the model.
 
 `/embeddings` returns the origin of each vector in the new field `source`: `ai`, or `mock` for the word table. Without an `AI` binding, the word table is used as before.
 
-If a search or list left out records because they have no embedding of the model, the header `X-Records-Left-Out` of its answer has their number.
+If a search or list left out records because they have no embedding of the model, the header `X-Records-Left-Out` of its answer has their number. `GET /embeddings` has it only with an `entity_type`.
 
 Embeddings are made with fewer requests: up to 50 records with each, and once if two searches need the same ones. `/embeddings/batch/start` sends 10 with each, unless you set `batchSize`.
 

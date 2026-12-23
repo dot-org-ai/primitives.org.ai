@@ -588,11 +588,15 @@ describe('an AI binding that was removed', () => {
     await search('pasta')
     await bindAI()
     expect((await search('pasta')).status).toBe(500)
+    // A warmup says that searches fail: it does not replace the vectors of the model
+    const warmup = async () => (await doJSON(stub, '/embeddings/warmup', { type: 'Post' })).json()
+    expect(await warmup()).toEqual({ warmed: 0, errors: 1 })
     await bindAI(works)
     expect(await idsOf(await search('pasta'))).toEqual(['a'])
     await bindAI()
     await doJSON(stub, '/embeddings/generate', { type: 'Post' })
     expect(await idsOf(await search('pasta'))).toEqual(['a'])
+    expect(await warmup()).toEqual({ warmed: 0, errors: 0 })
   })
 })
 
@@ -605,6 +609,68 @@ it('a text that the earlier model refused is given to the new one', async () => 
   expect(await warmup()).toEqual({ warmed: 0, errors: 1 })
   await configure('new')
   expect(await warmup()).toEqual({ warmed: 1, errors: 0 })
+})
+
+it('the same model again changes nothing: a refused text waits, and the warning comes once', async () => {
+  const run = vi.fn<Run>((model, options) =>
+    options.text.some((text) => text.includes('secret'))
+      ? Promise.reject(new Error('refused'))
+      : works(model, options)
+  )
+  await bindAI(run)
+  await configure('old')
+  await post('a', 'Cooking pasta')
+  await search('pasta')
+  await configure('new')
+  await post('b', 'secret')
+  await search('pasta')
+  expect(warn).toHaveBeenCalledTimes(2)
+  run.mockClear()
+  await configure('new')
+  await search('pasta')
+  expect(run.mock.calls.map(([, { text }]) => text)).toEqual([['pasta']])
+  expect(warn).toHaveBeenCalledTimes(2)
+})
+
+describe('a restart', () => {
+  /** How many rows a search writes in a new object */
+  const writtenAfterRestart = async () => {
+    await forget()
+    const written = await inside((instance) => {
+      const object = instance as unknown as { sql: SqlStorage }
+      const { sql } = object
+      const cursors: { rowsWritten: number }[] = []
+      object.sql = new Proxy(sql, {
+        get: (target, key) =>
+          key === 'exec'
+            ? (...args: Parameters<SqlStorage['exec']>) => {
+                const cursor = target.exec(...args)
+                cursors.push(cursor)
+                return cursor
+              }
+            : Reflect.get(target, key),
+      })
+      return cursors
+    })
+    await search('pasta')
+    return written.reduce((sum, { rowsWritten }) => sum + rowsWritten, 0)
+  }
+  const bindings: [string, Run | undefined][] = [
+    ['without', undefined],
+    ['with', works],
+  ]
+
+  it.each(bindings)('writes no embedding again, %s an AI binding', async (_, run) => {
+    await bindAI(run)
+    await post('a', 'Cooking pasta')
+    await post('b', 'Repairing cars')
+    await search('pasta')
+    // As an older version left them: the first start marks them, and the next has nothing to do
+    await inside((_, { storage }) => storage.sql.exec('UPDATE _embeddings SET source = NULL'))
+    expect(await writtenAfterRestart()).toBeGreaterThanOrEqual(2)
+    expect(await writtenAfterRestart()).toBe(0)
+    expect(await rows()).toMatchObject(Array(2).fill({ source: run ? 'ai' : 'mock' }))
+  })
 })
 
 describe('a search that is incomplete says so in a header', () => {

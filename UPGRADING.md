@@ -351,7 +351,7 @@ These calls are for code in the sandbox with `sdk`.
 | `~>` references                                                          | Without semantic search, they link a record with the same name in place of a new one. Use `->` to always get a new one.                                                                                                                                 |
 | `embeddingProvider`, `useAiFunctions`                                    | If the provider fails, a semantic or hybrid search throws, and so does `create()` when it must search for a `~>` or `<~` field. A record is stored without an embedding. Update it later, or a semantic search does not find it.                        |
 | `db.generate(`                                                           | It asks a model for the described fields and required relations that you leave out, and throws if the model fails. With a `count` above 1 it returns an array. If a later record fails, `created` of the `PartialGenerationError` has the earlier ones. |
-| `/search/semantic` and `/search/hybrid` of `DatabaseDO`                  | They answer with status 500 when the model fails. They gave made-up scores. The first search of a type can be slow: see [step 13](#step-13-embeddings-of-databasedo).                                                                                   |
+| `/search/semantic` and `/search/hybrid` of `DatabaseDO`                  | Status 500 if the model fails, or if the `AI` binding was removed but embeddings of a model remain. They gave made-up scores. The header `X-Records-Left-Out` counts records left out. The first is slow: [step 13](#step-13-embeddings-of-databasedo). |
 
 ### digital-objects
 
