@@ -99,6 +99,29 @@ describe('timeout() and retry() after a group of steps', () => {
     expect(() => builder.retry({ attempts: 2 })).toThrow(`retry() is not supported for ${name}`)
   })
 
+  it('retry() is also refused after the timeout() of a group', () => {
+    const builder = workflow('w')
+      .loop(() => false, slow)
+      .timeout(500)
+    expect(() => builder.retry({ attempts: 2 })).toThrow('retry() is not supported for loop()')
+  })
+
+  it('onError() after a single condition is that of the condition, as after loop()', async () => {
+    const failing = workflow('body').step('x', async () => Promise.reject(new Error('x')))
+    const groups = [
+      (w: ReturnType<typeof workflow>) => w.when(() => true).then(failing),
+      (w: ReturnType<typeof workflow>) => w.loop(() => true, failing),
+    ]
+    for (const group of groups) {
+      const result = await group(workflow('w').timeout(1000))
+        .onError(async () => ({ handled: true }))
+        .step('after', async () => ({ after: true }))
+        .build()
+        .execute({})
+      expect(result).toEqual({ handled: true, after: true })
+    }
+  })
+
   it('retry() repeats the parallel step that failed, not the others', async () => {
     const [good, bad] = [vi.fn(async () => 1), flaky()]
     const steps = [
@@ -121,5 +144,106 @@ describe('timeout() and retry() after a group of steps', () => {
       .build()
       .execute({})
     expect(bad).toHaveBeenCalledTimes(2)
+  })
+})
+
+/** What runs already cannot be stopped, but nothing more is started */
+describe('after the end of the time limit', () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  /** Counts the calls, and fails the test if there are more after the end */
+  const settles = async (
+    run: Promise<unknown>,
+    error: string,
+    fn: { mock: { calls: unknown[] } }
+  ) => {
+    await expect(run).rejects.toThrow(error)
+    const calls = fn.mock.calls.length
+    await wait(60)
+    expect(fn.mock.calls.length).toBe(calls)
+    return calls
+  }
+  const step = (ms = 5) => vi.fn(async () => (await wait(ms), {}))
+
+  it.each<[string, (fn: ReturnType<typeof step>) => ReturnType<typeof workflow>]>([
+    ['a loop', (fn) => workflow('w').loop(() => true, workflow('b').step('x', fn))],
+    [
+      'forEach()',
+      (fn) => workflow('w').forEach(() => Array(20).fill(0), workflow('b').step('x', fn)),
+    ],
+    [
+      'forEach() with concurrency',
+      (fn) =>
+        workflow('w').forEach(() => Array(20).fill(0), workflow('b').step('x', fn), {
+          concurrency: 2,
+        }),
+    ],
+    [
+      'the steps of a condition',
+      (fn) =>
+        workflow('w')
+          .when(() => true)
+          .then(
+            Array.from({ length: 20 }, (_, i) => `s${i}`).reduce(
+              (b, n) => b.step(n, fn),
+              workflow('b')
+            )
+          ),
+    ],
+  ])('%s starts nothing more', async (_name, build) => {
+    const fn = step()
+    expect(await settles(build(fn).timeout(18).build().execute({}), 'Timeout', fn)).toBeLessThan(12)
+    // The same with the limit of the whole workflow
+    const outer = step()
+    const all = workflow('all').timeout(18)
+    const nested = all.when(() => true).then(build(outer).step('last', outer))
+    await settles(nested.build().execute({}), 'Timeout', outer)
+  })
+
+  it('a loop ends that never waits for anything', async () => {
+    const fn = vi.fn(async () => ({}))
+    const run = workflow('w')
+      .loop(() => true, workflow('b').step('x', fn))
+      .timeout(20)
+    await settles(run.build().execute({}), 'Timeout: step "loop" exceeded 20ms', fn)
+  })
+
+  it('a parallel step is not tried again', async () => {
+    const fn = vi.fn(async () => (await wait(5), Promise.reject(new Error('x'))))
+    const run = workflow('w')
+      .parallel([{ name: 'a', fn }])
+      .retry({ attempts: 5, delay: 10 })
+      .timeout(20)
+    expect(await settles(run.build().execute({}), 'Timeout', fn)).toBeLessThan(4)
+  })
+
+  it('no parallel step or item is tried again when another one has failed for good', async () => {
+    const other = vi.fn(async () => Promise.reject(new Error('other')))
+    const retry = { attempts: 9, delay: 10, retryIf: (error: Error) => error.message === 'other' }
+    const bad = async () => (await wait(15), Promise.reject(new Error('bad')))
+    const steps = [
+      { name: 'bad', fn: bad },
+      { name: 'other', fn: other },
+    ]
+    await settles(workflow('w').parallel(steps).retry(retry).build().execute({}), 'bad', other)
+
+    const item = workflow('b')
+      .retry(retry)
+      .step('x', (input) => ((input as { index: number }).index === 0 ? bad() : other()))
+    const each = workflow('w').forEach(() => [0, 1], item, { concurrency: 2 })
+    await settles(each.build().execute({}), 'bad', other)
+  })
+
+  it('no error handler of the steps inside is asked', async () => {
+    const handler = vi.fn(async () => ({}))
+    const body = workflow('b')
+      .step('x', async () => (await wait(5), {}))
+      .step('y', async () => ({}))
+      .onError(handler)
+    const run = workflow('w')
+      .loop(() => true, body)
+      .timeout(18)
+    await expect(run.build().execute({})).rejects.toThrow('Timeout')
+    await wait(20)
+    expect(handler).not.toHaveBeenCalled()
   })
 })
