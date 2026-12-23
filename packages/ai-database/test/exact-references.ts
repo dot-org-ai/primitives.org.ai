@@ -22,7 +22,12 @@ type Rows = Array<{ id: string; data: Record<string, unknown> }>
 export async function linksEqualText(
   withSearch: DBProvider,
   createMany: (type: string, rows: Rows) => Promise<unknown> = async (type, rows) => {
-    for (const { id, data } of rows) await withSearch.create(type, id, data)
+    // The order counts within a few, not within many. One by one, those take most of the time
+    const size = rows.length < 100 ? 1 : 50
+    for (let start = 0; start < rows.length; start += size) {
+      const part = rows.slice(start, start + size)
+      await Promise.all(part.map(({ id, data }) => withSearch.create(type, id, data)))
+    }
   }
 ) {
   const provider = withoutSemanticSearch(withSearch)

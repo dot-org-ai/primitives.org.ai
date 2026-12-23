@@ -156,7 +156,18 @@ function assertSchema(value: unknown): asserts value is StoredSchema {
 export class SchemaRegistry {
   private readonly sql: SqlStorage
 
-  constructor(private readonly storage: MockDurableObjectStorage) {
+  constructor(
+    private readonly storage: MockDurableObjectStorage,
+    /** Called in the transaction for each record that a default has changed */
+    private readonly onFilled: (
+      type: string,
+      id: string,
+      before: Record<string, unknown>,
+      after: Record<string, unknown>
+    ) => void = () => {},
+    /** Called in the transaction before a migration. What it returns is called after it. */
+    private readonly onMigrate: () => () => void = () => () => {}
+  ) {
     this.sql = storage.sql
   }
 
@@ -278,7 +289,9 @@ export class SchemaRegistry {
     }
     try {
       this.transaction(() => {
+        const onMigrated = this.onMigrate()
         this.sql.exec(up).toArray()
+        onMigrated()
         this.sql.exec(
           'INSERT INTO _migrations (version, up, down, applied_at) VALUES (?, ?, ?, ?)',
           version,
@@ -401,11 +414,12 @@ export class SchemaRegistry {
     if (rules.some(([, rule]) => rule.defaultValue !== undefined)) {
       const rows = this.sql.exec('SELECT id, data FROM _data WHERE type = ?', type).toArray()
       for (const { id, data } of rows as Array<{ id: string; data: string }>) {
-        const filled = JSON.stringify(
-          this.withDefaults(type, JSON.parse(data) as Record<string, unknown>)
-        )
+        const before = JSON.parse(data) as Record<string, unknown>
+        const after = this.withDefaults(type, before)
+        const filled = JSON.stringify(after)
         if (filled === data) continue
         this.sql.exec('UPDATE _data SET data = ?, updated_at = ? WHERE id = ?', filled, now, id)
+        this.onFilled(type, id, before, after)
       }
     }
     for (const [field] of rules.filter(([, rule]) => rule.isUnique)) {

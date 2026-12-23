@@ -11,15 +11,16 @@ Retrieve a single entity by its ID.
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Post: { title: 'string', content: 'markdown' },
+  Post: { title: 'string', content: 'markdown', author: 'Author.posts', tags: ['Tag.posts'] },
+  Author: { name: 'string' },
+  Tag: { name: 'string' },
 })
 ```
 
 ## Syntax
 
 ```typescript
-db.Type.get(id)
-db.Type.get(id, options)
+db.Post.get('hello-world')
 ```
 
 ## Examples
@@ -33,29 +34,29 @@ const missing = await db.Post.get('does-not-exist')
 // null
 ```
 
+If the type is only known at runtime, use `db.get()` with type and ID:
+
+```typescript
+const post = await db.get('Post/hello-world')
+```
+
 ## With Relationships
 
 ```typescript
 const post = await db.Post.get('hello-world')
 
 // Access related entities
-const author = await post.author  // resolves relationship
-const tags = await post.tags      // resolves array relationship
+const author = await post?.author  // resolves relationship
+const tags = await post?.tags      // resolves array relationship
 ```
 
-## Options
+`get()` reads a relationship when you await it.
 
-```typescript
-const post = await db.Post.get('hello-world', {
-  include: ['author', 'tags'],  // eager load relationships
-})
-```
-
-| Option | Type | Description |
-|--------|------|-------------|
-| `include` | string[] | Relationships to eager load |
+> Not supported yet: the option `include`, which loads relationships in advance, such as `db.Post.get('hello-world', { include: ['author', 'tags'] })`. It is planned for `list()` too.
 
 ## Type Safety
+
+With `as const`, TypeScript knows the types of the fields:
 
 ```typescript
 const { db } = DB({
@@ -64,7 +65,7 @@ const { db } = DB({
     email: 'string',
     age: 'number?',
   },
-})
+} as const)
 
 const user = await db.User.get('alice')
 
@@ -75,6 +76,8 @@ if (user) {
 }
 ```
 
+Without it, only the names of the fields are known, and their values have the type `unknown`.
+
 ## Entity Structure
 
 Every entity has built-in fields:
@@ -83,5 +86,7 @@ Every entity has built-in fields:
 |-------|------|-------------|
 | `$id` | `string` | Unique identifier |
 | `$type` | `string` | Type name |
-| `createdAt` | `Date` | Creation timestamp |
-| `updatedAt` | `Date` | Last update timestamp |
+| `createdAt` | `string` | Creation time, such as `'2026-01-31T09:00:00.000Z'` |
+| `updatedAt` | `string` | Time of the last update |
+
+The inferred types include `$id` and `$type`, but not `createdAt` and `updatedAt`.

@@ -780,6 +780,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     )
   }
 
+  /** An object holds no two records with the same id, so `toId` is enough and a union can be wrong */
   async unrelate(
     fromType: string,
     fromId: string,
@@ -820,10 +821,12 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   async recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
     input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
+      /** Fails if it is stored already */
+      id?: string
     }
   ): Promise<SVOAction<T>> {
     rejectPrototypeKeys([input.roles, input.data], 'action')
-    const id = crypto.randomUUID()
+    const id = input.id ?? crypto.randomUUID()
     const createdAt = new Date()
     const status: SVOAction['status'] = input.status ?? 'completed'
 

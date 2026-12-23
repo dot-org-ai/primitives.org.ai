@@ -56,6 +56,36 @@ describe.each<[string, () => DBProvider]>([
   })
 })
 
+it.each([
+  ['one type', '->Child'],
+  ['a union', '->Pet|Child'],
+])('a single back reference follows a change of the list of %s', async (_name, children) => {
+  const provider = createMemoryProvider()
+  const { db } = dynamicDB(
+    {
+      Parent: { name: 'string', children: [children] },
+      Child: { name: 'string', parent: '<-Parent.children' },
+      Pet: { name: 'string' },
+    },
+    { provider }
+  )
+  for (const id of ['kim', 'lee', 'max']) await db.Child.create(id, { name: id })
+  await db.Parent.create('ann', { name: 'Ann', children: ['kim'] })
+  await db.Parent.create('bob', { name: 'Bob', children: ['lee'] })
+  const parentOf = async (id: string) =>
+    ((await (await db.Child.get(id))!['parent']) as { $id: string } | null)?.$id
+  expect([await parentOf('kim'), await parentOf('lee')]).toEqual(['ann', 'bob'])
+
+  await db.Parent.update('ann', { children: ['lee'] })
+  await db.Parent.update('bob', { children: ['kim'] })
+  expect([await parentOf('kim'), await parentOf('lee')]).toEqual(['bob', 'ann'])
+
+  // A record without the list still counts by its relations
+  await provider.create('Parent', 'cy', { name: 'Cy' })
+  await provider.relate('Parent', 'cy', 'children', 'Child', 'max')
+  expect(await parentOf('max')).toBe('cy')
+})
+
 it('reads the other type once for a list, however many records it has', async () => {
   const provider = createMemoryProvider()
   const { db } = dynamicDB(schema, { provider })

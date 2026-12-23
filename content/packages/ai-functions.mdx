@@ -43,7 +43,7 @@ Process arrays in one call:
 const qualified = await list`leads`.map(lead => ({
   lead,
   fit: is`${lead} matches ${icp}?`,
-  action: ai`next step for ${lead}`,
+  action: write`next step for ${lead}`,
 }))
 ```
 
@@ -60,7 +60,7 @@ const qualified = await list`leads`.map(lead => ({
 | `extract` | Structured extraction |
 | `code` | Code generation |
 | `decide` | Pick best option |
-| `research` | Web research |
+| `research` | What a model knows about a topic. Does not search the web |
 | `ask` | Write a question for a person. Asks nobody |
 | `approve` | Write an approval request. Asks nobody |
 

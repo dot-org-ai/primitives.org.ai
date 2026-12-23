@@ -7,6 +7,8 @@ description: Handle failures and implement recovery strategies
 
 Workflows provide robust error handling with automatic retries, compensation, and recovery strategies.
 
+> Not supported yet: `ai-workflows` has no `step()`, `circuitBreaker()`, `WorkflowError`, `StepError` or `TimeoutError`. This page describes the plan. Today, use the functions in [Available Today](/workflow#available-today), whose steps have `retries` and a `timeout`. `ai-functions` has a `CircuitBreaker`.
+
 ## Basic Error Handling
 
 ```typescript

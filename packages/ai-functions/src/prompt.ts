@@ -74,6 +74,15 @@ function ownText(value: object): string | undefined {
   }
 }
 
+/** A URL in an object can come from a config, where nobody sees the login in it */
+function withoutLogin(url: URL): string {
+  if (!url.username && !url.password) return url.href
+  const copy = new URL(url)
+  copy.username = ''
+  copy.password = ''
+  return copy.href
+}
+
 /**
  * Whether a promise is in an object, also in the instances of classes in it. Calls no getter.
  * `searched` has the objects that were searched before, and gets those of this search.
@@ -100,7 +109,7 @@ function hasPromise(value: object, searched: Set<unknown>): boolean {
 
 /**
  * A value as only texts, arrays, plain objects and Maps, for YAML. `parents` are the objects that
- * the value is in, and `searched` those without a promise.
+ * the value is in, `searched` those without a promise, and `written` has the number of values until now.
  *
  * The fields of other objects can hold a secret, such as the key of a client. So an object without
  * a text or toJSON() of its own is only `[object Object]`.
@@ -108,8 +117,14 @@ function hasPromise(value: object, searched: Set<unknown>): boolean {
 function plainValue(
   value: unknown,
   parents: unknown[] = [],
-  searched = new Set<unknown>()
+  searched = new Set<unknown>(),
+  written = { values: 0 }
 ): unknown {
+  if (++written.values > MOST_VALUES) {
+    throw new TypeError(
+      `A value with more than ${MOST_VALUES} values in it cannot go into a prompt. The same object in many places counts each time.`
+    )
+  }
   if (isThenable(value)) throw notSettled()
   if (typeof value === 'function' || typeof value === 'symbol') {
     throw new TypeError(
@@ -121,10 +136,11 @@ function plainValue(
   checkParents(value, parents)
 
   const inside = [...parents, value]
-  const plain = (child: unknown): unknown => plainValue(child, inside, searched)
+  const plain = (child: unknown): unknown => plainValue(child, inside, searched, written)
   if (Array.isArray(value)) return Array.from(value, plain)
   if (isError(value)) return errorText(value)
   // On its own, an object is the text that it gives, as in any other template
+  if (value instanceof URL && parents.length > 0) return withoutLogin(value)
   const isHidden = canHoldLogin(value)
   const text = isHidden && parents.length > 0 ? undefined : ownText(value)
   if (text !== undefined) return text
@@ -245,9 +261,14 @@ export function promisesIn(value: unknown): PromiseLike<unknown>[] {
 
 /**
  * The value with all its promises resolved. Throws if an AIPromise has no value, or if an object
- * with a promise in it contains itself. `parents` are the objects that the value is in.
+ * with a promise in it contains itself. `parents` are the objects that the value is in. `copies` has
+ * the copy of each object, so that a shared one is copied once.
  */
-export async function settle(value: unknown, parents: unknown[] = []): Promise<unknown> {
+export async function settle(
+  value: unknown,
+  parents: unknown[] = [],
+  copies = new Map<unknown, Promise<unknown>>()
+): Promise<unknown> {
   if (isThenable(value)) {
     if (!isResolvable(value)) return value
     // Not then(), which keeps a failure. This tries again.
@@ -262,11 +283,19 @@ export async function settle(value: unknown, parents: unknown[] = []): Promise<u
   }
   if (promisesIn(value).length === 0) return value
   checkParents(value, parents)
-  const inside = [...parents, value]
-  if (Array.isArray(value)) return Promise.all(value.map((child) => settle(child, inside)))
-  const entries = Object.entries(value as object)
+  let copy = copies.get(value)
+  if (!copy) {
+    copy = copyWithValues(value as object, (child) => settle(child, [...parents, value], copies))
+    copies.set(value, copy)
+  }
+  return copy
+}
+
+async function copyWithValues(value: object, settled: (child: unknown) => Promise<unknown>) {
+  if (Array.isArray(value)) return Promise.all(value.map(settled))
+  const entries = Object.entries(value)
   return Object.fromEntries(
-    await Promise.all(entries.map(async ([key, child]) => [key, await settle(child, inside)]))
+    await Promise.all(entries.map(async ([key, child]) => [key, await settled(child)]))
   )
 }
 
@@ -277,6 +306,9 @@ export function assertSettled(value: unknown): void {
 
 /** The most levels of a value. YAML fills the stack at about 700. */
 const MOST_LEVELS = 500
+
+/** The most values in a value. No model reads as many. Without a limit, 30 levels of a shared object fill the memory. */
+const MOST_VALUES = 1_000_000
 
 /** Throw if an object is in itself, or too deep in others */
 function checkParents(value: unknown, parents: unknown[]): void {

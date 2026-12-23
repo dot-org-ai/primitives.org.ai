@@ -10,11 +10,11 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/04-content-moderation.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/04-content-moderation.ts
  * ```
  */
 
-import { ai, is, configure, withRetry } from '../src/index.js'
+import { AI, is, write, withRetry } from '../src/index.js'
 
 // ============================================================================
 // Types
@@ -149,6 +149,13 @@ function getCategoryDescription(category: string): string {
   return descriptions[category] || 'Content that violates community guidelines'
 }
 
+const moderation = AI({
+  assess: {
+    severity: 'low | medium | high | severe',
+    reasoning: 'Brief explanation of the severity assessment',
+  },
+})
+
 /**
  * Determine severity based on violations
  */
@@ -165,20 +172,13 @@ async function assessSeverity(
     return { severity: 'none', reasoning: 'No policy violations detected' }
   }
 
-  const { severity, reasoning } = await ai`Assess the severity of these policy violations:
+  return moderation.assess(`Assess the severity of these policy violations:
 
 Content: "${content.content}"
 
 Detected violations: ${detectedViolations.map((v) => v.category).join(', ')}
 
-Provide:
-- severity: one of [low, medium, high, severe] based on potential harm
-- reasoning: brief explanation of the severity assessment`
-
-  return {
-    severity: severity as ModerationResult['severity'],
-    reasoning: reasoning as string,
-  }
+Base the severity on the potential harm.`)
 }
 
 /**
@@ -218,14 +218,15 @@ async function determineAction(
   }
 
   // Medium/low - flag for monitoring
-  const { action } = await ai`Recommend an action for content with ${severity} severity violations:
+  const suggestedAction =
+    await write`Recommend an action for content with ${severity} severity violations:
 Violations: ${detectedViolations.map((v) => v.category).join(', ')}
 
 Provide a brief action recommendation.`
 
   return {
     decision: 'flagged',
-    suggestedAction: action as string,
+    suggestedAction,
   }
 }
 
@@ -291,14 +292,12 @@ async function batchModerate(contents: ContentItem[]): Promise<ModerationResult[
 
   const results: ModerationResult[] = []
 
+  // Use retry logic for resilience
+  const moderateWithRetry = withRetry(moderateContent, { maxRetries: 2, baseDelay: 1000 })
+
   for (const content of contents) {
     try {
-      // Use retry logic for resilience
-      const result = await withRetry(async () => moderateContent(content), {
-        maxRetries: 2,
-        baseDelay: 1000,
-      })
-      results.push(result)
+      results.push(await moderateWithRetry(content))
     } catch (error) {
       // If moderation fails, flag for human review
       results.push({
@@ -375,12 +374,6 @@ function generateReport(results: ModerationResult[]): void {
 
 async function main() {
   console.log('\n=== Content Moderation Pipeline Example ===\n')
-
-  // Configure the AI provider
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Process all sample content
   const results = await batchModerate(sampleContent)

@@ -117,7 +117,7 @@ import { createSchemaFunctions, type AISchemaOptions, type SchemaFunctions } fro
  * const dinner = await ai.recipe('Italian pasta for 4 people')
  * ```
  */
-export function AI<T extends Record<string, SimpleSchema>>(
+export function AI<const T extends Record<string, SimpleSchema>>(
   schemas: T,
   defaultOptions?: AISchemaOptions
 ): SchemaFunctions<T> {

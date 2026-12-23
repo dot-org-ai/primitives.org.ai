@@ -309,6 +309,7 @@ export interface ValidationOptions {
 export interface ListOptions {
   limit?: number | undefined
   offset?: number | undefined
+  /** Fields of the data of a thing or an action, and the values that they must equal */
   where?: Record<string, unknown> | undefined
   /**
    * A field of the data. Numbers come first, with true and false as 1 and 0, then text by code

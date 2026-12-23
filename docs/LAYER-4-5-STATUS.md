@@ -23,7 +23,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 |---------|--------|-------|
 | `Worker` interface | Implemented | Core abstraction for workers |
 | `Team` type | Implemented | Team composition with contacts |
-| `approve()` | Implemented | Sends approval requests, and returns `pending` until a person decides |
+| `approve()` | Implemented | Sends approval requests, and returns `pending` if nobody has decided yet. A worker with its own `approve` decides directly |
 | `approve.any()` / `approve.all()` | Implemented | Multi-approver workflows |
 | `ask()` | Implemented | Question routing with channels |
 | `decide()` | Implemented | Multi-criteria decision framework |

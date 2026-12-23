@@ -642,7 +642,7 @@ class RemoteSubscriber {
       const goesOn = await Promise.race([this.#call(event, isAllowed), timeout])
       if (goesOn === true) return
       if (goesOn === HANDLER_TIMED_OUT)
-        console.warn(`[ai-database] Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
+        logWarn(`Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
     } finally {
       clearTimeout(timer)
     }
@@ -1192,6 +1192,17 @@ export class DatabaseServiceCore extends RpcTarget {
 // DatabaseDO - Durable Object with SQLite storage for core _data and _rels tables
 // =============================================================================
 
+/** The length and two 32-bit hashes of a text: enough to tell whether it was changed */
+function digest(text: string): string {
+  let [a, b] = [5381, 0x811c9dc5]
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    a = (Math.imul(a, 31) + code) | 0
+    b = Math.imul(b ^ code, 0x01000193)
+  }
+  return `${text.length} ${a} ${b}`
+}
+
 /**
  * DatabaseDO - Durable Object using SQLite for the core schema layer.
  *
@@ -1233,7 +1244,16 @@ export class DatabaseDO extends DurableObjectBase {
   constructor(state: MockDurableObjectState, env: unknown) {
     super(state, env)
     this.sql = state.storage.sql
-    this.schemas = new SchemaRegistry(state.storage)
+    this.schemas = new SchemaRegistry(
+      state.storage,
+      (type, id, before, after) => {
+        // There can be many, so the next search embeds them
+        if (this.extractEmbeddableText(before) !== this.extractEmbeddableText(after)) {
+          this.deleteEmbedding(type, id)
+        }
+      },
+      () => this.watchTexts()
+    )
   }
 
   private ensureSchema(): void {
@@ -1636,6 +1656,9 @@ export class DatabaseDO extends DurableObjectBase {
       now
     )
 
+    // Older versions left some behind when they deleted a record
+    this.deleteEmbedding(type, id)
+
     // Emit Type.created event
     const actor = request.headers.get('X-Actor') ?? 'system'
     this.emitEvent({
@@ -1728,13 +1751,7 @@ export class DatabaseDO extends DurableObjectBase {
       previousData: existing.data,
     })
 
-    // If embedding exists, update it with new content
-    const existingEmbedding = this.sql
-      .exec('SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?', existing.type, id)
-      .toArray()
-    if (existingEmbedding.length > 0) {
-      await this.tryToEmbed(existing.type, id, mergedData)
-    }
+    await this.updateEmbedding(existing.type, id, existing.data, mergedData)
 
     const result = {
       id: existing.id,
@@ -1744,6 +1761,20 @@ export class DatabaseDO extends DurableObjectBase {
       updated_at: now,
     }
     return Response.json(result)
+  }
+
+  /** Embed a record again that has an embedding. If that fails, only one of the same text stays. */
+  private async updateEmbedding(
+    type: string,
+    id: string,
+    before: Record<string, unknown> | undefined,
+    after: Record<string, unknown>
+  ): Promise<void> {
+    const embedding = this.embeddingRow(type, id)
+    if (!embedding) return
+    const isOfOldText =
+      !before || this.extractEmbeddableText(before) !== this.extractEmbeddableText(after)
+    await this.tryToEmbed(type, id, after, isOfOldText ? embedding.updated_at : undefined)
   }
 
   /**
@@ -1777,7 +1808,7 @@ export class DatabaseDO extends DurableObjectBase {
     const { id, type, data } = entity
     this.creationTimes.deleted(id, entity.created_at)
     this.sql.exec('DELETE FROM _data WHERE id = ?', id)
-    this.sql.exec('DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
+    this.deleteEmbedding(type, id)
     this.emitEvent({
       event: `${type}.deleted`,
       actor: request?.headers.get('X-Actor') ?? 'system',
@@ -1843,10 +1874,12 @@ export class DatabaseDO extends DurableObjectBase {
       deleted.push(...nested)
 
       // Delete the entity
-      const [exists] = this.sql.exec('SELECT created_at FROM _data WHERE id = ?', toId).toArray()
-      if (exists) {
-        this.creationTimes.deleted(toId, String((exists as DataRow).created_at))
+      const [row] = this.sql.exec('SELECT type, created_at FROM _data WHERE id = ?', toId).toArray()
+      if (row) {
+        const { type, created_at } = row as DataRow
+        this.creationTimes.deleted(toId, String(created_at))
         this.sql.exec('DELETE FROM _data WHERE id = ?', toId)
+        this.deleteEmbedding(type, toId)
         this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', toId, toId)
         deleted.push(toId)
       }
@@ -2995,8 +3028,9 @@ export class DatabaseDO extends DurableObjectBase {
     const dataJson = JSON.stringify(entityData)
 
     // Check if entity already exists
-    const existing = this.sql.exec('SELECT id FROM _data WHERE id = ?', id).toArray()
-    if (existing.length > 0) {
+    const [row] = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
+    const existing = row ? this.deserializeDataRow(row) : undefined
+    if (existing) {
       // Update existing
       this.sql.exec('UPDATE _data SET data = ?, updated_at = ? WHERE id = ?', dataJson, now, id)
     } else {
@@ -3010,6 +3044,7 @@ export class DatabaseDO extends DurableObjectBase {
         now
       )
     }
+    await this.updateEmbedding(existing?.type ?? type, id, existing?.data, entityData)
 
     return Response.json({
       id,
@@ -3873,15 +3908,24 @@ export class DatabaseDO extends DurableObjectBase {
     }
   }
 
-  /** As generateEmbeddingForEntity(), but a failure is only a warning */
+  /**
+   * As generateEmbeddingForEntity(), but a failure is only a warning.
+   *
+   * `outdated` is the time of the stored embedding if it is of an older text. Its hash can be the same
+   * as that of the new text, so the hash alone does not tell.
+   */
   private async tryToEmbed(
     entityType: string,
     entityId: string,
-    data: Record<string, unknown>
+    data: Record<string, unknown>,
+    outdated: string | undefined
   ): Promise<void> {
     try {
       await this.generateEmbeddingForEntity(entityType, entityId, data)
     } catch (error) {
+      if (outdated && this.embeddingRow(entityType, entityId)?.updated_at === outdated) {
+        this.deleteEmbedding(entityType, entityId)
+      }
       // Without the ID, because warnings go to the console, and an ID can be personal data
       logWarn(
         `No embedding stored for a record of ${entityType}:`,
@@ -4114,6 +4158,46 @@ export class DatabaseDO extends DurableObjectBase {
       entityType,
       entityId
     )
+  }
+
+  /**
+   * Remember the texts that have an embedding. The returned function deletes the embeddings of those
+   * that are gone or changed since, except where the embedding was changed too.
+   */
+  private watchTexts(): () => void {
+    const read = () => {
+      const tables = this.sql
+        .exec(`SELECT name FROM sqlite_master WHERE name IN ('_data', '_embeddings')`)
+        .toArray()
+      if (tables.length < 2) return []
+      const rows = this.sql
+        .exec('SELECT id, entity_type, entity_id, updated_at FROM _embeddings')
+        .toArray() as Pick<EmbeddingRow, 'id' | 'entity_type' | 'entity_id' | 'updated_at'>[]
+      return rows.map(({ id, entity_type, entity_id, updated_at }) => {
+        let text: string | undefined
+        try {
+          text = this.textOf(entity_type, entity_id)
+        } catch {
+          // Data that is not JSON has no text
+        }
+        // Not the text itself, because all of them can be too much for the memory
+        return {
+          id,
+          type: entity_type,
+          entityId: entity_id,
+          updated_at,
+          text: text && digest(text),
+        }
+      })
+    }
+    const before = new Map(read().map((row) => [row.id, row]))
+    return () => {
+      for (const { id, type, entityId, updated_at, text } of read()) {
+        const old = before.get(id)
+        const isOutdated = old?.updated_at === updated_at && old.text !== text
+        if (text === undefined || isOutdated) this.deleteEmbedding(type, entityId)
+      }
+    }
   }
 
   /** The text to embed of a record as it is stored now, or undefined without the record */

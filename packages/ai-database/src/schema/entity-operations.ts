@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+import { sha256 } from '../content-hash.js'
 import type { ParsedEntity, ParsedSchema } from '../types.js'
 
 import type {
@@ -29,7 +30,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { MAX_ID_LENGTH, validateOrder, validatePaging } from '../validation.js'
+import { MAX_ID_LENGTH, validateListOptions } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -105,8 +106,7 @@ function applyListOptions(
   records: Array<Record<string, unknown>>,
   { orderBy, order, offset = 0, limit = Infinity }: ListOptions = {}
 ): Array<Record<string, unknown>> {
-  validatePaging({ limit, offset })
-  validateOrder(order)
+  validateListOptions({ limit, offset, orderBy, order })
   const sorted = orderBy ? sortByField(records, orderBy, order) : records
   return sorted.slice(offset, offset + limit)
 }
@@ -408,9 +408,7 @@ export async function writeRelations(
  */
 async function shortened(edgeId: string, { fromId, toId }: { fromId: string; toId: string }) {
   if (edgeId.length <= MAX_ID_LENGTH) return edgeId
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(edgeId))
-  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
-  return ['Edge', hash.join(''), ...[fromId, toId].filter((id) => id.length <= 64)].join('-')
+  return ['Edge', await sha256(edgeId), ...[fromId, toId].filter((id) => id.length <= 64)].join('-')
 }
 
 /**

@@ -69,7 +69,7 @@ const stats = {
 const total = await db.count('Post')
 let processed = 0
 
-await db.forEach({ type: 'Post' }, async (post) => {
+await db.Post.forEach(async (post) => {
   await handle(post)
   processed++
   console.log(`${processed}/${total}`)

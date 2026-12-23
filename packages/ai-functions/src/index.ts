@@ -96,6 +96,7 @@ export {
   RAW_PROMISE_SYMBOL,
   type AIPromiseOptions,
   type AIPromiseWithFields,
+  type PromisedFields,
   type FieldsFunction,
   type StreamingAIPromise,
   type StreamOptions,

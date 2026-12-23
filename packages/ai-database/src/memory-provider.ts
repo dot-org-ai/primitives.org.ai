@@ -1340,6 +1340,8 @@ export class MemoryProvider implements DBProvider {
     this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
     store.delete(id)
     this.embeddingRuns.delete(`${type}/${id}`)
+    // Before the events, because a handler can create the record again
+    await this.deleteArtifact(`${type}/${id}`)
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -1353,9 +1355,6 @@ export class MemoryProvider implements DBProvider {
       object: `${type}/${id}`,
       objectData: eventData,
     })
-
-    // Clean up artifacts
-    await this.deleteArtifact(`${type}/${id}`)
 
     return true
   }
@@ -1417,13 +1416,24 @@ export class MemoryProvider implements DBProvider {
     validateTypeName(toType)
     validateEntityId(toId)
 
+    return (await this.relationTarget(fromType, fromId, relation, toType, toId)) !== undefined
+  }
+
+  /** The stored target of a relation, as `type:id`. The caller can name the wrong type of a union. */
+  private async relationTarget(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<string | undefined> {
     const targets = this.relations.get(this.relationKey(fromType, fromId, relation))
-    if (!targets) return false
-    if (targets.has(`${toType}:${toId}`)) return true
-    // The caller can name the wrong type of a union
-    if (await this.get(toType, toId)) return false
+    if (!targets) return undefined
+    if (targets.has(`${toType}:${toId}`)) return `${toType}:${toId}`
+    if (await this.get(toType, toId)) return undefined
     const related = await this.related(fromType, fromId, relation)
-    return related.some((entity) => entity['$id'] === toId)
+    const other = related.find((entity) => entity['$id'] === toId)
+    return other && `${other['$type']}:${toId}`
   }
 
   async relate(
@@ -1466,11 +1476,11 @@ export class MemoryProvider implements DBProvider {
     toType: string,
     toId: string
   ): Promise<void> {
-    const key = this.relationKey(fromType, fromId, relation)
-    const targets = this.relations.get(key)
+    const targets = this.relations.get(this.relationKey(fromType, fromId, relation))
 
     if (targets) {
-      targets.delete(`${toType}:${toId}`)
+      const target = await this.relationTarget(fromType, fromId, relation, toType, toId)
+      if (target !== undefined) targets.delete(target)
 
       // Emit event
       await this.emit('Relation.deleted', {

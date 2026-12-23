@@ -739,7 +739,12 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
    * any, because its own batch is one of those it would wait for. In a runtime without
    * AsyncLocalStorage (browsers, and Workers without the flag "nodejs_compat" or "nodejs_als") it
    * cannot tell who calls. There it waits for the work that it starts, as flush() does, and not for
-   * batches that run already.
+   * batches that run already. So if the work of a batch calls it there while all places are taken, it
+   * can hang.
+   *
+   * A callback of a batch promise counts as its work: `promise.then(() => provider.close())` returns
+   * without waiting for other work of the same batch. To wait for it, write
+   * `await promise; await provider.close()`.
    */
   async close(): Promise<void> {
     if (this.batchTimer) {

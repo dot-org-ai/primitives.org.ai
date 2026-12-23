@@ -383,6 +383,20 @@ describe('a large value', () => {
     expect(searches).toBe(1)
   })
 
+  it('is a clear error if a shared object with a promise is in too many places', async () => {
+    // Copied at each place, 2 to the power of 24 values filled the memory before the limit
+    let value: unknown = { title: book().title }
+    for (let i = 0; i < 24; i++) value = [value, value]
+    await expect(ai`about ${value}`).rejects.toThrow('values')
+    expect(prompts()).toEqual(['a book'])
+  })
+
+  it('has the text of a shared object with a promise at each place', async () => {
+    const shared = { title: book().title }
+    await ai`about ${[shared, shared]}`
+    expect(prompts()).toEqual(['a book', 'about \n- title: Dune\n- title: Dune'])
+  })
+
   it('can have 500 levels', async () => {
     await ai`about ${nested(500)}`
     expect(prompts()[0]).toMatch(/^about \n[^]*end$/)
@@ -468,5 +482,43 @@ describe('a promise where it cannot be filled in', () => {
     expect(() => parseTemplate`about ${make(field().title)}`).toThrow(/await it first/)
     const others = prompts().filter((prompt) => !['a book', 'a list'].includes(prompt))
     expect(others).toEqual([])
+  })
+})
+
+describe('the login in a URL', () => {
+  const url = new URL('https://ann:hunter2@a.test/b?c=1')
+  it.each([
+    ['an object', { url }],
+    ['an array', [url]],
+    ['a Map', new Map([['url', url]])],
+    ['a Set', new Set([url])],
+  ])('stays out of a prompt when the URL is in %s', async (_name, value) => {
+    await ai`about ${value}`
+    await decide`fits`(value, 'b')
+    expect(prompts()).toHaveLength(2)
+    for (const prompt of prompts()) {
+      expect(prompt).toContain('https://a.test/b?c=1')
+      expect(prompt).not.toMatch(/ann|hunter2/)
+    }
+    expect(url.password).toBe('hunter2')
+  })
+})
+
+describe('the same object in many places', () => {
+  const shared = (levels: number) => {
+    let value: unknown = 'end'
+    for (let i = 0; i < levels; i++) value = [value, value]
+    return value
+  }
+
+  it('is written each time', async () => {
+    await ai`about ${shared(3)}`
+    expect(prompts()[0]!.match(/end/g)).toHaveLength(8)
+  })
+
+  it('is an error if that fills the memory', async () => {
+    await expect(ai`about ${shared(40)}`.resolve()).rejects.toThrow(/more than 1000000 values/)
+    await expect(decide`fits`(shared(40), 'b').resolve()).rejects.toThrow(/more than 1000000/)
+    expect(requests).toHaveLength(0)
   })
 })

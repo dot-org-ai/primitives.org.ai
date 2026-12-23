@@ -802,31 +802,9 @@ describe('hono/jsx components', () => {
   })
 
   describe('AIPropsProvider', () => {
-    it('provides AI props configuration to children', () => {
-      expect(AIPropsProvider).toBeDefined()
-      expect(typeof AIPropsProvider).toBe('function')
-    })
-
-    it('configures model for child components', async () => {
-      // AIPropsProvider should allow setting model configuration
-      const config = {
-        model: 'gpt-4',
-        cache: true,
-      }
-
-      const result = AIPropsProvider({ config, children: null })
-
-      expect(result).toBeDefined()
-    })
-
-    it('provides system prompt context', async () => {
-      const config = {
-        system: 'You are generating props for a marketing website.',
-      }
-
-      const result = AIPropsProvider({ config, children: null })
-
-      expect(result).toBeDefined()
+    it('gives its children as they are', () => {
+      const children = ['a', 'b']
+      expect(AIPropsProvider({ children })).toBe(children)
     })
   })
 })

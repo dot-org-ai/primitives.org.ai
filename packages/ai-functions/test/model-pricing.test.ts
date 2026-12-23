@@ -36,6 +36,11 @@ describe('findModelPricing', () => {
     ['gpt-4-0613', 'openai/gpt-4'],
     ['claude-3-7-sonnet-latest', 'anthropic/claude-3.7-sonnet'],
     ['claude-3-5-haiku-latest', 'anthropic/claude-3.5-haiku'],
+    ['claude-opus-4-0', 'anthropic/claude-opus-4'],
+    ['claude-sonnet-4-0', 'anthropic/claude-sonnet-4'],
+    ['anthropic/claude-opus-4-0', 'anthropic/claude-opus-4'],
+    ['anthropic:claude-sonnet-4.0', 'anthropic/claude-sonnet-4'],
+    ['us.anthropic.claude-opus-4-20250514-v1:0', 'anthropic/claude-opus-4'],
     ['claude-opus-4.5-2025-01-01', 'anthropic/claude-opus-4.5'],
     ['anthropic/claude-opus-4.5-2025-01-01', 'anthropic/claude-opus-4.5'],
     ['anthropic.claude-3-haiku-20240307-v1:0:48k', 'anthropic/claude-3-haiku'],
@@ -476,7 +481,16 @@ it('knows the price of gpt-oss-safeguard-20b on Bedrock, which the catalog has w
 })
 
 it('gives no US price for GovCloud', () => {
-  for (const id of ['mistral.pixtral-large-2502-v1:0', 'openai.gpt-oss-safeguard-20b']) {
+  const claude = 'anthropic.claude-sonnet-4-5-20250929-v1:0'
+  expect(findModelPricing(`us-gov.${claude}`)).toBeUndefined()
+  const profile = `arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:inference-profile/us-gov.${claude}`
+  expect(findModelPricing(profile)).toBeUndefined()
+  for (const id of [
+    'mistral.pixtral-large-2502-v1:0',
+    'openai.gpt-oss-safeguard-20b',
+    'amazon.nova-pro-v1:0',
+    claude,
+  ]) {
     for (const partition of ['aws', 'aws-us-gov']) {
       const arn = `arn:${partition}:bedrock:us-gov-west-1::foundation-model/${id}`
       expect(findModelPricing(arn), arn).toBeUndefined()

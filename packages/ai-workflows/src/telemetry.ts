@@ -4,21 +4,7 @@
  * Provides instrumented wrappers and telemetry utilities for workflow execution.
  * Integrates with cascade-context for distributed tracing support.
  *
- * @example
- * ```ts
- * import { Workflow } from 'ai-workflows'
- * import { withWorkflowTelemetry, instrumentWorkflow } from 'ai-workflows/telemetry'
- *
- * // Enable telemetry globally
- * withWorkflowTelemetry({ provider: createConsoleTelemetryProvider() }, async () => {
- *   const workflow = Workflow($ => {
- *     $.on.Customer.created(async (customer) => {
- *       // Traced automatically
- *     })
- *   })
- *   await workflow.start()
- * })
- * ```
+ * `ai-workflows` does not export this module, nothing uses it yet, and it has no tests.
  *
  * @packageDocumentation
  */

@@ -11,7 +11,7 @@ A Code Function runs code: the same input always gives the same output, and no m
 import { aiProxy as ai, define } from 'ai-functions'
 
 // Your own code
-const calculateTax = define.code<number, any>({
+const calculateTax = define.code({
   name: 'calculateTax',
   args: { amount: 'Amount (number)', rate: 'Rate (number)' },
   handler: ({ amount, rate }) => amount * rate,

@@ -10,9 +10,9 @@ Chain operations. Batch relationships. Ask questions.
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Lead: { name: 'string', company: 'Company.leads' },
+  Lead: { name: 'string', score: 'number', company: 'Company.leads' },
   Company: { name: 'string' }
-})
+} as const)  // So that TypeScript knows that `score` is a number
 
 // Chain without await
 const leads = db.Lead.list()
@@ -40,13 +40,12 @@ const result = await names
 
 ## Batch Relationship Loading
 
-Eliminate N+1 queries with `.map()`:
+Eliminate repeated reads with `.map()`:
 
 ```typescript
 const enriched = await db.Lead.list().map(lead => ({
   lead,
-  company: lead.company,  // All loaded in ONE query
-  orders: lead.orders,    // Same here!
+  company: lead.company,  // Each company is read once
 }))
 ```
 
@@ -55,9 +54,10 @@ const enriched = await db.Lead.list().map(lead => ({
 Ask your database questions:
 
 ```typescript
-const results = await db.Lead`who closed deals this month?`
-const pending = await db.Order`what's stuck in processing?`
+const { results } = await db.Lead`who closed deals this month?`
 ```
+
+On its own, `ai-database` searches for the text of the question. To let a model read it, [give a query generator](/database/db-instance#natural-language).
 
 ---
 
@@ -70,8 +70,8 @@ const pending = await db.Order`what's stuck in processing?`
 | [`get`](/database/get) | `DBPromise<T>` | Get by ID |
 | [`list`](/database/list) | `DBPromise<T[]>` | List all |
 | [`find`](/database/find) | `DBPromise<T[]>` | Filter by criteria |
-| [`first`](/database/first) | `DBPromise<T>` | Get first match |
-| [`search`](/database/search) | `DBPromise<T[]>` | Semantic search |
+| `first` | `DBPromise<T>` | Get first match |
+| [`search`](/database/search) | `DBPromise<T[]>` | Text search |
 | [`create`](/database/create) | `Promise<T>` | Create new |
 | [`update`](/database/update) | `Promise<T>` | Update existing |
 | [`delete`](/database/delete) | `Promise<boolean>` | Delete by ID |
@@ -99,7 +99,7 @@ const pending = await db.Order`what's stuck in processing?`
 | Export | Description |
 |--------|-------------|
 | [`events`](/database/events) | Real-time changes |
-| [`actions`](/database/actions) | Long-running tasks |
+| [`actions`](/database/actions) | State of long-running tasks |
 
 ---
 
@@ -115,15 +115,12 @@ const { db } = DB({
     company: 'Company.leads',
   },
   Company: { name: 'string', industry: 'string' }
-})
+} as const)
 
 // High-value leads with companies
 const qualified = await db.Lead.list()
   .filter(l => l.score > 80)
   .map(l => ({ lead: l, company: l.company }))
-
-// Ask naturally
-const stale = await db.Lead`who hasn't responded in 2 weeks?`
 ```
 
 ### Customer Success
@@ -136,7 +133,7 @@ const { db } = DB({
     csm: 'User.customers',
   },
   User: { name: 'string' }
-})
+} as const)
 
 // At-risk with their CSMs
 const atRisk = await db.Customer.list()
@@ -147,6 +144,12 @@ const atRisk = await db.Customer.list()
 ### Large-Scale Processing
 
 ```typescript
+import { write } from 'ai-functions'
+
+const { db } = DB({
+  Lead: { name: 'string', analysis: 'string' },
+})
+
 // Process with AI - 10 at a time
 const result = await db.Lead.forEach(async lead => {
   const analysis = await write`analyze ${lead}`
@@ -171,10 +174,11 @@ npm install ai-database
 ## Configuration
 
 ```bash
-DATABASE_URL=./content         # filesystem
-DATABASE_URL=sqlite://./data   # SQLite
+DATABASE_URL=./content         # filesystem (default), needs @mdxdb/fs
 DATABASE_URL=:memory:          # in-memory
 ```
+
+See [Environment Variables](/database/DB#environment-variables).
 
 ## Package
 

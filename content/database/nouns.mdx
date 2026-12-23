@@ -50,8 +50,15 @@ Get a noun definition:
 
 ```typescript
 const postNoun = await nouns.get('Post')
-postNoun.singular  // 'post'
-postNoun.plural    // 'posts'
+postNoun?.singular  // 'post'
+postNoun?.plural    // 'posts'
+```
+
+The noun of a type in the schema has its names, actions and events. Its fields are in `db.Noun`, which the types of `DB()` do not know:
+
+```typescript
+const post = await (db as any).Noun.get('Post')
+// { name: 'Post', slug: 'post', slugPlural: 'posts', properties: { title: { type: 'string', ... } }, ... }
 ```
 
 ### list
@@ -60,8 +67,10 @@ List all nouns:
 
 ```typescript
 const allNouns = await nouns.list()
-// [{ name: 'Post', singular: 'post', ... }, ...]
+// [{ singular: 'post', plural: 'posts', ... }, ...]
 ```
+
+The list also has the built-in types `noun`, `verb` and `edge`.
 
 ### define
 
@@ -69,15 +78,20 @@ Define a new noun:
 
 ```typescript
 await nouns.define({
-  name: 'Comment',
   singular: 'comment',
   plural: 'comments',
   properties: {
     content: { type: 'string' },
+  },
+  relationships: {
     post: { type: 'Post', backref: 'comments' },
   },
 })
+
+const comment = await nouns.get('comment')
 ```
+
+You get it by its singular. This does not add a type to `db`. Put it in the schema for that.
 
 ## Auto-Inference
 
@@ -89,18 +103,33 @@ const { db, nouns } = DB({
 })
 
 const noun = await nouns.get('BlogPost')
-noun.singular   // 'blog post'
-noun.plural     // 'blog posts'
-noun.slug       // 'blog-post'
-noun.slugPlural // 'blog-posts'
+noun?.singular   // 'blog post'
+noun?.plural     // 'blog posts'
 ```
+
+## Create a Database from Nouns
+
+`nounToSchema()` turns a noun into the fields of a type:
+
+```typescript
+import { DB, defineNoun, nounToSchema } from 'ai-database'
+
+const Author = defineNoun({
+  singular: 'author',
+  plural: 'authors',
+  properties: { name: { type: 'string', description: 'The full name' } },
+})
+
+const { db } = DB({ Author: nounToSchema(Author) })
+```
+
+It takes over the types and relationships, but not the descriptions, actions and events.
 
 ## Why Nouns?
 
 | Benefit | Description |
 |---------|-------------|
 | **Self-documenting** | Schema describes itself |
-| **AI Generation** | Descriptions guide content generation |
 | **Introspection** | Query types at runtime |
 | **Consistency** | Single source of truth |
 

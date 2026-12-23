@@ -70,6 +70,10 @@ const BEDROCK =
 const OTHER_BEDROCK =
   /^(?:arn:aws:bedrock:us-(?!gov-)[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:(?:us|global)\.)?([a-z0-9]+\.[^/]+)$/
 
+/** A model in GovCloud, where the prices differ from those in the US */
+const GOV_CLOUD =
+  /^arn:aws-us-gov:|^arn:[^:]*:bedrock:us-gov-|^(?:(?:amazon-)?bedrock[/:])?us-gov\./
+
 /** The path or URL of a Claude model on Google Cloud, which has the region. Its bare ID has none. */
 const GOOGLE_CLOUD =
   /^(?:.*\/)?locations\/([a-z0-9-]+)\/publishers\/anthropic\/models\/([^/:]+)(?::\w+)?$/
@@ -189,7 +193,7 @@ function catalogPricing(name: string): ModelPricing | undefined {
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
  * and a release date at the end (`'claude-opus-4-5-20251101'`) do not matter. The ID that OpenAI or
- * Anthropic itself uses and `-latest` after a Claude version are known, and so are a few older models
+ * Anthropic itself uses and `-latest` or `-0` after a Claude version are known, and so are a few older models
  * outside the catalog. The Bedrock IDs and ARNs of Claude and Nova are known too, and in the US those of the
  * models of other vendors for which the catalog has the price of Bedrock. The ARN of an application
  * inference profile is not, because it does not name its model. Of Google Cloud, the path of a Claude
@@ -197,6 +201,7 @@ function catalogPricing(name: string): ModelPricing | undefined {
  */
 export function findModelPricing(model: string): ModelPricing | undefined {
   const name = model.trim().toLowerCase()
+  if (GOV_CLOUD.test(name)) return undefined
   const [, location, claude] = GOOGLE_CLOUD.exec(name) ?? []
   const [, region, vendor, id] = claude
     ? [undefined, location, 'anthropic', claude]
@@ -273,7 +278,10 @@ function namedPrice(model: string): ModelPricing | undefined {
 
   const isClaude = withoutProvider(name).startsWith('claude-')
   const undated = name.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
-  const found = catalogPricing(isClaude ? undated.replace(/-latest$/, '') : undated)
+  const found = catalogPricing(
+    // claude-opus-4-0 is claude-opus-4
+    isClaude ? undated.replace(/-latest$/, '').replace(/(claude-[a-z]+-\d+)-0$/, '$1') : undated
+  )
   if (found) return found
 
   const other = withoutProvider(model.trim().toLowerCase().replace(':', '/'))

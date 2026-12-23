@@ -16,7 +16,7 @@ import {
   Output,
   type LanguageModel,
 } from 'ai'
-import { schema as convertSchema, type SimpleSchema } from './schema.js'
+import { schema as convertSchema, type SimpleSchema, type ValueOfSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
 import { withToolNames } from './model-tools.js'
@@ -92,7 +92,7 @@ interface GenerateOptions extends CallSettings {
   system?: string
   /**
    * The most tokens that the model may generate in one call. Without it, the default of the provider
-   * counts, which is only 4096 for a Claude model that the provider package does not know. Thinking counts too, so a low limit
+   * counts, which can be far below what the model can do. Thinking counts too, so a low limit
    * can leave no room for the answer. The same as `maxOutputTokens`, which wins if both are there.
    */
   maxTokens?: number
@@ -100,8 +100,6 @@ interface GenerateOptions extends CallSettings {
 
 interface GenerateObjectOptions<T> extends GenerateOptions {
   schema: T
-  /** Has no effect: the provider chooses how it makes an object */
-  mode?: 'auto' | 'json' | 'tool'
 }
 
 interface GenerateTextOptions
@@ -225,8 +223,9 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * })
  * ```
  */
-export async function generateObject<T>(options: GenerateObjectOptions<T>): Promise<{
-  object: T
+export async function generateObject<const T>(options: GenerateObjectOptions<T>): Promise<{
+  /** With the types of the schema, also of `(number)`, `(boolean)` and `'low | high'` in a text */
+  object: ValueOfSchema<T>
   usage?: unknown
   warnings?: unknown[] | undefined
   /** With the amount that OpenRouter charged, for `reportedCost()` */
@@ -235,7 +234,7 @@ export async function generateObject<T>(options: GenerateObjectOptions<T>): Prom
   checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
+  const { schema: _schema, ...rest } = toSdkOptions(options)
   let end: (End & { providerMetadata?: unknown }) | undefined
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const sdkOptions = {
@@ -255,7 +254,7 @@ export async function generateObject<T>(options: GenerateObjectOptions<T>): Prom
     })
     completeText(result, limitOf(options))
     const { usage, warnings, providerMetadata } = result
-    return { object: result.output as T, usage, warnings, providerMetadata }
+    return { object: result.output as ValueOfSchema<T>, usage, warnings, providerMetadata }
   } catch (error) {
     const thrown = limitErrorOf(error, end, limitOf(options))
     if (end && thrown instanceof Error && Object.isExtensible(thrown)) {
@@ -333,14 +332,14 @@ export async function generateText(
  * }
  * ```
  */
-export async function streamObject<T>(
+export async function streamObject<const T>(
   options: GenerateObjectOptions<T>
-): Promise<{ partialObjectStream: AsyncIterable<T> }> {
+): Promise<{ partialObjectStream: AsyncIterable<ValueOfSchema<T>> }> {
   checkPrompts(options)
   const last: { sent?: SentEnd } = {}
   const model = requireFinish(await resolveModel(options.model), last)
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
+  const { schema: _schema, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const sdkOptions = {
     ...rest,
@@ -369,9 +368,9 @@ export async function streamObject<T>(
       return sdkOptions.onFinish?.(event)
     },
   })
-  async function* partialObjectStream(): AsyncGenerator<T> {
+  async function* partialObjectStream(): AsyncGenerator<ValueOfSchema<T>> {
     try {
-      yield* result.partialOutputStream as AsyncIterable<T>
+      yield* result.partialOutputStream as AsyncIterable<ValueOfSchema<T>>
       if (failure) throw failure.cause
     } catch (error) {
       if (!options.abortSignal?.aborted) throw new BrokenStreamError(error, text)
