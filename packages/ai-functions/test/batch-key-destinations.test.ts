@@ -52,6 +52,66 @@ it('Google gets the key in a header, and not in the address', async () => {
   expect(new Headers(fetchMock.mock.calls[0]![1]!.headers).get('x-goog-api-key')).toBe(KEY)
 })
 
+describe('the token of AI_GATEWAY_URL', () => {
+  const HOST = 'https://gateway.ai.cloudflare.com/v1'
+
+  /** Asks both providers through a gateway from the settings, and gives their errors */
+  async function ask(gateway: { gatewayUrl: string; gatewayToken?: string }) {
+    vi.resetModules() // the settings stay in the modules
+    const google = await import('../src/batch/google.js')
+    const bedrock = await import('../src/batch/bedrock.js')
+    google.configureGoogleGenAI({ apiKey: 'made-up-google', ...gateway })
+    bedrock.configureAWSBedrock({
+      accessKeyId: 'id',
+      secretAccessKey: 'made-up',
+      s3Bucket: 'made-up',
+      ...gateway,
+    })
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => new Response('stub', { status: 400 }))
+    const model = 'some-model'
+    // Google gives the error of each item, Bedrock throws one for all
+    return [
+      (await google.googleFlexAdapter.submitFlex(items, { model }))[0]?.error,
+      await bedrock.bedrockFlexAdapter.submitFlex(items, { model }).then(
+        ([result]) => result?.error,
+        (error: Error) => error.message
+      ),
+    ]
+  }
+  /** Whether each request had the token */
+  const withToken = () =>
+    fetchMock.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get('cf-aig-authorization')?.includes(KEY)
+    )
+
+  beforeEach(() => {
+    vi.stubEnv('AI_GATEWAY_URL', `${HOST}/account/name`)
+    vi.stubEnv('AI_GATEWAY_TOKEN', KEY)
+  })
+
+  it.each([`${HOST}/account-2/name`, 'https://gateway.test', `${HOST}/account/../account-2/name`])(
+    'does not go to the gateway %s of the settings',
+    async (gatewayUrl) => {
+      const message = 'AI_GATEWAY_TOKEN is for the gateway of AI_GATEWAY_URL'
+      const refused = expect.stringContaining(message)
+      expect(await ask({ gatewayUrl })).toEqual([refused, refused])
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      await ask({ gatewayUrl, gatewayToken: 'made-up-other' })
+      expect(withToken()).toEqual([false, false])
+    }
+  )
+
+  it('goes to another gateway of the account, and to one of the settings if it is the only one', async () => {
+    await ask({ gatewayUrl: `${HOST}/account/other` })
+    expect(withToken()).toEqual([true, true])
+    vi.stubEnv('AI_GATEWAY_URL', '')
+    await ask({ gatewayUrl: 'https://gateway.test' })
+    expect(withToken()).toEqual([true, true])
+  })
+})
+
 describe('a name that would change the address', () => {
   const NAMES = [
     '../../../other/name/x',

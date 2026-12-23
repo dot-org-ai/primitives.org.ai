@@ -16,6 +16,7 @@ import { checkAddress } from 'language-models/addresses'
 import {
   DEFAULT_BATCH_MODELS,
   modelOf,
+  gatewayOf,
   checkGatewayToken,
   LocalJobStore,
   processConcurrently,
@@ -100,17 +101,8 @@ interface GoogleConfig {
 }
 
 function getConfig(): GoogleConfig {
-  const gwUrl = gatewayUrl || process.env['AI_GATEWAY_URL']
-  const gwToken = gatewayToken || process.env['AI_GATEWAY_TOKEN']
-
-  if (gwUrl && gwToken) {
-    return {
-      apiKey: '',
-      baseUrl: googleBaseUrl,
-      gatewayUrl: gwUrl,
-      gatewayToken: gwToken,
-    }
-  }
+  const gateway = gatewayOf({ gatewayUrl, gatewayToken })
+  if (gateway) return { apiKey: '', baseUrl: googleBaseUrl, ...gateway }
 
   const key = googleApiKey || process.env['GOOGLE_API_KEY'] || process.env['GEMINI_API_KEY']
   if (!key) {

@@ -17,7 +17,7 @@
  * @module
  */
 
-import { checkModelName } from 'language-models/addresses'
+import { checkModelName, isOfSameGateway } from 'language-models/addresses'
 import { getEnv } from './env.js'
 
 /**
@@ -303,7 +303,7 @@ function getImageEndpoint(model: string, gatewayUrl?: string): string {
  */
 function getAuthHeaders(endpoint: string): Record<string, string> {
   const headers: Record<string, string> = {}
-  const { origin, pathname } = new URL(endpoint)
+  const { pathname } = new URL(endpoint)
   const isOpenAI = isOpenAIHost(endpoint)
 
   const openaiKey = getEnv('OPENAI_API_KEY')
@@ -315,7 +315,8 @@ function getAuthHeaders(endpoint: string): Record<string, string> {
   const gatewayToken = getEnv('AI_GATEWAY_TOKEN')
   const gateway = getEnv('AI_GATEWAY_URL')
   if (gatewayToken && !isOpenAI) {
-    if (!gateway || parseGatewayUrl('AI_GATEWAY_URL', gateway).origin === origin) {
+    if (gateway) parseGatewayUrl('AI_GATEWAY_URL', gateway)
+    if (!gateway || isOfSameGateway(endpoint, gateway)) {
       headers['X-Gateway-Token'] = gatewayToken
     }
   }

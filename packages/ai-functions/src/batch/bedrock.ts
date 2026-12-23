@@ -17,6 +17,7 @@ import { thrownError } from '@org.ai/types'
 import {
   DEFAULT_BATCH_MODELS,
   modelOf,
+  gatewayOf,
   checkGatewayToken,
   LocalJobStore,
   processConcurrently,
@@ -107,10 +108,8 @@ function getConfig(): BedrockConfig {
   const bucket = s3Bucket || process.env['BEDROCK_BATCH_S3_BUCKET']
   const role = roleArn || process.env['BEDROCK_BATCH_ROLE_ARN']
 
-  const gwUrl = gatewayUrl || process.env['AI_GATEWAY_URL']
-  const gwToken = gatewayToken || process.env['AI_GATEWAY_TOKEN']
-
-  if (gwUrl && gwToken) {
+  const gateway = gatewayOf({ gatewayUrl, gatewayToken })
+  if (gateway) {
     return {
       region,
       accessKeyId: accessKeyId || '',
@@ -118,8 +117,7 @@ function getConfig(): BedrockConfig {
       sessionToken,
       bucket: bucket || '',
       role,
-      gatewayUrl: gwUrl,
-      gatewayToken: gwToken,
+      ...gateway,
     }
   }
 

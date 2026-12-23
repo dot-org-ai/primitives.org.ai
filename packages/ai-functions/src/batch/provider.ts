@@ -16,7 +16,7 @@
  */
 
 import { zodSchema } from 'ai'
-import { checkModelName } from 'language-models/addresses'
+import { checkModelName, isOfSameGateway } from 'language-models/addresses'
 import type { ZodTypeAny } from 'zod'
 import { blockedError } from '../blocked-answer.js'
 import { NO_ANSWER } from '../batch-queue.js'
@@ -258,6 +258,26 @@ export function checkAnswer(
 /** The model of a batch. Throws if its name could change the address of a request. */
 export const modelOf = (options: { model?: string | undefined }, fallback: string): string =>
   checkModelName(options.model || fallback)
+
+/**
+ * The gateway of a batch: that of the settings, or else of the environment. Undefined without an
+ * address or a token. The token of the environment goes to no other owner than that of AI_GATEWAY_URL.
+ */
+export function gatewayOf(settings: {
+  gatewayUrl: string | undefined
+  gatewayToken: string | undefined
+}): { gatewayUrl: string; gatewayToken: string } | undefined {
+  const envUrl = process.env['AI_GATEWAY_URL']
+  const gatewayUrl = settings.gatewayUrl || envUrl
+  const gatewayToken = settings.gatewayToken || process.env['AI_GATEWAY_TOKEN']
+  if (!gatewayUrl || !gatewayToken) return undefined
+  if (!settings.gatewayToken && envUrl && !isOfSameGateway(gatewayUrl, envUrl)) {
+    throw new Error(
+      'AI_GATEWAY_TOKEN is for the gateway of AI_GATEWAY_URL, and `gatewayUrl` is another one, so no request was sent. Set `gatewayToken` too.'
+    )
+  }
+  return { gatewayUrl, gatewayToken }
+}
 
 /** Throws for a gateway token of only blanks, which ai-providers refuses too */
 export function checkGatewayToken(token: string | undefined): void {

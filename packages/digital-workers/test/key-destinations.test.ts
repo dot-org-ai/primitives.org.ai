@@ -68,6 +68,17 @@ describe('image()', () => {
     ])
   })
 
+  it('sends the token of AI_GATEWAY_URL to no other account of Cloudflare', async () => {
+    const host = 'gateway.ai.cloudflare.com'
+    vi.stubEnv('AI_GATEWAY_URL', `https://${host}/v1/account/name`)
+    await image('A tree', { gatewayUrl: `https://${host}/v1/account-2/name`, model: 'flux-pro' })
+    await image('A tree', { gatewayUrl: `https://${host}/v1/account/other`, model: 'flux-pro' })
+    expect(sent).toEqual([
+      `nothing > ${host}/v1/account-2/name/flux/images/generations`,
+      `token > ${host}/v1/account/other/flux/images/generations`,
+    ])
+  })
+
   it('sends the token of AI_GATEWAY_URL to no other gateway', async () => {
     await image('A tree', { gatewayUrl: 'https://other.test' })
     await image('A tree', { gatewayUrl: 'https://gateway.test/v2' })
