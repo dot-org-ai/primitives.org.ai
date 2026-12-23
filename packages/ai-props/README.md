@@ -335,6 +335,41 @@ const entry = lruCache.get<{ name: string }>('key')
 
 ---
 
+## MDX Frontmatter
+
+`parseMDX()` and `renderMDXWithProps()` from `ai-props/mdx` read the frontmatter with a small reader for the common part of YAML:
+
+```yaml
+title: "Tabs\t and \"quotes\"" # a comment
+my-key: 'it''s'
+tags: [a, b, 1, true]
+author: { name: Ann, links: [https://a.b/#c] }
+questions:
+  - q: What?
+    a: |
+      Several
+      lines
+```
+
+It reads:
+
+- objects and lists by indent or in brackets, in one another up to 100 deep, and so all of JSON
+- texts, numbers, `true` and `false`, and in brackets also `null` and `~`
+- texts in quotes, also over several lines, with the escapes of YAML such as `\n`, `\"` and `\u00e9`
+- block texts with `|` and `>`
+- comments, also behind a value after a blank
+
+It differs from YAML here:
+
+- `key:` without a value is `{}`, and `key: null` outside of brackets is the text `null`.
+- `key: #fff` is the text `#fff`, unless the value is in the lines below.
+- A text without quotes ends with its line, unless it is in brackets. A text cannot start in the line below its key.
+- Anchors, aliases, tags (`&a`, `*a`, `!!str`), dates and `? key` are not read. The value stays a text, and so does the whole list or object in brackets that has one in it.
+
+`{tags}` in the page is the list as a text, `a,b,1,true`.
+
+---
+
 ## Schema Type Hints
 
 Use type hints in your schema strings for precise generation:

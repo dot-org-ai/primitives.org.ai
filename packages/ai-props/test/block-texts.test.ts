@@ -27,6 +27,17 @@ describe('block texts in the frontmatter', () => {
     ['a:\n  - b: |\n      x', { a: [{ b: 'x\n' }] }],
     ['a:\n  - Weiter: >\n      b: 2\n  - 1\nb: 1', { a: [{ Weiter: 'b: 2\n' }, 1], b: 1 }],
     ['a:\n  - - |\n      x\nb: 1', { a: [['x\n']], b: 1 }],
+    [
+      'faq:\n  - q: |\n      One\n    a: 1\n  - q: |\n      Two\n    a: 2\nb: 3',
+      {
+        faq: [
+          { q: 'One\n', a: 1 },
+          { q: 'Two\n', a: 2 },
+        ],
+        b: 3,
+      },
+    ],
+    ['my-list:\n  - q: |\n      One\n    a: 1\nb: 3', { 'my-list': [{ q: 'One\n', a: 1 }], b: 3 }],
     // No block texts
     ['a: "|"\nb: > 90%\nc: |x|', { a: '|', b: '> 90%', c: '|x|' }],
   ])('reads %j', (yaml, expected) => {

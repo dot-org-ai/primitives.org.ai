@@ -59,10 +59,10 @@ describe('objects in the frontmatter', () => {
       ...{ a: 1, b: ['x', 2], c: { d: 1, e: 2 }, f: 3 },
     })
     expect(parseYAML('a:\n- 1\nb:2')).toEqual({ a: [1], b: 2 })
-    expect(parseYAML('a: b: c\nd: e # f: g')).toEqual({ a: 'b: c', d: 'e # f: g' })
+    expect(parseYAML('a: b: c')).toEqual({ a: 'b: c' })
     // No key, so the text stays
-    expect(parseYAML('a:\n  - `b`: 1\n  - @c: 2\n  - {d: 3}')).toEqual({
-      a: ['`b`: 1', '@c: 2', '{d: 3}'],
+    expect(parseYAML('a:\n  - `b`: 1\n  - @c: 2')).toEqual({
+      a: ['`b`: 1', '@c: 2'],
     })
   })
 

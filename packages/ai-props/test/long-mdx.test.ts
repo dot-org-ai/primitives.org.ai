@@ -60,6 +60,26 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['a quoted key without an end', (n) => `"${'\\"'.repeat(n / 2)}`, parseYAML],
   ['blanks behind a quoted key', (n) => `"a"${blanks(n)}x`, parseYAML],
   ['blank lines below keys in keys', (n) => `a:\n b:\n  c:\n${'\n'.repeat(n)}`, parseYAML],
+  ['a long list in brackets', (n) => `a: [${'b, '.repeat(n / 3)}]`, parseYAML],
+  ['brackets without an end', (n) => `a: ${'['.repeat(n)}`, parseYAML],
+  ['many lists without an end', (n) => parts(n, (i) => `a${i}: [b [c]\n`), parseYAML],
+  ['lists without an end in lists', (n) => `a:\n${'  - [b, [c]\n'.repeat(n / 11)}`, parseYAML],
+  [
+    'quotes without an end in lists',
+    (n) => `${parts(n / 2, (i) => `a${i}: ["b]\n`)}${"c: ['d]\n".repeat(n / 18)}`,
+    parseYAML,
+  ],
+  ['many lists that are not read', (n) => parts(n, (i) => `a${i}: [*b] # c\n`), parseYAML],
+  ['a long list that is not read', (n) => `a: [*b,\n${'  c, # d\n'.repeat(n / 9)}]`, parseYAML],
+  [
+    'many quotes without an end',
+    (n) => parts(n, (i) => `a${i}: ${i % 2 ? '"' : "'"}\\\\ b\n`),
+    parseYAML,
+  ],
+  ['blank lines in a list', (n) => `a: [${'\n'.repeat(n / 2)}${blanks(n / 2)}b]`, parseYAML],
+  ['blanks in a value', (n) => `a: [b${blanks(n / 2)}c, d]\ne: b${blanks(n / 2)}c`, parseYAML],
+  ['escapes', (n) => `a: "${'\\n'.repeat(n / 4)}"\nb: ["${'\\"'.repeat(n / 4)}`, parseYAML],
+  ['two quotes each', (n) => `a: '${"''".repeat(n / 4)}'\nb: '${"''".repeat(n / 4)}x`, parseYAML],
   ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {
   await expectFast(label, LENGTH, fill, (text) => {

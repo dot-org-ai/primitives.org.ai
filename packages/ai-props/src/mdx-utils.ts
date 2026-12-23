@@ -8,6 +8,7 @@
 
 import { stableText } from 'ai-functions/stable-text'
 import { DEFAULT_MODEL } from './cache.js'
+import { MAX_YAML_DEPTH, plainValue, readFlow, readQuoted } from './yaml-flow.js'
 import type { MDXParseError } from './mdx-types.js'
 
 /**
@@ -140,15 +141,13 @@ function folded(lines: string[]): string {
   return text
 }
 
-/** How many objects and lists can be in one another */
-const MAX_YAML_DEPTH = 100
-
 const isItem = (text: string) => /^-(?:\s|$)/.test(text)
 
 /** Splits `key: value`. The key can be in quotes, and any text that YAML allows without them. */
 function splitKey(text: string): { key: string; value: string } | undefined {
-  const quoted = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)')\s*:(?=\s|$)/.exec(text)
-  if (quoted) return { key: quoted[1] ?? quoted[2]!, value: text.slice(quoted[0].length).trim() }
+  const quoted = readQuoted(text)
+  const colon = quoted && /^\s*:(?=\s|$)/.exec(text.slice(quoted.end))
+  if (colon) return { key: quoted.value, value: text.slice(quoted.end + colon[0].length).trim() }
   if (!/^(?:[^\s\-?:,[\]{}#&*!|>'"%@`]|[-?:]\S)/.test(text)) return undefined
   const end = text.search(/:(?:\s|$)/)
   const key = text.slice(0, end).trimEnd()
@@ -165,13 +164,19 @@ function splitLooseKey(text: string): { key: string; value: string } | undefined
 /** Reads the lines of the frontmatter from top to bottom. Each method starts at `this.at`. */
 class YAMLReader {
   private readonly lines: string[]
+  /** All the lines, and where each of them starts there */
+  private readonly text: string
+  private readonly starts: number[]
   /** The next line that is not blank and no comment */
   private at = 0
   private depth = 0
 
   constructor(private readonly yaml: string) {
     // The blank lines at the end can belong to a block text
-    this.lines = yaml.trimStart().split('\n')
+    this.text = yaml.trimStart()
+    this.lines = this.text.split('\n')
+    let start = 0
+    this.starts = this.lines.map(({ length }) => (start += length + 1) - length - 1)
     this.goTo(0)
   }
 
@@ -188,7 +193,9 @@ class YAMLReader {
         continue
       }
       assertSafeKey(pair.key, 'frontmatter')
-      result[pair.key] = pair.value === '' ? this.below(indent) : this.value(pair.value, indent)
+      result[pair.key] = this.isEmpty(pair.value, indent, 'key')
+        ? this.below(indent)
+        : this.value(pair.value, indent)
     }
     this.depth--
     return result
@@ -217,12 +224,19 @@ class YAMLReader {
 
   private item(indent: number, text: string): unknown {
     const value = text.slice(1).trim()
-    if (!isItem(text)) return this.value(value, indent) // `-x`
-    if (value === '') {
+    // `-x` is a text in YAML, and `-[` is no list without an end
+    if (/^-[[{]/.test(text)) {
+      this.goTo(this.at + 1)
+      return value
+    }
+    if (!isItem(text)) return this.value(value, indent)
+    if (this.isEmpty(value, indent, 'item')) {
       this.goTo(this.at + 1)
       const next = this.at < this.lines.length ? this.line() : undefined
       if (!next || next.indent <= indent) return ''
       if (isItem(next.text)) return this.list(indent + 1)
+      const inBrackets = this.brackets(next.text, indent)
+      if (inBrackets) return inBrackets.value
       return splitKey(next.text) ? this.object(indent + 1) : ''
     }
     const isList = isItem(value)
@@ -234,12 +248,46 @@ class YAMLReader {
     return isList ? this.list(indent + 1) : this.object(indent + 1)
   }
 
+  /**
+   * Whether there is no value, but perhaps a comment. In YAML `#fff` is one too. Here it is a text,
+   * unless the value is below.
+   */
+  private isEmpty(value: string, indent: number, of: 'key' | 'item'): boolean {
+    if (!value.startsWith('#')) return value === ''
+    if (/^#(?:\s|$)/.test(value)) return true
+    let next = this.at + 1
+    while (isSkipped(this.lines[next])) next++
+    const line = this.lines[next]
+    if (line === undefined) return false
+    // A list can have the indent of its key
+    const isBelow = of === 'key' && indentOf(line) === indent && isItem(line.trim())
+    return isBelow || indentOf(line) > indent
+  }
+
   /** What is below a key without a value */
   private below(indent: number): unknown {
     this.goTo(this.at + 1)
     const next = this.at < this.lines.length ? this.line() : undefined
     if (next && next.indent >= indent && next.text.startsWith('-')) return this.list(indent)
+    const inBrackets = next && next.indent > indent && this.brackets(next.text, indent)
+    if (inBrackets) return inBrackets.value
     return this.object(indent + 1)
+  }
+
+  /** The list or object in brackets that is this line. It can go on in the lines below. */
+  private brackets(text: string, indent: number): { value: unknown } | undefined {
+    return /^[[{]/.test(text) ? this.flow(text, indent) : undefined
+  }
+
+  /** As brackets(), for the value at the end of this line, and also for a text in quotes */
+  private flow(value: string, indent: number): { value: unknown } | undefined {
+    if (!/^[[{"']/.test(value)) return undefined
+    const start = this.starts[this.at]! + this.lines[this.at]!.lastIndexOf(value)
+    const flow = readFlow(this.text, start, indent)
+    if (!flow) return undefined
+    while (this.starts[this.at]! <= flow.end) this.at++
+    this.goTo(this.at)
+    return flow
   }
 
   /** The value of a key or an item in this line */
@@ -251,6 +299,8 @@ class YAMLReader {
       if (this.isDeeper(indent)) this.fail('its indent is less than that of the text before')
       return block.text
     }
+    const flow = this.flow(value, indent)
+    if (flow) return flow.value
     const start = this.at
     this.goTo(start + 1)
     if (/^[|>]/.test(value) && this.isDeeper(indent)) {
@@ -286,11 +336,7 @@ class YAMLReader {
   }
 
   private fail(problem: string): never {
-    // Each line has the length that it had, also without the `-` of an item
-    const before = this.yaml.length - this.yaml.trimStart().length
-    const position = this.lines
-      .slice(0, this.at)
-      .reduce((sum, line) => sum + line.length + 1, before)
+    const position = this.yaml.length - this.text.length + this.starts[this.at]!
     const lines = this.yaml.slice(0, position).split('\n')
     const text = this.yaml.slice(position).split('\n', 1)[0]!.trim().slice(0, 80)
     throw createParseError(
@@ -304,9 +350,8 @@ class YAMLReader {
 /**
  * Parse YAML frontmatter
  *
- * Handles strings, block texts (`|` and `>`), numbers, booleans, and lists and objects in one another.
- * It reads no lists and objects in brackets, no comments behind a value, and no other text over several
- * lines.
+ * Handles texts, block texts (`|` and `>`), numbers, booleans, comments, and lists and objects in one
+ * another, also in brackets. The README says what it does not read.
  *
  * @param yaml - YAML content string
  * @returns Parsed key-value pairs
@@ -324,31 +369,29 @@ export function parseYAML(yaml: string): Record<string, unknown> {
  * @throws Error if value is malformed
  */
 export function parseYAMLValue(value: string): unknown {
-  // Boolean
-  if (value === 'true') return true
-  if (value === 'false') return false
-
-  // Number
-  const num = Number(value)
-  if (!isNaN(num) && value !== '') return num
-
-  // String (remove quotes if present)
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1)
+  if (/^["']/.test(value)) {
+    const quoted = readQuoted(value)
+    if (quoted && /^(?:$|\s+(?:$|#))/.test(value.slice(quoted.end))) return quoted.value
+    // Broken YAML, such as `'it's'`
+    return value.length > 1 && value.endsWith(value[0]!) ? value.slice(1, -1) : value
   }
+
+  // In brackets, a `#` can be in a text in quotes
+  if (/^(?:\[[^]*\]|\{[^]*\})$/.test(value)) return value
+
+  // The comment behind a value starts after a blank
+  const comment = value.search(/\s#/)
+  const text = comment < 0 ? value : value.slice(0, comment).trimEnd()
 
   // Check for invalid YAML (incomplete objects/arrays)
-  if (value.startsWith('[') && !value.endsWith(']')) {
+  if (text.startsWith('[') && !text.endsWith(']')) {
     throw createParseError('Invalid YAML: unclosed array')
   }
-  if (value.startsWith('{') && !value.endsWith('}')) {
+  if (text.startsWith('{') && !text.endsWith('}')) {
     throw createParseError('Invalid YAML: unclosed object')
   }
 
-  return value
+  return plainValue(text)
 }
 
 /**
