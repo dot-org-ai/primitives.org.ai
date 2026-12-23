@@ -6,4 +6,6 @@
 
 A `cancel()` right after `invoke()`, before the first step, now has an effect. It was ignored.
 
+A cancelled invocation no longer causes an unhandled rejection when nobody reads `handle.result`. A loop over `handle.events` that starts after a cancellation or failure now ends. It waited forever.
+
 The descriptions of `InvokeOpts.idempotencyKey` and `InvokeOpts.priority` now say that nothing reads them. Two invocations with the same key both run.

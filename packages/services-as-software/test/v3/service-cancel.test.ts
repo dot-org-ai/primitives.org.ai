@@ -203,6 +203,39 @@ describe('handle.cancel()', () => {
     expect(handle.state).toBe('CANCELLED')
   })
 
+  it('causes no unhandled rejection when nobody reads the result', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      const handle = invoke(Code({ name: 'first', handler: () => settle() }))
+      await handle.cancel()
+      await settle()
+      expect(unhandled).not.toHaveBeenCalled()
+      await expect(handle.result).rejects.toThrow('caller cancelled')
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  it('ends an event stream that starts later', async () => {
+    const handle = invoke(Code({ name: 'first', handler: () => settle() }))
+    await handle.cancel()
+    expect(await record(handle)).toEqual([])
+  })
+
+  it('ends an event stream that starts after a failure', async () => {
+    const handle = invoke(
+      Code({
+        name: 'first',
+        handler: () => {
+          throw new Error('broken')
+        },
+      })
+    )
+    await expect(handle.result).rejects.toThrow('broken')
+    expect(await record(handle)).toEqual([])
+  })
+
   it('changes nothing after delivery', async () => {
     const handle = invoke(Code({ name: 'first', handler: () => 'done' }))
     expect(await handle.result).toBe('done')

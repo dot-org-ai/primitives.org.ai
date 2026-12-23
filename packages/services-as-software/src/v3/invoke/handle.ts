@@ -47,6 +47,9 @@ export interface InvocationHandle<TOut> {
    *
    * Iterator detach (consumer abandons the `for await`) is
    * **subscription-teardown only** — the underlying workflow keeps running.
+   *
+   * A stream has the events from its start on. One that starts after a failure,
+   * a cancellation or a settled dispute is empty.
    */
   readonly events: AsyncIterable<InvocationEvent<TOut>>
   /**
@@ -149,6 +152,9 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
   /** Active subscriptions, keyed by allocation order. */
   private readonly subs: Set<Subscription<TOut>> = new Set()
 
+  /** Whether no event can follow, so that a stream which starts now ends at once */
+  private ended = false
+
   /** Backing Deferred for `handle.result`. */
   private readonly resultDeferred = deferred<TOut>()
 
@@ -195,12 +201,14 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
       const err = new Error(`invocation failed (${event.reason}): ${event.detail}`)
       ;(err as Error & { reason?: string }).reason = event.reason
       this.resultDeferred.reject(err)
+      this.ended = true
       this.closeAllSubscriptions()
     } else if (
       event.kind === 'state-changed' &&
       (event.state === 'REFUNDED' || event.state === 'CLOSED')
     ) {
       // A settled dispute ends the stream of a consumer that attached after delivery.
+      this.ended = true
       this.closeAllSubscriptions()
     }
   }
@@ -233,6 +241,8 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
   }
 
   async cancel(reason?: string): Promise<void> {
+    // The caller expects this rejection, and need not read `result`
+    this.resultDeferred.promise.catch(() => {})
     if (this.onCancel) await this.onCancel(reason)
   }
 
@@ -243,8 +253,8 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
   // ---- iterator factory --------------------------------------------------
 
   private createIterator(): AsyncIterator<InvocationEvent<TOut>> {
-    const sub: Subscription<TOut> = { queue: [], waiters: [], done: false }
-    this.subs.add(sub)
+    const sub: Subscription<TOut> = { queue: [], waiters: [], done: this.ended }
+    if (!sub.done) this.subs.add(sub)
 
     return {
       next: (): Promise<IteratorResult<InvocationEvent<TOut>>> => {
