@@ -8,7 +8,7 @@ A provider sends no value in place of one that you did not give:
 - `track()` and `page()` of Mixpanel send an event without `userId` and `anonymousId` as an event of no user. They sent the user `unknown`, which Mixpanel does not allow.
 - `createProduct()` of Shopify leaves the vendor to Shopify. It sent `Default`.
 - **Breaking:** `createInvoice()` of Stripe throws before the request without a `currency`. It billed in US dollars.
-- `createEvent()` of Cal.com sends the `summary` as the title of the booking, and the address of the first attendee as their name. It sent the summary as the name.
+- `createEvent()` of Cal.com sends the address of the first attendee as their name. It sent the `summary` as the name.
 
 A result has no value that the service did not give, so these fields are now optional in the types:
 

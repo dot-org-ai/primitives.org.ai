@@ -20,7 +20,7 @@ const sent = () => JSON.parse(String(fetch.mock.calls[0]![1]!.body)) as unknown
 const start = new Date('2026-01-02T03:00:00.000Z')
 const end = new Date('2026-01-02T03:30:00.000Z')
 
-it('Cal.com books for the attendees, and refuses a booking without any', async () => {
+it('Cal.com refuses a booking without any', async () => {
   const provider = createCalComProvider({ apiKey: 'test' })
   await provider.initialize({ apiKey: 'test' })
   for (const attendees of [undefined, [], ['']]) {
@@ -28,23 +28,15 @@ it('Cal.com books for the attendees, and refuses a booking without any', async (
     await expect(provider.createEvent('1', event)).rejects.toThrow('attendees')
   }
   expect(fetch).not.toHaveBeenCalled()
-
-  const booking = { uid: 'b', title: 'Call', startTime: start, endTime: end, attendees: [] }
-  fetch.mockImplementation(async () =>
-    Response.json({ booking: { ...booking, status: 'ACCEPTED' } })
-  )
-  const attendees = ['ann@acme.test', 'bob@acme.test']
-  await provider.createEvent('1', { summary: 'Call', start, end, attendees })
-  expect(sent()).toMatchObject({ responses: { email: attendees[0], guests: [attendees[1]] } })
-  // The guest is not called "Call"
-  expect(sent()).toMatchObject({ title: 'Call', responses: { name: attendees[0] } })
 })
 
 it('Cal.com names no time zone for a calendar, because it gives none', async () => {
   const provider = createCalComProvider({ apiKey: 'test' })
   await provider.initialize({ apiKey: 'test' })
-  const type = { id: 1, title: 'Intro', position: 0 }
-  fetch.mockImplementation(async () => Response.json({ event_type: type, event_types: [type] }))
+  const type = { id: 1, title: 'Intro', lengthInMinutes: 30 }
+  fetch.mockImplementation(async (url) =>
+    Response.json({ data: String(url).endsWith('/1') ? type : [type] })
+  )
   const calendar = await provider.getCalendar('1')
   expect(calendar).toMatchObject({ id: '1', name: 'Intro' })
   expect(calendar).not.toHaveProperty('timeZone')

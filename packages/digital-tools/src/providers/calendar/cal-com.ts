@@ -1,7 +1,7 @@
 /**
  * Cal.com Provider
  *
- * Concrete implementation of CalendarProvider using Cal.com API v1.
+ * Concrete implementation of CalendarProvider using Cal.com API v2. Version 1 was shut down on April 8, 2026.
  * Cal.com is an open-source Calendly alternative for scheduling.
  *
  * @packageDocumentation
@@ -23,7 +23,12 @@ import type {
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
 
-const DEFAULT_BASE_URL = 'https://api.cal.com/v1'
+const DEFAULT_BASE_URL = 'https://api.cal.com/v2'
+
+/** Each group of endpoints has its own version. Without the header, Cal.com takes an older one. */
+const EVENT_TYPES = '2026-06-12'
+const BOOKINGS = '2026-02-25'
+const BOOKING_LIST = '2026-05-01'
 
 /**
  * Cal.com provider info
@@ -35,7 +40,7 @@ export const calComInfo: ProviderInfo = {
     'Cal.com API for scheduling and calendar management (open-source Calendly alternative)',
   category: 'calendar',
   website: 'https://cal.com',
-  docsUrl: 'https://cal.com/docs/api-reference',
+  docsUrl: 'https://cal.com/docs/api-reference/v2',
   requiredConfig: ['apiKey'],
   optionalConfig: ['baseUrl'],
 }
@@ -46,42 +51,48 @@ export const calComInfo: ProviderInfo = {
 interface CalComEventType {
   id: number
   title: string
-  slug: string
-  length: number
-  description?: string
-  hidden: boolean
-  position: number
-  userId?: number
-  teamId?: number
-  locations?: Array<{ type: string; address?: string; link?: string }>
+  description?: string | null
+  hidden?: boolean
+  lengthInMinutes: number
+  /** Only if the attendee can choose the length */
+  lengthInMinutesOptions?: number[]
 }
 
 interface CalComBooking {
-  id: number
   uid: string
   title: string
-  description?: string
-  startTime: string
-  endTime: string
-  status: 'ACCEPTED' | 'PENDING' | 'CANCELLED' | 'REJECTED'
-  attendees: Array<{
-    email: string
-    name: string
-    timeZone: string
-    locale?: string
-  }>
-  location?: string
+  description?: string | null
+  start: string
+  end: string
+  status: 'accepted' | 'pending' | 'awaiting_host' | 'cancelled' | 'rejected'
+  attendees?: Array<{ email: string }>
+  location?: string | null
   eventTypeId: number
-  userId?: number
-  metadata?: Record<string, unknown>
 }
 
-interface CalComAvailability {
-  busy: Array<{
-    start: string
-    end: string
-  }>
+interface CalComResponse<T> {
+  data: T
+  pagination?: { nextCursor?: string | null; hasMore?: boolean }
 }
+
+function mapEventType(type: CalComEventType): CalendarData {
+  return {
+    id: String(type.id),
+    name: type.title,
+    ...(type.description && { description: type.description }),
+    // Cal.com has no primary event type
+    primary: false,
+    accessRole: 'owner',
+  }
+}
+
+const EVENT_STATUS = {
+  accepted: 'confirmed',
+  pending: 'tentative',
+  awaiting_host: 'tentative',
+  cancelled: 'cancelled',
+  rejected: 'cancelled',
+} as const
 
 /**
  * Create Cal.com provider
@@ -90,49 +101,81 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
   let apiKey: string
   let baseUrl: string
 
-  /**
-   * Helper to make authenticated API requests
-   */
-  async function apiRequest<T>(
+  /** Give the answer, or throw with the message of Cal.com. A 404 gives null. */
+  async function request<T>(
     endpoint: string,
-    options: RequestInit = {}
-  ): Promise<{ ok: boolean; status: number; data?: T; error?: string }> {
-    try {
-      const url = `${baseUrl}${endpoint}`
-      const params = new URLSearchParams()
+    version?: string,
+    body?: object
+  ): Promise<CalComResponse<T> | null> {
+    const response = await fetch(`${baseUrl}${endpoint}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        ...(version && { 'cal-api-version': version }),
+        ...(body && { 'Content-Type': 'application/json' }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    })
+    if (response.ok) return (await response.json()) as CalComResponse<T>
+    if (response.status === 404) return null
+    const answer = (await response.json().catch(() => ({}))) as {
+      error?: { message?: string }
+      message?: string
+    }
+    const message = answer.error?.message || answer.message || response.statusText
+    throw new Error(`Cal.com: ${message || `HTTP ${response.status}`}`)
+  }
 
-      // Cal.com uses apiKey query parameter for authentication
-      params.append('apiKey', apiKey)
-
-      const fullUrl = `${url}${url.includes('?') ? '&' : '?'}${params}`
-
-      const response = await fetch(fullUrl, {
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...options.headers,
-        },
-      })
-
-      if (response.ok) {
-        const data = (await response.json()) as T
-        return { ok: true, status: response.status, data }
-      }
-
-      const errorData = await response.json().catch(() => ({}))
-      return {
-        ok: false,
-        status: response.status,
-        error: (errorData as any)?.message || response.statusText,
-      }
-    } catch (error) {
-      return {
-        ok: false,
-        status: 0,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      }
+  function mapBooking(booking: CalComBooking): EventData {
+    return {
+      id: booking.uid,
+      calendarId: String(booking.eventTypeId),
+      summary: booking.title,
+      ...(booking.description && { description: booking.description }),
+      ...(booking.location && { location: booking.location }),
+      start: new Date(booking.start),
+      end: new Date(booking.end),
+      attendees: (booking.attendees ?? []).map(({ email }) => ({
+        email,
+        responseStatus: booking.status === 'accepted' ? 'accepted' : 'needsAction',
+      })),
+      status: EVENT_STATUS[booking.status],
+      // The address of the web app is only known for Cal.com itself
+      ...(baseUrl === DEFAULT_BASE_URL && {
+        htmlLink: `https://app.cal.com/booking/${booking.uid}`,
+      }),
     }
   }
+
+  /**
+   * The start and the length of a booking. Cal.com takes no end, and takes a length only for an event
+   * type with several, so another length is refused here before anything is booked.
+   */
+  async function timesOf(method: string, calendarId: string, start: Date, end: Date) {
+    const found = await request<CalComEventType>(
+      `/event-types/${encodeURIComponent(calendarId)}`,
+      EVENT_TYPES
+    )
+    if (!found) throw new Error(`Cal.com has no event type ${calendarId}, so nothing was done.`)
+    const { id, lengthInMinutes, lengthInMinutesOptions = [] } = found.data
+    const minutes = (end.getTime() - start.getTime()) / 60_000
+    const several = lengthInMinutesOptions.length > 0
+    const possible = several ? lengthInMinutesOptions : [lengthInMinutes]
+    if (!possible.includes(minutes)) {
+      throw new Error(
+        `${method}() cannot take ${minutes} minutes, because event type ${calendarId} takes ${possible.join(
+          ', '
+        )}. Nothing was done.`
+      )
+    }
+    return {
+      eventTypeId: id,
+      times: { start: start.toISOString(), ...(several && { lengthInMinutes: minutes }) },
+    }
+  }
+
+  /** A booking of a recurring event type comes as a list */
+  const first = (data: CalComBooking | CalComBooking[]) => (Array.isArray(data) ? data[0]! : data)
 
   return {
     info: calComInfo,
@@ -149,12 +192,15 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
 
     async healthCheck(): Promise<ProviderHealth> {
       const start = Date.now()
-      const result = await apiRequest('/me', { method: 'GET' })
+      const error = await request('/me').then(
+        (found) => (found ? undefined : 'HTTP 404'),
+        (error: unknown) => (error instanceof Error ? error.message : 'Unknown error')
+      )
 
       return {
-        healthy: result.ok,
+        healthy: error === undefined,
         latencyMs: Date.now() - start,
-        message: result.ok ? 'Connected' : result.error || `HTTP ${result.status}`,
+        message: error ?? 'Connected',
         checkedAt: new Date(),
       }
     },
@@ -163,54 +209,22 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       // No cleanup needed
     },
 
+    /** The event types, except the hidden ones */
     async listCalendars(options?: PaginationOptions): Promise<PaginatedResult<CalendarData>> {
-      refuseOptions('cal-com.listCalendars', options, ['offset'])
-      // Cal.com uses "event types" as calendar configurations
-      const params = new URLSearchParams()
-      if (options?.limit) params.append('take', String(options.limit))
-      if (options?.cursor) params.append('skip', String(options.cursor))
-
-      const result = await apiRequest<{
-        event_types: CalComEventType[]
-      }>(`/event-types?${params}`)
-
-      if (!result.ok || !result.data) {
-        return { items: [], hasMore: false }
-      }
-
-      const items = result.data.event_types
-        .filter((et) => !et.hidden)
-        .map((et) => ({
-          id: String(et.id),
-          name: et.title,
-          ...(et.description !== undefined && { description: et.description }),
-          primary: et.position === 0,
-          accessRole: 'owner' as const,
-        }))
-
-      return {
-        items,
-        hasMore: result.data.event_types.length >= (options?.limit || 10),
-      }
+      // Cal.com gives all of them at once
+      refuseOptions('cal-com.listCalendars', options, ['offset', 'cursor'])
+      const found = await request<CalComEventType[]>('/event-types', EVENT_TYPES)
+      const items = (found?.data ?? []).filter(({ hidden }) => !hidden).map(mapEventType)
+      const limit = options?.limit || items.length
+      return { items: items.slice(0, limit), hasMore: items.length > limit }
     },
 
     async getCalendar(calendarId: string): Promise<CalendarData | null> {
-      const result = await apiRequest<{
-        event_type: CalComEventType
-      }>(`/event-types/${calendarId}`)
-
-      if (!result.ok || !result.data) {
-        return null
-      }
-
-      const et = result.data.event_type
-      return {
-        id: String(et.id),
-        name: et.title,
-        ...(et.description !== undefined && { description: et.description }),
-        primary: et.position === 0,
-        accessRole: 'owner',
-      }
+      const found = await request<CalComEventType>(
+        `/event-types/${encodeURIComponent(calendarId)}`,
+        EVENT_TYPES
+      )
+      return found && mapEventType(found.data)
     },
 
     async createEvent(calendarId: string, event: CreateEventOptions): Promise<EventData> {
@@ -221,158 +235,68 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
           'cal-com.createEvent() needs attendees, because a booking is for the first of them. Nothing was booked.'
         )
       }
-      // In Cal.com, creating a booking is done through the booking endpoint
-      const body = {
-        eventTypeId: parseInt(calendarId, 10),
-        start: event.start.toISOString(),
-        end: event.end.toISOString(),
-        title: event.summary,
-        responses: {
-          // Cal.com requires a name, and only the address is known
-          name: email,
-          email,
-          ...(guests.length > 0 && { guests }),
-          notes: event.description,
-          location: event.location,
-        },
-        // Required, and that of the times above
-        timeZone: 'UTC',
-        language: 'en',
-        metadata: {},
-      }
-
-      const result = await apiRequest<{
-        booking: CalComBooking
-      }>('/bookings', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      })
-
-      if (!result.ok || !result.data) {
-        throw new Error(result.error || 'Failed to create booking')
-      }
-
-      const booking = result.data.booking
-      return {
-        id: booking.uid,
+      const { eventTypeId, times } = await timesOf(
+        'cal-com.createEvent',
         calendarId,
-        summary: booking.title,
-        ...(booking.description !== undefined && { description: booking.description }),
-        ...(booking.location !== undefined && { location: booking.location }),
-        start: new Date(booking.startTime),
-        end: new Date(booking.endTime),
-        attendees: booking.attendees.map((a) => ({
-          email: a.email,
-          responseStatus: booking.status === 'ACCEPTED' ? 'accepted' : 'needsAction',
-        })),
-        status: (booking.status === 'CANCELLED' ? 'cancelled' : 'confirmed') as
-          | 'confirmed'
-          | 'tentative'
-          | 'cancelled',
-        htmlLink: `${baseUrl.replace('/v1', '')}/booking/${booking.uid}`,
-      }
+        event.start,
+        event.end
+      )
+      const booked = await request<CalComBooking | CalComBooking[]>('/bookings', BOOKINGS, {
+        ...times,
+        eventTypeId,
+        // Cal.com requires a name, and only the address is known. The time zone is that of the start.
+        attendee: { name: email, email, timeZone: 'UTC' },
+        ...(guests.length > 0 && { guests }),
+        ...(event.location && { location: { type: 'attendeeDefined', location: event.location } }),
+        // The fields that each event type has for the title and the notes
+        bookingFieldsResponses: {
+          title: event.summary,
+          ...(event.description && { notes: event.description }),
+        },
+      })
+      if (!booked) throw new Error('Cal.com: HTTP 404')
+      return mapBooking(first(booked.data))
     },
 
     async getEvent(calendarId: string, eventId: string): Promise<EventData | null> {
-      const result = await apiRequest<{
-        booking: CalComBooking
-      }>(`/bookings/${eventId}`)
-
-      if (!result.ok || !result.data) {
-        return null
-      }
-
-      const booking = result.data.booking
-      return {
-        id: booking.uid,
-        calendarId: String(booking.eventTypeId),
-        summary: booking.title,
-        ...(booking.description !== undefined && { description: booking.description }),
-        ...(booking.location !== undefined && { location: booking.location }),
-        start: new Date(booking.startTime),
-        end: new Date(booking.endTime),
-        attendees: booking.attendees.map((a) => ({
-          email: a.email,
-          responseStatus: booking.status === 'ACCEPTED' ? 'accepted' : 'needsAction',
-        })),
-        status: (booking.status === 'CANCELLED' ? 'cancelled' : 'confirmed') as
-          | 'confirmed'
-          | 'tentative'
-          | 'cancelled',
-        htmlLink: `${baseUrl.replace('/v1', '')}/booking/${booking.uid}`,
-      }
+      const found = await request<CalComBooking | CalComBooking[]>(
+        `/bookings/${encodeURIComponent(eventId)}`,
+        BOOKINGS
+      )
+      return found && mapBooking(first(found.data))
     },
 
+    /** Move a booking. Cal.com makes a new one for it, so the result has another id. */
     async updateEvent(
       calendarId: string,
       eventId: string,
       updates: Partial<CreateEventOptions>
     ): Promise<EventData> {
       refuseOptions('cal-com.updateEvent', updates, [
+        'summary',
+        'description',
         'location',
         'attendees',
         'reminders',
         'recurrence',
         'conferenceData',
       ])
-      // Cal.com bookings are typically rescheduled rather than updated
-      const body: any = {}
-
-      if (!updates.start !== !updates.end) {
+      if (!updates.start || !updates.end) {
         throw new Error('cal-com.updateEvent() needs start and end together, so nothing was done.')
       }
-      if (updates.start && updates.end) {
-        body.start = updates.start.toISOString()
-        body.end = updates.end.toISOString()
-      }
-
-      if (updates.summary) {
-        body.title = updates.summary
-      }
-
-      if (updates.description) {
-        body.description = updates.description
-      }
-
-      const result = await apiRequest<{
-        booking: CalComBooking
-      }>(`/bookings/${eventId}`, {
-        method: 'PATCH',
-        body: JSON.stringify(body),
-      })
-
-      if (!result.ok || !result.data) {
-        throw new Error(result.error || 'Failed to update booking')
-      }
-
-      const booking = result.data.booking
-      return {
-        id: booking.uid,
-        calendarId: String(booking.eventTypeId),
-        summary: booking.title,
-        ...(booking.description !== undefined && { description: booking.description }),
-        ...(booking.location !== undefined && { location: booking.location }),
-        start: new Date(booking.startTime),
-        end: new Date(booking.endTime),
-        attendees: booking.attendees.map((a) => ({
-          email: a.email,
-          responseStatus: booking.status === 'ACCEPTED' ? 'accepted' : 'needsAction',
-        })),
-        status: (booking.status === 'CANCELLED' ? 'cancelled' : 'confirmed') as
-          | 'confirmed'
-          | 'tentative'
-          | 'cancelled',
-        htmlLink: `${baseUrl.replace('/v1', '')}/booking/${booking.uid}`,
-      }
+      const { times } = await timesOf('cal-com.updateEvent', calendarId, updates.start, updates.end)
+      const moved = await request<CalComBooking | CalComBooking[]>(
+        `/bookings/${encodeURIComponent(eventId)}/reschedule`,
+        BOOKINGS,
+        times
+      )
+      if (!moved) throw new Error(`Cal.com has no booking ${eventId}`)
+      return mapBooking(first(moved.data))
     },
 
     async deleteEvent(calendarId: string, eventId: string): Promise<boolean> {
-      // Cancel the booking
-      const result = await apiRequest(`/bookings/${eventId}`, {
-        method: 'DELETE',
-      })
-
-      return result.ok
+      const path = `/bookings/${encodeURIComponent(eventId)}/cancel`
+      return request(path, BOOKINGS, {}).then(Boolean, () => false)
     },
 
     async listEvents(
@@ -380,83 +304,26 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       options?: EventListOptions
     ): Promise<PaginatedResult<EventData>> {
       refuseOptions('cal-com.listEvents', options, ['singleEvents', 'orderBy', 'offset'])
-      const params = new URLSearchParams()
+      const params = new URLSearchParams({ eventTypeId: calendarId })
+      if (options?.limit) params.set('limit', String(options.limit))
+      if (options?.cursor) params.set('cursor', options.cursor)
+      if (options?.timeMin) params.set('afterStart', options.timeMin.toISOString())
+      if (options?.timeMax) params.set('beforeEnd', options.timeMax.toISOString())
 
-      if (options?.limit) params.append('take', String(options.limit))
-      if (options?.cursor) params.append('skip', String(options.cursor))
-
-      // Filter by event type (calendar)
-      params.append('eventTypeId', calendarId)
-
-      if (options?.timeMin) params.append('afterStart', options.timeMin.toISOString())
-      if (options?.timeMax) params.append('beforeEnd', options.timeMax.toISOString())
-
-      const result = await apiRequest<{
-        bookings: CalComBooking[]
-      }>(`/bookings?${params}`)
-
-      if (!result.ok || !result.data) {
-        return { items: [], hasMore: false }
-      }
-
-      const items = result.data.bookings.map((booking) => ({
-        id: booking.uid,
-        calendarId: String(booking.eventTypeId),
-        summary: booking.title,
-        ...(booking.description !== undefined && { description: booking.description }),
-        ...(booking.location !== undefined && { location: booking.location }),
-        start: new Date(booking.startTime),
-        end: new Date(booking.endTime),
-        attendees: booking.attendees.map((a) => ({
-          email: a.email,
-          responseStatus: booking.status === 'ACCEPTED' ? 'accepted' : 'needsAction',
-        })),
-        status: (booking.status === 'CANCELLED' ? 'cancelled' : 'confirmed') as
-          | 'confirmed'
-          | 'tentative'
-          | 'cancelled',
-        htmlLink: `${baseUrl.replace('/v1', '')}/booking/${booking.uid}`,
-      }))
-
+      const found = await request<CalComBooking[]>(`/bookings?${params}`, BOOKING_LIST)
+      const nextCursor = found?.pagination?.nextCursor
       return {
-        items,
-        hasMore: result.data.bookings.length >= (options?.limit || 10),
+        items: (found?.data ?? []).map(mapBooking),
+        hasMore: found?.pagination?.hasMore ?? false,
+        ...(nextCursor && { nextCursor }),
       }
     },
 
-    async findAvailability(
-      calendarIds: string[],
-      timeMin: Date,
-      timeMax: Date
-    ): Promise<AvailabilityData[]> {
-      // Cal.com's availability endpoint
-      const results: AvailabilityData[] = []
-
-      for (const calendarId of calendarIds) {
-        const params = new URLSearchParams()
-        params.append('eventTypeId', calendarId)
-        params.append('dateFrom', timeMin.toISOString())
-        params.append('dateTo', timeMax.toISOString())
-
-        const result = await apiRequest<CalComAvailability>(`/availability?${params}`)
-
-        if (result.ok && result.data) {
-          results.push({
-            calendarId,
-            busy: result.data.busy.map((slot) => ({
-              start: new Date(slot.start),
-              end: new Date(slot.end),
-            })),
-          })
-        } else {
-          results.push({
-            calendarId,
-            busy: [],
-          })
-        }
-      }
-
-      return results
+    /** Cal.com gives the free times of an event type, and not the busy ones */
+    async findAvailability(): Promise<AvailabilityData[]> {
+      throw new Error(
+        'cal-com.findAvailability() is not supported, because API v2 gives no busy times for an event type.'
+      )
     },
   }
 }
