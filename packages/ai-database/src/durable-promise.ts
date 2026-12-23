@@ -171,11 +171,14 @@ export class DurablePromise<T> implements PromiseLike<T> {
   private provider: DurableActionStore | null = null
   private executor: (() => Promise<T>) | null = null
   private startTime: number = Date.now()
-  /** Set as soon as cancel() is called, while the store still records it */
+  /** Set when cancel() succeeded */
   private cancelled = false
-  /** Set if the work was due while cancel() still waited for the store */
-  private wasHeld = false
+  /** The cancel() that waits for the store. Overlapping calls share it, and the work waits for it. */
+  private cancelling: Promise<void> | undefined
+  private retrying: Promise<void> | undefined
   private running: Promise<void> | undefined
+  /** The last update of the action. cancel() waits for it, so that it does not overwrite the cancel */
+  private recording: Promise<unknown> | undefined
   private creating: Promise<StoredAction> | undefined
 
   constructor(options: DurablePromiseOptions<T>) {
@@ -308,32 +311,37 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
   private async record(updates: Parameters<DurableActionStore['updateAction']>[1]): Promise<void> {
     if (!this.provider || !this.action) return
-    await this.provider.updateAction(this.action.id, updates)
+    this.recording = this.provider.updateAction(this.action.id, updates)
+    await this.recording
     // A store that gave a copy does not change that
     Object.assign(this.action, updates)
   }
 
+  /** Whether cancel() came first. One that still waits for the store can fail, so this waits for it. */
+  private async isCancelled(): Promise<boolean> {
+    while (this.cancelling) await this.cancelling.catch(() => {})
+    return this.cancelled
+  }
+
+  /** Starts the work once. Only run(), which calls it once, and retry() may call it. */
   private async execute(): Promise<void> {
     if (!this.executor) {
       throw new Error('No executor provided')
     }
-    // Cancelled before the work began
-    if (this.cancelled) {
-      this.wasHeld = true
-      return
-    }
+    if (await this.isCancelled()) return
 
     try {
       // Mark as active
       if (this.action) {
         await this.record({ status: 'active' })
+        if (await this.isCancelled()) return
       }
 
       // Execute the actual work
       const result = await this.executor()
 
-      // Mark as completed, unless cancel() came first
-      if (this.action && !this.cancelled) {
+      if (await this.isCancelled()) return
+      if (this.action) {
         await this.record({
           status: 'completed',
           result: { value: result as unknown as Record<string, unknown> },
@@ -342,8 +350,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
       this.resolve(result)
     } catch (error) {
-      // Mark as failed, unless cancel() came first
-      if (this.action && !this.cancelled) {
+      if (await this.isCancelled()) return
+      if (this.action) {
         await this.record({
           status: 'failed',
           error: (error as Error).message,
@@ -495,33 +503,53 @@ export class DurablePromise<T> implements PromiseLike<T> {
   }
 
   /**
-   * Cancel the promise if still pending
+   * Cancel the promise if still pending. Work that runs already is not stopped, but its result is not
+   * used. If the store cannot record it, this throws, and the promise goes on as if it was not called.
+   * Calls that overlap have the same outcome.
    */
   async cancel(): Promise<void> {
+    if (this.cancelling) return this.cancelling
     if (this.state.status !== 'pending') {
       throw new Error('Cannot cancel a resolved or rejected promise')
     }
 
-    this.cancelled = true
+    const cancelling = this.recordCancel()
+    this.cancelling = cancelling
+    try {
+      await cancelling
+    } finally {
+      this.cancelling = undefined
+    }
+  }
+
+  private async recordCancel(): Promise<void> {
     if (this.provider) {
-      try {
-        const action = await this.creating
-        await this.provider.cancelAction(action?.id ?? this.actionId)
-      } catch (error) {
-        this.cancelled = false
-        if (this.wasHeld) void this.execute()
-        throw error
-      }
+      const action = await this.creating
+      await this.recording?.catch(() => {})
+      await this.provider.cancelAction(action?.id ?? this.actionId)
     }
 
+    this.cancelled = true
     if (this.action) this.action.status = 'cancelled'
     this.reject(new Error('Promise cancelled'))
   }
 
   /**
-   * Retry a failed promise
+   * Retry a failed promise. Calls that overlap share one retry.
    */
   async retry(): Promise<this> {
+    if (!this.retrying) {
+      const retrying = this.executeAgain()
+      this.retrying = retrying
+      // Not with finally(), whose promise would reject too
+      const end = () => (this.retrying = undefined)
+      retrying.then(end, end)
+    }
+    await this.retrying
+    return this
+  }
+
+  private async executeAgain(): Promise<void> {
     if (this.state.status !== 'rejected') {
       throw new Error('Can only retry failed promises')
     }
@@ -533,11 +561,9 @@ export class DurablePromise<T> implements PromiseLike<T> {
       await this.provider.retryAction(this.action?.id ?? this.actionId)
     }
 
-    // Re-execute
     this.cancelled = false
     this.state.status = 'pending'
     await this.execute()
-    return this
   }
 }
 
