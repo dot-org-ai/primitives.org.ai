@@ -592,6 +592,13 @@ describe('SlackTransport', () => {
         })
       })
 
+      it('knows a channel with and without the #', async () => {
+        const { result, posted } = await send({ to: ['#general', 'general', '#C1', 'C1'] })
+        expect(posted.map(({ channel }) => channel)).toEqual(['general', 'C1'])
+        expect(result.metadata?.['deliveries']).toMatchObject([{ to: '#general' }, { to: '#C1' }])
+        expect((await send({ to: ['#'] })).result.error).toContain('No target')
+      })
+
       it('sends to the others if one fails, and says which', async () => {
         const { result, posted } = await send({ to: ['U1', 'U2', 'U3'] }, 'U1')
         expect(posted.map(({ channel }) => channel)).toEqual(['U2', 'U3'])
@@ -642,6 +649,53 @@ describe('SlackTransport', () => {
         expect(posted).toEqual([])
         expect(result.error).toContain('No target')
       })
+    })
+  })
+
+  describe('when Slack asks to wait', () => {
+    const post = async (...waits: (string | undefined)[]) => {
+      vi.useFakeTimers()
+      const times: number[] = []
+      const start = Date.now()
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        const wait = waits[times.length]
+        const limited = times.length < waits.length
+        times.push((Date.now() - start) / 1000)
+        if (!limited) return Response.json({ ok: true, channel: 'C1', ts: '1.1' })
+        const headers = wait === undefined ? {} : { 'Retry-After': wait }
+        return Response.json({ ok: false, error: 'ratelimited' }, { status: 429, headers })
+      })
+      try {
+        const sending = transport.sendNotification('C1', 'Hi')
+        await vi.runAllTimersAsync()
+        return { result: await sending, times }
+      } finally {
+        vi.useRealTimers()
+        vi.restoreAllMocks()
+      }
+    }
+
+    it('waits as long as Slack says, and sends again', async () => {
+      const { result, times } = await post('2', '3')
+      expect(times).toEqual([0, 2, 5])
+      expect(result).toMatchObject({ success: true, messageId: '1.1' })
+    })
+
+    it('waits 30 seconds at most, for all attempts together', async () => {
+      const long = await post('31')
+      expect(long.times).toEqual([0])
+      expect(long.result).toMatchObject({ success: false, error: expect.stringContaining('31') })
+      const twice = await post('20', '20')
+      expect(twice.times).toEqual([0, 20])
+      expect(twice.result.success).toBe(false)
+    })
+
+    it('does not guess a time', async () => {
+      for (const wait of [undefined, 'soon', '0', '-1']) {
+        const { result, times } = await post(wait)
+        expect(times).toEqual([0])
+        expect(result).toMatchObject({ success: false, error: expect.stringContaining('429') })
+      }
     })
   })
 
