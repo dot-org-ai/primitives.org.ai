@@ -214,16 +214,16 @@ describe('cancel() called more than once', () => {
 
     it(`does the work once if several calls fail ${moment}`, async () => {
       const provider = open(true)
-      const work = vi.fn(async () => {
-        await later(30)
-        return 1
-      })
+      let finish = (_: number) => {}
+      const result = new Promise<number>((resolve) => (finish = resolve))
+      const work = vi.fn(() => result)
       const promise = make(provider, work)
       await (isRunning ? started(work) : later(0))
       const calls = [promise.cancel(), promise.cancel(), promise.cancel()]
       expect(await outcomes(calls)).toEqual(['rejected', 'rejected', 'rejected'])
       await expect(promise.cancel()).rejects.toThrow('store is away')
       await expect(promise.cancel()).rejects.toThrow('store is away')
+      finish(1)
       expect(await promise).toBe(1)
       await later(40)
       expect(work).toHaveBeenCalledOnce()

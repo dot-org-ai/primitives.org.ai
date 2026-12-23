@@ -53,7 +53,13 @@
 
 import { isTerminalActionStatus } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
-import type { DBProviderPort, ShardingModel, SVOAction } from './db-provider-port.js'
+import type {
+  ActionQuery,
+  DBProviderPort,
+  DBProviderSVO,
+  ShardingModel,
+  SVOAction,
+} from './db-provider-port.js'
 import { getProviderCapabilities } from './db-provider-port.js'
 import { stampEntity } from './merge-entity.js'
 import { validateBatch, validateSqlIdentifier } from './validation.js'
@@ -268,7 +274,10 @@ export interface CascadeThing {
  * before write. Pure SVO callers omit it.
  */
 export interface CascadeAction {
-  /** Optional caller-supplied id. Adapter generates if omitted. */
+  /**
+   * Optional caller-supplied id. An action whose id is stored is not stored again. Adapter
+   * generates if omitted.
+   */
   id?: string
   /** Verb name. References a Verb in the adapter's registry. */
   verb: string
@@ -594,6 +603,12 @@ export class CascadeWriteStrategy {
     return boundAdapter.list(type, options)
   }
 
+  /** The stored actions of the shard that match, or none if the adapter does not record actions */
+  async actionsShardLocal(shard: ShardRef, query: ActionQuery): Promise<SVOAction[]> {
+    const svo = this.bindAdapterToShard(shard) as Partial<Pick<DBProviderSVO, 'queryActions'>>
+    return (await svo.queryActions?.(query)) ?? []
+  }
+
   // ===========================================================================
   // Internal helpers
   // ===========================================================================
@@ -669,14 +684,21 @@ export class CascadeWriteStrategy {
       // relate() if the adapter only exposes the structural surface.
       const svo = adapter as Partial<{ recordAction: SvoRecordActionFn }>
       if (typeof svo.recordAction === 'function') {
-        await svo.recordAction({
-          verb: action.verb,
-          ...(action.subject !== undefined && { subject: action.subject }),
-          ...(action.object !== undefined && { object: action.object }),
-          ...(action.roles !== undefined && { roles: action.roles }),
-          ...(action.data !== undefined && { data: action.data }),
-          ...(action.status !== undefined && { status: action.status }),
-        })
+        try {
+          await svo.recordAction({
+            ...(action.id !== undefined && { id: action.id }),
+            verb: action.verb,
+            ...(action.subject !== undefined && { subject: action.subject }),
+            ...(action.object !== undefined && { object: action.object }),
+            ...(action.roles !== undefined && { roles: action.roles }),
+            ...(action.data !== undefined && { data: action.data }),
+            ...(action.status !== undefined && { status: action.status }),
+          })
+        } catch (err) {
+          // Stored by an earlier run, as for the things above
+          if (action.id === undefined || !isAlreadyExistsError(err)) throw err
+          continue
+        }
       } else if (action.subject && action.object) {
         // Best-effort fallback — the adapter doesn't speak SVO. We have
         // no type information for relate(), which expects fromType /
@@ -937,6 +959,8 @@ function generateId(): string {
 // shape of `DBProviderSVO.recordAction` without importing the SVO type
 // at runtime (the strategy module is intentionally light on type deps).
 type SvoRecordActionFn = (input: {
+  /** An adapter without `commitBatch()` must refuse an ID that it has, or it records repeats */
+  id?: string
   verb: string
   subject?: string
   object?: string

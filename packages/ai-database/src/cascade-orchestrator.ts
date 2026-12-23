@@ -50,6 +50,7 @@
 import { sha256 } from './content-hash.js'
 import type { DBProvider } from './schema/provider.js'
 import type {
+  ActionQuery,
   DBProviderPort,
   SVOAction,
   VerbDefinitionInput,
@@ -758,6 +759,10 @@ async function descendChildren(args: DescendArgs): Promise<void> {
       })
     }
 
+    await setRelationIds(cascadeActions, (query) =>
+      args.strategy.actionsShardLocal(args.shard, query)
+    )
+
     // Single batch commit per child spec — Things + Actions in one round-trip
     // through the strategy's fast path (CTE jsonb-bulk for PG).
     if (things.length > 0 || cascadeActions.length > 0) {
@@ -1065,6 +1070,29 @@ function isAnother(
     contentHashId(noun, other) === contentHashId(noun, key) &&
     stableStringify(other) !== stableStringify(key)
   )
+}
+
+/**
+ * Give each relation an ID made from it, so that a repeated run does not store it twice. The roles
+ * are no part of it: whoever starts the second run, it is the same relation.
+ *
+ * Older versions gave random IDs. Such a relation can only be there if both its entities have a short
+ * ID, so only then this looks for it, once for all children of a parent.
+ */
+async function setRelationIds(
+  actions: CascadeAction[],
+  find: (query: ActionQuery) => Promise<SVOAction[]>
+): Promise<void> {
+  const [first] = actions
+  if (!first) return
+  const { verb, object } = first // The same in all of them
+  const isOld = SHORT_ID.test(object ?? '') && actions.some((a) => SHORT_ID.test(a.subject ?? ''))
+  const stored = isOld ? await find({ verb, ...(object !== undefined && { object }) }) : []
+  const idOf = new Map(stored.map(({ subject, id }) => [subject, id]))
+  for (const action of actions) {
+    const hash = await sha256(stableStringify([verb, action.subject, object]))
+    action.id = idOf.get(action.subject) ?? `relation-${hash.slice(0, 32)}`
+  }
 }
 
 const idPrefix = (noun: string) => noun.toLowerCase().replace(/[^a-z0-9]/g, '')
