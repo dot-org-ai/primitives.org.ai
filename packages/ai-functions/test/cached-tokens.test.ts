@@ -378,7 +378,7 @@ describe('a batch', () => {
   )
 })
 
-it('charges the full price for the rest of a batch that has counted in part', async () => {
+it('charges the highest price for the rest of a batch that has counted in part', async () => {
   fetchMock.mockImplementation(async () => Response.json(claude(claudeUsage)))
   const model = 'anthropic:claude-sonnet-4-5'
   // The call inside can be the one with the cache
@@ -398,7 +398,7 @@ it('charges the full price for the rest of a batch that has counted in part', as
       await batch.submit()
     ).completion
     expect(tracker.getTotalInputTokens()).toBe(104_000)
-    expect(tracker.getTotalCost()).toBeCloseTo(SONNET + (1000 * 3) / 1e6, 9)
+    expect(tracker.getTotalCost()).toBeCloseTo(SONNET + (1000 * 3.75) / 1e6, 9)
   })
 })
 

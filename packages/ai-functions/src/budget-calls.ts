@@ -69,9 +69,10 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
       if (inputTokens + outputTokens === 0) continue
       const missing = { ...usage, inputTokens, outputTokens }
       if (inputTokens < usage.inputTokens) {
-        // Those that have counted can be the ones from the cache, so the rest has the full price
+        // Nobody knows which have counted, so the rest has the highest price that is possible: those
+        // written to the cache cost the most, and those read from it the least
         delete missing.cachedInputTokens
-        delete missing.cacheWriteInputTokens
+        missing.cacheWriteInputTokens = Math.min(usage.cacheWriteInputTokens ?? 0, inputTokens)
       }
       cover(group, each, missing)
       each.addCall(missing)
