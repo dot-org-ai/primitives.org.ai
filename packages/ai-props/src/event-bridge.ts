@@ -146,6 +146,12 @@ export interface EmitOptions {
 /** For how many types there is a warning, because a type can come from outside */
 const MAX_UNHANDLED_TYPES = 1000
 
+/** A part of an event in one short line. An event can come from anyone who can write to the queue. */
+function shown(value: unknown): string {
+  const text = String(JSON.stringify(value))
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text
+}
+
 /**
  * EventBridge - Unified event system with Queue support
  *
@@ -344,15 +350,15 @@ export class EventBridge {
       if (this.config.debug) {
         // Only the message, because the other fields of an error can hold secrets
         console.error(
-          `[EventBridge] Error processing event ${JSON.stringify(event.type)}: ${messageOf(error)}`
+          `[EventBridge] Error processing event ${shown(event.type)}: ${messageOf(error)}`
         )
       }
       if (!this.config.deadLetterQueue && this.config.maxRetries <= 1) {
         // A handler that sends mail or charges money may not run twice
         console.error(
-          `[EventBridge] Dropped the event ${event.type} (${
+          `[EventBridge] Dropped the event ${shown(event.type)} (${shown(
             event.id
-          }), which is tried only once: ${messageOf(error)}`
+          )}), which is tried only once: ${messageOf(error)}`
         )
         message.ack()
         return
@@ -365,9 +371,9 @@ export class EventBridge {
         } catch (refusal) {
           // An error here would make the queue send the whole batch again
           console.error(
-            `[EventBridge] The dead letter queue refused the event ${JSON.stringify(
-              event.type
-            )} (${JSON.stringify(event.id)}): ${messageOf(refusal)}`
+            `[EventBridge] The dead letter queue refused the event ${shown(event.type)} (${shown(
+              event.id
+            )}): ${messageOf(refusal)}`
           )
         }
       }
@@ -420,9 +426,7 @@ export class EventBridge {
       const { unhandledTypes: warned } = this
       if (!warned.has(event.type) && warned.size < MAX_UNHANDLED_TYPES) {
         warned.add(event.type)
-        console.warn(
-          `[EventBridge] No handlers for event: ${JSON.stringify(event.type)}. It is dropped.`
-        )
+        console.warn(`[EventBridge] No handlers for event: ${shown(event.type)}. It is dropped.`)
       }
       return
     }

@@ -252,9 +252,30 @@ describe('EventBridge', () => {
       expect(message.ack).toHaveBeenCalledOnce()
       expect(message.retry).not.toHaveBeenCalled()
       expect(error.mock.calls).toEqual([
-        ['[EventBridge] Dropped the event test.event (1), which is tried only once: no luck'],
+        ['[EventBridge] Dropped the event "test.event" ("1"), which is tried only once: no luck'],
       ])
       error.mockRestore()
+    })
+
+    it('shows a long type or ID in its errors in one short line', async () => {
+      vi.restoreAllMocks()
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const long = `a\n${'b'.repeat(5000)}`
+      const event = { type: long, data: 1, timestamp: 0, id: long }
+      const deadLetterQueue = { ...createMockQueue(), send: async () => Promise.reject('full') }
+      for (const config of [{ maxRetries: 1 }, { maxRetries: 1, deadLetterQueue, debug: true }]) {
+        const bridge = new EventBridge(undefined, config)
+        bridge.on(long, () => Promise.reject('no luck'))
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        await bridge.handleMessage(createMockMessage<QueuedEvent>(event))
+      }
+      const lines = error.mock.calls.map(([line]) => String(line))
+      expect(lines).toHaveLength(3)
+      for (const line of lines) {
+        expect(line).toMatch(/^[^\n]{1,600}$/)
+        expect(line).toContain('"a\\nb')
+      }
+      vi.restoreAllMocks()
     })
 
     it('handles data that cannot be deserialized as a failure of that event', async () => {
