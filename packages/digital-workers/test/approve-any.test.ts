@@ -21,7 +21,44 @@ const approver = (id: string, answer: boolean | Error, afterMs = 0): Worker => (
   },
 })
 
+/** Somebody with a contact, but without a transport unless the test has one */
+const over = (id: string, contacts: Worker['contacts']): Worker => ({
+  id,
+  name: id,
+  type: 'human',
+  status: 'available',
+  contacts,
+})
+const transports = new Map([
+  ['slack', async () => ({ success: true, transport: 'slack' })],
+]) as never
+
 describe('approve.any', () => {
+  it('is pending while somebody can still approve', async () => {
+    const [ann, bob] = [approver('ann', false), over('bob', { slack: '@bob' })]
+    const sue = over('sue', { email: 'sue@example.com' })
+    const result = await approve.any('Fix', [sue, ann, bob], { transports })
+    expect(result).toMatchObject({ approved: false, approvedBy: { id: 'bob' } })
+    expect(result.pending).toMatchObject({ sent: true, requestId: expect.any(String) })
+  })
+
+  it('is refused when only people who could not be reached are left, and names them', async () => {
+    const sue = over('sue', { email: 'sue@example.com' })
+    const people = [sue, over('tim', {}), approver('ann', false)]
+    const result = await approve.any('Fix', people, { transports })
+    expect(result).toMatchObject({ approved: false, approvedBy: { id: 'ann' } })
+    expect(result.notes).toBe(
+      'not reached: tim (No valid channel available to get an approval: there is no contact), sue (no transport is registered for email)'
+    )
+    expect(result.pending).toBeUndefined()
+  })
+
+  it('says that nothing was sent when nobody could be reached', async () => {
+    const sue = over('sue', { email: 'sue@example.com' })
+    const result = await approve.any('Fix', [sue], { transports })
+    expect(result).toMatchObject({ approved: false, pending: { sent: false } })
+  })
+
   it.each([
     ['a refusal', false],
     ['an error', new Error('offline')],

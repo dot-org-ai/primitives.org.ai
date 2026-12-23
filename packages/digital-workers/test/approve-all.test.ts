@@ -42,3 +42,14 @@ it('is approved when everybody approved', async () => {
   expect(result).toMatchObject({ approved: true, notes: 'All approvers approved' })
   expect(result.pending).toBeUndefined()
 })
+
+it('prefers a request that was sent, and names who could not be reached', async () => {
+  const tim: Worker = { ...base, id: 'tim', name: 'Tim', contacts: { email: 'tim@example.com' } }
+  const result = await all(tim, waiting)
+  expect(result.pending).toEqual(result.approvals[1]?.pending)
+  expect(result.notes).toBe('1 pending, not reached: Tim (no transport is registered for email)')
+  expect((await all(tim)).pending).toMatchObject({ sent: false })
+  expect((await all(answers('ann', false), tim)).notes).toBe(
+    '1 rejection(s), not reached: Tim (no transport is registered for email)'
+  )
+})

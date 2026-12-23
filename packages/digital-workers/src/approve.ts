@@ -312,8 +312,12 @@ async function beforeDeadline<T>(pending: Promise<T>, deadline: Date): Promise<T
  * Request approval from multiple approvers (any one can approve)
  *
  * Returns the first approval. A refusal, a pending answer or an error does not stop
- * another approver from approving, so without an approval this waits for every
- * approver and then returns the first answer.
+ * another approver from approving, so without an approval this waits for every approver.
+ * Then the result is:
+ *
+ * - the first request that was sent, with `pending`, while somebody can still approve
+ * - otherwise the first refusal. `notes` name who could not be reached.
+ * - otherwise `pending` with `sent: false`: nobody will see the request
  *
  * @throws If every request fails, with the error of the first
  *
@@ -333,18 +337,29 @@ approve.any = async (
 ): Promise<ApprovalResult> => {
   if (targets.length === 0) throw new Error('approve.any() needs at least one approver')
 
-  let firstAnswer: ApprovalResult | undefined
+  const answers: ApprovalResult[] = []
+  const missed: string[] = []
   const approvals = targets.map(async (target) => {
-    const result = await approve(request, target, options)
-    if (result.approved) return result
-    firstAnswer ??= result
+    try {
+      const result = await approve(request, target, options)
+      if (result.approved) return result
+      answers.push(result)
+      if (result.pending?.sent === false) missed.push(notReached(target, result.pending.reason))
+    } catch (error) {
+      missed.push(notReached(target, error instanceof Error ? error.message : String(error)))
+      throw error
+    }
     throw new Error('Not approved')
   })
   try {
     return await Promise.any(approvals)
   } catch (error) {
-    if (firstAnswer) return firstAnswer
-    throw (error as AggregateError).errors[0]
+    const refusal = answers.find((answer) => !answer.pending)
+    const answer = answers.find((answer) => answer.pending?.sent) ?? refusal ?? answers[0]
+    if (!answer) throw (error as AggregateError).errors[0]
+    if (answer !== refusal || missed.length === 0) return answer
+    const notes = [answer.notes, `not reached: ${missed.join(', ')}`].filter(Boolean).join('; ')
+    return { ...answer, notes }
   }
 }
 
@@ -352,7 +367,8 @@ approve.any = async (
  * Request approval from multiple approvers (all must approve)
  *
  * If nobody refused but somebody has not answered yet, the result has `pending`, with the
- * first such request. All of them are in `approvals`.
+ * first request that was sent. All of them are in `approvals`. `notes` name who could not be
+ * reached, and without them the approval can never be complete.
  *
  * @example
  * ```ts
@@ -371,16 +387,22 @@ approve.all = async (
   const results = await Promise.all(targets.map((target) => approve(request, target, options)))
 
   const rejections = results.filter((r) => !r.approved && !r.pending && !r.byDefault).length
-  const waiting = results.filter((r) => r.pending)
   const defaults = results.filter((r) => r.byDefault).length
+  const waiting = results.filter((r) => r.pending?.sent)
+  const missed = targets.flatMap((target, i) => {
+    const pending = results[i]?.pending
+    return pending?.sent === false ? [notReached(target, pending.reason)] : []
+  })
   const counts = [
     ...(rejections ? [`${rejections} rejection(s)`] : []),
     ...(waiting.length ? [`${waiting.length} pending`] : []),
     ...(defaults ? [`${defaults} by default`] : []),
+    ...(missed.length ? [`not reached: ${missed.join(', ')}`] : []),
   ]
   // One refusal decides, whoever else has not answered
   const refused = results.some((r) => !r.approved && !r.pending)
-  const pending = refused ? undefined : waiting[0]?.pending
+  const open = waiting[0] ?? results.find((r) => r.pending)
+  const pending = refused ? undefined : open?.pending
 
   return {
     approved: results.every((r) => r.approved),
@@ -395,6 +417,13 @@ approve.all = async (
 // ============================================================================
 // Internal Helpers
 // ============================================================================
+
+/** Who could not be reached, and why */
+function notReached(target: ApproveTarget, reason: string | undefined): string {
+  const who =
+    typeof target === 'string' ? target : target.name ?? ('id' in target ? target.id : 'a role')
+  return `${who} (${reason})`
+}
 
 /**
  * Type guard: is this target a Role slot that must resolve to a filler?
