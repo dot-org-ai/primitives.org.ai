@@ -425,6 +425,30 @@ describe('due events', () => {
       expect([...storage.kv.list()]).toEqual([])
     }))
 
+  // workerd ignores an alarm for the time that just went off
+  it('get a later alarm when theirs goes off early', () =>
+    inObject(async (storage) => {
+      const { workflows, service } = open(storage)
+      const { id } = await workflows.change(() => service.create())
+      await workflows.change(() => service.emitWithDelay(id, 'Order.placed', 1, 60_000))
+      const early = async (store: WorkflowStore) => {
+        const wentOff = await storage.getAlarm()
+        await storage.deleteAlarm()
+        await store.runDue()
+        expect(await storage.getAlarm()).toBeGreaterThan(wentOff!)
+      }
+      // In a new instance, then twice in an instance that set the alarm itself
+      await early(open(storage).workflows)
+      const restarted = open(storage).workflows
+      await restarted.rearm()
+      await early(restarted)
+      await early(restarted)
+      // In a new instance after one that set the alarm again
+      await open(storage).workflows.rearm()
+      await early(open(storage).workflows)
+      expect(service.getEventHistory(id)).toEqual([])
+    }))
+
   it('are sent by the alarm of the object', async () => {
     const owner = owners.get(owners.idFromName('storage-alarm'))
     const { id } = accepted(await owner.call('create', [])) as { id: string }
