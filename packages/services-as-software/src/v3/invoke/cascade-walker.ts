@@ -49,7 +49,7 @@ import {
   ClarificationTimeoutError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'
-import { estimateCostFromUsage } from './cost-estimate.js'
+import { estimateCostFromSteps, estimateCostFromUsage } from './cost-estimate.js'
 import type { InvocationEvent } from './invocation-event.js'
 
 // ============================================================================
@@ -476,17 +476,6 @@ async function runAgenticStep<TIn>(opts: {
   // track-record-aware selection.
   const model = fn.modelHint ?? 'sonnet'
 
-  const emitCost = (usage: unknown) =>
-    emit({
-      kind: 'cost-incurred',
-      cost: {
-        amount: usdToMicroCents(estimateCostFromUsage(usage, model)),
-        currency: 'USD',
-      } satisfies Money,
-      functionRef: fn.name,
-      model,
-    })
-
   type TextResult = Awaited<ReturnType<typeof generateText>>
   const finished: Array<TextResult['steps'][number]> = []
   // Called after each model call and its tools
@@ -514,18 +503,20 @@ async function runAgenticStep<TIn>(opts: {
       maxSteps: maxIterations,
       onStepFinish,
     })
-  } catch (error) {
-    // The calls before the one that failed were paid for
+  } finally {
+    // Also if a call failed, because those before it were paid for
     if (finished.length > 0) {
-      emitCost({
-        inputTokens: sum(finished.map(({ usage }) => usage.inputTokens)),
-        outputTokens: sum(finished.map(({ usage }) => usage.outputTokens)),
+      emit({
+        kind: 'cost-incurred',
+        cost: {
+          amount: usdToMicroCents(estimateCostFromSteps(finished, model)),
+          currency: 'USD',
+        } satisfies Money,
+        functionRef: fn.name,
+        model,
       })
     }
-    throw error
   }
-  // `usage` has only the last call
-  emitCost(result.totalUsage)
 
   const reason = cutOffReason(result)
   if (reason) {
@@ -580,11 +571,6 @@ function findLastGenerativeIdx(cascade: ReadonlyArray<FunctionRef>): number {
     if (cascade[i]!.kind === 'generative') return i
   }
   return -1
-}
-
-/** The sum of token counts, in which an unknown one counts as 0 */
-function sum(counts: Array<number | undefined>): number {
-  return counts.reduce<number>((total, count) => total + (count ?? 0), 0)
 }
 
 /** JSON.stringify with bigint coercion (transactions carry bigint amounts). */
