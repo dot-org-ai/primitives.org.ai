@@ -1,6 +1,7 @@
 {
   "extends": "@org.ai/config/typescript/library",
   "compilerOptions": {
+    "noEmitOnError": true,
     "outDir": "dist",
     "rootDir": ".",
     "skipLibCheck": true,

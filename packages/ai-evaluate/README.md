@@ -81,6 +81,11 @@ curl -X POST https://eval.workers.do \
 # {"success":true,"value":"2026-01-25","logs":[],"duration":35}
 ```
 
+This API does not identify its callers, so scripts there have no network access,
+and options such as `isolation`, `facet` and `fetch` are refused. They work in a
+Worker of your own; read the notes at the top of
+[`example/src/index.ts`](./example/src/index.ts) before you offer them to others.
+
 ### Deploy Your Own
 
 ```bash
@@ -408,6 +413,9 @@ await evaluate({ ...options, sandboxId: 'user-43' }, env) // value: 1 - isolated
 | `facet.binding` | The env key of the facet in the script (default `State` -> `STATE`). May not collide with `env`, `bindings` or `TEST`.                                                                                                                         |
 | `sandboxId`     | Which `SandboxHost` owns the facet: evaluations with the same id share storage. Required with `facet`.                                                                                                                                         |
 
+Whoever chooses `sandboxId` can read and change that sandbox's state. Set it from
+an identity that you verified, never from the request itself.
+
 How it is wired (see `src/facets.ts`): `evaluate()` builds a second,
 content-addressed **facet worker** from `module` and its imports (no script,
 no capnweb; the module plus the sandbox identity) and attaches it to `ctx.exports.SandboxHost.getByName(sandboxId)`;
@@ -455,7 +463,7 @@ spec into an isolate:
 
 `workerCodeId(spec)` content-addresses the spec - `mainModule`, `modules`,
 `compatibilityDate`, `compatibilityFlags`, `allowExperimental`, `limits`, and
-whether outbound fetch is blocked. Bindings (`env`, `tails`, a `globalOutbound`
+whether outbound fetch is blocked - with SHA-256. Bindings (`env`, `tails`, a `globalOutbound`
 service) never change the id, so the same code with different bindings is still
 one unique worker. What must not be shared across callers goes into `modules`
 instead, where it is hashed: the fetch allowlist as `outbound.json`, and with a
@@ -511,7 +519,7 @@ const result = await evaluate(
 )
 ```
 
-Versions are anything npm accepts (`4.17.21`, `^4`, `latest`); subpaths
+Versions are versions, ranges without spaces, or tags (`4.17.21`, `^4`, `latest`), not URLs or paths; subpaths
 (`import { cors } from 'hono/cors'`) and scoped packages work. A package the
 code imports but does not declare is resolved at `latest` and reported in
 `logs` as a warning - pin it. `dependencies` are part of the content-addressed
@@ -527,14 +535,16 @@ resolution (a wrangler-bundled deployment, `@cloudflare/vitest-pool-workers`);
 its warnings (an install failure, a package it could not fully resolve)
 appear in `result.logs` at `warn` level. Resolved bundles are cached per
 isolate by their input, and installed `node_modules` per set of dependencies,
-so repeated evaluations over the same packages do not touch the registry.
+so repeated evaluations over the same packages do not touch the registry. The
+caches hold at most 48 MiB, and nothing that came with a warning.
 
 **esm.sh is the fallback, not the path.** Where the bundler cannot load -
 the local Miniflare host of `ai-evaluate/node`, which runs `evaluate()` as a
-plain module graph - or when it fails, or with `bundler: false`, each
+plain module graph - or when it fails on a package, or with `bundler: false`, each
 dependency is fetched from `https://esm.sh/<name>@<version>` as a single
 bundled module and registered under its bare name, so the same `import`
-syntax keeps working. The fallback is announced with a `warn` log entry
+syntax keeps working. A syntax error in your own code is reported at once
+instead. The fallback is announced with a `warn` log entry
 (except under an explicit `bundler: false`). Its limits: no subpath imports
 (`hono/cors`), and packages whose esm.sh bundle pulls Node polyfills
 (`/node/buffer.mjs`) will not load; on the bundler path these work.

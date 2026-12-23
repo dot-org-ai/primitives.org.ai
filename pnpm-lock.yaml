@@ -155,9 +155,18 @@ importers:
       '@ai-sdk/provider':
         specifier: ^3.0.7
         version: 3.0.7
+      '@aws-crypto/sha256-js':
+        specifier: ^5.0.0 || ^6.0.0
+        version: 5.2.0
       '@org.ai/types':
         specifier: workspace:*
         version: link:../types
+      '@smithy/signature-v4':
+        specifier: ^5.0.0
+        version: 5.3.5
+      '@types/json-schema':
+        specifier: ^7.0.15
+        version: 7.0.15
       ai:
         specifier: ^6.0.0
         version: 6.0.67(zod@3.25.76)
@@ -290,6 +299,9 @@ importers:
 
   packages/ai-providers:
     dependencies:
+      '@types/json-schema':
+        specifier: ^7.0.15
+        version: 7.0.15
       ai:
         specifier: ^5.0.0
         version: 5.0.108(zod@4.4.3)
@@ -325,6 +337,9 @@ importers:
 
   packages/ai-tests:
     dependencies:
+      '@types/chai':
+        specifier: ^5.2.0
+        version: 5.2.3
       chai:
         specifier: ^5.1.0
         version: 5.3.3
@@ -339,9 +354,6 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.20250109.0
         version: 4.20251202.0
-      '@types/chai':
-        specifier: ^5.2.0
-        version: 5.2.3
       vitest:
         specifier: ^2.1.0
         version: 2.1.9(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)
@@ -5587,11 +5599,13 @@ packages:
   glob@12.0.0:
     resolution: {integrity: sha512-5Qcll1z7IKgHr5g485ePDdHcNQY0k2dtv/bjYy0iuyGxQw2qSOiiXUXJ+AYQpg3HNoUMHqAruX478Jeev7UULw==}
     engines: {node: 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
     hasBin: true
 
   glob@13.0.0:
     resolution: {integrity: sha512-tvZgpqk6fz4BaNZ66ZsRaZnbHvP/jG3uKJvAZOwEVUL4RTA5nJeeLYfyN9/VA8NX/V3IBG+hkeuGpKjvELkVhA==}
     engines: {node: 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@9.3.5:
     resolution: {integrity: sha512-e1LleDykUz2Iu+MTYdkSsuWX8lvAjAcs0Xef0lNIu0S2wOAzuTxCJtcd9S3cijlwYF18EsU3rzb8jPVobxDh9Q==}
@@ -8084,7 +8098,7 @@ snapshots:
       '@aws-crypto/sha256-js': 3.0.0
       '@aws-crypto/supports-web-crypto': 3.0.0
       '@aws-crypto/util': 3.0.0
-      '@aws-sdk/types': 3.398.0
+      '@aws-sdk/types': 3.936.0
       '@aws-sdk/util-locate-window': 3.893.0
       '@aws-sdk/util-utf8-browser': 3.259.0
       tslib: 1.14.1
@@ -8102,7 +8116,7 @@ snapshots:
   '@aws-crypto/sha256-js@3.0.0':
     dependencies:
       '@aws-crypto/util': 3.0.0
-      '@aws-sdk/types': 3.398.0
+      '@aws-sdk/types': 3.936.0
       tslib: 1.14.1
 
   '@aws-crypto/sha256-js@5.2.0':
@@ -8121,7 +8135,7 @@ snapshots:
 
   '@aws-crypto/util@3.0.0':
     dependencies:
-      '@aws-sdk/types': 3.398.0
+      '@aws-sdk/types': 3.936.0
       '@aws-sdk/util-utf8-browser': 3.259.0
       tslib: 1.14.1
 

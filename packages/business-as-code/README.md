@@ -879,6 +879,8 @@ import type {
 } from 'business-as-code'
 ```
 
+`EmployeeType`, `CustomerEntityType` and `GoalEntityType` are the schema.org.ai entities. `@org.ai/types` has their factories and guards, such as `createEmployeeType` and `isEmployeeType`.
+
 ---
 
 ## Entity Abstractions

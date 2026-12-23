@@ -119,6 +119,7 @@ Sibling repositories were searched on 2026-12-22 for imports of the package, ski
 | `getGoalsByCategory`, `getGoalsByStatus`, `getGoalsByOwner`                                                                                  | Filter a list                             | unit   | none      | **proposed-for-retirement** A one-line filter                                                                        |
 | `toOrgGoal`, `fromOrgGoal`                                                                                                                   | Convert to and from the `@org.ai/types` Goal     | none   | none      | **retained** The route to `@org.ai/types` types. See decision 2                                                             |
 | `GoalDefinition`, `OrgGoal`, `OrgGoals`, `GoalStatus`, `GoalCategory`, `GoalPriority`, `OrgGoalStatus`, `OrgGoalCategory`, `OrgGoalPriority` | Types                                     | –      | –         | types                                                                                                                |
+| `CustomerEntityType`, `EmployeeType`, `GoalEntityType`                                                                                       | Types of the schema.org.ai entities       | –      | –         | types                                                                                                                |
 
 ### KPIs
 

@@ -5,6 +5,9 @@
  * Uses Chai under the hood for battle-tested assertions.
  */
 
+// The declarations name the global `Chai`, which only @types/chai declares
+/// <reference types="chai" preserve="true" />
+
 import * as chai from 'chai'
 import { RpcTarget } from 'cloudflare:workers'
 

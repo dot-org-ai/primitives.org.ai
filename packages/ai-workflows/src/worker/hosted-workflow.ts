@@ -353,6 +353,10 @@ export class WorkflowStore implements WorkflowRegistry {
   readonly #active = new Set<ReadonlySet<string>>()
   /** When the alarm is set for. Undefined until this instance knows. */
   #alarm: number | null | undefined
+  /** The time that the alarm was set to, which can be a little later than `#alarm` */
+  #alarmSet: number | undefined
+  /** The last time for which the alarm went off */
+  #wentOff = 0
 
   constructor(storage: DurableObjectStorage) {
     this.#storage = storage
@@ -433,7 +437,9 @@ export class WorkflowStore implements WorkflowRegistry {
   async rearm(): Promise<void> {
     if (this.#alarm !== undefined) return
     this.#alarm = this.#nextDue()
-    if (this.#alarm !== null) await this.#storage.setAlarm(this.#alarm + 1)
+    if (this.#alarm === null) return
+    this.#alarmSet = this.#alarm + 1
+    await this.#storage.setAlarm(this.#alarmSet)
   }
 
   /**
@@ -470,6 +476,8 @@ export class WorkflowStore implements WorkflowRegistry {
   /** Run everything that is due, each workflow in a change of its own. */
   async runDue(): Promise<void> {
     const now = Date.now()
+    // A new instance does not know the time. `rearm()` sets one millisecond after what is due.
+    this.#wentOff = this.#alarmSet ?? (this.#nextDue() ?? 0) + 1
     this.#alarm = null
     const due = this.#kv.list<string>({ start: 'due:', end: `due:${pad(now + 1)}` })
     const unconverted: string[] = []
@@ -530,12 +538,19 @@ export class WorkflowStore implements WorkflowRegistry {
     this.#index = new Map([...this.#index].sort(([, a], [, b]) => a - b))
   }
 
+  /**
+   * An alarm can go off before what it is for is due. workerd ignores a new alarm for the time
+   * that just went off, so the next one is later.
+   */
   async #setAlarm(): Promise<void> {
     const time = this.#nextDue()
     if (time === this.#alarm) return
     this.#alarm = time
     if (time === null) await this.#storage.deleteAlarm()
-    else await this.#storage.setAlarm(time)
+    else {
+      this.#alarmSet = Math.max(time, this.#wentOff + 1)
+      await this.#storage.setAlarm(this.#alarmSet)
+    }
   }
 
   #nextDue(): number | null {
