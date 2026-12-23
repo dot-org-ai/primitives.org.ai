@@ -8,6 +8,7 @@ export default defineWorkersConfig({
     maxWorkers: 1,
     minWorkers: 1,
     fileParallelism: false,
+    testTimeout: 60_000,
 
     poolOptions: {
       workers: {

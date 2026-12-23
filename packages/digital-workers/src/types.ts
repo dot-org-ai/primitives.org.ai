@@ -340,6 +340,11 @@ export interface WorkerAskInput {
   context?: Record<string, unknown>
   /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -371,6 +376,11 @@ export interface WorkerApproveInput {
   timeout?: number
   /** Whether rejection or timeout should escalate to the next tier. */
   escalate?: boolean
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -402,6 +412,11 @@ export interface WorkerNotifyInput {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
   /** Free-form metadata forwarded to the channel adapter. */
   metadata?: Record<string, unknown>
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -957,6 +972,7 @@ export interface WorkerContext {
  * Base options for worker actions
  */
 export interface ActionOptions {
+  /** The channels to use. A worker with its own dispatcher receives them, but may use others. */
   via?: ContactChannel | ContactChannel[]
   /** Milliseconds until an answer comes too late. 0 or `Infinity` means no limit. */
   timeout?: number
@@ -968,8 +984,20 @@ export interface ActionOptions {
  */
 export interface NotifyOptions extends ActionOptions {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /**
+   * If no chosen channel works, try the others that have a transport, one by one, until one
+   * does. A worker with its own `notify` dispatcher picks its channels itself.
+   */
   fallback?: boolean
+  /**
+   * Milliseconds that each channel may take. 0 or `Infinity` means no limit. After it, the
+   * channel counts as failed, but the message may still arrive, so with `fallback` the worker
+   * may get it twice. If a dispatcher takes longer, `notify()` rejects.
+   */
+  timeout?: number
   metadata?: Record<string, unknown>
+  /** @deprecated Has no effect. Use `metadata` for details that the recipient may see. */
+  context?: Record<string, unknown>
 }
 
 /**
@@ -1229,6 +1257,7 @@ export interface DoOptions {
   maxRetries?: number
   /** Milliseconds that each attempt may take. 0 or `Infinity` means no limit. */
   timeout?: number
+  /** @deprecated Has no effect: the call always waits for the result. */
   background?: boolean
   context?: Record<string, unknown>
 }
