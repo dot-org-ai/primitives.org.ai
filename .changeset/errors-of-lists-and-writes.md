@@ -8,6 +8,8 @@
 - **`findAvailability()` of Google Calendar** also throws if Google cannot read one of the calendars. It called that person free.
 - **`listMembers({ channel })` of Slack** throws if it cannot look up a member. It left the member out.
 - **`getPresence()` of Slack** throws. It said `away`.
+- **`listDomains()` and `verifyDomain()` of Resend** throw. They gave an empty list and `verified: false`.
+- **`list()` and `getStatus()` of Twilio** throw. They gave an empty list and the status `queued`.
 - **Changes that return `true` or `false`** return `false` only if the record does not exist. This is for delete, close, send, void, merge, move and similar methods of Slack, Google Calendar, Cal.com, Google Sheets, Shopify, Stripe, Todoist, Linear, Mailchimp, GitHub, Zendesk, Typeform, Cloudinary, S3, Google Meet, Teams and Zoom. `track()`, `identify()` and `alias()` of Mixpanel still return `false` for each error.
 
 Also fixed:

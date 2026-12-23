@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createGoogleCalendarProvider } from '../../src/providers/calendar/google-calendar.js'
 import { createHubSpotProvider } from '../../src/providers/crm/hubspot.js'
+import { createResendProvider } from '../../src/providers/email/resend.js'
 import { createGitHubProvider } from '../../src/providers/development/github.js'
 import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
 import { createStripeProvider } from '../../src/providers/finance/stripe.js'
@@ -10,6 +11,7 @@ import { createNotionProvider } from '../../src/providers/knowledge/notion.js'
 import { createMailchimpProvider } from '../../src/providers/marketing/mailchimp.js'
 import { createCloudinaryProvider } from '../../src/providers/media/cloudinary.js'
 import { createSlackProvider } from '../../src/providers/messaging/slack.js'
+import { createTwilioSmsProvider } from '../../src/providers/messaging/twilio-sms.js'
 import { createLinearProvider } from '../../src/providers/project-management/linear.js'
 import { createGoogleSheetsProvider } from '../../src/providers/spreadsheet/google-sheets.js'
 import { createS3Provider } from '../../src/providers/storage/s3.js'
@@ -277,6 +279,30 @@ it('Cloudinary deletes an asset only if one type has its ID', async () => {
   answer({ error: { message: 'Invalid credentials' } }, 401)
   await expect(provider.delete('a')).rejects.toThrow('Invalid credentials')
   expect(deletes()).toEqual([])
+})
+
+it('Resend and Twilio throw for what they do not give', async () => {
+  const resend = await ready(createResendProvider, { apiKey: 'test' })
+  const twilio = await ready(createTwilioSmsProvider, { accountSid: 'AC1', authToken: 'test' })
+  for (const read of [
+    () => resend.listDomains!(),
+    () => resend.verifyDomain!('a.example'),
+    () => twilio.list!(),
+    () => twilio.getStatus!('SM1'),
+  ]) {
+    for (const status of [401, 403, 404, 429]) {
+      answer({ message: 'The reason', status, statusCode: status }, status)
+      await expect(read()).rejects.toThrow('The reason')
+    }
+    fetch.mockImplementation(async () => new Response('<html>', { status: 502 }))
+    await expect(read()).rejects.toThrow('HTTP 502')
+  }
+  // A message that is not sent is still a result
+  answer({ code: 21211, message: 'Invalid number', status: 400 }, 400)
+  expect(await twilio.send({ to: '1', from: '2', body: 'a' })).toEqual({
+    success: false,
+    error: { code: '21211', message: 'Invalid number' },
+  })
 })
 
 describe('Slack', () => {

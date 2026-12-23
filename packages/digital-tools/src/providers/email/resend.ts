@@ -341,6 +341,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         },
         body: JSON.stringify({ name: domain }),
       })
+      if (!response.ok) throw await failure(response)
 
       const data = (await response.json()) as ResendDomainResponse
 
@@ -365,6 +366,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         },
       })
 
+      if (!response.ok) throw await failure(response)
       const data = (await response.json()) as ResendDomainsListResponse
       return (
         data.data?.map((d) => ({
@@ -375,6 +377,12 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
       )
     },
   }
+}
+
+/** The error of an answer, with the message of Resend */
+async function failure(response: Response): Promise<Error> {
+  const { message } = (await response.json().catch(() => ({}))) as { message?: string }
+  return new Error(`Resend: ${message || `HTTP ${response.status}`}`)
 }
 
 function mapResendStatus(event: string): EmailData['status'] {

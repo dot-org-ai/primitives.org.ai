@@ -50,11 +50,11 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
     return `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`
   }
 
-  async function twilioApi(
+  async function request(
     path: string,
     method: string = 'GET',
     body?: URLSearchParams
-  ): Promise<any> {
+  ): Promise<Response> {
     const url = `${TWILIO_API_URL}/Accounts/${accountSid}${path}`
 
     const headers: Record<string, string> = {
@@ -65,13 +65,24 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
     }
 
     const bodyStr = body?.toString()
-    const response = await fetch(url, {
+    return fetch(url, {
       method,
       headers,
       ...(bodyStr !== undefined && { body: bodyStr }),
     })
+  }
 
-    return response.json()
+  /** Sends a message. The answer can be an error, which is part of the result. */
+  async function twilioApi(path: string, method: string, body: URLSearchParams): Promise<any> {
+    return (await request(path, method, body)).json()
+  }
+
+  /** Reads a record or a list. Any error is thrown, with the message of Twilio. */
+  async function read(path: string): Promise<any> {
+    const response = await request(path)
+    if (response.ok) return response.json()
+    const { message } = (await response.json().catch(() => ({}))) as { message?: string }
+    throw new Error(`Twilio: ${message || `HTTP ${response.status}`}`)
   }
 
   return {
@@ -92,7 +103,7 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
     async healthCheck(): Promise<ProviderHealth> {
       const start = Date.now()
       try {
-        const data = await twilioApi('.json')
+        const data = await read('.json')
 
         return {
           healthy: data.status === 'active',
@@ -232,7 +243,7 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
     },
 
     async getStatus(messageId: string): Promise<SmsStatus> {
-      const data = await twilioApi(`/Messages/${messageId}.json`)
+      const data = await read(`/Messages/${messageId}.json`)
 
       return {
         messageId: data.sid,
@@ -274,7 +285,7 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
         : params.toString()
       const path = `/Messages.json${queryString ? `?${queryString}` : ''}`
 
-      const data = await twilioApi(path)
+      const data = await read(path)
 
       return {
         items: data.messages?.map(mapTwilioMessage) || [],
