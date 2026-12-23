@@ -10,6 +10,8 @@ When `ai.doSomething()` needs human judgment, approval, or input, it becomes a H
 ## Examples
 
 ```typescript
+import { aiProxy as ai } from 'ai-functions'
+
 // Get manager approval for a discount
 const approval = await ai.getManagerApproval({
   deal: { customer: 'Acme Corp', value: 50000 },
@@ -96,29 +98,29 @@ const direction = await ai.getCreativeDirection({
 When you call `ai.getManagerApproval(request)`, here's what happens:
 
 ```typescript
-// 1. define() is called with inferred schema
-const getManagerApproval = define('getManagerApproval', {
+import { define } from 'ai-functions'
+
+// 1. A model looks at the name and the arguments, and chooses the type `human`,
+//    the channel, the instructions and the return type, as if you had written:
+const getManagerApproval = define.human({
+  name: 'getManagerApproval',
   args: {
     deal: 'Deal details',
-    discount: 'Requested discount percentage (number)',
+    discount: 'Requested discount',
     reason: 'Justification for discount',
   },
-  returns: {
+  returnType: {
     approved: 'Whether approved (boolean)',
     approver: 'Email of approver',
     approvedAt: 'Timestamp',
     notes: 'Approver notes',
     conditions: ['Any conditions attached'],
   },
-  type: 'human',  // Human Function indicator
+  channel: 'workspace',
+  instructions: 'Approve or refuse the discount',
 })
 
-// 2. The function is classified as Human because:
-//    - Name contains "get*Approval" (human pattern)
-//    - Requires judgment that AI shouldn't make alone
-//    - Has routing to specific humans
-
-// 3. Human workflow executes:
+// 2. The human workflow executes. Today, only its first part exists: the content for the channel
 //    - Route to appropriate person/queue
 //    - Send notification (Slack, email, UI)
 //    - Pause execution
@@ -127,7 +129,7 @@ const getManagerApproval = define('getManagerApproval', {
 
 ## Classification Signals
 
-A function becomes a Human Function when:
+A model decides the type of the function, by signals such as these:
 
 | Signal | Examples |
 |--------|----------|

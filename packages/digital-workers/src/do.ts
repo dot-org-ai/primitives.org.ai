@@ -240,6 +240,8 @@ Return a detailed result that fulfills the task requirements.`,
       }
     } catch (error) {
       lastError = error as Error
+      // Such as a BlockedAnswerError: a new try would cost again and most likely fail again
+      if ((error as { retryable?: unknown } | undefined)?.retryable === false) break
       retries++
 
       if (retries <= maxRetries) {

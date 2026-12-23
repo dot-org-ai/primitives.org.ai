@@ -128,24 +128,13 @@ export interface MDXParseError extends Error {
 }
 
 /**
- * Cache invalidation strategy type
- */
-export type CacheInvalidationStrategy =
-  | 'ttl' // Time-based invalidation
-  | 'lru' // Least recently used
-  | 'tag' // Tag-based invalidation
-  | 'manual' // Manual invalidation only
-
-/**
- * Options for MDX cache configuration
+ * Options for MDX cache configuration. A full cache drops the entry that was not used for the longest time.
  */
 export interface MDXCacheOptions {
   /** Maximum cache size (default: 100) */
   maxSize?: number
   /** Time-to-live in milliseconds (default: 5 minutes) */
   ttl?: number
-  /** Invalidation strategy (default: 'lru') */
-  strategy?: CacheInvalidationStrategy
   /** Enable automatic cleanup interval */
   autoCleanup?: boolean
   /** Cleanup interval in milliseconds (default: 60 seconds) */

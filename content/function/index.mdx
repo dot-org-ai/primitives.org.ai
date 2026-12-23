@@ -7,15 +7,15 @@ icon: Sparkles
 Everything starts with `ai`. Call it, chain it, destructure it.
 
 ```typescript
-import { ai } from 'ai-functions'
+import { ai, aiProxy } from 'ai-functions'
 
 // Template literal
 const { explanation } = ai`Explain ${topic} to a 5 year old`
 console.log(await explanation)
 
 // Dynamic functions
-const code = await ai.generateAuthMiddleware(requirements)
-const analysis = await ai.analyzeMarketTrends(data)
+const proposal = await aiProxy.generateProposal({ client, budget })
+const analysis = await aiProxy.analyzeMarketTrends({ industry: 'fintech' })
 
 // Destructuring
 const { title, tags, excerpt } = ai`metadata for: ${blogPost}`
@@ -26,11 +26,12 @@ const { title, tags, excerpt } = ai`metadata for: ${blogPost}`
 Chain operations without `await`—dependencies resolve automatically:
 
 ```typescript
-const { score, qualified, reason } = ai`qualify ${lead}`
+const { score, reason } = ai`qualify ${lead}`
+const qualified = is`${lead} is qualified, because ${reason}`
 
 // Chain naturally
-const email = ai`follow-up email based on: ${reason}`
-const subject = ai`subject line for: ${email}`
+const email = write`follow-up email based on: ${reason}`
+const subject = write`subject line for: ${email}`
 
 // Only await when you need the value
 if (await qualified) {
@@ -40,15 +41,15 @@ if (await qualified) {
 
 ## Batch Processing
 
-Process arrays in a single call:
+Process all items of a list together:
 
 ```typescript
 const leads = list`leads from ${campaign}`
 
 const qualified = await leads.map(lead => ({
   lead,
-  score: ai`score 1-100: ${lead}`,
-  fit: ai`${lead} matches ${icp}?`,
+  reason: write`why ${lead} is a good lead`,
+  fit: is`${lead} matches ${icp}?`,
 }))
 ```
 
@@ -67,14 +68,14 @@ const qualified = await leads.map(lead => ({
 
 ### Function Types
 
-Every `ai.doSomething()` becomes one of four function types:
+Every `aiProxy.doSomething()` becomes one of four function types:
 
 | Type | What It Does | Returns |
 |------|--------------|---------|
-| [Code](/function/code) | Generates executable code | Code string |
+| [Code](/function/code) | Runs code, which a model writes once | Result of the code |
 | [Generative](/function/generative) | Creates content/data | Structured data |
-| [Agentic](/function/agentic) | Takes autonomous action | Action results |
-| [Human](/function/human) | Requires human input | Human response |
+| [Agentic](/function/agentic) | Works in steps, with the tools you give it | Action results |
+| [Human](/function/human) | Writes a request for a person. Asks nobody yet | Pending result |
 
 ### Generative
 
@@ -101,10 +102,10 @@ Every `ai.doSomething()` becomes one of four function types:
 
 | Function | Description |
 |----------|-------------|
-| [`do`](/function/do) | Execute actions |
-| [`browse`](/function/browse) | Browse the web |
-| [`read`](/function/read) | Read and parse content |
-| [`research`](/function/research) | Research a topic |
+| [`do`](/function/do) | Describe how to do a task. Does nothing |
+| [`browse`](/function/browse) | Browse the web. Not supported yet |
+| [`read`](/function/read) | Read and parse content. Not supported yet |
+| [`research`](/function/research) | Write what a model knows about a topic |
 | [`ask`](/function/ask) | Write a question for a person. Asks nobody |
 | [`approve`](/function/approve) | Write an approval request for a person. Asks nobody |
 | [`review`](/function/review) | Write a review request for a person. Asks nobody |
@@ -120,12 +121,11 @@ const leads = list`leads from ${campaign}`
 
 const qualified = await leads.map(lead => ({
   lead,
-  score: ai`score 1-100: ${lead}`,
-  fit: ai`${lead} matches ${icp}?`,
+  fit: is`${lead} matches ${icp}?`,
 }))
 
-const approved = qualified.filter(l => l.score > 80)
-const emails = await approved.map(l => write`follow-up for ${l.lead}`)
+const approved = qualified.filter(l => l.fit)
+const emails = await Promise.all(approved.map(l => write`follow-up for ${l.lead}`))
 ```
 
 ### Content Generation
@@ -143,30 +143,30 @@ const ai = AI({
 })
 
 const post = await ai.blogPost('TypeScript tips')
-const summary = await summarize(post)
+const summary = await summarize`${post}`
 const tags = await list`tags for: ${post.title}`
 ```
 
 ### Code Generation
 
 ```typescript
-const middleware = await ai.generateAuthMiddleware({
+const middleware = await code`auth middleware ${{
   provider: 'jwt',
   roles: ['admin', 'user', 'guest'],
-})
+}}`
 
-const migration = await ai.createMigration({
+const migration = await code`SQL migration ${{
   action: 'add users table',
   columns: ['id', 'email', 'name', 'created_at'],
-})
+}}`
 ```
 
 ### Human-in-the-Loop
 
 ```typescript
-const proposal = await ai.generateProposal(requirements)
+const proposal = await write`proposal for ${requirements}`
 // Writes the request, but asks nobody. Send it yourself, or use digital-workers.
-const { requestId, text } = await approve`${proposal} for ${client}`
+const { requestId, text } = await approve`Send this to ${client}? ${proposal}`
 ```
 
 ---

@@ -31,13 +31,11 @@ export interface CacheEntry<T> {
 }
 
 /**
- * Options for cache operations
+ * Options for `set()`
  */
 export interface CacheOptions {
   /** Time-to-live in milliseconds */
   ttl?: number
-  /** Whether to bypass cache and force fresh result */
-  bypass?: boolean
 }
 
 /**
