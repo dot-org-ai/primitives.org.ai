@@ -30,6 +30,12 @@ it.each(Object.entries(options))('invoke() refuses %s, and starts nothing', asyn
   expect(handler).not.toHaveBeenCalled()
 })
 
+it('names the amount in US dollars to add up in place of a budget', () => {
+  expect(() => service.invoke('42', { budget: options.budget } as InvokeOpts)).toThrow(
+    "Add up `costUsd` of the 'cost-incurred' events"
+  )
+})
+
 it('invoke() takes such an option without a value', async () => {
   const empty = { idempotencyKey: undefined, budget: undefined, priority: undefined }
   expect(await service.invoke('42', empty as InvokeOpts).result).toBe('done')

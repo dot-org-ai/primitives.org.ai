@@ -205,7 +205,7 @@ for await (const event of handle.events) {
   `refuseWith: 'reject'`. Offer that too: any other answer, such as `'no'`, is
   taken as the work of the person.
 - The step has done its work by then. A refusal does not undo what its tools did,
-  and the cost of the model is still reported.
+  and `costUsd` of the `cost-incurred` event still reports the cost of the model.
 - The wait does not survive a restart, and this package does not check who answers.
 - `verify()` needs `onClarification` to answer for such a service.
 
