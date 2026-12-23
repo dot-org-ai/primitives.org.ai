@@ -391,6 +391,15 @@ it('Resend and Twilio throw for what they do not give', async () => {
     fetch.mockImplementation(async () => new Response('<html>', { status: 502 }))
     await expect(read()).rejects.toThrow('HTTP 502')
   }
+  // Twilio names the address, which has the account in it
+  answer({ message: 'The resource /Accounts/AC1/Messages/SM1.json was not found' }, 404)
+  const hidden = 'The resource /Accounts/[accountSid]/Messages/SM1.json was not found'
+  await expect(twilio.getStatus!('SM1')).rejects.toThrow(hidden)
+  const sms = { to: '1', from: '2', body: 'a' }
+  expect(await twilio.send(sms)).toMatchObject({ error: { message: hidden } })
+  expect(await twilio.sendMms!({ ...sms, mediaUrls: [] })).toMatchObject({
+    error: { message: hidden },
+  })
   // A message that is not sent is still a result
   answer({ code: 21211, message: 'Invalid number', status: 400 }, 400)
   expect(await twilio.send({ to: '1', from: '2', body: 'a' })).toEqual({
