@@ -90,9 +90,13 @@ describe.each([
 })
 
 describe('cacheTokens()', () => {
-  it('adds nothing to a count that has the cache already', () => {
+  it('adds nothing to a count that has the cache already, but tells its parts', () => {
     const whole = { ...usage, inputTokens: 14_000 }
-    expect(cacheTokens({ usage: whole, providerMetadata: ofAnthropic })).toEqual({})
+    expect(cacheTokens({ usage: whole, providerMetadata: ofAnthropic })).toEqual({
+      cachedInputTokens: 10_000,
+      cacheWriteInputTokens: 3000,
+      cacheWrite1hInputTokens: 2000,
+    })
     const inputTokenDetails = {
       noCacheTokens: 1000,
       cacheReadTokens: 10_000,
@@ -117,5 +121,31 @@ describe('cacheTokens()', () => {
     const anthropic = { usage: { input_tokens, output_tokens }, cacheCreationInputTokens: null }
     expect(cacheTokens({ usage: plain, providerMetadata: { anthropic } })).toEqual({})
     expect(cacheTokens({ usage: plain, providerMetadata: { bedrock: {} } })).toEqual({})
+  })
+
+  it('adds the tokens of a cache that are more than the whole prompt', () => {
+    // Bedrock can leave out how many were written
+    for (const providerMetadata of [undefined, { bedrock: {} }]) {
+      expect(cacheTokens({ usage, providerMetadata })).toEqual({
+        inputTokens: 11_000,
+        cachedInputTokens: 10_000,
+        cacheWriteInputTokens: 0,
+      })
+      const inside = { ...usage, cachedInputTokens: 900 }
+      expect(cacheTokens({ usage: inside, providerMetadata })).toEqual({})
+    }
+  })
+
+  it('takes the numbers of Anthropic if the package leaves out more', () => {
+    // Version 2.0.54 in a stream
+    const { cachedInputTokens: _, ...rest } = usage
+    for (const given of [rest, { ...rest, inputTokens: 1 }, { ...usage, inputTokens: 1 }]) {
+      expect(cacheTokens({ usage: given, providerMetadata: ofAnthropic })).toEqual({
+        inputTokens: 14_000,
+        cachedInputTokens: 10_000,
+        cacheWriteInputTokens: 3000,
+        cacheWrite1hInputTokens: 2000,
+      })
+    }
   })
 })

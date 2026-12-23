@@ -99,19 +99,23 @@ function leftOut(
     typeof usage.inputTokens === 'object' ? usage.inputTokens ?? {} : { total: usage.inputTokens }
   ) as { total?: unknown; cacheRead?: unknown }
   const { total, cacheRead = usage.cachedInputTokens } = counts
-  const anthropic = sentInput(metadata?.anthropic?.usage as object | undefined)
+  const { inputTokens: whole = 0, ...parts } = sentInput(
+    metadata?.anthropic?.usage as object | undefined
+  )
   const bedrock = metadata?.bedrock?.usage as { cacheWriteInputTokens?: unknown } | undefined
+  if (!isCount(total)) return {}
   // The same number means that somebody has added them already
-  if (!isCount(total) || total === anthropic.inputTokens) return {}
-  const written = anthropic.cacheWriteInputTokens ?? bedrock?.cacheWriteInputTokens
-  if (!isCount(written)) return {}
-  const read = isCount(cacheRead) ? cacheRead : 0
-  if (read + written === 0) return {}
+  if (total === whole) return parts
+  const read = isCount(cacheRead) ? cacheRead : parts.cachedInputTokens ?? 0
+  const written = [parts.cacheWriteInputTokens, bedrock?.cacheWriteInputTokens].find(isCount)
+  // Without a number of those written, only a cache that is larger than the prompt shows that it is left out
+  if (read + (written ?? 0) === 0 || (written === undefined && read <= total)) return {}
   return {
-    ...anthropic,
-    inputTokens: total + read + written,
+    ...parts,
+    // In a stream, version 2.0.54 of the package for Anthropic leaves out more than the cache
+    inputTokens: Math.max(total + read + (written ?? 0), whole),
     cachedInputTokens: read,
-    cacheWriteInputTokens: written,
+    cacheWriteInputTokens: written ?? 0,
   }
 }
 
