@@ -30,6 +30,7 @@ import {
 import { getLogger } from './logger.js'
 import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
 import { generateObject, generateText } from './generate.js'
+import { completeText, OutputLimitError } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled, createPlaceholder, promptText } from './prompt.js'
 
@@ -63,6 +64,8 @@ export interface CapturedOperation {
   type: 'text' | 'object' | 'boolean' | 'list'
   /** System prompt */
   system?: string
+  /** The limit of output tokens */
+  maxTokens?: number
   /** Makes the result from what the model generated */
   finish?: (generated: unknown, done: boolean) => unknown
   /** The promise of this operation */
@@ -193,19 +196,20 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     const operations = await this._prepare()
     const batchItems = this._toBatchItems(operations, model)
 
-    // Try to get the flex adapter
+    // Only what asks the provider: an error in the results must not send everything again
+    let results: BatchResult[]
     try {
       const { getFlexAdapter } = await import('./batch-queue.js')
       const adapter = getFlexAdapter(provider)
 
       // Submit via flex adapter
-      const results = batchItems.length > 0 ? await adapter.submitFlex(batchItems, { model }) : []
-      return await this._reconstructResults(results, operations)
+      results = batchItems.length > 0 ? await adapter.submitFlex(batchItems, { model }) : []
     } catch {
       // Flex adapter not available, fall back to batch or immediate
       getLogger().warn(`Flex adapter not available, falling back to batch API`)
       return this._resolveViaBatchAPI()
     }
+    return this._reconstructResults(results, operations)
   }
 
   /**
@@ -290,35 +294,52 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
         id,
         prompt,
         ...(op.schema !== undefined && { schema: op.schema }),
-        options: { model, ...(op.system !== undefined && { system: op.system }) },
+        options: {
+          model,
+          ...(op.system !== undefined && { system: op.system }),
+          ...(op.maxTokens !== undefined && { maxTokens: op.maxTokens }),
+        },
         status: 'pending',
       }))
   }
 
   /**
-   * Execute immediately (concurrent requests)
+   * Execute immediately (concurrent requests for each item). If one fails, no other item is asked
+   * for, and the error has the results until then, which are paid for.
    */
   private async _resolveImmediately(): Promise<T[]> {
     const model = getModel()
-    const results: T[] = []
+    const results: T[] = new Array(this._items.length)
 
-    // Process each item
     for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-      const operations = await this._prepare([itemIndex])
-      const answers = await Promise.all(
-        operations.map(({ op, prompt, answer }) =>
-          answer ? answer.value : this._executeOperation(op, prompt, model)
+      try {
+        const operations = await this._prepare([itemIndex])
+        // Also after a failure, wait for the answers that are already on their way
+        const settled = await Promise.allSettled(
+          operations.map(({ op, prompt, answer }) =>
+            answer ? answer.value : this._executeOperation(op, prompt, model)
+          )
         )
-      )
+        const answers = settled.map((each) =>
+          each.status === 'fulfilled' ? each.value : undefined
+        )
 
-      // If there's only one operation per item, its answer is the result. Otherwise it is an object.
-      if (answers.length === 1) results.push(answers[0] as T)
-      else if (answers.length > 1) {
-        results.push(Object.fromEntries(answers.map((answer, i) => [`op_${i}`, answer])) as T)
+        // If there's only one operation per item, its answer is the result. Otherwise it is an object.
+        if (answers.length === 1) results[itemIndex] = answers[0] as T
+        else if (answers.length > 1) {
+          results[itemIndex] = Object.fromEntries(
+            answers.map((answer, i) => [`op_${i}`, answer])
+          ) as T
+        }
+        const failure = settled.find((each) => each.status === 'rejected')
+        if (failure) throw failure.reason
+      } catch (error) {
+        throw withResults(error, results)
       }
     }
 
-    return results
+    // Without the items that asked for nothing
+    return results.filter((_, itemIndex) => this._operations[itemIndex]?.length)
   }
 
   /**
@@ -329,14 +350,16 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     prompt: string,
     model: string
   ): Promise<unknown> {
+    const limit = op.maxTokens === undefined ? {} : { maxTokens: op.maxTokens }
     switch (op.type) {
       case 'text': {
         const textResult = await generateText({
           model,
           prompt,
           ...(op.system !== undefined && { system: op.system }),
+          ...limit,
         })
-        return textResult.text
+        return completeText(textResult, op.maxTokens)
       }
 
       case 'boolean': {
@@ -345,6 +368,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: { answer: 'true | false' },
           prompt,
           system: op.system || 'Answer with true or false.',
+          ...limit,
         })
         return (boolResult.object as { answer: string }).answer === 'true'
       }
@@ -355,6 +379,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: { items: ['List items'] },
           prompt,
           ...(op.system !== undefined && { system: op.system }),
+          ...limit,
         })
         return (listResult.object as { items: string[] }).items
       }
@@ -366,6 +391,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: op.schema || { result: 'The result' },
           prompt,
           ...(op.system !== undefined && { system: op.system }),
+          ...limit,
         })
         return op.finish ? op.finish(objResult.object, true) : objResult.object
       }
@@ -373,7 +399,8 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 
   /**
-   * Reconstruct results from batch response
+   * Reconstruct results from batch response. Throws if an item failed, as when each one is asked
+   * for immediately. The error has the results of the others, which are paid for.
    */
   private async _reconstructResults(
     batchResults: BatchResult[],
@@ -392,12 +419,27 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
 
     // Fill in results
-    const byId = new Map(batchResults.map((result) => [result.id, result.result]))
+    const byId = new Map(batchResults.map((result) => [result.id, result]))
+    const failed: Array<{
+      op: CapturedOperation
+      error?: string
+      cutOff?: string
+      result?: unknown
+      cause?: unknown
+    }> = []
     for (const { id, itemIndex, opIndex, op, answer } of prepared) {
-      const generated = byId.get(id)
+      const item = byId.get(id)
+      if (!answer && item?.status !== 'completed') failed.push({ ...item, op })
+      const generated = item?.status === 'completed' ? item.result : undefined
       // A failed request has no result to finish
       const finish = generated === undefined ? undefined : op.finish
-      const result = answer ? answer.value : finish ? await finish(generated, true) : generated
+      let result: unknown
+      try {
+        result = answer ? answer.value : finish ? await finish(generated, true) : generated
+      } catch (cause) {
+        // The answer does not fit, such as an option that does not exist
+        failed.push({ op, error: cause instanceof Error ? cause.message : String(cause), cause })
+      }
       if (this._operations[itemIndex]?.length === 1) {
         results[itemIndex] = result as T
       } else {
@@ -405,6 +447,17 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       }
     }
 
+    const cut = failed.find(({ cutOff }) => cutOff)
+    if (cut) {
+      const { op, cutOff: reason, result } = cut
+      const text = typeof result === 'string' ? result : undefined
+      throw new OutputLimitError({ text, maxTokens: op.maxTokens, reason, results })
+    }
+    if (failed.length > 0) {
+      const reason = failed[0]!.error ?? 'The provider returned no result'
+      const message = `${failed.length} of ${prepared.length} requests failed: ${reason}`
+      throw withResults(new Error(message, { cause: failed[0]!.cause }), results)
+    }
     return results as T[]
   }
 
@@ -445,6 +498,13 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       }
     )
   }
+}
+
+/** The error of a run, with the results of the other items in their places */
+function withResults(error: unknown, results: unknown[]): unknown {
+  return error instanceof Error && Object.isExtensible(error)
+    ? Object.assign(error, { results })
+    : error
 }
 
 // ============================================================================
@@ -500,6 +560,7 @@ export function captureOperation({
   type,
   schema,
   system,
+  maxTokens,
   finish,
   source,
 }: {
@@ -507,6 +568,7 @@ export function captureOperation({
   type: CapturedOperation['type']
   schema?: SimpleSchema | undefined
   system?: string | undefined
+  maxTokens?: number | undefined
   finish?: CapturedOperation['finish'] | undefined
   source?: OperationSource
 }): void {
@@ -519,6 +581,7 @@ export function captureOperation({
     ...(schema !== undefined && { schema }),
     type,
     ...(system !== undefined && { system }),
+    ...(maxTokens !== undefined && { maxTokens }),
     ...(finish !== undefined && { finish }),
     ...(source !== undefined && { source }),
   })

@@ -66,7 +66,7 @@
  *     throw new Error('Needs AI review')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: 'Approve refund?' }]
  *     })
  *     return { approved: result.response.trim().toLowerCase() === 'yes' }
@@ -337,7 +337,7 @@ export class DurableStep<TInput = void, TOutput = void> {
    *     throw new Error('Needs AI review')
    *   },
    *   generative: async (input, ctx) => {
-   *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+   *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
    *       messages: [{ role: 'user', content: 'Approve refund?' }]
    *     })
    *     return { approved: result.response.trim().toLowerCase() === 'yes' }
