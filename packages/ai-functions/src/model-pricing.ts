@@ -4,7 +4,7 @@
  * @packageDocumentation
  */
 
-import { ALIASES, list, type ModelInfo } from 'language-models'
+import { ALIASES, list, resolve, type ModelInfo } from 'language-models'
 import type { LongPromptPricing, ModelPricing } from './budget.js'
 
 /**
@@ -99,6 +99,8 @@ function readCatalog(): Map<string, ModelPricing> {
     const completion = Number(pricing.completion)
     // A router has the price -1, because its price depends on the model it picks
     if (!(prompt >= 0 && completion >= 0)) continue
+    // Not free: it has only a price per request, which is not counted here
+    if (prompt === 0 && completion === 0 && Number(pricing.request ?? 0) > 0) continue
     const long = longPrompts(model)
     const price: ModelPricing = {
       inputPricePerMillion: perMillion(pricing.prompt),
@@ -142,6 +144,7 @@ function catalogPricing(name: string): ModelPricing | undefined {
 
 /**
  * The list price of a model, or `undefined` if it is unknown.
+ * A short name (`'gpt-6'`) has the price of the model that `resolve()` of `language-models` finds.
  *
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
@@ -185,5 +188,7 @@ function listPrice(model: string): ModelPricing | undefined {
   if (found) return found
 
   const other = withoutProvider(model.trim().toLowerCase().replace(':', '/'))
-  return Object.hasOwn(OTHER_PRICING, other) ? OTHER_PRICING[other] : undefined
+  if (Object.hasOwn(OTHER_PRICING, other)) return OTHER_PRICING[other]
+
+  return name ? catalogPricing(normalize(resolve(model))) : undefined
 }

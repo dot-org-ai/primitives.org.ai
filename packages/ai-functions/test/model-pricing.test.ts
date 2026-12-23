@@ -1,4 +1,4 @@
-import { ALIASES, get } from 'language-models'
+import { ALIASES, get, resolve } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OTHER_PRICING } from '../src/model-pricing.js'
 import { BudgetTracker, configureLogger, findModelPricing, resetLogger } from '../src/index.js'
@@ -53,6 +53,20 @@ describe('findModelPricing', () => {
     ['bedrock:anthropic.claude-3-haiku-20240307-v1:0', 'anthropic/claude-3-haiku'],
   ])('gives %s the catalog price of %s', (name, id) => {
     expect(findModelPricing(name)).toEqual(catalog(id))
+  })
+
+  it.each(['gpt-6', 'GPT-6.2', 'gpt-5.6', 'claude-fable', 'gemini-4', 'claude-opus'])(
+    'gives the short name %s the price of the model that it runs',
+    (name) => {
+      expect(resolve(name)).toContain('/')
+      expect(findModelPricing(name)).toMatchObject(catalog(resolve(name)))
+    }
+  )
+
+  it('gives a free model the price 0', () => {
+    const free = { inputPricePerMillion: 0, outputPricePerMillion: 0 }
+    expect(findModelPricing('openrouter/free')).toEqual(free)
+    expect(findModelPricing('openai/gpt-oss-20b:free')).toEqual(free)
   })
 
   // https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
@@ -153,6 +167,11 @@ describe('findModelPricing', () => {
     'unheard-of',
     'default',
     'openrouter/auto',
+    // These cost a fixed amount per request, and nothing per token
+    'google/lyria-4',
+    'lyria-4',
+    'google/lyria-3-pro-preview',
+    'google/lyria-3-clip-preview',
     'acme:opus',
     'gpt-4-32k-0613',
     'mistral-large-latest',
