@@ -487,6 +487,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     },
 
     async updatePage(pageId: string, updates: Partial<CreatePageOptions>): Promise<PageData> {
+      refuseOptions('notion.updatePage', updates, ['content', 'parentId', 'spaceId'])
       const body: NotionUpdatePageBody = {
         properties: {},
       }

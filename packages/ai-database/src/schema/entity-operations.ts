@@ -29,7 +29,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { MAX_ID_LENGTH } from '../validation.js'
+import { MAX_ID_LENGTH, validateOrder, validatePaging } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -105,6 +105,8 @@ function applyListOptions(
   records: Array<Record<string, unknown>>,
   { orderBy, order, offset = 0, limit = Infinity }: ListOptions = {}
 ): Array<Record<string, unknown>> {
+  validatePaging({ limit, offset })
+  validateOrder(order)
   const sorted = orderBy ? sortByField(records, orderBy, order) : records
   return sorted.slice(offset, offset + limit)
 }
@@ -1002,6 +1004,7 @@ export function createEdgeEntityOperations(
     },
 
     async list(options?: ListOptions) {
+      applyListOptions([], options) // Its errors are those of the caller, not of the provider
       try {
         let results = await getAllEdges(options?.suppressErrors)
         if (options?.where) {

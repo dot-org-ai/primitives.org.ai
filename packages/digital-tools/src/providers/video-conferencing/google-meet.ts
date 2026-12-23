@@ -248,6 +248,7 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     },
 
     async createMeeting(meeting: CreateMeetingOptions): Promise<MeetingData> {
+      refuseOptions('google-meet.createMeeting', meeting, ['password', 'settings'])
       const endTime = meeting.startTime
         ? new Date(meeting.startTime.getTime() + (meeting.duration || 60) * 60000)
         : new Date(Date.now() + (meeting.duration || 60) * 60000)
@@ -302,6 +303,7 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
       meetingId: string,
       updates: Partial<CreateMeetingOptions>
     ): Promise<MeetingData> {
+      refuseOptions('google-meet.updateMeeting', updates, ['password', 'settings'])
       // First get the current event
       const current = await this.getMeeting(meetingId)
       if (!current) {
@@ -313,12 +315,15 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
       if (updates.topic) body['summary'] = updates.topic
       if (updates.agenda !== undefined) body['description'] = updates.agenda
 
-      if (updates.startTime) {
+      // The end and the time zone are stored with the start
+      const startTime =
+        updates.startTime ?? (updates.duration || updates.timezone ? current.startTime : undefined)
+      if (startTime) {
         const endTime = new Date(
-          updates.startTime.getTime() + (updates.duration || current.duration || 60) * 60000
+          startTime.getTime() + (updates.duration || current.duration || 60) * 60000
         )
         body['start'] = {
-          dateTime: updates.startTime.toISOString(),
+          dateTime: startTime.toISOString(),
           timeZone: updates.timezone || current.timezone || 'UTC',
         }
         body['end'] = {

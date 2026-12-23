@@ -26,6 +26,17 @@ const RESEND_API_URL = 'https://api.resend.com'
 // Resend API Response Types
 // =============================================================================
 
+/** A tag of Resend has a name and a value. Ours are only names, so the value says that it is set. */
+function toTags(names: string[]): { name: string; value: string }[] {
+  const wrong = names.find((name) => !/^[A-Za-z0-9_-]{1,256}$/.test(name))
+  if (wrong !== undefined) {
+    throw new Error(
+      `Resend refuses the tag "${wrong}", so nothing was sent. A tag can have ASCII letters, digits, _ and -, and up to 256 of them.`
+    )
+  }
+  return names.map((name) => ({ name, value: 'true' }))
+}
+
 /** Resend success response for sending email */
 interface ResendSendResponse {
   id: string
@@ -171,7 +182,8 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         ...(options.text && { text: options.text }),
         ...(options.html && { html: options.html }),
         ...(options.headers && { headers: options.headers }),
-        ...(options.tags && { tags: options.tags.map((name) => ({ name })) }),
+        ...(options.sendAt && { scheduled_at: options.sendAt.toISOString() }),
+        ...(options.tags && { tags: toTags(options.tags) }),
       }
 
       if (options.attachments?.length) {
@@ -180,10 +192,6 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
           content: typeof att.content === 'string' ? att.content : att.content.toString('base64'),
           content_type: att.contentType,
         }))
-      }
-
-      if (options.sendAt) {
-        body['scheduled_at'] = options.sendAt.toISOString()
       }
 
       try {
@@ -231,7 +239,6 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
       for (const options of emails) {
         refuseOptions('resend.sendBatch', options, [
           'attachments',
-          'sendAt',
           'metadata',
           'trackOpens',
           'trackClicks',
@@ -247,7 +254,8 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         ...(options.text && { text: options.text }),
         ...(options.html && { html: options.html }),
         ...(options.headers && { headers: options.headers }),
-        ...(options.tags && { tags: options.tags.map((name) => ({ name })) }),
+        ...(options.sendAt && { scheduled_at: options.sendAt.toISOString() }),
+        ...(options.tags && { tags: toTags(options.tags) }),
       }))
 
       try {

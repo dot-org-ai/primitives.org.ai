@@ -611,6 +611,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
     },
 
     async updateDeal(dealId: string, updates: Partial<CreateDealOptions>): Promise<DealData> {
+      refuseOptions('hubspot.updateDeal', updates, ['contactId', 'companyId'])
       const properties: Record<string, string> = {}
 
       if (updates.name !== undefined) properties['dealname'] = updates.name

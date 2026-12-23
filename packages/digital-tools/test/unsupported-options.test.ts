@@ -34,7 +34,7 @@ const refused: [provider: string, method: string, args: unknown[], names: string
     [{ to: ['a'], metadata: { a: 1 }, trackOpens: false }],
     'metadata, trackOpens',
   ],
-  ['Resend', 'sendBatch', [[{ to: ['a'] }, { to: ['b'], sendAt: now }]], 'sendAt'],
+  ['Resend', 'sendBatch', [[{ to: ['a'] }, { to: ['b'], trackOpens: true }]], 'trackOpens'],
   ['Slack', 'send', [{ text: 'x', attachments: [{ filename: 'a' }] }], 'attachments'],
   ['Slack', 'listMessages', ['C1', page], 'offset'],
   ['Slack', 'searchMessages', ['x', { users: ['U1'], since: now }], 'users, since'],
@@ -84,6 +84,21 @@ const refused: [provider: string, method: string, args: unknown[], names: string
   ['CalCom', 'createEvent', ['1', { recurrence: ['RRULE'] }], 'recurrence'],
   ['CalCom', 'listEvents', ['1', { orderBy: 'startTime' }], 'orderBy'],
   ['S3', 'list', ['', page], 'offset'],
+  ['HubSpot', 'listDeals', [{ maxValue: 0 }], 'maxValue'],
+  ['HubSpot', 'updateDeal', ['d', { contactId: 'c', companyId: 'o' }], 'contactId, companyId'],
+  ['Shopify', 'updateProduct', ['p', { price: 0, variants: [{}] }], 'price, variants'],
+  ['Stripe', 'updateInvoice', ['i', { lineItems: [{}] }], 'lineItems'],
+  ['Mailchimp', 'updateCampaign', ['c', { templateId: 't' }], 'templateId'],
+  ['Notion', 'updatePage', ['p', { content: 'x', parentId: 'q' }], 'content, parentId'],
+  ['Todoist', 'updateTask', ['t', { projectId: 'p', parentId: 'q' }], 'projectId, parentId'],
+  ['Linear', 'updateIssue', ['i', { type: 'bug' }], 'type'],
+  ['Teams', 'createMeeting', [{ topic: 'x', agenda: 'a' }], 'agenda'],
+  ['Teams', 'updateMeeting', ['m', { timezone: 'CET', password: 'p' }], 'timezone, password'],
+  ['GoogleMeet', 'createMeeting', [{ topic: 'x', password: 'p' }], 'password'],
+  ['GoogleMeet', 'updateMeeting', ['m', { settings: { waitingRoom: true } }], 'settings'],
+  ['Jitsi', 'createMeeting', [{ topic: 'x', settings: { waitingRoom: true } }], 'settings'],
+  ['Jitsi', 'updateMeeting', ['m', { settings: { waitingRoom: true } }], 'settings'],
+  ['CalCom', 'updateEvent', ['1', 'b', { attendees: ['a'] }], 'attendees'],
 ]
 
 describe('an option that a provider does not support', () => {
@@ -99,6 +114,10 @@ describe('an option that a provider does not support', () => {
     fetch.mockImplementation(async () => Response.json({ data: [], has_more: false }))
     const { items } = (await provider['listInvoices']!({ offset: 0 })) as { items: unknown[] }
     expect(items).toEqual([])
+    const resend = create('Resend', { apiKey: 'test', defaultFrom: 'a@example.com' })
+    await resend.initialize({})
+    fetch.mockImplementation(async () => Response.json({ id: '1' }))
+    expect(await resend['send']!({ to: ['b'], metadata: {} })).toMatchObject({ success: true })
   })
 })
 
@@ -145,6 +164,38 @@ describe('an option that was ignored', () => {
     expect(JSON.parse(listed.body).variables.filter).toMatchObject({ cycle: { id: { eq: 's1' } } })
   })
 
+  it('Linear and Zendesk update all that they can', async () => {
+    const updates = { sprintId: 's1', parentId: 'i2', labels: ['l1'] }
+    const issue = await request('Linear', { apiKey: 'test' }, 'updateIssue', 'i', updates)
+    expect(JSON.parse(issue.body).variables.input).toEqual({
+      ...{ cycleId: 's1', parentId: 'i2', labelIds: ['l1'] },
+    })
+    const zendesk = { subdomain: 'x', email: 'a@example.com', apiKey: 'test' }
+    const ticket = await request('Zendesk', zendesk, 'updateTicket', 't', { requesterId: '7' })
+    expect(JSON.parse(ticket.body).ticket).toEqual({ requester_id: '7' })
+  })
+
+  it('Shopify reads the next page', async () => {
+    const provider = create('Shopify', shopify)
+    await provider.initialize({})
+    const base = 'https://x.myshopify.com/admin/api/2024-01'
+    const lists = { products: 'Products', orders: 'Orders', customers: 'EcommerceCustomers' }
+    for (const [path, name] of Object.entries(lists)) {
+      const link = `<${base}/${path}.json?page_info=p0>; rel="previous", <${base}/${path}.json?limit=2&page_info=p2>; rel="next"`
+      fetch.mockImplementation(async () => Response.json({ [path]: [] }, { headers: { link } }))
+      const list = provider[`list${name}`]!
+      const first = await list({ limit: 2, collection: 'c1', status: 'open' })
+      expect(first).toMatchObject({ hasMore: true, nextCursor: 'p2' })
+      fetch.mockClear()
+      fetch.mockImplementation(async () => Response.json({ [path]: [] }))
+      const last = await list({ limit: 2, collection: 'c1', status: 'open', cursor: 'p2' })
+      expect(last).toEqual({ items: [], hasMore: false })
+      // Shopify refuses any filter beside its cursor, which has them
+      const { searchParams } = new URL(String(fetch.mock.calls[0]![0]))
+      expect(Object.fromEntries(searchParams)).toEqual({ limit: '2', page_info: 'p2' })
+    }
+  })
+
   it('Shopify gets the earlier price and the collection', async () => {
     const product = { title: 'x', price: 5, compareAtPrice: 9 }
     const { body } = await request('Shopify', shopify, 'createProduct', product)
@@ -158,8 +209,54 @@ describe('an option that was ignored', () => {
     const mail = { to: ['b@example.com'], subject: 'x', text: 'x', headers: { 'X-A': '1' } }
     const one = await request('SendGrid', config, 'send', mail)
     expect(JSON.parse(one.body).headers).toEqual(mail.headers)
-    const batch = await request('Resend', config, 'sendBatch', [{ ...mail, tags: ['t'] }])
-    expect(JSON.parse(batch.body)).toMatchObject([{ headers: mail.headers, tags: [{ name: 't' }] }])
+    // Resend requires a value for a tag
+    const sendAt = new Date('2026-01-02T03:04:05.000Z')
+    const tagged = { ...mail, tags: ['a_B-1'], sendAt }
+    const expected = {
+      headers: mail.headers,
+      tags: [{ name: 'a_B-1', value: 'true' }],
+      scheduled_at: sendAt.toISOString(),
+    }
+    const batch = await request('Resend', config, 'sendBatch', [tagged])
+    expect(JSON.parse(batch.body)).toMatchObject([expected])
+    const single = await request('Resend', config, 'send', tagged)
+    expect(JSON.parse(single.body)).toMatchObject(expected)
+  })
+
+  it('Resend gets no tag that it would refuse', async () => {
+    const provider = create('Resend', { apiKey: 'test', defaultFrom: 'a@example.com' })
+    await provider.initialize({})
+    for (const tag of ['a b', '\u00e9', '', 'x'.repeat(257)]) {
+      const mail = { to: ['b@example.com'], tags: ['ok', tag] }
+      await expect(provider['send']!(mail)).rejects.toThrow('refuses the tag')
+      await expect(provider['sendBatch']!([mail])).rejects.toThrow('refuses the tag')
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('Google Meet and Teams change the length alone', async () => {
+    const start = '2026-01-02T03:00:00.000Z'
+    const end = '2026-01-02T04:00:00.000Z'
+    const event = { start: { dateTime: start }, end: { dateTime: end } }
+    const online = { startDateTime: start, endDateTime: end, participants: {} }
+    for (const [name, answer] of [
+      ['GoogleMeet', event],
+      ['Teams', online],
+    ] as const) {
+      const provider = create(name, { accessToken: 'test' })
+      await provider.initialize({})
+      fetch.mockImplementation(async () => Response.json({ id: 'm', ...answer }))
+      await provider['updateMeeting']!('m', { duration: 90 })
+      const body = String(fetch.mock.calls.at(-1)![1]!.body)
+      expect(body).toContain('2026-01-02T04:30:00.000Z')
+    }
+  })
+
+  it('Cal.com moves a booking only with both times', async () => {
+    const provider = create('CalCom', { apiKey: 'test' })
+    await provider.initialize({})
+    await expect(provider['updateEvent']!('1', 'b', { start: now })).rejects.toThrow('together')
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('S3 lists one folder', async () => {
@@ -176,6 +273,7 @@ describe('an option that was ignored', () => {
     const { url } = await request('Typeform', config, 'listForms', {
       limit: 10,
       cursor: nextCursor,
+      offset: 0,
     })
     expect(url.searchParams.get('page')).toBe('2')
   })

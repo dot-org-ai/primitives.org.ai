@@ -607,6 +607,7 @@ const result = await db.Lead.forEach(async lead => {
 
 | Option | Type | Description |
 |--------|------|-------------|
+| `where`, `orderBy`, `order`, `limit`, `offset` | as of `list()` | Which entities, and in which order |
 | `concurrency` | `number` | Max parallel operations (default: 1) |
 | `maxRetries` | `number` | Retries per item (default: 0) |
 | `retryDelay` | `number \| fn` | Delay between retries |

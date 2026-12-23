@@ -483,6 +483,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
       campaignId: string,
       updates: Partial<CreateCampaignOptions>
     ): Promise<CampaignData> {
+      refuseOptions('mailchimp.updateCampaign', updates, ['templateId'])
       const body: Record<string, unknown> = {}
 
       if (updates.name || updates.subject || updates.fromName || updates.fromEmail) {

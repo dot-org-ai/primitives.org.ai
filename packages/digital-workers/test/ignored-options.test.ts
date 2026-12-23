@@ -66,6 +66,34 @@ describe('email', () => {
     expect(send.mock.calls[0]![0].html).not.toContain('#0066cc')
   })
 
+  it('refuses a color that could end the style sheet', () => {
+    const provider = { name: 'test', send: vi.fn() }
+    for (const primaryColor of ['red}</style><img src=x>', 'red;', 'red}', '{', '>']) {
+      const config = { from: 'a@example.com', templates: { primaryColor } }
+      expect(() => createEmailTransportWithProvider(provider, config)).toThrow('primaryColor')
+    }
+    for (const primaryColor of ['red', 'rgb(1 2 3 / 50%)', 'var(--brand, #fff)']) {
+      const config = { from: 'a@example.com', templates: { primaryColor } }
+      expect(() => createEmailTransportWithProvider(provider, config)).not.toThrow()
+    }
+  })
+
+  it('has the footer as text', async () => {
+    const send = vi.fn(async (_message: EmailMessage) => ({ success: true }))
+    const templates = { footerText: 'Bell & Co <img src=x>' }
+    const email = createEmailTransportWithProvider(
+      { name: 'test', send },
+      { from: 'a@example.com', templates }
+    )
+    const to = 'b@example.com'
+    await email.sendNotification({ to, message: 'x' })
+    await email.sendApprovalRequest({ to, request: 'x', requestId: '1' })
+    for (const [{ html, text }] of send.mock.calls) {
+      expect(html).toContain('<p>Bell &amp; Co &lt;img src=x&gt;</p>')
+      expect(text).toContain(templates.footerText)
+    }
+  })
+
   it('Resend gets the attachments', async () => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ id: '1' }))
     vi.stubGlobal('fetch', fetch)

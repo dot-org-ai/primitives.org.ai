@@ -270,6 +270,7 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async createMeeting(meeting: CreateMeetingOptions): Promise<MeetingData> {
+      refuseOptions('teams.createMeeting', meeting, ['timezone', 'agenda', 'password', 'settings'])
       const userId = await getUserId()
       const startTime = meeting.startTime || new Date()
       const endTime = new Date(startTime.getTime() + (meeting.duration || 60) * 60000)
@@ -310,6 +311,7 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
       meetingId: string,
       updates: Partial<CreateMeetingOptions>
     ): Promise<MeetingData> {
+      refuseOptions('teams.updateMeeting', updates, ['timezone', 'agenda', 'password', 'settings'])
       const userId = await getUserId()
 
       // First get the current meeting
@@ -322,11 +324,13 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
 
       if (updates.topic) body['subject'] = updates.topic
 
-      if (updates.startTime) {
+      // The end and the time zone are stored with the start
+      const startTime = updates.startTime ?? (updates.duration ? current.startTime : undefined)
+      if (startTime) {
         const endTime = new Date(
-          updates.startTime.getTime() + (updates.duration || current.duration || 60) * 60000
+          startTime.getTime() + (updates.duration || current.duration || 60) * 60000
         )
-        body['startDateTime'] = updates.startTime.toISOString()
+        body['startDateTime'] = startTime.toISOString()
         body['endDateTime'] = endTime.toISOString()
       }
 

@@ -9,4 +9,10 @@ These options now work. They were accepted and had no effect:
 - `timeout()` of the workflow builder after `loop()`, `forEach()` and a condition.
 - `retry()` of the workflow builder after `parallel()`, and the default `retry()` for parallel steps. Only the step that failed runs again.
 
-**Breaking:** `retry()` throws after `loop()`, `forEach()` and a condition. It had no effect there, or after another `retry()` it changed the default. Set it for the steps inside. The types no longer have `resultMerger` of `CascadeConfig`, `workflowName` of `WithWorkflowTelemetryOptions`, and `throwOnCycle` and `algorithm` of `topologicalSortKahn()` and `topologicalSortDFS()`, which did nothing. `topologicalSort()` still has the last two.
+**Breaking:** `retry()` throws after `loop()`, `forEach()` and a condition. It had no effect there, or after another `retry()` it changed the default. Set it for the steps inside: the default of the outer workflow does not reach them.
+
+**Breaking:** `onError()`, `timeout()` and `retry()` after a condition are for the condition, as they are after `loop()`, also when `timeout()` came before the first step. So in `workflow('w').timeout(1000).when(…).then(…).onError(handler).step('after', …)` the workflow goes on with `after` when the handler returns. The handler was that of the whole workflow, which ended there.
+
+**Breaking:** nothing more starts after a time limit: no iteration of a loop, no item, no step and no attempt, and no error handler of the steps inside. When one of several parallel steps or items fails for good, the others start nothing more either. What already runs cannot be stopped.
+
+The types no longer have `resultMerger` of `CascadeConfig`, `workflowName` of `WithWorkflowTelemetryOptions`, and `throwOnCycle` and `algorithm` of `topologicalSortKahn()` and `topologicalSortDFS()`, which did nothing. `topologicalSort()` still has the last two.
