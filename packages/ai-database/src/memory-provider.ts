@@ -1393,6 +1393,12 @@ export class MemoryProvider implements DBProvider {
     toType: string,
     toId: string
   ): Promise<boolean> {
+    validateTypeName(fromType)
+    validateEntityId(fromId)
+    validateRelationName(relation)
+    validateTypeName(toType)
+    validateEntityId(toId)
+
     const targets = this.relations.get(this.relationKey(fromType, fromId, relation))
     if (!targets) return false
     if (targets.has(`${toType}:${toId}`)) return true

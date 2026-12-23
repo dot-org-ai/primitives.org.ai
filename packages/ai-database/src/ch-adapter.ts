@@ -876,6 +876,12 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     toType: string,
     toId: string
   ): Promise<boolean> {
+    validateTypeName(fromType)
+    validateEntityId(fromId)
+    validateRelationName(relation)
+    validateTypeName(toType)
+    validateEntityId(toId)
+
     return (await this.relationIds(fromType, fromId, relation, toType, toId)).length > 0
   }
 

@@ -7,6 +7,7 @@ import {
   keepsOneEdgePerRelation,
   keepsTheTypeOfAGivenId,
   keepsTheTypesOfAResolvedList,
+  refusesAnObjectAsId,
   storesTheTypeOfAGivenId,
   tellsTypesApart,
 } from './relations-of-two-types.js'
@@ -26,6 +27,8 @@ it('MemoryProvider keeps the type of a given id', () =>
 
 it('MemoryProvider keeps the types of a resolved list', () =>
   keepsTheTypesOfAResolvedList(createMemoryProvider()))
+
+it('MemoryProvider refuses an object as an id', () => refusesAnObjectAsId(createMemoryProvider()))
 
 it('MemoryProvider stores the type of a given id', () =>
   storesTheTypeOfAGivenId(createMemoryProvider()))

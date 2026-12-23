@@ -273,3 +273,22 @@ export async function keepsTheTypesOfAResolvedList(store: DBProvider): Promise<v
   await operations.create('k', { needsHint: ['two', 'one'] })
   expect(await relatedTo(store, 'k', 'needs')).toEqual(['Skill/x', 'Tool/x'])
 }
+
+/** An object in place of an id is refused as such, also where a creation looks for the relation */
+export async function refusesAnObjectAsId(store: DBProvider): Promise<void> {
+  const id = { id: 'x' } as unknown as string
+  const { provider } = recordWrites(store)
+  const wrong: Array<Parameters<DBProvider['relate']>> = [
+    ['Job', 'j', 'main', 'Tool', id],
+    ['Job', id, 'main', 'Tool', 't'],
+  ]
+  for (const [fromType, fromId, relation, toType, toId] of wrong) {
+    const ends = [fromType, fromId, relation, toType, toId] as const
+    const error = expect.objectContaining({
+      name: 'ValidationError',
+      message: expect.stringContaining('must be a string'),
+    })
+    await expect(provider.relate(...ends)).rejects.toEqual(error)
+    await expect(store.hasRelation!(...ends)).rejects.toEqual(error)
+  }
+}
