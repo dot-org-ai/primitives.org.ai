@@ -19,7 +19,12 @@ import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
 import { MAX_CHOICES } from './transports/slack.js'
 import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
-import { escapeSlackText, withoutBroadcasts } from './utils/slack-text.js'
+import {
+  escapeSlackText,
+  limitSlackText,
+  MAX_SLACK_TEXT,
+  withoutBroadcasts,
+} from './utils/slack-text.js'
 import { emailAddress, isOneAddress, isVerifiedSender, UNVERIFIED_SENDER } from './utils/address.js'
 
 // =============================================================================
@@ -350,6 +355,8 @@ export interface WebhookResult {
   success: boolean
   requestId?: string
   error?: string
+  /** Why the requestor was not told about a decision that was recorded */
+  noticeError?: string
 }
 
 /**
@@ -359,6 +366,8 @@ export interface CompleteCallbackData {
   requestId: string
   request: HumanRequest
   result: RequestResult
+  /** Why the requestor was not told, when `notifyRequestor` is set and the notice failed */
+  noticeError?: string
 }
 
 /**
@@ -389,7 +398,10 @@ export interface ProcessorConfig {
   onComplete?: (data: CompleteCallbackData) => void | Promise<void>
   /** Callback when a request times out */
   onTimeout?: (data: TimeoutCallbackData) => void | Promise<void>
-  /** Whether to notify requestor of results */
+  /**
+   * Whether to tell `notifyChannel` about results, on Slack. When that fails, the decision
+   * still counts, and the result of `handleWebhook()` and `onComplete` have a `noticeError`.
+   */
   notifyRequestor?: boolean
   /** Interval for checking expired requests (ms) */
   checkIntervalMs?: number
@@ -699,9 +711,8 @@ export class HumanRequestProcessor {
     if (!isRecorded) return { success: false, requestId, error: await this.closedError(requestId) }
 
     // Notify requestor if configured
-    if (this.notifyRequestor && request.notifyChannel) {
-      await this.notifyRequestorOfResult(request, result)
-    }
+    const noticeError = await this.notifyRequestorOfResult(request, result)
+    const notice = noticeError !== undefined && { noticeError }
 
     // Call onComplete callback
     if (this.onCompleteCallback) {
@@ -712,6 +723,7 @@ export class HumanRequestProcessor {
             requestId,
             request: updatedRequest,
             result,
+            ...notice,
           })
         } catch {
           // Swallow callback errors
@@ -722,6 +734,7 @@ export class HumanRequestProcessor {
     return {
       success: true,
       requestId,
+      ...notice,
     }
   }
 
@@ -914,18 +927,20 @@ export class HumanRequestProcessor {
     }
   }
 
+  /** @returns Why the requestor could not be told, if so */
   private async notifyRequestorOfResult(
     request: HumanRequest,
     result: RequestResult
-  ): Promise<void> {
-    if (!request.notifyChannel) {
-      return
-    }
-
-    // Use Slack if available
-    const slackTransport = this.transports.slack
-    if (slackTransport) {
-      await slackTransport.sendNotification(request.notifyChannel, resultMessage(request, result))
+  ): Promise<string | undefined> {
+    if (!this.notifyRequestor || !request.notifyChannel) return undefined
+    const { slack } = this.transports
+    if (!slack) return "Transport 'slack' not configured"
+    try {
+      const message = resultMessage(request, result)
+      const { success, error } = await slack.sendNotification(request.notifyChannel, message)
+      return success ? undefined : error ?? 'The notice was not delivered'
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
     }
   }
 
@@ -966,24 +981,24 @@ export class HumanRequestProcessor {
   }
 }
 
-/** Slack refuses a longer text block than 3000 characters */
-const MAX_ANSWER_LENGTH = 2000
+/** Leaves most of a notice to the answer or notes */
+const MAX_REQUEST_LENGTH = 1000
 
 /** What the person who made a request is told about its result */
 function resultMessage(request: HumanRequest, { approved, answer, notes }: RequestResult) {
   // It may have notified a channel when it was sent, but not again
-  const content = withoutBroadcasts(request.content)
+  const content = limitSlackText(withoutBroadcasts(request.content), MAX_REQUEST_LENGTH)
+  const complete = (message: string, text: string) =>
+    message + limitSlackText(escapeSlackText(text), MAX_SLACK_TEXT - message.length)
+
   if (request.type === 'approval') {
-    return `Your request "${content}" was ${approved ? 'approved' : 'rejected'}${
-      notes ? `: ${escapeSlackText(notes)}` : ''
-    }`
+    const message = `Your request "${content}" was ${approved ? 'approved' : 'rejected'}`
+    return notes ? complete(`${message}: `, notes) : message
   }
   const kind = request.type === 'question' ? 'question' : 'request'
   const message = `Your ${kind} "${content}" was answered`
   if (!['string', 'number', 'boolean'].includes(typeof answer) || answer === '') return message
-  const text = String(answer)
-  const short = text.length > MAX_ANSWER_LENGTH ? `${text.slice(0, MAX_ANSWER_LENGTH)}…` : text
-  return `${message}: ${escapeSlackText(short)}`
+  return complete(`${message}: `, String(answer))
 }
 
 /** Whether the deadline has passed. A deadline that cannot be read counts as passed. */

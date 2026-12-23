@@ -80,3 +80,88 @@ it('notifies nobody from the context of an approval or the metadata of a notific
     expect(shown).not.toContain('<!')
   }
 })
+
+const LIMIT = 3000 // Slack refuses a longer text block
+
+it.each([
+  ['long notes', 'x'.repeat(5000), 'Deploy'],
+  ['a long request', 'fine', 'y'.repeat(5000)],
+  ['both', 'x'.repeat(5000), 'y'.repeat(5000)],
+  ['notes that grow when they are escaped', '&'.repeat(2900), 'Deploy'],
+  ['notes with emoji', '👍'.repeat(2000), 'Deploy'],
+  ['a request with links', 'fine', '<https://x.example/|v2> '.repeat(300)],
+  ['a request of open brackets', 'fine', '<'.repeat(5000)],
+])('keeps a notice with %s within the limit of Slack', async (_name, notes, content) => {
+  const { respond } = await decide(notes, content)
+  expect(await respond()).toEqual({ success: true, requestId: expect.any(String) })
+  const { text } = posted()
+  expect(text.length).toBeLessThanOrEqual(LIMIT)
+  expect(text).toContain('…')
+  expect(text).toMatch(/" was approved: ./)
+  // Nothing is cut in half: an entity, a character or a link
+  const rest = text.replace(/&(?:amp|lt|gt);/g, '').replace(/<https:\/\/x\.example\/\|v2>/g, '')
+  expect(rest).not.toMatch(/&|https/)
+  expect(rest.isWellFormed()).toBe(true)
+})
+
+it('uses the whole limit, for every length of the notes', async () => {
+  const prefix = 'Your request "Deploy" was approved: '
+  for (let extra = -6; extra <= 6; extra++) {
+    const { respond } = await decide(`${'x'.repeat(LIMIT - prefix.length + extra - 5)}&`)
+    await respond()
+    const { text } = posted()
+    expect(text.length).toBeLessThanOrEqual(LIMIT)
+    expect(text.endsWith(extra <= 0 ? '&amp;' : '…')).toBe(true)
+  }
+})
+
+it.each([
+  [
+    'Slack refuses it',
+    async () => Response.json({ ok: false, error: 'channel_not_found' }),
+    /channel_not_found/,
+  ],
+  ['Slack is down', async () => Promise.reject(new Error('offline')), /offline/],
+])('reports a notice that was not delivered because %s', async (_name, answer, reason) => {
+  const { respond, onComplete } = await decide('fine')
+  slack.mockImplementation(answer)
+  // The decision counts all the same
+  expect(await respond()).toMatchObject({
+    success: true,
+    noticeError: expect.stringMatching(reason),
+  })
+  expect(onComplete).toHaveBeenCalledOnce()
+  expect(onComplete.mock.calls[0]![0].noticeError).toMatch(reason)
+})
+
+it('reports a notice for which there is no Slack transport, or one that throws', async () => {
+  for (const transports of [
+    {},
+    { slack: { sendNotification: () => Promise.reject(new Error('broken')) } },
+  ]) {
+    const store = new InMemoryRequestStore()
+    const onComplete = vi.fn()
+    const processor = createHumanRequestProcessor({
+      store,
+      transports: transports as object,
+      notifyRequestor: true,
+      onComplete,
+    })
+    const { id } = await store.create({
+      type: 'question',
+      target: 'UANN',
+      content: 'When?',
+      transport: 'slack',
+      notifyChannel: '#log',
+    })
+    const response = { type: 'question_response' as const, answer: 'Now' }
+    expect(
+      await processor.handleWebhook('slack', {
+        ...response,
+        requestId: id,
+        respondedBy: { id: 'UANN' },
+      })
+    ).toMatchObject({ success: true, noticeError: expect.stringMatching(/not configured|broken/) })
+    expect(onComplete).toHaveBeenCalledOnce()
+  }
+})

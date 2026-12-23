@@ -196,7 +196,11 @@ describe('a question with choices', () => {
   it.each([
     ['a choice', 'Ship it now', 'Your question "When?" was answered: Ship it now'],
     ['a mention', '<!channel> R&D', 'Your question "When?" was answered: &lt;!channel&gt; R&amp;D'],
-    ['a long text', 'x'.repeat(5000), `Your question "When?" was answered: ${'x'.repeat(2000)}…`],
+    [
+      'a long text',
+      'x'.repeat(5000),
+      `Your question "When?" was answered: ${'x'.repeat(2999 - 36)}…`,
+    ],
     ['false', false, 'Your question "When?" was answered: false'],
     ['an object', { day: 1 }, 'Your question "When?" was answered'],
     ['nothing', undefined, 'Your question "When?" was answered'],
