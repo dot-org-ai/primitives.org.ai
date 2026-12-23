@@ -120,13 +120,67 @@ const __logText__ = (value) => {
     return '[a value without a text]';
   }
 };
-// What the console of the host gets: an Error without its own fields
+// What the console of the host gets of an Error: its stack
+const __hostError__ = (error) => {
+  let stack;
+  try { stack = error.stack; } catch {}
+  return typeof stack === 'string' && stack ? stack : __errorText__(error);
+};
+// What it gets of another object that a handler threw. The other fields can hold secrets.
+const __hostThrown__ = (thrown) => {
+  const read = (object, field) => {
+    try { return object[field]; } catch { return undefined; }
+  };
+  const inner = read(thrown, 'error');
+  const texts = [read(thrown, 'message'), inner, read(inner, 'message')];
+  const text = texts.find((value) => typeof value === 'string' && value) ?? 'an object without a message';
+  const details = ['code', 'status'].flatMap((field) => {
+    const value = read(thrown, field);
+    const isShort = typeof value === 'number' || (typeof value === 'string' && value && value.length <= 50);
+    return isShort ? [field + ' ' + value] : [];
+  });
+  return details.length > 0 ? text + ' (' + details.join(', ') + ')' : text;
+};
+// What the console of the host gets: each Error, also one inside objects and lists, without its own
+// fields. A value without an Error stays as it is. Of the others, 10 levels are looked at.
 const __hostValue__ = (value) => {
+  const isObject = (item) => typeof item === 'object' && item !== null;
+  const isData = (item) => {
+    const prototype = Object.getPrototypeOf(item);
+    return Array.isArray(item) || prototype === null || Object.hasOwn(prototype, 'hasOwnProperty');
+  };
+  // Not the values themselves, which would call a getter
+  const fieldsOf = (item) => Object.getOwnPropertyDescriptors(item);
+  const seen = new Set();
+  const hasError = (item, level) => {
+    if (!isObject(item) || seen.has(item)) return false;
+    seen.add(item);
+    if (item instanceof Error) return true;
+    if (!isData(item)) return false;
+    if (level > 10) return true;
+    return Object.values(fieldsOf(item)).some((field) => hasError(field.value, level + 1));
+  };
+  const copies = new Map();
+  const copy = (item, level) => {
+    if (!isObject(item)) return item;
+    if (item instanceof Error) return __hostError__(item);
+    if (copies.has(item)) return copies.get(item);
+    if (!isData(item)) return item;
+    if (level > 10) return '[nested too deeply]';
+    const result = Array.isArray(item) ? [] : Object.create(Object.getPrototypeOf(item));
+    copies.set(item, result);
+    const fields = fieldsOf(item);
+    for (const key of Object.keys(fields)) {
+      if ('value' in fields[key]) fields[key].value = copy(fields[key].value, level + 1);
+    }
+    return Object.defineProperties(result, fields);
+  };
   try {
-    if (!(value instanceof Error)) return value;
-    let stack;
-    try { stack = value.stack; } catch {}
-    return typeof stack === 'string' && stack ? stack : __errorText__(value);
+    // Only the SDK marks what was thrown
+    if (typeof __thrownObjects__ !== 'undefined' && __thrownObjects__.has(value) && !(value instanceof Error)) {
+      return __hostThrown__(value);
+    }
+    return hasError(value, 1) ? copy(value, 1) : value;
   } catch {
     return __logText__(value);
   }
