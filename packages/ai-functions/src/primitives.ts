@@ -39,6 +39,7 @@ import {
   type ResultRules,
 } from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
+import { LISTS_SCHEMA, listsFrom } from './lists.js'
 import { jsonText, Later, orLater, promisesIn, settle } from './prompt.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
@@ -217,10 +218,7 @@ async function generateListsContent(
 ): Promise<Record<string, string[]>> {
   const result = await generateObject({
     model,
-    schema: {
-      categories: ['Category names as strings'],
-      data: 'JSON string containing the categorized lists',
-    },
+    schema: LISTS_SCHEMA,
     prompt: `Generate categorized lists for: ${prompt}\n\nFirst identify appropriate category names, then provide the lists as a JSON object.`,
     system:
       options.system ||
@@ -228,16 +226,7 @@ async function generateListsContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  const obj = result.object as { categories: string[]; data: string }
-  try {
-    return JSON.parse(obj.data) as Record<string, string[]>
-  } catch {
-    const lists: Record<string, string[]> = {}
-    for (const cat of obj.categories || []) {
-      lists[cat] = []
-    }
-    return lists
-  }
+  return listsFrom(result.object)
 }
 
 async function generateBooleanContent(
@@ -504,13 +493,23 @@ export const slides = createAITemplateFunction<string>('text', {
 
 /**
  * Generate an image
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `image()` of `digital-workers` generates images.
  */
-export const image = createAITemplateFunction<Buffer>('text')
+export const image: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('image() is not supported yet: it cannot generate an image.')
+}
 
 /**
  * Generate a video
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `video()` of `digital-workers` generates videos.
  */
-export const video = createAITemplateFunction<Buffer>('text')
+export const video: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('video() is not supported yet: it cannot generate a video.')
+}
 
 // ============================================================================
 // Agentic Functions
@@ -547,6 +546,11 @@ export const research = createAITemplateFunction<{
   findings: string[]
   sources: string[]
 }>('object', {
+  baseSchema: {
+    summary: 'Summary of the research',
+    findings: ['List of findings'],
+    sources: ['List of sources'],
+  },
   system: 'You are a research analyst. Provide thorough research.',
 })
 

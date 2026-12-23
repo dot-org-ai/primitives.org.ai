@@ -27,5 +27,13 @@ declare module 'cloudflare:test' {
     /** Of digital-objects. The live suite does not bind it. */
     NS?: Namespace
   }
+  export interface ObjectState {
+    storage: { sql: { exec(query: string, ...params: unknown[]): { toArray(): unknown[] } } }
+  }
+  /** Runs a function inside the object, with the object itself and its state */
+  export function runInDurableObject<T>(
+    stub: DurableObjectStub,
+    run: (instance: unknown, state: ObjectState) => T | Promise<T>
+  ): Promise<T>
   export const SELF: { fetch(input: string | Request, init?: RequestInit): Promise<Response> }
 }

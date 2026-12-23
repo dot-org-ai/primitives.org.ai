@@ -19,6 +19,7 @@ import {
   createMemoryBackend,
   createBatchBackend,
 } from '../src/index.js'
+import type { TrackingBackend, TrackingEvent } from '../src/types.js'
 
 describe('tracking configuration', () => {
   beforeEach(() => {
@@ -343,5 +344,49 @@ describe('createBatchBackend', () => {
 
     // Clean up timer
     await backend.flush!()
+  })
+})
+
+describe('a backend that fails', () => {
+  const failure = Object.assign(new Error('offline'), { config: { headers: 's3cret' } })
+  const event: TrackingEvent = { type: 'experiment.start', timestamp: new Date(), data: {} }
+
+  it.each<[string, () => TrackingBackend]>([
+    ['its own', () => ({ track: () => Promise.reject(failure) })],
+    ['a batch', () => createBatchBackend({ batchSize: 1, send: () => Promise.reject(failure) })],
+  ])('is reported without the fields of the error: %s', async (_, backend) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    configureTracking({ enabled: true, backend: backend() })
+    track(event)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(logged.mock.calls).toEqual([[expect.stringMatching(/^Error .*: Error: offline$/)]])
+    logged.mockRestore()
+  })
+
+  it('gives a long backlog back in order, and ends no process', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    const sent: TrackingEvent[][] = []
+    const count = 200_000
+    const batch = createBatchBackend({
+      batchSize: count,
+      send: async (events) => {
+        sent.push(events)
+        if (sent.length === 1) {
+          batch.track({ ...event, data: { i: count } })
+          throw failure
+        }
+      },
+    })
+    for (let i = 0; i < count; i++) batch.track({ ...event, data: { i } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await batch.flush!()
+    process.off('unhandledRejection', unhandled)
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(sent[1]).toHaveLength(count + 1)
+    expect(sent[1]!.every(({ data }, i) => data['i'] === i)).toBe(true)
+    expect(logged).toHaveBeenCalledOnce()
+    logged.mockRestore()
   })
 })

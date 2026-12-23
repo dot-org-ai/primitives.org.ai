@@ -40,6 +40,7 @@ import {
 } from './batch-queue.js'
 import { tryParseJson } from './batch/provider.js'
 import { generateObject, generateText } from './generate.js'
+import { BlockedAnswerError } from './blocked-answer.js'
 import { completeText, OutputLimitError } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
@@ -818,6 +819,8 @@ function errorAround(cause: unknown, message: string, results: unknown[]): Error
   if (cause instanceof BudgetExceededError) {
     const { type, limit, current, requested } = cause
     outer = new BudgetExceededError(message, type, limit, current, requested)
+  } else if (cause instanceof BlockedAnswerError) {
+    outer = new BlockedAnswerError(message, cause)
   } else if (cause instanceof OutputLimitError) {
     const { text, reason, usage, providerMetadata } = cause
     outer = new OutputLimitError({ text, reason })

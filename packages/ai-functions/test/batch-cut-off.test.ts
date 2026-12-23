@@ -162,6 +162,151 @@ it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
   ])
 })
 
+/** The text in parts, as each API has them, with the thinking of the model between them */
+const [start, end] = ['Once ', 'upon']
+const typed = [
+  { type: 'thinking', thinking: 'Hm' },
+  { type: 'text', text: start },
+  { type: 'redacted_thinking', data: 'x' },
+  { type: 'text', text: end },
+]
+const nova = [
+  { reasoningContent: { reasoningText: { text: 'Hm' } } },
+  { text: start },
+  { text: end },
+]
+const inParts: Record<string, unknown[]> = {
+  'OpenAI batch': typed,
+  'OpenAI flex': typed,
+  'Anthropic batch': typed,
+  Google: [{ text: 'Hm', thought: true }, { text: start }, { text: end }],
+  'Cloudflare to OpenAI': typed,
+  'Cloudflare to Anthropic': typed,
+  'Bedrock Claude': typed,
+  'Bedrock Nova': nova,
+  'Bedrock Mistral with choices': typed,
+}
+it.each(cases.filter(([name]) => inParts[name]))(
+  '%s joins the parts of the text, without the thinking',
+  async (name, _cut, whole, bodies, results) => {
+    const withParts = JSON.parse(JSON.stringify(bodies(whole)), (key, value) =>
+      (key === 'content' && !value.parts) || key === 'parts' ? inParts[name] : value
+    )
+    answers(...withParts)
+    expect(await results()).toMatchObject([{ status: 'completed', result: text }])
+  }
+)
+
+it('joins the parts of an answer from Converse', async () => {
+  answers({ output: { message: { content: nova } }, stopReason: 'end_turn' })
+  expect(await bedrock('openai.gpt-oss-120b-1:0')()).toMatchObject([{ result: text }])
+})
+
+/** How each provider says that the text is no answer of the model, or not all of it */
+const blocks: Record<string, string[]> = {
+  'OpenAI batch': ['content_filter'],
+  'OpenAI flex': ['content_filter'],
+  'Anthropic batch': ['refusal'],
+  Google: ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'],
+  'Cloudflare to OpenAI': ['content_filter'],
+  'Cloudflare to Anthropic': ['refusal'],
+  'Bedrock Claude': ['refusal', 'guardrail_intervened'],
+  'Bedrock Titan': ['CONTENT_FILTERED'],
+  'Bedrock Nova': ['content_filtered', 'guardrail_intervened'],
+  'Bedrock Llama': ['guardrail_intervened'],
+  'Bedrock Mistral': ['guardrail_intervened'],
+}
+const blockedMessage = (end: string) =>
+  `The answer was blocked${
+    end === 'guardrail_intervened' ? ' or changed by a guardrail' : ''
+  } (it stopped with '${end}')`
+it.each(
+  cases.flatMap((each) => (blocks[each[0]] ?? []).map((end) => [each[0], end, each] as const))
+)('%s fails with a text that stopped with %s', async (_name, end, [, , , bodies, results]) => {
+  answers(...bodies(end))
+  expect(await results()).toMatchObject([
+    { status: 'failed', result: text, error: blockedMessage(end) },
+  ])
+})
+
+it.each([
+  ['Bedrock Nova', 'malformed_model_output'],
+  ['Google', 'MALFORMED_FUNCTION_CALL'],
+])('%s fails with a text that stopped with %s', async (name, end) => {
+  const [, , , bodies, results] = cases.find(([each]) => each === name)!
+  answers(...bodies(end))
+  const error = `The model gave a malformed answer (it stopped with '${end}')`
+  expect(await results()).toMatchObject([{ status: 'failed', result: text, error }])
+})
+
+it('fails when a guardrail of Bedrock put its text in the place of the answer', async () => {
+  const body = { ...claude('end_turn'), 'amazon-bedrock-guardrailAction': 'INTERVENED' }
+  answers(body, { ...body, 'amazon-bedrock-guardrailAction': 'NONE' })
+  expect(await bedrock('anthropic.claude')()).toMatchObject([
+    { status: 'failed', error: blockedMessage('guardrail_intervened') },
+  ])
+  expect(await bedrock('anthropic.claude')()).toMatchObject([{ status: 'completed' }])
+})
+
+/** What a guardrail did to two values, as AWS tells it in its trace */
+const traceOf = (first: string, second: string) => ({
+  guardrail: {
+    outputAssessments: {
+      g: [
+        {
+          sensitiveInformationPolicy: {
+            piiEntities: [
+              { type: 'NAME', match: '"action":"BLOCKED"', action: first },
+              { type: 'PIN', match: '1', action: second },
+            ],
+          },
+        },
+      ],
+    },
+  },
+})
+const converse = (more: object) => ({
+  output: { message: { content: [{ text }] } },
+  stopReason: 'guardrail_intervened',
+  ...more,
+})
+const invoked = (trace: object) => ({
+  ...claude('end_turn'),
+  'amazon-bedrock-guardrailAction': 'INTERVENED',
+  'amazon-bedrock-trace': trace,
+})
+it.each([
+  ['amazon.nova', (trace: object) => converse({ trace })],
+  ['anthropic.claude', invoked],
+])('takes an answer of %s in which a guardrail only masked values', async (model, body) => {
+  answers(
+    body(traceOf('ANONYMIZED', 'ANONYMIZED')),
+    body(traceOf('ANONYMIZED', 'NONE')),
+    body(traceOf('ANONYMIZED', 'BLOCKED')),
+    body(traceOf('NONE', 'NONE')),
+    body({})
+  )
+  const completed = { status: 'completed', result: text }
+  const failed = { status: 'failed', result: text, error: blockedMessage('guardrail_intervened') }
+  for (const expected of [completed, completed, failed, failed, failed]) {
+    expect(await bedrock(model)()).toMatchObject([expected])
+  }
+})
+
+it('fails with a masked answer that is not complete', async () => {
+  answers({ ...invoked(traceOf('ANONYMIZED', 'ANONYMIZED')), stop_reason: 'max_tokens' })
+  expect(await bedrock('anthropic.claude')()).toMatchObject([
+    { status: 'failed', cutOff: 'length' },
+  ])
+})
+
+it('tells why Google blocked the prompt', async () => {
+  answers({ promptFeedback: { blockReason: 'SAFETY' } })
+  expect(await googleFlexAdapter.submitFlex([item], { model: 'gemini-2.5-flash' })).toMatchObject([
+    { status: 'failed', error: "The answer was blocked (it stopped with 'SAFETY')" },
+  ])
+})
+
 /** The same answer, with this in the place of the text */
 const without = (body: unknown, value: unknown) =>
   JSON.parse(JSON.stringify(body), (_key, each) => (each === text ? value : each))
@@ -180,7 +325,7 @@ it.each(cases.filter(([name]) => name !== 'Bedrock Llama'))(
       expect(await results()).toMatchObject([
         {
           status: 'failed',
-          error: "The provider gave no answer (it stopped with 'content_filter')",
+          error: "The answer was blocked (it stopped with 'content_filter')",
         },
       ])
     }

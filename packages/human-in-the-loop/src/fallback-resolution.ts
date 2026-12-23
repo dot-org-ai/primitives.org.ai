@@ -8,6 +8,7 @@
  * - Decision analytics and pattern detection
  */
 
+import { printableCause } from './printable-cause.js'
 import { checkDelay, withinTime } from 'digital-workers/delay'
 import type { HumanStore } from './types.js'
 
@@ -585,7 +586,7 @@ export class FallbackChain {
       } catch (error) {
         cause = error
         const what = `canHandle of ${handler.id} failed for request ${requestId}`
-        console.error(`[human-in-the-loop] ${what}:`, error)
+        console.error(`[human-in-the-loop] ${what}:`, printableCause(error))
         continue
       }
       if (failure) {

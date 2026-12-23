@@ -379,6 +379,9 @@ export interface DigitalObjectsProvider {
   /**
    * Creates the thing with this id, or replaces all of it, including its noun and creation time.
    * Must be atomic: if it fails, the old thing stays. `putThing()` also works without this method.
+   *
+   * A client has this method also if its server is too old for it. It rejects then with an
+   * `UnsupportedError` (`code: 'UNSUPPORTED'`), and nothing has changed.
    */
   put?<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>>
   delete(id: string): Promise<boolean>

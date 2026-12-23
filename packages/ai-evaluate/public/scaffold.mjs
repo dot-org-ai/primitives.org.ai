@@ -1,7 +1,7 @@
 /**
- * ai-evaluate v3.0.0
+ * ai-evaluate v3.1.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-12-22T15:38:19.333Z
+ * Generated: 2026-12-23T10:08:43.386Z
  *
  * @license MIT
  */
@@ -13,13 +13,64 @@ const logs = [];
 
 // Capture console output
 const originalConsole = { ...console };
+// An Error is its name and message: its own fields are none of them, and can hold secrets
+const __errorText__ = (error) => {
+  const read = (field) => {
+    try { return String(error[field] ?? ''); } catch { return ''; }
+  };
+  return [read('name'), read('message')].filter(Boolean).join(': ');
+};
+// Never throws: a log must not end the script
+const __logText__ = (value) => {
+  try {
+    if (value instanceof Error) return __errorText__(value);
+    if (typeof value !== 'object') return String(value);
+    // The objects that the present one is in
+    const parents = [];
+    return JSON.stringify(value, function (key, inner) {
+      // Not the second argument, which is what toJSON() gave
+      if (this[key] instanceof Error) return __errorText__(this[key]);
+      if (typeof inner === 'bigint') return String(inner);
+      if (typeof inner !== 'object' || inner === null) return inner;
+      while (parents.length > 0 && parents.at(-1) !== this) parents.pop();
+      if (parents.includes(inner)) return '[Circular]';
+      parents.push(inner);
+      return inner;
+    });
+  } catch {
+    return '[a value without a text]';
+  }
+};
+// A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
+// in it, so without a port, all up to the last '@' within 500 characters of the line goes.
+const __withoutLogins__ = (text) =>
+  text.replace(/\/\/(?:[^\s/@:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g, '//');
+// The code and message of the cause of an Error, or ''
+const __causeText__ = (error) => {
+  try {
+    const { cause } = error;
+    const texts = typeof cause === 'object' && cause !== null ? [cause.code, cause.message] : [cause];
+    return texts.filter((text) => typeof text === 'string' && text).map(__withoutLogins__).join(': ');
+  } catch {
+    return '';
+  }
+};
+// What the console of the host gets: an Error without its own fields
+const __hostValue__ = (value) => {
+  try {
+    if (!(value instanceof Error)) return value;
+    let stack;
+    try { stack = value.stack; } catch {}
+    const text = __withoutLogins__(typeof stack === 'string' && stack ? stack : __errorText__(value));
+    const cause = __causeText__(value);
+    return cause ? text + '\nCause: ' + cause : text;
+  } catch {
+    return __logText__(value);
+  }
+};
 const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
+  logs.push({ level, message: args.map(__logText__).join(' '), timestamp: Date.now() });
+  originalConsole[level](...args.map(__hostValue__));
 };
 console.log = captureConsole('log');
 console.warn = captureConsole('warn');

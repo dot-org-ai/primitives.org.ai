@@ -120,9 +120,36 @@ const __logText__ = (value) => {
     return '[a value without a text]';
   }
 };
+// A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
+// in it, so without a port, all up to the last '@' within 500 characters of the line goes.
+const __withoutLogins__ = (text) =>
+  text.replace(/\\/\\/(?:[^\\s/@:[]*:(?!\\d*(?:[/?#\\s]|$))[^\\n]{0,500}@|[^\\s/]+@)/g, '//');
+// The code and message of the cause of an Error, or ''
+const __causeText__ = (error) => {
+  try {
+    const { cause } = error;
+    const texts = typeof cause === 'object' && cause !== null ? [cause.code, cause.message] : [cause];
+    return texts.filter((text) => typeof text === 'string' && text).map(__withoutLogins__).join(': ');
+  } catch {
+    return '';
+  }
+};
+// What the console of the host gets: an Error without its own fields
+const __hostValue__ = (value) => {
+  try {
+    if (!(value instanceof Error)) return value;
+    let stack;
+    try { stack = value.stack; } catch {}
+    const text = __withoutLogins__(typeof stack === 'string' && stack ? stack : __errorText__(value));
+    const cause = __causeText__(value);
+    return cause ? text + '\\nCause: ' + cause : text;
+  } catch {
+    return __logText__(value);
+  }
+};
 const captureConsole = (level) => (...args) => {
   logs.push({ level, message: args.map(__logText__).join(' '), timestamp: Date.now() });
-  originalConsole[level](...args);
+  originalConsole[level](...args.map(__hostValue__));
 };
 console.log = captureConsole('log');
 console.warn = captureConsole('warn');

@@ -21,6 +21,8 @@ import {
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
+  joinedText,
+  type AnswerPart,
   textOf,
   tryParseJson,
   usageOf,
@@ -32,6 +34,7 @@ import {
   type BatchSubmitResult,
   type FlexAdapter,
 } from './provider.js'
+import { sentEnd } from '../blocked-answer.js'
 
 // ============================================================================
 // Provider-specific types
@@ -299,7 +302,7 @@ async function processBedrockItem(
 
   const url = `https://bedrock-runtime.${config.region}.amazonaws.com/model/${encodeURIComponent(
     model
-  )}/invoke`
+  )}/${operationOf(model)}`
 
   const body = buildBedrockRequestBody(item, model)
   const bodyStr = JSON.stringify(body)
@@ -326,7 +329,7 @@ async function processBedrockItemViaGateway(
   config: BedrockConfig,
   model: string
 ): Promise<BatchResult> {
-  const path = `model/${encodeURIComponent(model).replace(/%3A/g, ':')}/invoke`
+  const path = `model/${encodeURIComponent(model).replace(/%3A/g, ':')}/${operationOf(model)}`
   const amazonUrl = `https://bedrock-runtime.${config.region}.amazonaws.com/${path}`
   const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/${path}`
 
@@ -361,19 +364,41 @@ const llamaPrompt = (system: string, prompt: string): string =>
     '',
   ].join('\n\n')
 
+/**
+ * How to ask a model: with InvokeModel in the form of its family, or with Converse, which has one form for
+ * all models that take messages. An ARN can hide the family, and Converse is right for Claude too.
+ */
+type Form = 'claude' | 'nova' | 'titan' | 'llama' | 'mistral text' | 'converse'
+
+function formOf(model: string): Form {
+  // Before the other families, because an id can have the names of two
+  if (model.includes('anthropic')) return 'claude'
+  if (model.includes('amazon.nova')) return 'nova'
+  if (model.includes('amazon.titan')) return 'titan'
+  if (model.includes('meta')) return 'llama'
+  // The only models of Mistral that AWS documents for a prompt as text.
+  // @see https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-mistral-text-completion.html
+  const isText = /mistral\.(mistral-7b|mixtral-8x7b|mistral-large-2402|mistral-small-2402)/.test(
+    model
+  )
+  return isText ? 'mistral text' : 'converse'
+}
+
+/** The operation for this model, at the end of the URL */
+const operationOf = (model: string) => (formOf(model) === 'converse' ? 'converse' : 'invoke')
+
 /** The lowest temperature that Nova takes */
 const LEAST_OF_NOVA = 0.00001
 
 /** The limit of output tokens to send. Some models refuse a higher one than their own. */
 function outputLimit(item: BatchItem, model: string): number {
   const limit = item.options?.maxTokens || 4096
-  if (model.includes('anthropic')) return limit
-  if (model.includes('meta')) return Math.min(limit, 2048)
+  if (formOf(model) === 'llama') return Math.min(limit, 2048)
   return model.includes('titan-text-premier') ? Math.min(limit, 3072) : limit
 }
 
 /**
- * Build the Bedrock invoke body for the model family. Titan and the text completion of Mistral have
+ * Build the body for the model. Titan and the text completion of Mistral have
  * no place for a system prompt, so it goes in front of the prompt.
  * @see https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters.html
  */
@@ -383,10 +408,17 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
   const maxTokens = outputLimit(item, model)
   const together = system ? `${system}\n\n${prompt}` : prompt
 
-  // Before the other families, because an id can have the names of two
-  if (!model.includes('anthropic')) {
+  switch (formOf(model)) {
+    case 'claude':
+      return {
+        anthropic_version: 'bedrock-2023-05-31',
+        max_tokens: maxTokens,
+        messages: [{ role: 'user', content: prompt }],
+        ...(system !== undefined && { system }),
+        ...(temperature !== undefined && { temperature }),
+      }
     // @see https://docs.aws.amazon.com/nova/latest/userguide/complete-request-schema.html
-    if (model.includes('amazon.nova')) {
+    case 'nova':
       return {
         // The examples of AWS have this for the first version only
         ...(!model.includes('nova-2') && { schemaVersion: 'messages-v1' }),
@@ -397,73 +429,72 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
           ...(temperature !== undefined && { temperature: Math.max(temperature, LEAST_OF_NOVA) }),
         },
       }
-    }
-    if (model.includes('amazon')) {
+    case 'titan':
       return {
         inputText: together,
         textGenerationConfig: { maxTokenCount: maxTokens, temperature: temperature ?? 0.7 },
       }
-    }
-    if (model.includes('meta')) {
+    case 'llama':
       return {
         prompt: system ? llamaPrompt(system, prompt) : prompt,
         max_gen_len: maxTokens,
         temperature: temperature ?? 0.7,
       }
-    }
-    if (model.includes('mistral')) {
+    case 'mistral text':
       return {
         prompt: `<s>[INST] ${together} [/INST]`,
         max_tokens: maxTokens,
         temperature: temperature ?? 0.7,
       }
-    }
-  }
-  // Claude, also for an id that does not tell the family
-  return {
-    anthropic_version: 'bedrock-2023-05-31',
-    max_tokens: maxTokens,
-    messages: [{ role: 'user', content: prompt }],
-    ...(system !== undefined && { system }),
-    ...(temperature !== undefined && { temperature }),
+    // @see https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html
+    case 'converse':
+      return {
+        messages: [{ role: 'user', content: [{ text: prompt }] }],
+        ...(system && { system: [{ text: system }] }),
+        inferenceConfig: { maxTokens, ...(temperature !== undefined && { temperature }) },
+      }
   }
 }
 
 /** Parse a Bedrock invoke response across model families. */
 function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): BatchResult {
   const data = raw as {
-    content?: Array<{ type: string; text?: string }>
+    content?: AnswerPart[]
     usage?: {
       input_tokens: number
       output_tokens: number
       inputTokens?: number
       outputTokens?: number
     }
-    /** Nova */
-    output?: { message?: { content?: Array<{ text?: string }> } }
+    /** Nova and Converse */
+    output?: { message?: { content?: AnswerPart[] } }
     stopReason?: string
     results?: Array<{ outputText: string; tokenCount: number; completionReason?: string }>
     stop_reason?: string
     outputs?: Array<{ text: string; stop_reason?: string }>
     choices?: Array<{
-      message?: { content?: string | null }
+      message?: { content?: string | AnswerPart[] | null }
       stop_reason?: string
       finish_reason?: string
     }>
     generation?: string
     generation_token_count?: number
     prompt_token_count?: number
+    /**
+     * `INTERVENED` if a guardrail blocked the prompt or the answer. AWS does not say whether masked values
+     * give this too, so only the trace can tell.
+     */
+    'amazon-bedrock-guardrailAction'?: string
   }
 
   let content: string | null | undefined
   let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
 
   if (data.content) {
-    content = data.content.find((c) => c.type === 'text')?.text
+    content = joinedText(data.content)
     usage = usageOf(data.usage?.input_tokens, data.usage?.output_tokens).usage
   } else if (data.output) {
-    // The reasoning, if any, is in a part without a text
-    content = data.output.message?.content?.find((part) => part.text !== undefined)?.text
+    content = joinedText(data.output.message?.content)
     usage = usageOf(data.usage?.inputTokens, data.usage?.outputTokens).usage
   } else if (data.results?.[0]) {
     content = data.results[0].outputText
@@ -477,7 +508,7 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     content = data.outputs[0].text
   } else if (data.choices?.[0]) {
     // Newer models of Mistral
-    content = data.choices[0].message?.content
+    content = joinedText(data.choices[0].message?.content)
   } else if (data.generation !== undefined) {
     content = data.generation
     if (data.generation_token_count !== undefined) {
@@ -489,7 +520,10 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     }
   }
 
+  const { isOnlyMasked } = sentEnd(raw)
+  const isBlocked = data['amazon-bedrock-guardrailAction'] === 'INTERVENED' && !isOnlyMasked
   const stopReason =
+    (isBlocked ? 'guardrail_intervened' : undefined) ??
     data.stop_reason ??
     data.stopReason ??
     data.outputs?.[0]?.stop_reason ??
@@ -512,7 +546,11 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
       ...(usage && { usage }),
     },
     stopReason,
-    { maxTokens: outputLimit(item, model), hasSchema: !!item.schema }
+    {
+      maxTokens: outputLimit(item, model),
+      hasSchema: !!item.schema,
+      isOnlyMasked,
+    }
   )
 }
 
@@ -579,6 +617,7 @@ export async function createBedrockBatchJob(
   const jobBody = JSON.stringify({
     jobName: options.jobName,
     modelId: model,
+    ...(formOf(model) === 'converse' && { modelInvocationType: 'Converse' }),
     roleArn: options.roleArn,
     inputDataConfig: {
       s3InputDataConfig: { s3Uri: `s3://${config.bucket}/${inputKey}` },

@@ -121,6 +121,26 @@ const MAX_DEPTH = 5
 const MAX_ERRORS = 10
 /** How many errors `printableError()` keeps in all, because one can contain itself many times */
 const MAX_COPIES = 50
+/** How many characters of each text `printableError()` keeps */
+const MAX_PRINTED = 10_000
+
+/** The text for the console: without logins, and then cut, because a part of a login cannot be recognised */
+function printableText(text: string): string {
+  const shown = withoutLogins(text)
+  const left = shown.length - MAX_PRINTED
+  return left > 0
+    ? `${shown.slice(0, MAX_PRINTED)}… (${left.toLocaleString('en-US')} more characters)`
+    : shown
+}
+
+/** The stack for the console. It has the message in it, so a long one is cut there: the calls follow it. */
+function printableStack(stack: string, message: unknown): string {
+  const start =
+    typeof message === 'string' && message.length > MAX_PRINTED ? stack.indexOf(message) : -1
+  if (start < 0) return printableText(stack)
+  const end = start + (message as string).length
+  return [stack.slice(0, start), message as string, stack.slice(end)].map(printableText).join('')
+}
 
 /**
  * A copy of an error for the console, with only its name, message, stack, code, status, `statusCode`,
@@ -128,7 +148,8 @@ const MAX_COPIES = 50
  * request and its headers there. The logins of the addresses in its texts are left out.
  *
  * It has at most 50 errors in all, the nearest ones first, and 10 inner errors of each. The last of
- * the inner errors is a text that says how many are left out.
+ * the inner errors is a text that says how many are left out. Of each text, the first 10,000 characters
+ * are kept.
  */
 export function printableError(error: Error): Error {
   const copies: Array<{ thrown: object; copy: object; depth: number }> = []
@@ -148,7 +169,7 @@ export function printableError(error: Error): Error {
       : typeof thrown === 'object' && thrown !== null
       ? start(thrown, depth)
       : typeof thrown === 'string'
-      ? withoutLogins(thrown)
+      ? printableText(thrown)
       : thrown ?? undefined
 
   function innerErrors(errors: unknown[], depth: number): unknown[] {
@@ -174,7 +195,12 @@ export function printableError(error: Error): Error {
     for (const field of ['name', 'message', 'stack', 'code', 'status', 'statusCode']) {
       const value = thrownField(thrown, field)
       if (typeof value !== 'string' && typeof value !== 'number') continue
-      const text = typeof value === 'string' ? withoutLogins(value) : value
+      const text =
+        typeof value !== 'string'
+          ? value
+          : field === 'stack'
+          ? printableStack(value, thrownField(thrown, 'message'))
+          : printableText(value)
       set(field, text, !isError || ['code', 'status', 'statusCode'].includes(field))
     }
     const cause = printable(thrownField(thrown, 'cause'), depth + 1)
@@ -193,6 +219,98 @@ export function printableThrown(thrown: unknown): unknown {
   return attempt(() => thrown instanceof Error)
     ? printableError(thrown as Error)
     : thrownMessage(thrown)
+}
+
+/** What stands for a value that throws when it is read */
+const UNREADABLE = '[a value that cannot be read]'
+
+/** How many levels of objects and lists `printableValue()` looks into */
+const MAX_LEVELS = 10
+
+/** Whether the console may print an object as it is, once the values in it are printable */
+function kindOf(value: object): 'error' | 'list' | 'data' | 'other' | 'unreadable' {
+  const kind = attempt(() => {
+    if (value instanceof Error) return 'error'
+    if (Array.isArray(value)) return 'list'
+    const prototype = Object.getPrototypeOf(value) as object | null
+    const isData = prototype === null || Object.hasOwn(prototype, 'hasOwnProperty')
+    // Fails here for a proxy that hides its fields
+    return isData && Object.getOwnPropertyDescriptors(value) ? 'data' : 'other'
+  })
+  return kind ?? 'unreadable'
+}
+
+/**
+ * What the console may print of any value in a log: an error, also one inside objects and lists, is
+ * there as `printableError()` gives it. A value without an error, and not too deep, is returned
+ * itself, and nothing is changed in place. It never throws, also not for a proxy that cannot be read.
+ *
+ * What is more than 10 levels deep is left out. An error inside anything else, such as a `Map` or
+ * an instance of a class, stays whole.
+ */
+export function printableValue(value: unknown): unknown {
+  const isObject = (item: unknown): item is object => typeof item === 'object' && item !== null
+  /** The values in an object or list, without calling a getter */
+  const valuesIn = (item: object, kind: 'list' | 'data'): unknown[] =>
+    kind === 'list'
+      ? (item as unknown[])
+      : Object.values(Object.getOwnPropertyDescriptors(item)).map((field) => field.value as unknown)
+
+  const seen = new Set<object>()
+  function mustCopy(item: unknown, level: number): boolean {
+    if (!isObject(item) || seen.has(item)) return false
+    seen.add(item)
+    const kind = kindOf(item)
+    if (kind === 'other') return false
+    if (kind === 'error' || kind === 'unreadable' || level > MAX_LEVELS) return true
+    return valuesIn(item, kind).some((inner) => mustCopy(inner, level + 1))
+  }
+
+  const copies = new Map<object, unknown>()
+  function copy(item: unknown, level: number): unknown {
+    if (!isObject(item)) return item
+    if (copies.has(item)) return copies.get(item)
+    const kind = kindOf(item)
+    if (kind === 'other') return item
+    if (kind === 'error' || kind === 'unreadable') {
+      const error = printableError(item as Error)
+      copies.set(item, error)
+      return error
+    }
+    if (level > MAX_LEVELS) return '[nested too deeply]'
+    if (kind === 'list') {
+      const list: unknown[] = []
+      copies.set(item, list)
+      for (const inner of item as unknown[]) list.push(copy(inner, level + 1))
+      return list
+    }
+    const fields = Object.getOwnPropertyDescriptors(item) as Record<string, PropertyDescriptor>
+    const data = Object.create(Object.getPrototypeOf(item) as object | null) as object
+    copies.set(item, data)
+    for (const field of Object.values(fields)) {
+      if ('value' in field) field.value = copy(field.value, level + 1)
+    }
+    return Object.defineProperties(data, fields)
+  }
+
+  // A proxy can also fail at the second look
+  return (
+    attempt(() => ({ value: mustCopy(value, 1) ? copy(value, 1) : value }))?.value ??
+    (value == null ? value : UNREADABLE)
+  )
+}
+
+/** The fields of a log entry for the console. The later ones win. A getter is read, and may throw. */
+export function printableFields(
+  ...sources: Array<Record<string, unknown> | undefined>
+): Record<string, unknown> {
+  const fields = sources.flatMap((source = {}) =>
+    (attempt(() => Object.keys(source)) ?? []).map((name): [string, unknown] => {
+      const read = attempt(() => ({ value: source[name] }))
+      return [name, read ? read.value : UNREADABLE]
+    })
+  )
+  return printableValue(Object.fromEntries(fields)) as Record<string, unknown>
 }
 
 /** The error itself, or for anything else that was thrown an error with it as its `cause` */

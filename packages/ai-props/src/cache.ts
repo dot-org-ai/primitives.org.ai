@@ -7,7 +7,8 @@
  * @packageDocumentation
  */
 
-import type { PropsCache, PropsCacheEntry } from './types.js'
+import { stableText } from 'ai-functions/stable-text'
+import type { GeneratePropsOptions, PropsCache, PropsCacheEntry } from './types.js'
 
 /**
  * Default cache TTL (5 minutes)
@@ -15,52 +16,47 @@ import type { PropsCache, PropsCacheEntry } from './types.js'
 export const DEFAULT_CACHE_TTL = 5 * 60 * 1000
 
 /**
- * Create a cache key from schema and context
+ * The model without another one in the options or in the configuration. The full ID, to avoid alias
+ * resolution issues in bundled environments.
  */
-export function createCacheKey(schema: unknown, context?: Record<string, unknown>): string {
-  const schemaStr = typeof schema === 'string' ? schema : JSON.stringify(schema)
-  const contextStr = context ? JSON.stringify(sortObject(context)) : ''
-  return `${hashString(schemaStr)}:${hashString(contextStr)}`
+export const DEFAULT_MODEL = 'anthropic/claude-sonnet-4.5'
+
+/** What else changes the answer of the model, apart from the schema and the context */
+export type PropsCacheKeyOptions = {
+  [K in 'model' | 'system' | 'prompt']?: GeneratePropsOptions[K] | undefined
 }
 
 /**
- * Simple string hash function
+ * Create a cache key from the schema, the context, and what else goes to the model
+ *
+ * It has the whole content, because a short hash can be the same for two users. A function or a Zod schema in
+ * it is only equal to itself, so make it once, not for each call.
+ *
+ * Does not know of `configureAIProps()`: pass a model or a system prompt from there as well.
  */
-function hashString(str: string): string {
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i)
-    hash = (hash << 5) - hash + char
-    hash = hash & hash // Convert to 32-bit integer
-  }
-  return hash.toString(36)
+export function createCacheKey(
+  schema: unknown,
+  context?: Record<string, unknown>,
+  { model = DEFAULT_MODEL, system, prompt }: PropsCacheKeyOptions = {}
+): string {
+  return stableText([schema, context, model, system, prompt || undefined])
 }
 
-/**
- * Sort object keys for consistent hashing
- */
-function sortObject(obj: Record<string, unknown>): Record<string, unknown> {
-  // Without a prototype, `__proto__` is an ordinary key and stays part of the hash
-  const sorted: Record<string, unknown> = Object.create(null)
-  for (const key of Object.keys(obj).sort()) {
-    const value = obj[key]
-    sorted[key] =
-      value && typeof value === 'object' && !Array.isArray(value)
-        ? sortObject(value as Record<string, unknown>)
-        : value
-  }
-  return sorted
-}
+/** How many props a cache in memory keeps by default */
+const DEFAULT_MAX_SIZE = 1000
 
 /**
- * In-memory props cache implementation
+ * In-memory props cache implementation. A new entry removes those that expired, and the oldest one if there
+ * are more than `maxSize`.
  */
 export class MemoryPropsCache implements PropsCache {
   private cache = new Map<string, PropsCacheEntry>()
   private ttl: number
+  private maxSize: number
 
-  constructor(ttl: number = DEFAULT_CACHE_TTL) {
+  constructor(ttl: number = DEFAULT_CACHE_TTL, maxSize: number = DEFAULT_MAX_SIZE) {
     this.ttl = ttl
+    this.maxSize = maxSize
   }
 
   get<T>(key: string): PropsCacheEntry<T> | undefined {
@@ -77,11 +73,14 @@ export class MemoryPropsCache implements PropsCache {
   }
 
   set<T>(key: string, props: T): void {
-    this.cache.set(key, {
-      props,
-      timestamp: Date.now(),
-      key,
-    })
+    const now = Date.now()
+    // At the end, so that the entries stay in the order of their time
+    this.cache.delete(key)
+    this.cache.set(key, { props, timestamp: now, key })
+    for (const [oldest, { timestamp }] of this.cache) {
+      if (now - timestamp <= this.ttl && this.cache.size <= this.maxSize) break
+      this.cache.delete(oldest)
+    }
   }
 
   delete(key: string): boolean {
@@ -138,9 +137,11 @@ export function getDefaultCache(): MemoryPropsCache {
 
 /**
  * Configure the default cache
+ *
+ * @param maxSize - How many props it keeps, 1000 by default
  */
-export function configureCache(ttl: number): void {
-  defaultCache = new MemoryPropsCache(ttl)
+export function configureCache(ttl: number, maxSize?: number): void {
+  defaultCache = new MemoryPropsCache(ttl, maxSize)
 }
 
 /**

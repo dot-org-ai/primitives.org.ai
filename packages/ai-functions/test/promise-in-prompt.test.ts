@@ -38,7 +38,10 @@ const answerTo = ({ prompt }: Request): unknown => {
   if (prompt === 'a book') return BOOK
   if (prompt === 'a list') return { items: ['one', 'two'] }
   if (prompt === 'a failure') throw new Error('overloaded')
-  return { result: 'R', text: 'T', answer: 'true', items: ['I'], chosenIndex: 1, summary: 'S' }
+  return {
+    ...{ result: 'R', text: 'T', answer: 'true', items: ['I'], chosenIndex: 1, summary: 'S' },
+    ...{ categories: ['pros'], data: '{"pros":["P"]}' },
+  }
 }
 const stream = async function* (...parts: unknown[]) {
   yield* parts
@@ -158,8 +161,6 @@ const templates = [
   'is',
   'diagram',
   'slides',
-  'image',
-  'video',
   'do',
   'research',
   'ask',

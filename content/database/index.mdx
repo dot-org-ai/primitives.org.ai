@@ -149,7 +149,7 @@ const atRisk = await db.Customer.list()
 ```typescript
 // Process with AI - 10 at a time
 const result = await db.Lead.forEach(async lead => {
-  const analysis = await ai`analyze ${lead}`
+  const analysis = await write`analyze ${lead}`
   await db.Lead.update(lead.$id, { analysis })
 }, {
   concurrency: 10,

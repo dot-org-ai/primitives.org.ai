@@ -4,6 +4,7 @@
  * @packageDocumentation
  */
 
+import { blockedError, sentEnd, type SentEnd } from './blocked-answer.js'
 import { NonRetryableError } from './retry.js'
 
 /** The stop reason of Claude when the prompt and the answer fill its context window */
@@ -62,6 +63,9 @@ export interface End {
   /** What the provider said, if its package tells */
   rawFinishReason?: string | undefined
   response?: { body?: unknown }
+  /** What the provider sent in a stream, which has no body */
+  sent?: SentEnd | undefined
+  providerMetadata?: unknown
   /** The tokens of the last step */
   usage?: unknown
   /** The tokens of all steps */
@@ -79,7 +83,29 @@ export function cutOffReason({ finishReason, rawFinishReason, response }: End): 
   return [rawFinishReason, body?.stop_reason].includes(CONTEXT_FULL) ? CONTEXT_FULL : undefined
 }
 
-/** The text of an answer, for a function that returns nothing else. Throws if it was cut off. */
+/** The error for an answer that was blocked, refused or malformed, with what there is of it */
+export function blockedErrorOf(end: End, text?: string, cause?: unknown): Error | undefined {
+  const { finishReason, rawFinishReason, response, usage, totalUsage, providerMetadata } = end
+  // The package for Bedrock gives no body, but the trace of a guardrail
+  const { bedrock } = (providerMetadata ?? {}) as { bedrock?: { trace?: unknown } }
+  const sent = sentEnd({ trace: bedrock?.trace }, end.sent ?? sentEnd(response?.body))
+  const isBedrock = bedrock !== undefined
+  return blockedError(
+    [rawFinishReason, finishReason],
+    { ...sent, isBedrock },
+    {
+      text,
+      usage: totalUsage ?? usage,
+      providerMetadata,
+      cause,
+    }
+  )
+}
+
+/**
+ * The text of an answer, for a function that returns nothing else. Throws if it was cut off, blocked,
+ * refused or malformed.
+ */
 export function completeText(result: { text: string } & End, maxTokens?: number): string {
   const reason = cutOffReason(result)
   if (reason) {
@@ -90,19 +116,37 @@ export function completeText(result: { text: string } & End, maxTokens?: number)
       usage: result.totalUsage ?? result.usage,
     })
   }
+  const blocked = blockedErrorOf(result, result.text)
+  if (blocked) throw blocked
   return result.text
 }
 
 /**
+ * What to throw for an error of a request. The packages for OpenAI and Google cannot read a response that
+ * has only a refusal, or only the reason why the prompt was blocked.
+ */
+export function requestErrorOf(error: unknown): unknown {
+  const { name, responseBody } = (error ?? {}) as { name?: unknown; responseBody?: unknown }
+  if (name !== 'AI_APICallError' || typeof responseBody !== 'string') return error
+  try {
+    return blockedError([], sentEnd(JSON.parse(responseBody)), { text: '', cause: error }) ?? error
+  } catch {
+    return error
+  }
+}
+
+/**
  * What to throw for an error of the AI SDK. Newer versions parse an object also when its JSON was cut
- * off, and say only that they could not. `end` is the end of the last answer, if the SDK told it before.
+ * off or blocked, and say only that they could not. `end` is the end of the last answer, if the SDK told it before.
  */
 export function limitErrorOf(error: unknown, end: End | undefined, maxTokens?: number): unknown {
   // By its name, because an application can have more than one copy of the SDK
-  if (!(error instanceof Error) || error.name !== 'AI_NoObjectGeneratedError') return error
+  if (!(error instanceof Error) || error.name !== 'AI_NoObjectGeneratedError') {
+    return requestErrorOf(error)
+  }
   const from = error as Error & End & { text?: string }
   const reason = (end && cutOffReason(end)) ?? cutOffReason(from)
-  if (!reason) return error
+  if (!reason) return blockedErrorOf(end ?? from, from.text, error) ?? error
   return new OutputLimitError({
     text: from.text,
     maxTokens,
@@ -117,14 +161,16 @@ export async function streamEnd(result: {
   finishReason?: PromiseLike<string>
   rawFinishReason?: PromiseLike<string | undefined>
   totalUsage?: PromiseLike<unknown>
+  providerMetadata?: PromiseLike<unknown>
 }): Promise<End> {
   try {
-    const [finishReason, rawFinishReason, totalUsage] = await Promise.all([
+    const [finishReason, rawFinishReason, totalUsage, providerMetadata] = await Promise.all([
       result.finishReason,
       result.rawFinishReason,
       result.totalUsage,
+      result.providerMetadata,
     ])
-    return { finishReason, rawFinishReason, totalUsage }
+    return { finishReason, rawFinishReason, totalUsage, providerMetadata }
   } catch {
     return {}
   }
