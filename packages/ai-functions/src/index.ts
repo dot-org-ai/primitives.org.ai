@@ -240,6 +240,7 @@ export {
   BatchMapPromise,
   createBatchMap,
   isBatchMapPromise,
+  type Answers,
   BATCH_MAP_SYMBOL,
   type CapturedOperation,
   type BatchMapOptions,

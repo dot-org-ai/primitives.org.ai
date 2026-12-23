@@ -15,7 +15,10 @@
  * @packageDocumentation
  */
 
+import { zodSchema } from 'ai'
+import type { ZodTypeAny } from 'zod'
 import { NO_ANSWER } from '../batch-queue.js'
+import { schema as convertSchema } from '../schema.js'
 import type {
   BatchAdapter,
   BatchItem,
@@ -301,55 +304,23 @@ export class LocalJobStore {
 }
 
 // ============================================================================
-// JSON-Schema conversion (used by Anthropic + OpenAI adapters)
+// JSON-Schema conversion (used by every adapter)
 // ============================================================================
 
-/** Zod schema definition structure for type introspection. */
-interface ZodDef {
-  typeName?: string
-  type?: unknown
-  shape?: () => Record<string, unknown>
-}
-
-/** Zod schema with `_def` property for introspection. */
-interface ZodSchemaLike {
-  _def?: ZodDef
+/** The JSON Schema of a Zod schema, with its descriptions and options */
+export function zodToJsonSchema(schema: ZodTypeAny): Record<string, unknown> {
+  const { $schema: _version, ...rest } = zodSchema(schema).jsonSchema as Record<string, unknown>
+  return rest
 }
 
 /**
- * Minimal Zod -> JSON Schema converter.
- *
- * This is the same simplified converter that previously lived (duplicated)
- * inside `anthropic.ts` and `openai.ts`. Extracted here so both adapters call
- * the same implementation. For richer conversion use `zod-to-json-schema`.
+ * The prompt of an item, with its schema in it if it has one. For providers without a field for a
+ * schema that all their models know: without this, the model never learns which fields it should give.
  */
-export function zodToJsonSchema(zodSchema: unknown): Record<string, unknown> {
-  const schema = zodSchema as ZodSchemaLike
-
-  if (!schema._def) {
-    return { type: 'object' }
-  }
-
-  switch (schema._def.typeName) {
-    case 'ZodString':
-      return { type: 'string' }
-    case 'ZodNumber':
-      return { type: 'number' }
-    case 'ZodBoolean':
-      return { type: 'boolean' }
-    case 'ZodArray':
-      return { type: 'array', items: zodToJsonSchema(schema._def.type) }
-    case 'ZodObject': {
-      const shape = schema._def.shape?.() ?? {}
-      const properties: Record<string, unknown> = {}
-      for (const [key, value] of Object.entries(shape)) {
-        properties[key] = zodToJsonSchema(value)
-      }
-      return { type: 'object', properties, required: Object.keys(properties) }
-    }
-    default:
-      return { type: 'object' }
-  }
+export function promptWithSchema({ prompt, schema }: BatchItem): string {
+  if (!schema) return prompt
+  const json = JSON.stringify(zodToJsonSchema(convertSchema(schema)))
+  return `${prompt}\n\nAnswer only with JSON that fits this JSON schema: ${json}`
 }
 
 // ============================================================================
@@ -365,11 +336,16 @@ export function tryParseJson(text: string | undefined, expectJson = false): unkn
   const trimmed = text.trim()
   const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[')
   if (!expectJson && !looksLikeJson) return text
-  try {
-    return JSON.parse(text)
-  } catch {
-    return text
+  // Many models put JSON into a code block
+  const fenced = expectJson ? /```(?:json)?\s*([\s\S]*?)```/i.exec(text)?.[1] : undefined
+  for (const json of [text, fenced]) {
+    try {
+      if (json) return JSON.parse(json)
+    } catch {
+      // Not this one
+    }
   }
+  return text
 }
 
 // ============================================================================

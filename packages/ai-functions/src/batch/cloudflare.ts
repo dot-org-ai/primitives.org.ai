@@ -16,6 +16,7 @@ import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import {
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
   checkAnswer,
   textOf,
@@ -161,9 +162,12 @@ async function processCloudflareItem(
   const { provider, endpoint } = routeForModel(model)
   const url = `${gatewayUrl}/${provider}${endpoint}`
 
+  // Its API has the system prompt in a field of its own, and no response_format
+  const isAnthropic = provider === 'anthropic'
+  const system = item.options?.system
   const messages = [
-    ...(item.options?.system ? [{ role: 'system', content: item.options.system }] : []),
-    { role: 'user', content: item.prompt },
+    ...(system && !isAnthropic ? [{ role: 'system', content: system }] : []),
+    { role: 'user', content: promptWithSchema(item) },
   ]
 
   const limit = item.options?.maxTokens || 4096
@@ -172,13 +176,15 @@ async function processCloudflareItem(
     messages,
     max_tokens: limit,
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
-    ...(item.schema && { response_format: { type: 'json_object' } }),
+    ...(system && isAnthropic && { system }),
+    ...(item.schema && !isAnthropic && { response_format: { type: 'json_object' } }),
   }
 
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'cf-aig-authorization': `Bearer ${config.apiToken}`,
+      ...(isAnthropic && { 'anthropic-version': '2023-06-01' }),
       ...(provider === 'workers-ai' && { Authorization: `Bearer ${config.apiToken}` }),
       'Content-Type': 'application/json',
     },

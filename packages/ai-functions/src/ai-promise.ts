@@ -39,6 +39,7 @@ import {
   captureOperation,
   createBatchMap,
   BatchMapPromise,
+  type Answers,
 } from './batch-map.js'
 import {
   createPlaceholder,
@@ -396,15 +397,17 @@ export class AIPromise<T> implements PromiseLike<T> {
    * }))
    * ```
    */
-  map<U>(callback: (item: T extends (infer I)[] ? I : T, index: number) => U): BatchMapPromise<U> {
+  map<U>(
+    callback: (item: T extends (infer I)[] ? I : T, index: number) => U
+  ): BatchMapPromise<Answers<U>> {
     // Create a wrapper that resolves this promise first, then maps
-    const mapPromise = new BatchMapPromise<U>([], [], {})
+    const mapPromise = new BatchMapPromise<Answers<U>>([], [], {})
 
     // Override the resolve to first get the list items
     // Type assertion: BatchMapPromise.resolve is a public method that we're replacing
     // with a compatible async function returning Promise<U[]>
     Object.defineProperty(mapPromise, 'resolve', {
-      value: async (): Promise<U[]> => {
+      value: async (): Promise<Answers<U>[]> => {
         // First, resolve the list
         const items = await this.resolve()
 
@@ -438,11 +441,11 @@ export class AIPromise<T> implements PromiseLike<T> {
    */
   mapImmediate<U>(
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
-  ): BatchMapPromise<U> {
-    const mapPromise = new BatchMapPromise<U>([], [], { immediate: true })
+  ): BatchMapPromise<Answers<U>> {
+    const mapPromise = new BatchMapPromise<Answers<U>>([], [], { immediate: true })
 
     Object.defineProperty(mapPromise, 'resolve', {
-      value: async (): Promise<U[]> => {
+      value: async (): Promise<Answers<U>[]> => {
         const items = await this.resolve()
         if (!Array.isArray(items)) {
           throw new Error('Cannot map over non-array result')
@@ -463,11 +466,11 @@ export class AIPromise<T> implements PromiseLike<T> {
 
   mapDeferred<U>(
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
-  ): BatchMapPromise<U> {
-    const mapPromise = new BatchMapPromise<U>([], [], { deferred: true })
+  ): BatchMapPromise<Answers<U>> {
+    const mapPromise = new BatchMapPromise<Answers<U>>([], [], { deferred: true })
 
     Object.defineProperty(mapPromise, 'resolve', {
-      value: async (): Promise<U[]> => {
+      value: async (): Promise<Answers<U>[]> => {
         const items = await this.resolve()
         if (!Array.isArray(items)) {
           throw new Error('Cannot map over non-array result')
@@ -926,6 +929,7 @@ export function createPromptPromise<T>(
         fillPrompt: () => raw['_fillPrompt'](),
         resolve: () => raw.resolve(),
         schema: () => raw['_buildSchema'](),
+        needsFields: () => !rules && raw['_accessedProps'].size > 0,
         accept: (generated) => raw['_accept'](generated),
         acceptNothing: () => {
           raw['_isResolved'] = true

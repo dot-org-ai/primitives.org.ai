@@ -15,6 +15,7 @@ import { getLogger } from '../logger.js'
 import {
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
@@ -334,7 +335,7 @@ async function processBedrockItemViaGateway(
   const body: Record<string, unknown> = {
     anthropic_version: 'bedrock-2023-05-31',
     max_tokens: item.options?.maxTokens || 4096,
-    messages: [{ role: 'user', content: item.prompt }],
+    messages: [{ role: 'user', content: promptWithSchema(item) }],
     ...(item.options?.system !== undefined && { system: item.options.system }),
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
   }
@@ -366,14 +367,14 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
     return {
       anthropic_version: 'bedrock-2023-05-31',
       max_tokens: item.options?.maxTokens || 4096,
-      messages: [{ role: 'user', content: item.prompt }],
+      messages: [{ role: 'user', content: promptWithSchema(item) }],
       ...(item.options?.system !== undefined && { system: item.options.system }),
       ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
     }
   }
   if (model.includes('amazon')) {
     return {
-      inputText: item.prompt,
+      inputText: promptWithSchema(item),
       textGenerationConfig: {
         maxTokenCount: item.options?.maxTokens || 4096,
         temperature: item.options?.temperature || 0.7,
@@ -382,14 +383,14 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
   }
   if (model.includes('meta')) {
     return {
-      prompt: item.prompt,
+      prompt: promptWithSchema(item),
       max_gen_len: item.options?.maxTokens || 4096,
       temperature: item.options?.temperature || 0.7,
     }
   }
   if (model.includes('mistral')) {
     return {
-      prompt: `<s>[INST] ${item.prompt} [/INST]`,
+      prompt: `<s>[INST] ${promptWithSchema(item)} [/INST]`,
       max_tokens: item.options?.maxTokens || 4096,
       temperature: item.options?.temperature || 0.7,
     }
@@ -398,7 +399,7 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
   return {
     anthropic_version: 'bedrock-2023-05-31',
     max_tokens: item.options?.maxTokens || 4096,
-    messages: [{ role: 'user', content: item.prompt }],
+    messages: [{ role: 'user', content: promptWithSchema(item) }],
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
   }
 }
@@ -515,7 +516,7 @@ export async function createBedrockBatchJob(
       modelInput: {
         anthropic_version: 'bedrock-2023-05-31',
         max_tokens: item.options?.maxTokens || 4096,
-        messages: [{ role: 'user', content: item.prompt }],
+        messages: [{ role: 'user', content: promptWithSchema(item) }],
         ...(item.options?.system !== undefined && { system: item.options.system }),
         ...(item.options?.temperature !== undefined && {
           temperature: item.options.temperature,

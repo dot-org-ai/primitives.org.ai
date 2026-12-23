@@ -39,6 +39,7 @@ import { tryParseJson } from './batch/provider.js'
 import { generateObject, generateText } from './generate.js'
 import { completeText, OutputLimitError } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
+import { isZodSchema } from './type-guards.js'
 import { assertFilled, createPlaceholder, promisesIn, promptText } from './prompt.js'
 
 // ============================================================================
@@ -93,6 +94,8 @@ export interface OperationSource {
   resolve: () => Promise<unknown>
   /** The schema for the fields that the callback read */
   schema: () => SimpleSchema
+  /** Whether the callback read fields of the answer, so that it is of no use without them */
+  needsFields: () => boolean
   /** Takes what the model generated as the answer of the promise, and gives that */
   accept: (generated: unknown) => unknown
   /** Leaves the promise without a value, so that nobody asks the model again */
@@ -129,31 +132,54 @@ function finishOperation({ type, source, finish }: CapturedOperation, generated:
   return finish ? finish(generated, true) : generated
 }
 
+/** The words that a model says for a boolean */
+const BOOLEANS: Record<string, boolean> = { true: true, yes: true, false: false, no: false }
+
 /**
  * What a model gave for an operation, in the form that its schema asks for. Some providers ignore the
  * schema, and give a text or another object. Throws if that does not say the answer.
  */
-function checkedAnswer(type: CapturedOperation['type'], generated: unknown): unknown {
-  if (type !== 'boolean' && type !== 'list') return generated
-  let value = generated
-  if (typeof value === 'string') {
-    const text = value.replace(/^\s*`{3}(?:json)?|`{3}\s*$/gi, '').trim()
-    if (type === 'boolean') value = text.replace(/^"|[".]+$/g, '').toLowerCase()
-    else value = tryParseJson(text, true)
+function checkedAnswer(
+  { type, source }: CapturedOperation,
+  generated: unknown,
+  schema?: SimpleSchema
+): unknown {
+  if (type === 'text') return generated
+  if (type === 'object') {
+    const field = schema && source?.needsFields() ? missingField(schema, generated) : undefined
+    if (field === undefined) return generated
+    throw new Error(`The answer of the model has no "${field}": ${describe(generated)}`)
   }
   const field = type === 'boolean' ? 'answer' : 'items'
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+  let value = typeof generated === 'string' ? tryParseJson(generated, true) : generated
+  if (isObject(value)) {
     const fields = Object.values(value)
-    if (field in value) value = (value as Record<string, unknown>)[field]
+    if (field in value) value = value[field]
     // The only field is the answer, whatever its name
     else value = fields.length === 1 ? fields[0] : undefined
   }
-  const isAnswer =
-    type === 'list'
-      ? Array.isArray(value)
-      : [true, false, 'true', 'false'].includes(value as string)
-  if (!isAnswer) throw new Error(`The answer of the model is no ${type}: ${describe(generated)}`)
-  return { [field]: value }
+  if (type === 'boolean' && typeof value === 'string') {
+    const word = value.replace(/^[\s"'`*]+|[\s"'`*.!]+$/g, '').toLowerCase()
+    value = Object.hasOwn(BOOLEANS, word) ? BOOLEANS[word] : undefined
+  }
+  if (type === 'list' ? Array.isArray(value) : typeof value === 'boolean') return { [field]: value }
+  throw new Error(`The answer of the model is no ${type}: ${describe(generated)}`)
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The path of the first field of a schema that an answer does not have */
+function missingField(schema: SimpleSchema, value: unknown, path = ''): string | undefined {
+  // A Zod schema may have optional fields
+  if (isZodSchema(schema)) return undefined
+  if (!isObject(schema)) return value === undefined ? path : undefined
+  for (const [key, inner] of Object.entries(schema)) {
+    const field = path ? `${path}.${key}` : key
+    const missing = missingField(inner, isObject(value) ? value[key] : undefined, field)
+    if (missing !== undefined) return missing
+  }
+  return undefined
 }
 
 /** The start of what a model gave, for an error */
@@ -172,14 +198,36 @@ export interface BatchMapOptions {
   deferred?: boolean
 }
 
+/** The object that a callback returned, while the answers go into it */
+interface Filling {
+  /** What went wrong with promises in it. Their places are undefined. */
+  failures: unknown[]
+  /** Whether maps in it may ask the model. After a failure, no more. */
+  startsMaps: boolean
+  /** The copy of each object, also of one in itself */
+  copies: Map<unknown, unknown>
+}
+
 /**
  * A value with the values of its promises, in arrays and plain objects at any depth. A promise of an
- * operation has its answer by now. `copies` has the copy of each object, also of one in itself.
+ * operation has its answer by now. A map in it that fails gives the results that it has.
  */
-async function withAnswers(value: unknown, copies = new Map<unknown, unknown>()): Promise<unknown> {
+async function withAnswers(value: unknown, filling: Filling): Promise<unknown> {
+  const { copies, failures, startsMaps } = filling
   const promises = promisesIn(value)
   if (promises.length === 0) return value
-  if (promises[0] === value) return withAnswers(await (value as PromiseLike<unknown>), copies)
+  if (promises[0] === value) {
+    const isMap = isBatchMapPromise(value)
+    if (isMap && !startsMaps && !value.isStarted) return undefined
+    let settled: unknown
+    try {
+      settled = await (value as PromiseLike<unknown>)
+    } catch (error) {
+      failures.push(error)
+      return isMap ? resultsOf(error) : undefined
+    }
+    return withAnswers(settled, filling)
+  }
   if (copies.has(value)) return copies.get(value)
   const copy = (Array.isArray(value) ? [] : {}) as Record<string, unknown>
   copies.set(value, copy)
@@ -187,11 +235,29 @@ async function withAnswers(value: unknown, copies = new Map<unknown, unknown>())
     Object.entries(value as object).map(async ([key, child]) => {
       // Before the value is there, to keep the order of the keys
       copy[key] = undefined
-      copy[key] = await withAnswers(child, copies)
+      copy[key] = await withAnswers(child, filling)
     })
   )
   return copy
 }
+
+/** The results that the error of a map has */
+function resultsOf(error: unknown): unknown[] | undefined {
+  const results = error instanceof Error && (error as { results?: unknown }).results
+  return Array.isArray(results) ? results : undefined
+}
+
+/**
+ * What a callback of `.map()` returns, with the answers in it: each promise is its value, in arrays
+ * and objects at any depth.
+ */
+export type Answers<T> = T extends PromiseLike<infer V>
+  ? Answers<V>
+  : T extends ((...args: never[]) => unknown) | Date | Map<unknown, unknown> | Set<unknown>
+  ? T
+  : T extends object
+  ? { [K in keyof T]: Answers<T[K]> }
+  : T
 
 // ============================================================================
 // BatchMapPromise
@@ -238,6 +304,11 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
    */
   get size(): number {
     return this._items.length
+  }
+
+  /** Whether somebody waits for the results, so that the model is asked */
+  get isStarted(): boolean {
+    return this._resolver !== null
   }
 
   /**
@@ -424,10 +495,11 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           operations[i]!.op.source?.acceptNothing()
           return undefined
         })
-        const result = this._resultOf(itemIndex, answers)
+        const { result, failures } = await this._resultOf(itemIndex, answers, !failure)
+        results[itemIndex] = result
         // The first failure counts, not one of the result without it
-        results[itemIndex] = failure ? await result.catch(() => undefined as T) : await result
         if (failure) throw failure.reason
+        if (failures.length > 0) throw failures[0]
       } catch (error) {
         throw withResults(error, results)
       }
@@ -453,7 +525,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       schema === undefined
         ? completeText(await generateText(options), op.maxTokens)
         : (await generateObject({ ...options, schema })).object
-    return finishOperation(op, checkedAnswer(op.type, generated))
+    return finishOperation(op, checkedAnswer(op, generated, schema))
   }
 
   /**
@@ -480,7 +552,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
         cause,
       })
 
-    for (const { id, itemIndex, op, answer } of prepared) {
+    for (const { id, itemIndex, op, schema, answer } of prepared) {
       let item = byId.get(id)
       // An empty text is an answer only where a text is wanted
       const isEmpty = item?.result === undefined || (op.type !== 'text' && item.result === '')
@@ -492,7 +564,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       else {
         try {
           if (item?.status === 'completed')
-            value = finishOperation(op, checkedAnswer(op.type, item.result))
+            value = finishOperation(op, checkedAnswer(op, item.result, schema))
           else failed.push({ ...item, op })
         } catch (cause) {
           // The answer does not fit, such as an option that does not exist
@@ -503,14 +575,12 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       answers[itemIndex]!.push(value)
     }
 
-    const settled = await Promise.allSettled(
-      answers.map((own, itemIndex) => this._resultOf(itemIndex, own))
+    const startsMaps = failed.length === 0
+    const filled = await Promise.all(
+      answers.map((own, itemIndex) => this._resultOf(itemIndex, own, startsMaps))
     )
-    const results = settled.map((each) => {
-      if (each.status === 'fulfilled') return each.value
-      failedWith(each.reason)
-      return undefined
-    })
+    for (const { failures } of filled) for (const cause of failures) failedWith(cause)
+    const results = filled.map(({ result }) => result)
 
     const cut = failed.find(({ cutOff }) => cutOff)
     if (cut) {
@@ -528,13 +598,21 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
 
   /**
    * The result for an item: what the callback returned, with the answers in it. If it returned
-   * nothing, the only answer, or an object with all of them by number.
+   * nothing, the only answer, or an object with all of them by number. `failures` are those of other
+   * promises in it.
    */
-  private async _resultOf(itemIndex: number, answers: unknown[]): Promise<T> {
+  private async _resultOf(
+    itemIndex: number,
+    answers: unknown[],
+    startsMaps: boolean
+  ): Promise<{ result: T; failures: unknown[] }> {
+    const filling: Filling = { failures: [], startsMaps, copies: new Map() }
     const returned = this._returned[itemIndex]
-    if (returned !== undefined) return (await withAnswers(returned)) as T
-    if (answers.length <= 1) return answers[0] as T
-    return Object.fromEntries(answers.map((answer, i) => [`op_${i}`, answer])) as T
+    let result: unknown
+    if (returned !== undefined) result = await withAnswers(returned, filling)
+    else if (answers.length <= 1) result = answers[0]
+    else result = Object.fromEntries(answers.map((answer, i) => [`op_${i}`, answer]))
+    return { result: result as T, failures: filling.failures }
   }
 
   /**
@@ -579,6 +657,15 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
 /** The error of a run, with the results of the other items in their places */
 function withResults(error: unknown, results: unknown[]): unknown {
   try {
+    if (resultsOf(error)) {
+      // Of a map in this one, whose error keeps its own results
+      const { message } = error as Error
+      if (!(error instanceof OutputLimitError)) {
+        return Object.assign(new Error(message, { cause: error }), { results })
+      }
+      const outer = new OutputLimitError({ text: error.text, reason: error.reason, results })
+      return Object.assign(outer, { message, cause: error })
+    }
     return error instanceof Error ? Object.assign(error, { results }) : error
   } catch {
     // It takes no new field. What went wrong matters more than the results.
@@ -687,14 +774,15 @@ export function createBatchMap<T, U>(
   items: T[],
   callback: (item: T, index: number) => U,
   options: BatchMapOptions = {}
-): BatchMapPromise<U> {
+): BatchMapPromise<Answers<U>> {
   const allOperations: CapturedOperation[][] = []
   const returned: unknown[] = []
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i] as T
 
-    // Enter recording mode
+    // Enter recording mode. This map can be in the callback of another, which goes on after it.
+    const outer = [isRecording, currentItemPlaceholder, capturedOperations] as const
     isRecording = true
     currentItemPlaceholder = createPlaceholder('item')
     capturedOperations = []
@@ -710,9 +798,7 @@ export function createBatchMap<T, U>(
       allOperations.push([...capturedOperations])
     } finally {
       // Exit recording mode
-      isRecording = false
-      currentItemPlaceholder = ''
-      capturedOperations = []
+      ;[isRecording, currentItemPlaceholder, capturedOperations] = outer
     }
   }
 
@@ -722,7 +808,7 @@ export function createBatchMap<T, U>(
     if (operation.source && used.has(operation.source.promise)) operation.isNeeded = true
   }
 
-  return new BatchMapPromise<U>(items, allOperations, options, returned)
+  return new BatchMapPromise<Answers<U>>(items, allOperations, options, returned)
 }
 
 // ============================================================================

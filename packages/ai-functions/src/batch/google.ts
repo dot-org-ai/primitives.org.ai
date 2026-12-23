@@ -15,6 +15,7 @@
 import {
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
@@ -243,10 +244,11 @@ async function processGoogleItemViaGateway(
 }
 
 function buildGeminiBody(item: BatchItem): Record<string, unknown> {
+  const prompt = promptWithSchema(item)
   // Gemini handles system instructions as part of the user message.
   const userText = item.options?.system
-    ? `System instruction: ${item.options.system}\n\nUser request: ${item.prompt}`
-    : item.prompt
+    ? `System instruction: ${item.options.system}\n\nUser request: ${prompt}`
+    : prompt
 
   const contents: GeminiMessage[] = [{ role: 'user', parts: [{ text: userText }] }]
 
