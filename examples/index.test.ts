@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { examples, listExamples, loadExample, saas, vcFirm, type ExampleType } from './index.js'
 import * as snippets from './snippets/index.js'
 
+/** The paths of all invalid dates in a value */
+function invalidDates(value: unknown, path: string): string[] {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? [path] : []
+  if (typeof value !== 'object' || value === null) return []
+  return Object.entries(value).flatMap(([key, inner]) => invalidDates(inner, `${path}.${key}`))
+}
+
 describe('examples', () => {
   it('lists every loadable example once', () => {
     const ids = listExamples().map(({ id }) => id)
@@ -17,6 +24,7 @@ describe('examples', () => {
     for (const key of ['vision', 'goals', 'kpis', 'okrs', 'financials', 'metrics']) {
       expect(summary[key], key).toBeTruthy()
     }
+    expect(invalidDates(summary, id)).toEqual([])
   })
 
   it('rejects an unknown example', async () => {
