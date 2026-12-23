@@ -155,6 +155,28 @@ describe.each(PARTS)('stays fast with %j repeated', (part) => {
 })
 
 it.each([
+  ' ',
+  '\t',
+  '\n',
+  '\r',
+  '\u00a0',
+  '\u2028',
+  '\u2029',
+  '\ufeff',
+  '\n ',
+  '\n>',
+  '\u2028>',
+  '> ',
+])('stays fast when the text has many %j and there is an HTML version', (part) =>
+  expectFast(
+    JSON.stringify(part),
+    LENGTH,
+    (length) => fill(part, ['Approved\n', ''], length),
+    (text) => parseApprovalReply({ ...email, text, html: '<p>Approved</p>' }, { sent })
+  )
+)
+
+it.each([
   ['many', (index: number) => `<p>ab${index}`],
   ['many equal', () => '<p>ab'],
 ])('stays fast when %s lines appear only in the HTML version', async (_, line) => {
