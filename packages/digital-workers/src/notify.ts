@@ -17,7 +17,6 @@
  * - Multi-channel delivery (Slack + SMS for urgent)
  * - Delivery tracking and confirmation
  * - Priority-based channel selection
- * - Scheduled notifications
  *
  * @module
  */
@@ -80,7 +79,6 @@ import {
  * ```
  *
  * @see {@link notify.alert} for high-priority urgent notifications
- * @see {@link notify.schedule} for delayed/scheduled notifications
  */
 export async function notify(
   target: NotifyTarget,
@@ -257,31 +255,20 @@ notify.batch = async (
 }
 
 /**
- * Schedule a notification for later
+ * Not supported: always rejects, because nothing here can keep a notification until later.
  *
- * @example
- * ```ts
- * // Schedule for specific time
- * await notify.schedule(alice, 'Meeting in 15 minutes', new Date('2024-01-15T14:45:00Z'))
- *
- * // Schedule with delay
- * await notify.schedule(alice, 'Reminder', 60000)  // 1 minute
- * ```
+ * Use the scheduler of your platform, such as a workflow step that sleeps or the alarm of a
+ * Durable Object, and call `notify()` when it runs.
  */
 notify.schedule = async (
-  target: NotifyTarget,
-  message: string,
-  when: Date | number,
+  _target: NotifyTarget,
+  _message: string,
+  _when: Date | number,
   _options: NotifyOptions = {}
 ): Promise<{ scheduled: true; scheduledFor: Date; messageId: string }> => {
-  const scheduledFor = when instanceof Date ? when : new Date(Date.now() + when)
-
-  // In a real implementation, this would store the scheduled notification
-  return {
-    scheduled: true,
-    scheduledFor,
-    messageId: generateMessageId('scheduled'),
-  }
+  throw new Error(
+    'notify.schedule() is not supported, so nothing was scheduled. Call notify() at that time from a scheduler, such as a workflow step or an alarm.'
+  )
 }
 
 // ============================================================================
