@@ -580,6 +580,20 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
     return stored
   }
 
+  /** Nothing if the provider has no put(), or is a client whose server does not know it yet */
+  private async putIfSupported(
+    noun: string,
+    data: StoredFunctionDefinition,
+    id: string
+  ): Promise<Thing<StoredFunctionDefinition> | undefined> {
+    try {
+      return await this.provider.put?.<StoredFunctionDefinition>(noun, data, id)
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 'UNSUPPORTED') throw error
+      return undefined
+    }
+  }
+
   private async store(
     name: string,
     data: StoredFunctionDefinition,
@@ -598,11 +612,12 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
         replacing(newest.data, data)
       )
     } else {
-      // The new one first: after a crash there are rather two than none, and the newest counts
-      if (newest && this.provider.put) {
-        // With the same ID, so that the calls of the function stay with it
-        thing = await this.provider.put<StoredFunctionDefinition>(noun, data, newest.id)
+      // With the same ID, so that the calls of the function stay with it
+      const renewed = newest && (await this.putIfSupported(noun, data, newest.id))
+      if (renewed) {
+        thing = renewed
       } else {
+        // The new one first: after a crash there are rather two than none, and the newest counts
         thing = await this.provider.create<StoredFunctionDefinition>(noun, data)
         if (newest) old.push(newest)
       }
