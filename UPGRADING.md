@@ -217,6 +217,8 @@ For `ai-database`.
 
 If your code saved a copy of a record, such as `db.Job.update(id, { ...job, title: 'New' })`, version 2.4.0 stored `{}` in place of the ids of its references. This release saves such copies correctly, but does not repair what is stored. A damaged field reads as `null`. A damaged list is empty, or throws a `ValidationError` when you await it.
 
+Repair the records soon after the update.
+
 **1. Find them.** `schema` is your schema, and `provider` is the one that you pass to `setProvider()`:
 
 ```ts
@@ -230,24 +232,25 @@ for (const [type, { fields }] of parseSchema(schema).entities) {
       if (!values.some((value) => value && typeof value === 'object')) continue
 
       const id = record.$id as string
+      const ids = (rows: unknown[]) =>
+        rows.map((row) => (row as { $id?: string } | null)?.$id ?? row)
       const related = await provider.related(type, id, name)
-      console.log(
-        type,
-        id,
-        name,
-        'ids:',
-        related.map((other) => other.$id)
-      )
+      console.log(type, id, name, { stored: ids(values), related: ids(related) })
     }
   }
 }
 ```
 
-**2. Get the ids.** The script prints those that the relations still have, as they were when the record was created. That works for `~>` fields and for `->` lists. If it prints none, or the reference changed later, look in:
+**2. Get the ids.**
 
-- the `<Type>.created` event of the record, if your provider keeps events
-- with `DatabaseDO`, the update event that did the damage. `GET /events?event=Job.updated&object=Job/<id>` lists them, and `previousData` has all ids
-- a backup
+- **`stored`** has the id if your code saved a whole record, such as `await job.team`, in place of the reference. `{}` means that the id is lost there.
+- **`related`** has the ids as they were when the record was created. It works for `~>` fields and for `->` lists. For a `~>` field with several types, such as `~>Person|Robot`, it can be empty.
+
+If both have no id, or the reference changed after the record was created, look in:
+
+- **`DatabaseDO`:** `GET /events?event=Job.updated&object=Job/<id>&order=asc` lists the updates, the oldest first. Take the **first** one that has `{}` for the field in `data`: its `previousData` has the ids. In later ones, `previousData` can have `{}` too.
+- **Other providers that keep events:** the `<Type>.created` event of the record.
+- **A backup.**
 
 **3. Repair them** with the ids. A list needs all of them, and a field that never had one gets `undefined`:
 
@@ -256,6 +259,8 @@ await db.Job.update('job1', { team: 'team1', tags: ['tag1', 'tag2'] })
 ```
 
 Then run the script again. It prints nothing when all is repaired.
+
+Do this before code runs that saves copies of these records. With `DB()`, such a copy is saved and the damage stays. With `createEntityOperations()`, it is refused if a list is damaged.
 
 ### Step 12: Costs and limits
 
@@ -310,19 +315,21 @@ These calls are for code in the sandbox with `sdk`.
 
 ### ai-database
 
-| Search for                                                               | Now                                                                                                                                                   |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| code that runs without a model                                           | `create()` and queries reject with `AIGenerationError`. They stored placeholder text. To keep that, call `configureAIGeneration({ enabled: false })`. |
-| `stopOnError`, `onError`                                                 | `stopOnError` is `true` by default.                                                                                                                   |
-| `new DatabaseServiceCore(`                                               | It takes `{ namespace }`. Await `on()`, `clear()` and `setEmbeddingsConfig()`.                                                                        |
-| `createWorkerProvider(`, `createBasicWorkerProvider(`                    | They throw for a `namespace`. Pass it to `open()`.                                                                                                    |
-| `list(`, `search(`, `queryActions(`                                      | Without `limit` you get every match, on every provider. `limit: 0` gives none, and a negative one throws.                                             |
-| `create(` with an id, on Postgres or ClickHouse                          | It throws if the id exists. Use `upsert()`.                                                                                                           |
-| `update(` with `undefined`                                               | It removes the field. Use `null` to keep the field empty.                                                                                             |
-| fields named `__proto__`, or `constructor` or `prototype` with an object | They are refused. Rename them.                                                                                                                        |
-| `orderBy`                                                                | Records without the field come last, or first with `desc`.                                                                                            |
-| `where` with `true` or `false`, on `DatabaseDO`                          | They no longer match `1` and `0`. A filter that the object cannot read gets status 400.                                                               |
-| `~>` references                                                          | Without semantic search, they link a record with the same name in place of a new one. Use `->` to always get a new one.                               |
+| Search for                                                               | Now                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| code that runs without a model                                           | `create()` and queries reject with `AIGenerationError`. They stored placeholder text. To keep that, call `configureAIGeneration({ enabled: false })`.                                                                                       |
+| `stopOnError`, `onError`                                                 | `stopOnError` is `true` by default.                                                                                                                                                                                                         |
+| `new DatabaseServiceCore(`                                               | It takes `{ namespace }`. Await `on()`, `clear()` and `setEmbeddingsConfig()`.                                                                                                                                                              |
+| `createWorkerProvider(`, `createBasicWorkerProvider(`                    | They throw for a `namespace`. Pass it to `open()`.                                                                                                                                                                                          |
+| `list(`, `search(`, `queryActions(`                                      | Without `limit` you get every match, on every provider. `limit: 0` gives none, and a negative one throws.                                                                                                                                   |
+| `create(` with an id, on Postgres or ClickHouse                          | It throws if the id exists. Use `upsert()`.                                                                                                                                                                                                 |
+| `update(` with `undefined`                                               | It removes the field. Use `null` to keep the field empty.                                                                                                                                                                                   |
+| `update(` with a record that a client sent back as JSON                  | It throws "has no id", also if the record has only `<-` fields or empty references, because they are `{}` in JSON. Pass only the fields that changed, or leave out the references.                                                          |
+| `create(` with a copy of a record                                        | A reference that is empty in the original is left out, so `create()` fills it, as for every new record. A `~>` or a required `->` gets a record that exists or a new one. Without a model, this can fail. Check the references of the copy. |
+| fields named `__proto__`, or `constructor` or `prototype` with an object | They are refused. Rename them.                                                                                                                                                                                                              |
+| `orderBy`                                                                | Records without the field come last, or first with `desc`.                                                                                                                                                                                  |
+| `where` with `true` or `false`, on `DatabaseDO`                          | They no longer match `1` and `0`. A filter that the object cannot read gets status 400.                                                                                                                                                     |
+| `~>` references                                                          | Without semantic search, they link a record with the same name in place of a new one. Use `->` to always get a new one.                                                                                                                     |
 
 ### digital-objects
 
