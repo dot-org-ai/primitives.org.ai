@@ -968,8 +968,20 @@ export interface ActionOptions {
  */
 export interface NotifyOptions extends ActionOptions {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /**
+   * If no chosen channel works, try the others that have a transport, one by one, until one
+   * does. A worker with its own `notify` dispatcher picks its channels itself.
+   */
   fallback?: boolean
+  /**
+   * Milliseconds that each channel may take. 0 or `Infinity` means no limit. After it, the
+   * channel counts as failed, but the message may still arrive, so with `fallback` the worker
+   * may get it twice. If a dispatcher takes longer, `notify()` rejects.
+   */
+  timeout?: number
   metadata?: Record<string, unknown>
+  /** @deprecated Has no effect. Use `metadata` for details that the recipient may see. */
+  context?: Record<string, unknown>
 }
 
 /**
