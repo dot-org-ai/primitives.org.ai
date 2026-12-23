@@ -1062,6 +1062,8 @@ describe('Stateless Actions - decide()', () => {
   it('returns what the AI decided', async () => {
     const { core, run } = serviceWith(answer)
     const decision = await core.decide({ options, context: 'Legacy system', criteria: ['cost'] })
+    // The number in the list is the index that the AI must give
+    expect(JSON.stringify(run.mock.calls[0])).toMatch(/0\. Migrate.*1\. Rebuild/)
     expect(decision).toEqual({
       choice: options[1],
       reasoning: 'Cheaper',
@@ -1098,6 +1100,11 @@ describe('Stateless Actions - decide()', () => {
     { ...answer, choice_index: -1 },
     { ...answer, choice_index: 0.5 },
     { ...answer, choice_index: undefined },
+    // Properties of an array, and a number as text
+    ...['1', 'length', 'map', 'constructor', '__proto__'].map((choice_index) => ({
+      ...answer,
+      choice_index,
+    })),
     { ...answer, reasoning: undefined },
     { ...answer, confidence: undefined },
   ])('throws when the AI gives no decision: %j', async (reply) => {
