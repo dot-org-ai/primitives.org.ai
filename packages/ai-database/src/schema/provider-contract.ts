@@ -94,6 +94,9 @@ export interface DBProvider {
    * If a provider returns another `$id` than it was given, even only in another spelling, undo never
    * removes that entity, because the provider could have had it before. It names it. If the provider
    * reports an error instead, nobody knows the id, so the entity stays and is not named.
+   *
+   * Do not return one new entity to two callers, as an upsert by name can. If the call fails whose
+   * id it has, undo deletes the entity, and nothing tells the other caller.
    */
   create(
     type: string,
