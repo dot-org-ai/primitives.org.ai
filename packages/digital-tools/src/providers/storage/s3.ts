@@ -350,7 +350,9 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
           headers,
         })
 
-        return response.ok || response.status === 204
+        if (response.status === 404) return false
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return true
       } catch (error) {
         throw new Error(
           `Failed to delete from S3: ${error instanceof Error ? error.message : 'Unknown error'}`

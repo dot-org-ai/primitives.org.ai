@@ -24,7 +24,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
-import { NotFoundError, orNull } from '../not-found.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
@@ -367,7 +367,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async sendInvoice(invoiceId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         // First finalize the invoice if it's a draft
         const invoice = await stripeRequest<any>(`/invoices/${invoiceId}`)
         if (invoice.status === 'draft') {
@@ -380,22 +380,15 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         await stripeRequestWithParams(`/invoices/${invoiceId}/send`, {
           method: 'POST',
         })
-
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async voidInvoice(invoiceId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await stripeRequestWithParams(`/invoices/${invoiceId}/void`, {
           method: 'POST',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async createPayment(payment: CreatePaymentOptions): Promise<PaymentData> {

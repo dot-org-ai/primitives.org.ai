@@ -19,6 +19,8 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
+import { readJson } from '../read-json.js'
 
 const GRAPH_API_URL = 'https://graph.microsoft.com/v1.0'
 
@@ -179,14 +181,13 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        `Microsoft Graph API error: ${response.status} - ${
-          (errorData as any)?.error?.message || response.statusText
-        }`
-      )
+      const message = `Microsoft Graph API error: ${response.status} - ${
+        (errorData as any)?.error?.message || response.statusText
+      }`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
-    return response.json() as Promise<T>
+    return readJson<T>(response)
   }
 
   /**
@@ -293,18 +294,13 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async getMeeting(meetingId: string): Promise<MeetingData | null> {
-      try {
+      return orNull(async () => {
         const userId = await getUserId()
         const response = await apiRequest<GraphOnlineMeeting>(
           `/users/${userId}/onlineMeetings/${meetingId}`
         )
         return convertMeeting(response)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async updateMeeting(
@@ -346,18 +342,12 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async deleteMeeting(meetingId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         const userId = await getUserId()
         await apiRequest(`/users/${userId}/onlineMeetings/${meetingId}`, {
           method: 'DELETE',
         })
-        return true
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return false
-        }
-        throw error
-      }
+      })
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {

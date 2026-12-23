@@ -21,7 +21,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
-import { NotFoundError, orNull } from '../not-found.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 import { urlAt } from '../key-hosts.js'
 
@@ -422,13 +422,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async deleteProduct(productId: string): Promise<boolean> {
-      try {
-        await makeRequest(`/products/${productId}.json`, 'DELETE')
-        return true
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return false
-      }
+      return ifFound(() => makeRequest(`/products/${productId}.json`, 'DELETE'))
     },
 
     async listProducts(
@@ -522,7 +516,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       variantId: string,
       quantity: number
     ): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         // First get the inventory item ID from the variant
         const variantResponse = await makeRequest<{ variant: ShopifyVariant }>(
           `/variants/${variantId}.json`,
@@ -552,12 +546,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           inventory_item_id: inventoryItemId,
           available: quantity,
         })
-
-        return true
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return false
-      }
+      })
     },
   }
 }

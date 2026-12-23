@@ -561,6 +561,8 @@ This is for you if you use version 0.1.0.
 | `createCalComProvider(`                                                                                                  | **Next:** It uses version 2 of the API. `updateEvent()` only moves a booking, and gives it a new `id`. `findAvailability()` throws. A `baseUrl` of your own must end in `/v2`.                     |
 | `createTodoistProvider(`                                                                                                 | **Next:** It uses version 1 of the new API, which does not take the numeric IDs of the old one. `listTasks()` pages with `cursor`, not `offset`.                                                   |
 | `runQuery(` and `getReport(` of Mixpanel                                                                                 | **Next:** A query needs `metrics`, and has one dimension at most. A report has no `createdAt` and no `updatedAt`.                                                                                  |
+| `deleteEvent(`, `closeTicket(`, `sendInvoice(` and other changes that return a boolean                                   | **Next:** They return `false` only if the record does not exist. Every other error throws, so catch it.                                                                                            |
+| `listChannels(`, `listMembers(`, `listEvents(`, `findAvailability(` of Slack and Google Calendar                         | **Next:** They throw if the service refuses. They gave an empty list.                                                                                                                              |
 
 ### ai-experiments
 

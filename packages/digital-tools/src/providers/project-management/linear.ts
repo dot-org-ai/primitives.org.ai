@@ -20,7 +20,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
-import { NotFoundError, orNull } from '../not-found.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const LINEAR_API_URL = 'https://api.linear.app/graphql'
@@ -500,15 +500,12 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         }
       `
 
-      try {
+      return ifFound(async () => {
         const data = await graphqlRequest<{
           issueDelete: { success: boolean }
         }>(apiKey, query, { id: issueId })
-
-        return data.issueDelete.success
-      } catch {
-        return false
-      }
+        if (!data.issueDelete.success) throw new Error('Linear did not delete the issue')
+      })
     },
 
     async listIssues(
@@ -739,15 +736,12 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         }
       `
 
-      try {
+      return ifFound(async () => {
         const data = await graphqlRequest<{
           issueUpdate: { success: boolean }
         }>(apiKey, query, { id: issueId, stateId: statusId })
-
-        return data.issueUpdate.success
-      } catch {
-        return false
-      }
+        if (!data.issueUpdate.success) throw new Error('Linear did not change the issue')
+      })
     },
 
     async assign(issueId: string, userId: string): Promise<boolean> {
@@ -759,15 +753,12 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         }
       `
 
-      try {
+      return ifFound(async () => {
         const data = await graphqlRequest<{
           issueUpdate: { success: boolean }
         }>(apiKey, query, { id: issueId, assigneeId: userId })
-
-        return data.issueUpdate.success
-      } catch {
-        return false
-      }
+        if (!data.issueUpdate.success) throw new Error('Linear did not change the issue')
+      })
     },
   }
 }

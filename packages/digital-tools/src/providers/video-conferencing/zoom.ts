@@ -20,6 +20,8 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
+import { readJson } from '../read-json.js'
 
 const ZOOM_API_URL = 'https://api.zoom.us/v2'
 
@@ -161,12 +163,13 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        `Zoom API error: ${response.status} - ${(errorData as any)?.message || response.statusText}`
-      )
+      const message = `Zoom API error: ${response.status} - ${
+        (errorData as any)?.message || response.statusText
+      }`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
-    return response.json() as Promise<T>
+    return readJson<T>(response)
   }
 
   /**
@@ -276,15 +279,10 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
     },
 
     async getMeeting(meetingId: string): Promise<MeetingData | null> {
-      try {
+      return orNull(async () => {
         const response = await apiRequest<ZoomMeetingResponse>(`/meetings/${meetingId}`)
         return convertMeeting(response)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async updateMeeting(
@@ -337,17 +335,11 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
     },
 
     async deleteMeeting(meetingId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await apiRequest(`/meetings/${meetingId}`, {
           method: 'DELETE',
         })
-        return true
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return false
-        }
-        throw error
-      }
+      })
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {
@@ -384,18 +376,12 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
     },
 
     async endMeeting(meetingId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await apiRequest(`/meetings/${meetingId}/status`, {
           method: 'PUT',
           body: JSON.stringify({ action: 'end' }),
         })
-        return true
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return false
-        }
-        throw error
-      }
+      })
     },
 
     async getParticipants(meetingId: string): Promise<ParticipantData[]> {
@@ -415,7 +401,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
           })
         )
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
+        if (error instanceof NotFoundError) {
           return []
         }
         throw error
@@ -444,7 +430,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
           })
         )
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
+        if (error instanceof NotFoundError) {
           return []
         }
         throw error

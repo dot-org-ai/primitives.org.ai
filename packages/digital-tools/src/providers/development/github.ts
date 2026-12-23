@@ -652,7 +652,13 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         body: JSON.stringify({}),
       })
 
-      return response.ok
+      if (response.status === 404) return false
+      if (!response.ok) {
+        // Such as a conflict, which GitHub explains
+        const { message } = (await response.json().catch(() => ({}))) as { message?: string }
+        throw new Error(`GitHub API error: ${response.status} ${message || response.statusText}`)
+      }
+      return true
     },
 
     async addComment(

@@ -19,6 +19,8 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
+import { readJson } from '../read-json.js'
 
 const CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -165,14 +167,16 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        `Google Calendar API error: ${response.status} - ${
-          (errorData as any)?.error?.message || response.statusText
-        }`
-      )
+      const message = `Google Calendar API error: ${response.status} - ${
+        (errorData as any)?.error?.message || response.statusText
+      }`
+      // Google answers with 410 for an event that is deleted
+      throw response.status === 404 || response.status === 410
+        ? new NotFoundError(message)
+        : new Error(message)
     }
 
-    return response.json() as Promise<T>
+    return readJson<T>(response)
   }
 
   /**
@@ -290,17 +294,12 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     },
 
     async getMeeting(meetingId: string): Promise<MeetingData | null> {
-      try {
+      return orNull(async () => {
         const response = await apiRequest<GoogleCalendarEvent>(
           `/calendars/${calendarId}/events/${meetingId}`
         )
         return convertEvent(response)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async updateMeeting(
@@ -350,17 +349,11 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     },
 
     async deleteMeeting(meetingId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await apiRequest(`/calendars/${calendarId}/events/${meetingId}`, {
           method: 'DELETE',
         })
-        return true
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return false
-        }
-        throw error
-      }
+      })
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {

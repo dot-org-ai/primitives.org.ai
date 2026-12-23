@@ -1,0 +1,298 @@
+/** `false` stands for a record that does not exist, and an empty list for no records. Nothing else does. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createGoogleCalendarProvider } from '../../src/providers/calendar/google-calendar.js'
+import { createGitHubProvider } from '../../src/providers/development/github.js'
+import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
+import { createStripeProvider } from '../../src/providers/finance/stripe.js'
+import { createTypeformProvider } from '../../src/providers/forms/typeform.js'
+import { createMailchimpProvider } from '../../src/providers/marketing/mailchimp.js'
+import { createCloudinaryProvider } from '../../src/providers/media/cloudinary.js'
+import { createSlackProvider } from '../../src/providers/messaging/slack.js'
+import { createLinearProvider } from '../../src/providers/project-management/linear.js'
+import { createGoogleSheetsProvider } from '../../src/providers/spreadsheet/google-sheets.js'
+import { createS3Provider } from '../../src/providers/storage/s3.js'
+import { createZendeskProvider } from '../../src/providers/support/zendesk.js'
+import { createTodoistProvider } from '../../src/providers/tasks/todoist.js'
+import { createGoogleMeetProvider } from '../../src/providers/video-conferencing/google-meet.js'
+import { createTeamsProvider } from '../../src/providers/video-conferencing/teams.js'
+import { createZoomProvider } from '../../src/providers/video-conferencing/zoom.js'
+
+const realFetch = globalThis.fetch
+const fetch = vi.fn<(url: URL | string, init?: RequestInit) => Promise<Response>>()
+beforeEach(() => {
+  fetch.mockReset()
+  globalThis.fetch = fetch as unknown as typeof globalThis.fetch
+})
+afterEach(() => {
+  globalThis.fetch = realFetch
+})
+const answer = (body: unknown, status = 200) =>
+  fetch.mockImplementation(async () => Response.json(body, { status }))
+
+/** Makes a provider that is ready */
+async function ready<P extends { initialize(config: object): Promise<void> }>(
+  create: (config: never) => P,
+  config: object
+): Promise<P> {
+  const provider = create(config as never)
+  await provider.initialize(config)
+  return provider
+}
+const token = { accessToken: 'test' }
+const calendar = () => ready(createGoogleCalendarProvider, token)
+const sheets = () => ready(createGoogleSheetsProvider, token)
+const shopify = () => ready(createShopifyProvider, { ...token, shopDomain: 'a' })
+const stripe = () => ready(createStripeProvider, { apiKey: 'sk_test_1' })
+const todoist = () => ready(createTodoistProvider, { apiKey: 'test' })
+const mailchimp = () => ready(createMailchimpProvider, { apiKey: 'test', serverPrefix: 'us1' })
+const slack = () => ready(createSlackProvider, token)
+const linear = () => ready(createLinearProvider, { apiKey: 'test' })
+const cloudinary = () =>
+  ready(createCloudinaryProvider, { cloudName: 'a', apiKey: 'b', apiSecret: 'c' })
+const zoomConfig = { accountId: 'a', clientId: 'b', clientSecret: 'c' }
+const zoom = () => ready(createZoomProvider, zoomConfig)
+const s3Config = { bucket: 'b', region: 'us-east-1', accessKeyId: 'a', secretAccessKey: 's' }
+
+const writes: [name: string, write: () => Promise<boolean>][] = [
+  ['Google Calendar deleteEvent', async () => (await calendar()).deleteEvent('1', '1')],
+  ['Google Sheets delete', async () => (await sheets()).delete!('1')],
+  ['Google Sheets deleteSheet', async () => (await sheets()).deleteSheet('1', 1)],
+  ['Google Sheets renameSheet', async () => (await sheets()).renameSheet!('1', 1, 'a')],
+  ['Google Sheets clearRange', async () => (await sheets()).clearRange('1', 'A1')],
+  ['Shopify deleteProduct', async () => (await shopify()).deleteProduct!('1')],
+  ['Shopify updateInventory', async () => (await shopify()).updateInventory!('1', '1', 1)],
+  ['Stripe sendInvoice', async () => (await stripe()).sendInvoice!('1')],
+  ['Stripe voidInvoice', async () => (await stripe()).voidInvoice!('1')],
+  ['Todoist deleteTask', async () => (await todoist()).deleteTask('1')],
+  ['Todoist completeTask', async () => (await todoist()).completeTask('1')],
+  ['Todoist reopenTask', async () => (await todoist()).reopenTask!('1')],
+  ['Mailchimp removeSubscriber', async () => (await mailchimp()).removeSubscriber!('1', 'a')],
+  ['Mailchimp sendCampaign', async () => (await mailchimp()).sendCampaign!('1')],
+  [
+    'Mailchimp scheduleCampaign',
+    async () => (await mailchimp()).scheduleCampaign!('1', new Date('2027-01-01')),
+  ],
+  [
+    'GitHub mergePullRequest',
+    async () => (await ready(createGitHubProvider, token)).mergePullRequest!('a', 'b', 1),
+  ],
+  [
+    'Zendesk closeTicket',
+    async () =>
+      (await ready(createZendeskProvider, { ...token, subdomain: 'a' })).closeTicket!('1'),
+  ],
+  [
+    'Typeform deleteForm',
+    async () => (await ready(createTypeformProvider, token)).deleteForm!('1'),
+  ],
+  ['S3 delete', async () => (await ready(createS3Provider, s3Config)).delete('1')],
+  [
+    'Google Meet deleteMeeting',
+    async () => (await ready(createGoogleMeetProvider, token)).deleteMeeting!('1'),
+  ],
+  [
+    'Teams deleteMeeting',
+    async () => (await ready(createTeamsProvider, token)).deleteMeeting!('1'),
+  ],
+  ['Zoom deleteMeeting', async () => (await zoom()).deleteMeeting!('1')],
+  ['Zoom endMeeting', async () => (await zoom()).endMeeting!('1')],
+]
+/** The requests before the one that matters */
+const before = (url: URL | string) =>
+  String(url).endsWith('/me') || String(url).includes('oauth/token')
+    ? Response.json({ id: 'me', access_token: 'test', expires_in: 3600 })
+    : undefined
+
+describe.each(writes)('%s', (_name, write) => {
+  it('gives false only for a record that does not exist', async () => {
+    const say = (status: number, message: string) =>
+      fetch.mockImplementation(
+        async (url) =>
+          before(url) ?? Response.json({ error: { message }, message, title: message }, { status })
+      )
+    say(404, 'Not found')
+    expect(await write()).toBe(false)
+    // The text of an error can have this number by chance
+    say(403, 'No access to 1404')
+    await expect(write()).rejects.toThrow()
+    say(429, 'Too many')
+    await expect(write()).rejects.toThrow()
+    fetch.mockImplementation(async (url) => before(url) ?? Promise.reject(new Error('No network')))
+    await expect(write()).rejects.toThrow('No network')
+  })
+})
+
+it.each(writes.filter(([name]) => !/Sheet$|Inventory|sendInvoice|voidInvoice/.test(name)))(
+  '%s gives true for an answer without content',
+  async (_name, write) => {
+    fetch.mockImplementation(async (url) => before(url) ?? new Response(null, { status: 204 }))
+    // These two always answer with JSON
+    if (/Shopify|clearRange/.test(_name)) answer({})
+    expect(await write()).toBe(true)
+  }
+)
+
+it('Google says 410 for an event that is already deleted', async () => {
+  answer({ error: { message: 'Resource has been deleted' } }, 410)
+  expect(await (await calendar()).deleteEvent('1', '1')).toBe(false)
+  const meet = await ready(createGoogleMeetProvider, token)
+  expect(await meet.deleteMeeting!('1')).toBe(false)
+})
+
+it('Google Sheets finds a sheet by its name before it takes the name for a number', async () => {
+  const provider = await sheets()
+  const sheet = (sheetId: number, title: string) => ({ properties: { sheetId, title } })
+  answer({ sheets: [sheet(2024, 'Old'), sheet(7, '2024 plan'), sheet(8, '2024')] })
+  const deleted = async (id: string | number) => {
+    fetch.mockClear()
+    if (!(await provider.deleteSheet('1', id))) return false
+    const { requests } = JSON.parse(String(fetch.mock.lastCall![1]!.body))
+    return requests[0].deleteSheet.sheetId
+  }
+  expect(await deleted('2024 plan')).toBe(7)
+  expect(await deleted('2024')).toBe(8)
+  // The provider gives the IDs as text
+  expect(await deleted('7')).toBe(7)
+  expect(await deleted(2024)).toBe(2024)
+  expect(await deleted('Gone')).toBe(false)
+  expect(await deleted(9)).toBe(false)
+})
+
+it('Linear gives false only for an issue that it does not know', async () => {
+  const provider = await linear()
+  for (const write of [
+    () => provider.deleteIssue!('1'),
+    () => provider.transition!('1', '2'),
+    () => provider.assign!('1', '2'),
+  ]) {
+    answer({ data: { issueDelete: { success: true }, issueUpdate: { success: true } } })
+    expect(await write()).toBe(true)
+    answer({ errors: [{ message: 'Entity not found: Issue' }] })
+    expect(await write()).toBe(false)
+    answer({ errors: [{ message: 'Authentication required' }] })
+    await expect(write()).rejects.toThrow('Authentication required')
+    answer({ data: { issueDelete: { success: false }, issueUpdate: { success: false } } })
+    await expect(write()).rejects.toThrow('Linear')
+  }
+})
+
+it('Cloudinary looks for an asset of each type before it gives false', async () => {
+  const provider = await cloudinary()
+  const typesWith = (found: string) =>
+    fetch.mockImplementation(async (url) =>
+      Response.json({
+        deleted: { a: String(url).includes(`/${found}/`) ? 'deleted' : 'not_found' },
+      })
+    )
+  for (const type of ['image', 'video', 'raw']) {
+    typesWith(type)
+    expect(await provider.delete('a')).toBe(true)
+  }
+  typesWith('none')
+  expect(await provider.delete('a')).toBe(false)
+  answer({ error: { message: 'Invalid credentials' } }, 401)
+  await expect(provider.delete('a')).rejects.toThrow('Invalid credentials')
+})
+
+describe('Slack', () => {
+  it('gives false only if there is nothing to change', async () => {
+    const provider = await slack()
+    const cases: [() => Promise<boolean>, string[]][] = [
+      [() => provider.delete!('1.1', 'C1'), ['message_not_found', 'channel_not_found']],
+      [() => provider.react!('1.1', 'C1', 'ok'), ['message_not_found', 'channel_not_found']],
+      [
+        () => provider.unreact!('1.1', 'C1', 'ok'),
+        ['message_not_found', 'channel_not_found', 'no_reaction'],
+      ],
+      [() => provider.archiveChannel!('C1'), ['channel_not_found']],
+      [() => provider.joinChannel!('C1'), ['channel_not_found']],
+      [() => provider.leaveChannel!('C1'), ['channel_not_found']],
+    ]
+    for (const [write, missing] of cases) {
+      answer({ ok: true })
+      expect(await write()).toBe(true)
+      for (const error of missing) {
+        answer({ ok: false, error })
+        expect(await write()).toBe(false)
+      }
+      answer({ ok: false, error: 'missing_scope' })
+      await expect(write()).rejects.toThrow('missing_scope')
+    }
+  })
+
+  it('gives true if it is already so', async () => {
+    const provider = await slack()
+    answer({ ok: false, error: 'already_reacted' })
+    expect(await provider.react!('1.1', 'C1', 'ok')).toBe(true)
+    answer({ ok: false, error: 'already_archived' })
+    expect(await provider.archiveChannel!('C1')).toBe(true)
+  })
+
+  it('throws for a list that it does not give', async () => {
+    const provider = await slack()
+    answer({ ok: false, error: 'missing_scope' })
+    for (const list of [
+      () => provider.listMessages!('C1'),
+      () => provider.searchMessages!('a'),
+      () => provider.listChannels!(),
+      () => provider.listMembers!(),
+      () => provider.listMembers!({ channel: 'C1' }),
+      () => provider.getPresence!('U1'),
+    ]) {
+      await expect(list()).rejects.toThrow('missing_scope')
+    }
+  })
+
+  it('drops no member of a channel', async () => {
+    const provider = await slack()
+    fetch.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('members')) {
+        return Response.json({ ok: true, members: ['U1', 'U2'] })
+      }
+      const second = String(init!.body).includes('U2')
+      return Response.json(
+        second
+          ? { ok: false, error: 'user_not_found' }
+          : { ok: true, user: { id: 'U1', name: 'a' } }
+      )
+    })
+    await expect(provider.listMembers!({ channel: 'C1' })).rejects.toThrow(/U2.*user_not_found/)
+  })
+})
+
+describe('Google Calendar', () => {
+  const from = new Date('2026-01-01')
+  const to = new Date('2026-01-02')
+
+  it('throws for a list that it does not give', async () => {
+    const provider = await calendar()
+    answer({ error: { message: 'No access' } }, 403)
+    for (const list of [
+      () => provider.listCalendars!(),
+      () => provider.listEvents('1'),
+      () => provider.findAvailability!(['1'], from, to),
+    ]) {
+      await expect(list()).rejects.toThrow('No access')
+    }
+  })
+
+  it('calls nobody free whose calendar it cannot read', async () => {
+    const provider = await calendar()
+    answer({ calendars: { a: { busy: [] }, b: { errors: [{ reason: 'notFound' }], busy: [] } } })
+    expect(await provider.findAvailability!(['a'], from, to)).toEqual([
+      { calendarId: 'a', busy: [] },
+    ])
+    await expect(provider.findAvailability!(['a', 'b'], from, to)).rejects.toThrow(/b.*notFound/)
+    await expect(provider.findAvailability!(['c'], from, to)).rejects.toThrow('c')
+  })
+})
+
+it('Zoom changes a meeting, which gives no content', async () => {
+  const meeting = { id: 1, topic: 'New', join_url: 'https://zoom.us/j/1', created_at: '2026-01-01' }
+  fetch.mockImplementation(
+    async (url, init) =>
+      before(url) ??
+      (init?.method === 'PATCH' ? new Response(null, { status: 204 }) : Response.json(meeting))
+  )
+  expect(await (await zoom()).updateMeeting!('1', { topic: 'New' })).toMatchObject({ topic: 'New' })
+})

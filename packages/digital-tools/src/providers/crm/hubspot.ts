@@ -392,9 +392,6 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotContact
         return mapContactFromHubSpot(data)
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get contact: ${error instanceof Error ? error.message : 'Unknown error'}`
         )
@@ -598,9 +595,6 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotDeal
         return mapDealFromHubSpot(data)
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get deal: ${error instanceof Error ? error.message : 'Unknown error'}`
         )

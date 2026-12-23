@@ -1,0 +1,19 @@
+---
+'digital-tools': minor
+---
+
+**Breaking:** an error of a service is no longer an empty list or `false`. No access, a rate limit or no network looked like no records.
+
+- **Lists:** `listMessages()`, `searchMessages()`, `listChannels()` and `listMembers()` of Slack throw, and so do `listCalendars()`, `listEvents()` and `findAvailability()` of Google Calendar.
+- **`findAvailability()` of Google Calendar** also throws if Google cannot read one of the calendars. It called that person free.
+- **`listMembers({ channel })` of Slack** throws if it cannot look up a member. It left the member out.
+- **`getPresence()` of Slack** throws. It said `away`.
+- **Changes that return `true` or `false`** return `false` only if the record does not exist. This is for delete, close, send, void, merge, move and similar methods of Slack, Google Calendar, Google Sheets, Shopify, Stripe, Todoist, Linear, Mailchimp, GitHub, Zendesk, Typeform, Cloudinary, S3, Google Meet, Teams and Zoom. `track()`, `identify()` and `alias()` of Mixpanel still return `false` for each error.
+
+Also fixed:
+
+- `deleteEvent()` of Google Calendar and `delete()` of Google Sheets returned `false` when they had deleted it. `deleteMeeting()` of Google Meet, Teams and Zoom, and `endMeeting()` and `updateMeeting()` of Zoom, threw when they had worked.
+- `delete()` of Cloudinary finds videos and raw files. It looked only for an image.
+- `deleteSheet()` and `renameSheet()` of Google Sheets look for the name first. A sheet with the name `2024 plan` was taken for the ID 2024. They now make one more request.
+- `react()` and `archiveChannel()` of Slack return `true` if it is already so.
+- An error text that has `404` in it by chance no longer counts as a missing record.

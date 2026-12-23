@@ -21,6 +21,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 
 const TODOIST_API_URL = 'https://api.todoist.com/api/v1'
 
@@ -99,7 +100,8 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
 
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(`Todoist API error (${response.status}): ${errorText}`)
+      const message = `Todoist API error (${response.status}): ${errorText}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     // Some answers have no content
@@ -245,16 +247,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async getTask(taskId: string): Promise<TaskData | null> {
-      try {
-        const task = await todoistRequest<TodoistTask>(`/tasks/${taskId}`)
-        return toTaskData(task)
-      } catch (error) {
-        // Return null if task not found
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      return orNull(async () => toTaskData(await todoistRequest<TodoistTask>(`/tasks/${taskId}`)))
     },
 
     async updateTask(taskId: string, updates: Partial<CreateTaskOptions>): Promise<TaskData> {
@@ -298,36 +291,27 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async deleteTask(taskId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await todoistRequest<void>(`/tasks/${taskId}`, {
           method: 'DELETE',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async completeTask(taskId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await todoistRequest<void>(`/tasks/${taskId}/close`, {
           method: 'POST',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async reopenTask(taskId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await todoistRequest<void>(`/tasks/${taskId}/reopen`, {
           method: 'POST',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async listTasks(options?: TaskListOptions): Promise<PaginatedResult<TaskData>> {
