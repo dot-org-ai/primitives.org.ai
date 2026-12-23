@@ -6455,3 +6455,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - P `2ff4747e4dd4510a11abbf65635f3ff5466a6f30` / R `e22c6510ef9f467cbf6534aaf0cd01f1231eeb39`: all three held paths identical to `e4370316d6c1be169e296802d66a1e2acebc4ed4`. Independent exact archive **25/25** Node and Bun same 14 files no skips with scoped YAML environment set; first invocation missing YAML was setup-incomplete (five predecessor skips/errors), not semantic. No broad duplicate.
 - Exact original TS/erased candidate and full normalized raw neutral/socketless; index 1 absent versus own Undefined while both pass the same value to the predicate. No index 2 visit, no result allocation, abrupt no fallback/publication; held public evidence independently preserves seen11. Wrong callback and checked malformed control remained inert.
+
+### Exact Find terminal and independent indexed policy hold
+
+- Exact Find P `2ff4747e4dd4510a11abbf65635f3ff5466a6f30` / R `e22c6510ef9f467cbf6534aaf0cd01f1231eeb39` scoped terminal **1485/1486**, sole historical authored-mock provenance failure. No duplicate.
+- Independent pure policy `ed2fb93b05b98ef1c701327777eebe2b064c484d`, Node/Bun **2/2**, 21 old model episodes: dense/sparse Map source-index destination and hole skip, Filter compact fresh, Reduce seeded accumulator and no destination, Find visits same hole with undefined but no allocation and match/throw cutoff. Four altered policy witness checks; prior normalized exact role check remains prerequisite. No production, source or actual adapter claims here.
