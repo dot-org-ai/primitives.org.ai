@@ -41,6 +41,12 @@ describe('the text of an error', () => {
     ['https://me@x.com:s3/cret@h', 'https://h'],
     ['https://s3cret@h:3000/@x/y', 'https://h:3000/@x/y'],
     ['https://u:s3 cret@h: refused', 'https://h: refused'],
+    // The quote ends the address, so a later `@` is not of its login
+    ['{"url":"https://u:s3cret@h","mail":"a@b.co"}', '{"url":"https://h","mail":"a@b.co"}'],
+    ['<https://u:s3cret@h:80>, <a@b.co>', '<https://h:80>, <a@b.co>'],
+    ['"https://u:s3"cr,et@h"', '"https://h"'],
+    ['"https://u:s3",cret@h"', '"https://h"'],
+    ['"https://s3"cret@h"', '"https://h"'],
     ['https://s3cret@h and postgres://u:s3cret@h:5432/db', 'https://h and postgres://h:5432/db'],
   ])('has no login for %s', (text, expected) => {
     expect(errorText(text)).not.toMatch(/s3|cret/)
@@ -54,11 +60,17 @@ describe('the text of an error', () => {
     'at node_modules//@scope/pkg@1/index.js',
     'https://example.com: refused, ask admin@example.com',
     'connect ECONNREFUSED http://[::1]:3000/pkg@1',
+    '{"url":"https://example.com","mail":"a@b.co"}',
+    '{"url":"https://example.com:443","mail":"a@b.co"}',
+    '{\\"url\\":\\"https://example.com\\",\\"mail\\":\\"a@b.co\\"}',
+    "fetch('https://example.com'), a@b.co",
+    'see <https://example.com>, or ask <a@b.co>',
+    '{"url":"https://example.com/a?b#c","mail":"a@b.co"}',
   ])('leaves %s as it is', (text) => {
     expect(errorText(text)).toBe(text)
   })
 
-  it.each(['//', '//a:b', '//a:b@', '//a', 'a@', '//a:1', '/'])(
+  it.each(['//', '//a:b', '//a:b@', '//a', 'a@', '//a:1', '/', '"//a', '"//a@', '"//a",'])(
     'takes linear time for a long text of %s',
     (part) => {
       const start = performance.now()

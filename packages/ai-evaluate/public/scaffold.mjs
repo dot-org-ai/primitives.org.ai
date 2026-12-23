@@ -1,7 +1,7 @@
 /**
  * ai-evaluate v3.1.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-12-23T10:26:55.486Z
+ * Generated: 2026-12-23T10:48:40.483Z
  *
  * @license MIT
  */
@@ -41,10 +41,13 @@ const __logText__ = (value) => {
     return '[a value without a text]';
   }
 };
-// A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
-// in it, so without a port, all up to the last '@' within 500 characters of the line goes.
-const __withoutLogins__ = (text) =>
-  text.replace(/\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g, '//');
+// A text without the logins of addresses. An address in quotes or <> ends there. A password that is not
+// encoded can have an '@', '/' or space in it, so otherwise, without a port, all up to the last '@'
+// within 500 characters of the line goes.
+const __quotedLogin__ = /(?<=["'\x60<][\w+.-]{0,30}:?)\/\/(?:[^\s/"'\x60<>]*@)?(?=[^\s/?#@:"'\x60<>]+(?::\d+)?\\?(?:[/?#][^\s@"'\x60<>]*)?["'\x60>](?:[\s,;:)\]}\\]|$))/;
+const __login__ = /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/;
+const __logins__ = new RegExp(__quotedLogin__.source + '|' + __login__.source, 'g');
+const __withoutLogins__ = (text) => text.replace(__logins__, '//');
 // The code and message of the cause of an Error, or ''
 const __causeText__ = (error) => {
   try {

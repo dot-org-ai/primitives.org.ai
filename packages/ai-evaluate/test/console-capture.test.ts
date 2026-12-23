@@ -126,8 +126,10 @@ it('passes the cause of an error on, and no login of an address', () => {
   })
   sandbox.error(new TypeError('fetch of https://u:s3cret@h failed', { cause }))
   sandbox.error(new Error('a', { cause: { headers: 's3cret' } }))
-  const [[first], [second]] = host.error.mock.calls as [[string], [string]]
+  sandbox.error(new Error('{"url":"https://u:s3cret@h","to":"http://h2:80","mail":"a@b.co"}'))
+  const [first, second, third] = host.error.mock.calls.map(([text]) => String(text))
   expect(first).toMatch(/^TypeError: fetch of https:\/\/h failed\n +at /)
   expect(first).toMatch(/\nCause: ECONNREFUSED: connect to https:\/\/h$/)
   expect(second).not.toMatch(/Cause|s3cret/)
+  expect(third).toContain('{"url":"https://h","to":"http://h2:80","mail":"a@b.co"}')
 })

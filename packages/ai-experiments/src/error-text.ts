@@ -2,10 +2,16 @@
 const MAX_LENGTH = 1_000
 
 /**
- * The login of an address. A password that is not encoded can have an `@`, `/` or space in it, so
- * without a port after the colon, all up to the last `@` within 500 characters of the line goes.
+ * The login of an address. If the address is in quotes or `<>`, it ends there. A password that is not
+ * encoded can have an `@`, `/` or space in it, so otherwise, without a port after the colon, all up to
+ * the last `@` within 500 characters of the line goes.
  */
-const LOGIN = /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g
+const LOGIN = new RegExp(
+  // In quotes, also without a login, so that the other forms do not look behind the quote
+  /(?<=["'`<][\w+.-]{0,30}:?)\/\/(?:[^\s/"'`<>]*@)?(?=[^\s/?#@:"'`<>]+(?::\d+)?\\?(?:[/?#][^\s@"'`<>]*)?["'`>](?:[\s,;:)\]}\\]|$))/
+    .source + /|\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/.source,
+  'g'
+)
 
 /**
  * What the console may print of an error: its name and message, with the code and message of its

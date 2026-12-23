@@ -32,6 +32,8 @@ const ADDRESS_START = (() => {
 /** What ends the login and host of an address, and of an encoded one */
 const HOST_END = /[\\/?#\s]/g
 const ENCODED_HOST_END = /[\\/?#\s]|%(?:25)*(?:2f|5c|3f|23)/gi
+/** The quote or `>` that closes a quoted address. In a password that is not encoded, more text follows. */
+const CLOSING = /["'`>](?=[\s,;:)\]}\\]|$)/
 const COLON = /:|%(?:25)*3a/i
 const AT = /@|%(?:25)*40/gi
 
@@ -58,7 +60,11 @@ function withoutLogins(text: string): string {
     const from = start + found.length
     const hostEnd = /[\\/]/.test(found) ? HOST_END : ENCODED_HOST_END
     hostEnd.lastIndex = from
-    const end = hostEnd.exec(text)?.index ?? text.length
+    let end = hostEnd.exec(text)?.index ?? text.length
+    if (/["'`<][\w+.-]{0,30}$/.test(text.slice(Math.max(0, start - 31), start))) {
+      const closing = CLOSING.exec(text.slice(from, end + 1))
+      if (closing) end = from + closing.index
+    }
     const authority = text.slice(from, end)
     const at = afterLastAt(authority)
     // An `@` at the start, as in the name of a package, has no login before it
@@ -85,9 +91,18 @@ function withoutLogins(text: string): string {
   return shown + text.slice(index)
 }
 
+/** Whether a text has this word, and not only as a part of a longer one */
+function hasWord(text: string, word: string): boolean {
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    const around = [text[at - 1], text[at + word.length]]
+    if (!around.some((character) => character && /[\w-]/.test(character))) return true
+  }
+  return false
+}
+
 /**
  * What was thrown as a text that is never empty and at most 1,000 characters long: its message, or
- * its `error`, with a short `code` and `status`. The other fields can hold secrets and are left out, and so is the login of
+ * its `error`, with a short `code` and `status` that it does not have already. The other fields can hold secrets and are left out, and so is the login of
  * an address in the text.
  *
  * @param thrown - Anything that was thrown
@@ -106,7 +121,8 @@ export function thrownMessage(thrown: unknown, subject = 'The call'): string {
   const details = (isObject ? ['code', 'status'] : []).flatMap((field) => {
     const value = thrownField(thrown, field)
     const isShort = typeof value === 'string' && value !== '' && value.length <= 50
-    return isShort || Number.isFinite(value) ? [`${field} ${value}`] : []
+    if (!isShort && !Number.isFinite(value)) return []
+    return hasWord(text ?? '', String(value)) ? [] : [`${field} ${value}`]
   })
   if (details.length === 0) {
     return (text ?? `${subject} failed without a message`).slice(0, MAX_LENGTH)

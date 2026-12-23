@@ -20,6 +20,14 @@ describe('thrownMessage()', () => {
       'refused (status 403)',
     ],
     ['nothing', undefined, 'The tool failed without a message'],
+    // Its text can have the code or status already
+    ['a text with the status', { message: '429 busy', status: 429 }, '429 busy'],
+    ['a text with the code', { message: 'E1: busy', code: 'E1', status: 5 }, 'E1: busy (status 5)'],
+    [
+      'a part of a word',
+      { message: '4290 rows, E12', code: 'E1', status: 429 },
+      '4290 rows, E12 (code E1, status 429)',
+    ],
   ])('gives a text for %s', (_, thrown, text) => {
     expect(thrownMessage(thrown, 'The tool')).toBe(text)
   })
@@ -37,6 +45,12 @@ describe('a login in an address', () => {
     ['https://u:s3/cret@h', 'https://h'],
     ['https://u:s3 cr#et@h: refused', 'https://h: refused'],
     ['https://u:/s3cret@h', 'https://h'],
+    // The quote ends the address, so a later `@` is not of its login
+    ['{"url":"https://u:s3cret@h","mail":"a@b.co"}', '{"url":"https://h","mail":"a@b.co"}'],
+    ['<https://u:s3cret@h:80>, <a@b.co>', '<https://h:80>, <a@b.co>'],
+    ['"https://u:s3"cr,et@h"', '"https://h"'],
+    ['"https://u:s3",cret@h"', '"https://h"'],
+    ['"https://s3"cret@h"', '"https://h"'],
     // In the query of another address
     ['https://h/?to=https%3A%2F%2Fu%3As3cret%40h2%2Fx', 'https://h/?to=https%3A%2F%2Fh2%2Fx'],
   ])('is not in the text of %s', (message, text) => {
@@ -61,6 +75,11 @@ describe('a login in an address', () => {
     'https://example.com: refused, ask admin@example.com',
     'https://example.com:443, ask admin@example.com',
     'fetch of https://esm.sh/zod@3 failed',
+    '{"url":"https://example.com","mail":"a@b.co"}',
+    '{"url":"https://example.com:443","mail":"a@b.co"}',
+    '{\\"url\\":\\"https://example.com\\",\\"mail\\":\\"a@b.co\\"}',
+    "fetch('https://example.com'), a@b.co",
+    'see <https://example.com>, or ask <a@b.co>',
     'a: b@c',
   ])('is not seen in %s', (text) => {
     expect(thrownMessage(text)).toBe(text)
@@ -81,6 +100,9 @@ describe('a login in an address', () => {
     '%25',
     '@',
     'http://a@',
+    '"http://a',
+    '<http://',
+    '"http://a",',
   ])('takes linear time for a long text of %s', (part) => {
     const time = (length: number) => {
       const text = part.repeat(length / part.length)
