@@ -1109,10 +1109,14 @@ function journal() {
 test('sorts as every provider does', () => {
   const { client } = journal()
   const provider = createDurableProvider({ client, scope, route: () => 'one' })
-  return sortsRecords({
-    create: (...record) => provider.create(...record),
-    list: (...query) => provider.snapshot().list(...query),
-  })
+  return sortsRecords(
+    {
+      create: (...record) => provider.create(...record),
+      list: (...query) => provider.snapshot().list(...query),
+    },
+    // create() rejects it with unsafe_number
+    { acceptsInfinity: false }
+  )
 })
 
 describe('timestamps', () => {
@@ -1158,6 +1162,8 @@ createUndoSuite('DurableProvider', {
     return createDurableProvider({ client: current.client, scope, route: () => 'one' })
   },
   relatesMissingRecords: false,
+  // Only a snapshot can
+  readsRelations: false,
   relatedIds: async (_provider, type, id, verb) =>
     [...(current.links.get(`${type}/${id}.${verb}`) ?? [])].map((ref) => ref.split(':').at(-1)),
 })

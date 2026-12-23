@@ -6,7 +6,9 @@ import { runMigrations } from '../../src/schema/migration.js'
 import { hydrateEntity } from '../../src/schema/resolve.js'
 import { parseSchema } from '../../src/schema/parse.js'
 import type { DBProvider } from '../../src/schema/provider.js'
+import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { linksEqualText } from '../exact-references.js'
+import { createUndoSuite } from '../undo-suite.js'
 
 /** With `old`, the NS ignores the names of removed fields, like one of an earlier version */
 function open(ns = { old: false }) {
@@ -25,6 +27,25 @@ function open(ns = { old: false }) {
 }
 
 describe.skipIf(!env.NS)('over NSClient', () => {
+  for (const old of [false, true]) {
+    createUndoSuite(`NSClient with ${old ? 'an old' : 'a current'} NS`, {
+      factory: () => open({ old }).provider,
+      // related() filters by the type of the target here
+      relatedIds: async (provider, _type, id, verb) =>
+        (await provider.related('Person', id, verb)).map((row) => row['$id']),
+    })
+  }
+
+  it('undo takes back what an old NS stored of an update that it rejects', async () => {
+    const { provider, client } = open({ old: true })
+    await provider.create('Skill', 'sql', { name: 'SQL', level: 1, extra: 'x' })
+    const { provider: recorded, undo } = recordWrites(provider)
+    const update = recorded.update('Skill', 'sql', { level: 3, extra: undefined })
+    await expect(update).rejects.toThrow('Update the NS Worker')
+    expect((await undo(new Error('stop'))).message).toBe('stop')
+    expect((await client.get('sql'))!.data).toEqual({ name: 'SQL', level: 1, extra: 'x' })
+  })
+
   it('a migration leaves no value in a field that it removes or renames', async () => {
     const { provider } = open()
     await provider.create('User', 'ann', { ssn: 'secret', userName: 'ann', keep: 1 })
@@ -78,6 +99,18 @@ describe.skipIf(!env.NS)('over NSClient', () => {
     const fields = async (id: string) => (await client.get(id))!.data
     expect(await fields('ann')).toEqual({ name: 'ann', keep: 1 })
     expect(await fields('bo')).toEqual({ name: null, keep: 2 })
+  })
+
+  it.each([true, false])('undo empties a field that an NS cannot remove (old: %s)', async (old) => {
+    const { provider, client } = open({ old })
+    await provider.create('User', 'ann', { name: 'Ann' })
+    const { provider: recorded, undo } = recordWrites(provider)
+    await recorded.update('User', 'ann', { name: 'Bo', ssn: 'secret' })
+    const { message } = await undo(new Error('disk full'))
+    const { data } = (await client.get('ann'))!
+    expect(data).toEqual(old ? { name: 'Ann', ssn: null } : { name: 'Ann' })
+    const report = '. Could not undo: the previous values of User/ann'
+    expect(message).toBe(`disk full${old ? report : ''}`)
   })
 
   it('reads a list back reference in one pass', async () => {
