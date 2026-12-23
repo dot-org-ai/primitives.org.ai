@@ -1,6 +1,7 @@
 /** A stream that breaks off ends with an error, which has the text until then. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MockLanguageModelV3 } from 'ai/test'
+import { jsonSchema } from 'ai'
+import { MockLanguageModelV3, convertArrayToReadableStream } from 'ai/test'
 import type { LanguageModelV3StreamPart } from '@ai-sdk/provider'
 import { AIPromise, BrokenStreamError, streamObject, streamText } from '../src/index.js'
 import type * as aiProvidersModule from 'ai-providers'
@@ -21,6 +22,8 @@ const text = '{"a":"b'
 
 type Failure =
   | 'early end'
+  | 'no finish'
+  | 'abort without an error'
   | 'plain error'
   | 'refused'
   | 'error part'
@@ -50,13 +53,18 @@ function failing(failure: Failure) {
       return {
         stream: new ReadableStream({
           start(controller) {
-            abortSignal?.addEventListener('abort', () => controller.error(abortSignal.reason))
+            abortSignal?.addEventListener('abort', () =>
+              failure === 'abort without an error'
+                ? controller.close()
+                : controller.error(abortSignal.reason)
+            )
           },
           pull(controller) {
             const part = parts.shift()
             if (part) controller.enqueue(part)
             else if (failure === 'lost connection') controller.error(lost)
-            else if (failure !== 'silence') controller.close()
+            else if (failure !== 'silence' && failure !== 'abort without an error')
+              controller.close()
           },
         }),
       }
@@ -145,6 +153,50 @@ describe.each(names)('%s', (name) => {
     expect(error).toMatchObject({ message: 'The stream broke off: Overloaded', cause: overloaded })
   })
 
+  it('ends with an error when the model never said that it is done', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fixture.model = failing('no finish')
+    const { chunks, error } = await read((await streams[name]({})).stream)
+    expect(chunks).toEqual([start])
+    expect(error).toMatchObject({
+      name: 'BrokenStreamError',
+      text,
+      message: expect.stringContaining('closed before the end of the answer'),
+    })
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('takes an answer of an older package that knows no reason', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const v2 = {
+      type: 'finish',
+      finishReason: 'unknown',
+      usage: { inputTokens: 1, outputTokens: 1 },
+    }
+    fixture.model = {
+      specificationVersion: 'v2',
+      provider: 'p',
+      modelId: 'm',
+      supportedUrls: {},
+      doStream: async () => ({
+        stream: convertArrayToReadableStream([
+          { type: 'stream-start', warnings: [] },
+          { type: 'text-start', id: '1' },
+          { type: 'text-delta', id: '1', delta: text },
+          v2,
+        ] as never[]),
+      }),
+    }
+    expect(await read((await streams[name]({})).stream)).toEqual({ chunks: [start] })
+  })
+
+  it('ends without an error when the provider only closes an aborted stream', async () => {
+    fixture.model = failing('abort without an error')
+    const controller = new AbortController()
+    const { stream } = await streams[name]({ abortSignal: controller.signal })
+    expect(await read(stream, () => controller.abort())).toEqual({ chunks: [start] })
+  })
+
   it('warns once when nobody said why it ended', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     fixture.model = failing('early end')
@@ -176,8 +228,14 @@ it.each(names.slice(0, 2))('%s ends with an error at a time limit', async (name)
   expect(error).toMatchObject({ name: 'BrokenStreamError', text })
 })
 
-it.each(names.slice(2))('%s rejects its result with the same error', async (name) => {
-  fixture.model = failing('lost connection')
+it.each(
+  names
+    .slice(2)
+    .flatMap((name) =>
+      (['lost connection', 'no finish'] as const).map((failure) => [name, failure] as const)
+    )
+)('%s rejects its result with the same error: %s', async (name, failure) => {
+  fixture.model = failing(failure)
   const { stream } = (await streams[name]({})) as {
     stream: ReturnType<AIPromise<string>['stream']>
   }
@@ -220,4 +278,33 @@ it('leaves the other parts of the result of streamText() as they are', async () 
   const parts: string[] = []
   for await (const { type } of (await streamText(options)).fullStream) parts.push(type)
   expect(parts).toContain('error')
+})
+
+it('sees a missing end in a later step too', async () => {
+  let calls = 0
+  fixture.model = new MockLanguageModelV3({
+    doStream: async () => ({
+      stream: convertArrayToReadableStream<LanguageModelV3StreamPart>(
+        ++calls === 1
+          ? [
+              { type: 'tool-call', toolCallId: '1', toolName: 'look', input: '{}' },
+              { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool' }, usage },
+            ]
+          : [
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'It is' },
+            ]
+      ),
+    }),
+  })
+  const { textStream } = await streamText({
+    model: 'm',
+    prompt: 'Hi',
+    maxSteps: 3,
+    tools: { look: { inputSchema: jsonSchema({ type: 'object' }), execute: async () => 1 } },
+  })
+  const { chunks, error } = await read(textStream)
+  expect(chunks).toEqual(['It is'])
+  expect(error).toMatchObject({ name: 'BrokenStreamError', text: 'It is' })
+  expect(calls).toBe(2)
 })

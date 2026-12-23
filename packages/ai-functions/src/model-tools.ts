@@ -4,7 +4,7 @@
  * @packageDocumentation
  */
 
-import { jsonSchema } from 'ai'
+import { jsonSchema, type LanguageModel } from 'ai'
 import type { JSONSchema } from './types.js'
 
 /** The longest name that OpenAI and Vertex AI accept. Anthropic accepts 128. */
@@ -93,10 +93,12 @@ export function toolNamesForModel(names: Iterable<string>): ToolNames {
  * The input of a tool for the AI SDK, from a JSON Schema of an object.
  *
  * The model gets the whole schema. Of what it sends, only the presence of the `required`
- * properties is checked, and properties that the schema does not name are left out.
+ * properties is checked. Properties that the schema does not name are left out, unless it allows them with
+ * `additionalProperties`.
  */
 export function toolInputForModel(schema: JSONSchema): ReturnType<typeof jsonSchema> {
   const { properties = {}, required = [] } = schema
+  const { additionalProperties = false } = schema as { additionalProperties?: unknown }
   return jsonSchema(
     { additionalProperties: false, ...schema, type: 'object', properties } as Parameters<
       typeof jsonSchema
@@ -111,9 +113,74 @@ export function toolInputForModel(schema: JSONSchema): ReturnType<typeof jsonSch
         if (missing.length > 0) {
           return { success: false, error: new Error(`Missing: ${missing.join(', ')}`) }
         }
-        const known = given.filter(([key]) => Object.hasOwn(properties, key))
+        const known = given.filter(
+          ([key]) => additionalProperties !== false || Object.hasOwn(properties, key)
+        )
         return { success: true, value: Object.fromEntries(known) }
       },
     }
   )
+}
+
+/** What this reads of a call of a model and of its answer, for all versions of the AI SDK */
+type Named = { type?: string; name?: string; toolName?: string }
+interface CallOptions {
+  tools?: Named[]
+  toolChoice?: Named
+  prompt: Array<{ content: string | Named[] }>
+}
+interface Model {
+  doGenerate(options: CallOptions): PromiseLike<{ content: Named[] }>
+  doStream(options: CallOptions): PromiseLike<{ stream: ReadableStream<Named> }>
+}
+
+const withToolName = <T extends Named>(part: T, rename: (name: string) => string): T =>
+  part.toolName === undefined ? part : { ...part, toolName: rename(part.toolName) }
+
+/**
+ * The model, which gets the names of {@link toolNamesForModel} for its tools. Whoever calls it only sees the
+ * own names, in the answers too.
+ */
+export function withToolNames(model: LanguageModel): LanguageModel {
+  if (typeof model === 'string') return model
+  const target = model as unknown as Model
+  const toRequest = (options: CallOptions) => {
+    const used = options.prompt.flatMap(({ content }) => (Array.isArray(content) ? content : []))
+    const own = [...(options.tools ?? []).map(({ name }) => name), ...used.map((p) => p.toolName)]
+    const { toModel, toOriginal } = toolNamesForModel(own.filter((name) => name !== undefined))
+    const request: CallOptions = {
+      ...options,
+      ...(options.tools && {
+        tools: options.tools.map((tool) => ({ ...tool, name: toModel(tool.name!) })),
+      }),
+      ...(options.toolChoice && { toolChoice: withToolName(options.toolChoice, toModel) }),
+      prompt: options.prompt.map((message) =>
+        Array.isArray(message.content)
+          ? { ...message, content: message.content.map((part) => withToolName(part, toModel)) }
+          : message
+      ),
+    }
+    return { request, toOriginal }
+  }
+  const doGenerate: Model['doGenerate'] = async (options) => {
+    const { request, toOriginal } = toRequest(options)
+    const result = await target.doGenerate(request)
+    return { ...result, content: result.content.map((part) => withToolName(part, toOriginal)) }
+  }
+  const doStream: Model['doStream'] = async (options) => {
+    const { request, toOriginal } = toRequest(options)
+    const result = await target.doStream(request)
+    const rename = new TransformStream<Named, Named>({
+      transform: (part, controller) => controller.enqueue(withToolName(part, toOriginal)),
+    })
+    return { ...result, stream: result.stream.pipeThrough(rename) }
+  }
+  return new Proxy(model, {
+    get: (object, key) =>
+      key === 'doGenerate'
+        ? doGenerate
+        : key === 'doStream'
+        ? doStream
+        : Reflect.get(object, key, object),
+  })
 }

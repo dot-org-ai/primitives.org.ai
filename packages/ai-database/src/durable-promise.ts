@@ -8,7 +8,10 @@
  * @packageDocumentation
  */
 
+import { captureContext } from './execution-context.js'
 import type { Action, MemoryProvider } from './memory-provider.js'
+
+export { getCurrentContext, setDefaultContext, withContext } from './execution-context.js'
 
 // =============================================================================
 // Types
@@ -85,77 +88,6 @@ interface PromiseState<T> {
 }
 
 // =============================================================================
-// Context Stack (for inheriting priority from workflow)
-// =============================================================================
-
-interface ExecutionContext {
-  priority: ExecutionPriority
-  provider?: MemoryProvider
-  concurrencyKey?: string
-  actor?: string
-  batchWindow?: number
-  onFlush?: () => Promise<void>
-}
-
-const contextStack: ExecutionContext[] = []
-
-/**
- * Get the current execution context
- */
-export function getCurrentContext(): ExecutionContext | undefined {
-  return contextStack[contextStack.length - 1]
-}
-
-/**
- * Run code within an execution context
- */
-export async function withContext<T>(
-  context: Partial<ExecutionContext>,
-  fn: () => Promise<T>
-): Promise<T> {
-  const parent = getCurrentContext()
-  const merged: ExecutionContext = {
-    priority: context.priority ?? parent?.priority ?? 'standard',
-  }
-  const provider = context.provider ?? parent?.provider
-  if (provider !== undefined) merged.provider = provider
-  const concurrencyKey = context.concurrencyKey ?? parent?.concurrencyKey
-  if (concurrencyKey !== undefined) merged.concurrencyKey = concurrencyKey
-  const actor = context.actor ?? parent?.actor
-  if (actor !== undefined) merged.actor = actor
-  const batchWindow = context.batchWindow ?? parent?.batchWindow
-  if (batchWindow !== undefined) merged.batchWindow = batchWindow
-  const onFlush = context.onFlush ?? parent?.onFlush
-  if (onFlush !== undefined) merged.onFlush = onFlush
-
-  contextStack.push(merged)
-  try {
-    return await fn()
-  } finally {
-    contextStack.pop()
-  }
-}
-
-/**
- * Set global default context
- */
-export function setDefaultContext(context: Partial<ExecutionContext>): void {
-  if (contextStack.length === 0) {
-    const newContext: ExecutionContext = {
-      priority: context.priority ?? 'standard',
-    }
-    if (context.provider !== undefined) newContext.provider = context.provider
-    if (context.concurrencyKey !== undefined) newContext.concurrencyKey = context.concurrencyKey
-    if (context.actor !== undefined) newContext.actor = context.actor
-    if (context.batchWindow !== undefined) newContext.batchWindow = context.batchWindow
-    if (context.onFlush !== undefined) newContext.onFlush = context.onFlush
-    contextStack.push(newContext)
-  } else {
-    Object.assign(contextStack[0]!, context)
-  }
-}
-
-// =============================================================================
 // DurablePromise Class
 // =============================================================================
 
@@ -205,33 +137,40 @@ export class DurablePromise<T> implements PromiseLike<T> {
   private provider: MemoryProvider | null = null
   private executor: (() => Promise<T>) | null = null
   private startTime: number = Date.now()
+  /** Set as soon as cancel() is called, while the store still records it */
+  private cancelled = false
 
   constructor(options: DurablePromiseOptions<T>) {
-    const context = getCurrentContext()
+    // The context of this moment counts, not the one in which the work runs later
+    const { context, run } = captureContext(
+      Boolean(options.provider && options.actor && options.priority)
+    )
 
     this.method = options.method
     this.priority = options.priority ?? context?.priority ?? 'standard'
     this.dependsOn = options.dependsOn ?? []
     this.provider = options.provider ?? context?.provider ?? null
-    this.executor = options.executor
+    const { executor } = options
+    this.executor = executor && (() => run(executor))
     this.actionId = crypto.randomUUID()
 
     // Create the action immediately if we have a provider
     if (this.provider) {
-      this.initializeAction(options)
+      this.initializeAction(options, options.actor ?? context?.actor ?? 'system')
     } else {
       // Defer action creation but start execution
       this.executeDirectly()
     }
   }
 
-  private async initializeAction(options: DurablePromiseOptions<T>): Promise<void> {
+  private async initializeAction(options: DurablePromiseOptions<T>, actor: string): Promise<void> {
     if (!this.provider) return
+    const scheduler = this.priority === 'batch' ? getBatchScheduler() : null
 
     try {
       // Create the action record
       const actionOptions: Parameters<MemoryProvider['createAction']>[0] = {
-        actor: options.actor ?? getCurrentContext()?.actor ?? 'system',
+        actor,
         action: this.parseActionVerb(this.method),
         object: this.method,
         objectData: {
@@ -246,20 +185,15 @@ export class DurablePromise<T> implements PromiseLike<T> {
       if (options.meta !== undefined) {
         actionOptions.meta = options.meta
       }
-      this.action = await this.provider.createAction(actionOptions)
-
-      // Override the generated ID with our pre-generated one
-      // (This allows us to return actionId synchronously)
-      ;(this.action as { id: string }).id = this.actionId
+      // The store saves it under the ID that `actionId` has shown since the constructor. One that
+      // gives its own ID gets that ID back below.
+      this.action = await this.provider.createAction(actionOptions, this.actionId)
 
       // Check if we should defer execution
-      if (this.priority === 'batch') {
+      if (scheduler) {
         // Register with the batch scheduler instead of executing immediately
-        const scheduler = getBatchScheduler()
-        if (scheduler) {
-          scheduler.enqueue(this as DurablePromise<unknown>)
-          return
-        }
+        scheduler.enqueue(this as DurablePromise<unknown>)
+        return
       }
 
       // Check dependencies
@@ -318,19 +252,21 @@ export class DurablePromise<T> implements PromiseLike<T> {
     if (!this.executor) {
       throw new Error('No executor provided')
     }
+    // Cancelled before the work began
+    if (this.cancelled) return
 
     try {
       // Mark as active
       if (this.provider && this.action) {
-        await this.provider.updateAction(this.actionId, { status: 'active' })
+        await this.provider.updateAction(this.action.id, { status: 'active' })
       }
 
       // Execute the actual work
       const result = await this.executor()
 
-      // Mark as completed
-      if (this.provider && this.action) {
-        await this.provider.updateAction(this.actionId, {
+      // Mark as completed, unless cancel() came first
+      if (this.provider && this.action && !this.cancelled) {
+        await this.provider.updateAction(this.action.id, {
           status: 'completed',
           result: { value: result as unknown as Record<string, unknown> },
         })
@@ -338,9 +274,9 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
       this.resolve(result)
     } catch (error) {
-      // Mark as failed
-      if (this.provider && this.action) {
-        await this.provider.updateAction(this.actionId, {
+      // Mark as failed, unless cancel() came first
+      if (this.provider && this.action && !this.cancelled) {
+        await this.provider.updateAction(this.action.id, {
           status: 'failed',
           error: (error as Error).message,
         })
@@ -498,8 +434,14 @@ export class DurablePromise<T> implements PromiseLike<T> {
       throw new Error('Cannot cancel a resolved or rejected promise')
     }
 
+    this.cancelled = true
     if (this.provider) {
-      await this.provider.cancelAction(this.actionId)
+      try {
+        await this.provider.cancelAction(this.action?.id ?? this.actionId)
+      } catch (error) {
+        this.cancelled = false
+        throw error
+      }
     }
 
     this.reject(new Error('Promise cancelled'))
@@ -514,10 +456,11 @@ export class DurablePromise<T> implements PromiseLike<T> {
     }
 
     if (this.provider) {
-      await this.provider.retryAction(this.actionId)
+      await this.provider.retryAction(this.action?.id ?? this.actionId)
     }
 
     // Re-execute
+    this.cancelled = false
     this.state.status = 'pending'
     await this.execute()
     return this

@@ -60,7 +60,10 @@ export const FUNCTION_VERBS = {
  * the function left it out.
  */
 export interface StoredFunctionDefinition {
+  /** The name that `set()` got, which finds the function. Up to 2.6.0, that of its definition. */
   name: string
+  /** The name in the definition, if it is another one */
+  definitionName?: string
   /** The kind axis — canonical vocabulary from `@org.ai/types` */
   type: FunctionKind
   description?: string
@@ -129,9 +132,10 @@ function typeToNoun(type: FunctionDefinition['type']): string {
 /**
  * Convert a FunctionDefinition to storable data
  */
-function definitionToData(definition: FunctionDefinition): StoredFunctionDefinition {
+function definitionToData(name: string, definition: FunctionDefinition): StoredFunctionDefinition {
   const base: StoredFunctionDefinition = {
-    name: definition.name,
+    name,
+    ...(definition.name !== name && { definitionName: definition.name }),
     type: definition.type,
     ...(definition.description !== undefined && { description: definition.description }),
     args: definition.args,
@@ -193,6 +197,7 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
 
 /** What a definition can leave out. `fetch` has its own word for that, `'default'`. */
 const OPTIONAL_FIELDS = [
+  'definitionName',
   'description',
   'returnType',
   'code',
@@ -230,12 +235,13 @@ function dataToDefinition(stored: StoredFunctionDefinition): FunctionDefinition 
   // `null` says that a newer definition left the field out
   const data = { ...stored }
   for (const key of OPTIONAL_FIELDS) if (data[key] === null) delete data[key]
+  const name = data.definitionName ?? data.name
 
   switch (data.type) {
     case 'code': {
       const def = {
         type: 'code' as const,
-        name: data.name,
+        name,
         args: data.args,
       } as CodeFunctionDefinition
       if (data.description !== undefined)
@@ -254,7 +260,7 @@ function dataToDefinition(stored: StoredFunctionDefinition): FunctionDefinition 
     case 'generative': {
       const def: GenerativeFunctionDefinition = {
         type: 'generative',
-        name: data.name,
+        name,
         args: data.args,
         output: (data.output ?? 'string') as GenerativeFunctionDefinition['output'],
       }
@@ -269,7 +275,7 @@ function dataToDefinition(stored: StoredFunctionDefinition): FunctionDefinition 
     case 'agentic': {
       const def = {
         type: 'agentic' as const,
-        name: data.name,
+        name,
         args: data.args,
         instructions: data.instructions ?? '',
       } as AgenticFunctionDefinition
@@ -291,7 +297,7 @@ function dataToDefinition(stored: StoredFunctionDefinition): FunctionDefinition 
     case 'human': {
       const def: HumanFunctionDefinition = {
         type: 'human',
-        name: data.name,
+        name,
         args: data.args,
         channel: (data.channel ?? 'web') as HumanFunctionDefinition['channel'],
         instructions: data.instructions ?? '',
@@ -541,7 +547,7 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
    */
   set(name: string, fn: DefinedFunction): void {
     // Throws for a definition that cannot be stored, which would only be logged below
-    definitionToData(fn.definition)
+    definitionToData(name, fn.definition)
 
     // Store in cache for immediate access
     this.functionCache.set(name, fn)
@@ -562,7 +568,7 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
    */
   async setAsync(name: string, fn: DefinedFunction): Promise<Thing<StoredFunctionDefinition>> {
     // Before anything waits, so that a later change of the definition is not stored
-    const data = definitionToData(fn.definition)
+    const data = definitionToData(name, fn.definition)
 
     const stored = this.inTurn(name, () =>
       this.store(name, data, () => {
@@ -572,6 +578,20 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
     )
     const turn = this.writes.get(name)
     return stored
+  }
+
+  /** Nothing if the provider has no put(), or is a client whose server does not know it yet */
+  private async putIfSupported(
+    noun: string,
+    data: StoredFunctionDefinition,
+    id: string
+  ): Promise<Thing<StoredFunctionDefinition> | undefined> {
+    try {
+      return await this.provider.put?.<StoredFunctionDefinition>(noun, data, id)
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 'UNSUPPORTED') throw error
+      return undefined
+    }
   }
 
   private async store(
@@ -592,11 +612,12 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
         replacing(newest.data, data)
       )
     } else {
-      // The new one first: after a crash there are rather two than none, and the newest counts
-      if (newest && this.provider.put) {
-        // With the same ID, so that the calls of the function stay with it
-        thing = await this.provider.put<StoredFunctionDefinition>(noun, data, newest.id)
+      // With the same ID, so that the calls of the function stay with it
+      const renewed = newest && (await this.putIfSupported(noun, data, newest.id))
+      if (renewed) {
+        thing = renewed
       } else {
+        // The new one first: after a crash there are rather two than none, and the newest counts
         thing = await this.provider.create<StoredFunctionDefinition>(noun, data)
         if (newest) old.push(newest)
       }

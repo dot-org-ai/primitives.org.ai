@@ -15,9 +15,8 @@
 
 // Not from `ai-functions` itself, which would bring a sandbox and more into the Worker
 import { generateObject } from 'ai-functions/generate'
-import { getDefaultCache } from './cache.js'
+import { DEFAULT_MODEL, getDefaultCache } from './cache.js'
 import {
-  hashContent,
   parseYAML,
   extractComponents,
   extractComponentProps,
@@ -456,9 +455,8 @@ export function parseMDX(mdx: string, options?: ParseMDXOptions): ParsedMDX {
   const { tags, skipCache = false } = options ?? {}
 
   // Check cache first (unless skipped)
-  const contentHash = hashContent(mdx)
   if (!skipCache) {
-    const cached = parseCache.get(contentHash)
+    const cached = parseCache.get(mdx)
     if (cached) {
       return cached
     }
@@ -503,7 +501,7 @@ export function parseMDX(mdx: string, options?: ParseMDXOptions): ParsedMDX {
   if (!skipCache) {
     // Auto-generate component tags if not provided
     const cacheTags = tags ?? components.map((c) => `component:${c}`)
-    parseCache.set(contentHash, result, cacheTags)
+    parseCache.set(mdx, result, cacheTags)
   }
 
   return result
@@ -604,7 +602,8 @@ export function extractComponentSchemas(mdx: string): ComponentSchemas {
  * ```
  */
 export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXPropsGenerator {
-  const { schemas, cache = false, model, maxParallel = 3 } = options
+  const { schemas, cache = false, model: ownModel, maxParallel = 3 } = options
+  const model = ownModel || DEFAULT_MODEL
   const propsCache = cache ? getDefaultCache() : null
 
   /**
@@ -631,7 +630,7 @@ export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXP
 
     // Check cache if enabled
     if (propsCache) {
-      const cacheKey = createMDXCacheKey(componentName, missingPropsSchema, frontmatter)
+      const cacheKey = createMDXCacheKey(componentName, missingPropsSchema, frontmatter, model)
       const cached = propsCache.get<Record<string, unknown>>(cacheKey)
       if (cached) {
         return { ...cached.props, ...explicitProps }
@@ -646,9 +645,8 @@ export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXP
     }
     contextParts.push(`Generate props for the ${componentName} component.`)
 
-    // Use full model ID to avoid alias resolution issues in bundled environments
     const genResult = await generateObject({
-      model: model || 'anthropic/claude-sonnet-4.5',
+      model,
       schema: missingPropsSchema,
       prompt: contextParts.join('\n'),
     })
@@ -657,7 +655,7 @@ export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXP
 
     // Cache if enabled
     if (propsCache) {
-      const cacheKey = createMDXCacheKey(componentName, missingPropsSchema, frontmatter)
+      const cacheKey = createMDXCacheKey(componentName, missingPropsSchema, frontmatter, model)
       propsCache.set(cacheKey, generatedProps)
     }
 

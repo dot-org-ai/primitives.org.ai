@@ -40,6 +40,16 @@ const records = async () =>
   ).flat()
 /** Without put(), which a provider can leave out */
 const withoutPut = () => Object.assign(provider, { put: undefined })
+/** With the put() of a client whose server is too old to know it */
+const withUnsupportedPut = () =>
+  vi
+    .spyOn(provider as Required<DigitalObjectsProvider>, 'put')
+    .mockRejectedValue(Object.assign(new Error('Update the Worker'), { code: 'UNSUPPORTED' }))
+const modes = {
+  'with put()': () => {},
+  'without put()': withoutPut,
+  'with a put() that the server does not support': withUnsupportedPut,
+}
 /** What ai-functions 2.6.0 leaves: a record for each kind */
 async function leftovers(...definitions: FunctionDefinition[]) {
   const nouns = {
@@ -63,8 +73,8 @@ const pairs = all.flatMap((old) =>
     .map((renewed) => [old.type, renewed.type, old, renewed] as const)
 )
 
-describe.each(['with put()', 'without put()'])('stored again as another kind, %s', (how) => {
-  beforeEach(() => void (how === 'without put()' && withoutPut()))
+describe.each(Object.entries(modes))('stored again as another kind, %s', (_, prepare) => {
+  beforeEach(() => void prepare())
 
   it.each(pairs)('%s, then %s', async (_old, _renewed, old, renewed) => {
     const registry = await restarted()
@@ -138,6 +148,20 @@ describe.each(['with put()', 'without put()'])('stored again as another kind, %s
     expect(await read()).toEqual(human)
   })
 })
+
+it.each([new Error('disk full'), Object.assign(new Error('gone'), { code: 'NOT_FOUND' }), null])(
+  'does not make a second record when put() fails with %s',
+  async (error) => {
+    const registry = await restarted()
+    await registry.setAsync('refund', fn(code))
+    vi.spyOn(provider as Required<DigitalObjectsProvider>, 'put').mockRejectedValue(error)
+    const create = vi.spyOn(provider, 'create')
+    const failure = await registry.setAsync('refund', fn(human)).catch((thrown: unknown) => thrown)
+    expect(failure).toBe(error)
+    expect(create).not.toHaveBeenCalled()
+    expect(await read()).toEqual(code)
+  }
+)
 
 it.each(pairs)(
   'of the records of an older version, %s then %s, the newest wins',
