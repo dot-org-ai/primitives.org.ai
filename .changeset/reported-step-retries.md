@@ -13,4 +13,7 @@ step runs has not changed. If a step must run once, such as a paid model call, s
 adapters names the defaults, and says that `limit` counts retries on Cloudflare and total attempts
 elsewhere.
 
+`metadata.attempt` of a `DurableStep` that you `run()` yourself is now the number of the attempt. It
+was always 1, also during a retry.
+
 In `TestWorkflow`, `fast-slow-model-test` calls the models that it reports.

@@ -50,15 +50,15 @@ async function interruptAndResume(step: Step) {
 
 const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
   'default-retries-test': async (step) => {
-    let calls = 0
+    const attempts: number[] = []
     let retries: number | undefined
     const failing = new DurableStep('failing', async (_input: unknown, ctx) => {
-      calls++
+      attempts.push(ctx!.metadata.attempt)
       retries = ctx!.metadata.retries
       throw new Error('Not today')
     })
     await failing.run(step, {}).catch(() => {})
-    return { calls, retries }
+    return { attempts, retries }
   },
   'tier-timeout-test': async (step) => {
     const never = () => new Promise<never>(() => {})

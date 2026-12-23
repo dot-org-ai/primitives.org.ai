@@ -308,17 +308,16 @@ export class DurableStep<TInput = void, TOutput = void> {
    * @returns Result of the step function
    */
   async run(workflowStep: WorkflowStep, input: TInput): Promise<TOutput> {
-    const ctx = new StepContext(workflowStep, this.name, this.config)
-
-    if (this.config) {
-      return workflowStep.do(this.name, this.config, async () => {
-        return this.fn(input, ctx)
-      })
-    } else {
-      return workflowStep.do(this.name, async () => {
-        return this.fn(input, ctx)
-      })
+    let calls = 0
+    // Workflows passes the number of the attempt, which a restart of the Worker does not reset
+    const attempt = async (context?: { attempt?: number }) => {
+      calls++
+      const number = context?.attempt ?? calls
+      return this.fn(input, new StepContext(workflowStep, this.name, this.config, number))
     }
+    return this.config
+      ? workflowStep.do(this.name, this.config, attempt)
+      : workflowStep.do(this.name, attempt)
   }
 
   /**
