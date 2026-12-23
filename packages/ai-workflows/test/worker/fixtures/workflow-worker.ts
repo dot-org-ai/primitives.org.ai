@@ -1,7 +1,13 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import type { Scope } from 'digital-objects/scope'
 import { TestWorkflow as Workflow, WorkflowServiceSession, type Env } from '../../../src/worker.js'
-import { AllTiersFailed, CascadeTimeout, DurableStep } from '../../../src/worker/durable-step.js'
+import { createCloudflareWorkflowsDurableExecution } from '../../../src/durable-execution-cloudflare.js'
+import {
+  AllTiersFailed,
+  CascadeTimeout,
+  DurableStep,
+  type StepConfig,
+} from '../../../src/worker/durable-step.js'
 import { DurableGraph, TopologicalExecutor } from '../../../src/worker/topological-executor.js'
 import { WorkflowBuilder } from '../../../src/worker/workflow-builder.js'
 
@@ -48,7 +54,45 @@ async function interruptAndResume(step: Step) {
   return { error, resumeFrom, stepsExecuted, resumed }
 }
 
+/** How often each path calls a step that always fails and has these settings */
+async function callsOf(step: Step, name: string, config: StepConfig) {
+  const calls = { adapter: 0, durableStep: 0, nested: 0, executor: 0 }
+  const fail = (path: keyof typeof calls) => async (): Promise<never> => {
+    calls[path]++
+    throw new Error('Not today')
+  }
+  const messages = new Set<string>()
+  const settle = (work: Promise<unknown>) =>
+    work.catch((error: Error) => void messages.add(error.message))
+
+  const dx = createCloudflareWorkflowsDurableExecution({ binding: () => ({} as never) })
+  dx.register('body', (ctx) => ctx.step(`${name}-adapter`, config, fail('adapter')))
+  const event = { payload: { __wfName: 'body', __wfInput: null } }
+  await settle(dx.entrypointHandler(event, step as never))
+  await settle(new DurableStep(`${name}-durable`, config, fail('durableStep')).run(step, {}))
+  const outer = new DurableStep(`${name}-outer`, { retries: { limit: 0 } }, (_: unknown, ctx) =>
+    ctx!.do(`${name}-nested`, config, fail('nested'))
+  )
+  await settle(outer.run(step, {}))
+  const executor = new TopologicalExecutor()
+  await settle(executor.addStep(`${name}-topo`, [], fail('executor'), config).run(step, {}))
+  return { ...calls, messages: [...messages] }
+}
+
 const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  'retry-delays-test': async (step) => {
+    const settings: Record<string, StepConfig> = {
+      zero: { retries: { limit: 1, delay: 0 } },
+      'zero-text': { retries: { limit: 1, delay: '0' } },
+      short: { retries: { limit: 1, delay: '5ms' }, timeout: '30s' },
+      long: { retries: { limit: 1, delay: '1 second' }, timeout: '1 minute' },
+      once: { retries: { limit: 0 } },
+    }
+    const results: Record<string, unknown> = {}
+    for (const [name, config] of Object.entries(settings))
+      results[name] = await callsOf(step, name, config)
+    return results
+  },
   'default-retries-test': async (step) => {
     const attempts: number[] = []
     let retries: number | undefined

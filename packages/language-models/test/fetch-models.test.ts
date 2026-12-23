@@ -141,6 +141,8 @@ describe('fetchModels', () => {
         model('anthropic/claude-haiku-4.5'),
         model('anthropic/claude-haiku-4.5-fast'),
         model('anthropic/claude-haiku'),
+        model('cohere/command-r'),
+        model('cohere/command-r-08-2024'),
         model('mistralai/mistral-large'),
         model('mistralai/mistral-large-2407'),
       ],
@@ -152,6 +154,8 @@ describe('fetchModels', () => {
         entry('anthropic/claude-haiku-4.5', 'claude-haiku-4-5-20251001'),
         entry('anthropic/claude-haiku-4.5-fast', 'claude-haiku-4-5-20251001'),
         entry('anthropic/claude-haiku', 'claude-haiku-4-5-20251001'),
+        entry('cohere/command-r', 'command-r-08-2024'),
+        entry('cohere/command-r-08-2024', 'command-r-08-2024'),
         entry('mistralai/mistral-large', 'mistral-large-2407'),
         entry('mistralai/mistral-large-2407', 'mistral-large-2407'),
       ]
@@ -165,6 +169,8 @@ describe('fetchModels', () => {
       'anthropic/claude-haiku-4.5': 'claude-haiku-4-5-20251001',
       'anthropic/claude-haiku-4.5-fast': undefined,
       'anthropic/claude-haiku': undefined,
+      'cohere/command-r': 'command-r-08-2024',
+      'cohere/command-r-08-2024': 'command-r-08-2024',
       'mistralai/mistral-large': 'mistral-large-2407',
       'mistralai/mistral-large-2407': 'mistral-large-2407',
     })

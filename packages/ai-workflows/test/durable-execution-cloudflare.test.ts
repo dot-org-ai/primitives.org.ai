@@ -376,7 +376,11 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
     })
 
     it.each([
-      [{ retries: { limit: 2 } }, { retries: { limit: 2, delay: 0 } }],
+      [{ retries: { limit: 2 } }, { retries: { limit: 2, delay: '0 seconds' } }],
+      [
+        { retries: { limit: 2, delay: '500ms' }, timeout: '30s' },
+        { retries: { limit: 2, delay: 500 }, timeout: 30_000 },
+      ],
       [
         { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
         { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },

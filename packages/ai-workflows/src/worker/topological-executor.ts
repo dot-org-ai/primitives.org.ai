@@ -70,6 +70,7 @@ import {
   type DependencyTimeoutError,
   type ScheduleOptions,
 } from './step-scheduler.js'
+import { localSteps, runStep } from './run-step.js'
 import { StepContext, type WorkflowStep, type StepConfig } from './durable-step.js'
 import type {
   BuiltWorkflow,
@@ -130,7 +131,10 @@ export interface ExecutionContext {
   totalLevels: number
   /** Steps completed so far */
   completedSteps: string[]
-  /** Attempt number for this step */
+  /**
+   * Attempt number for this step, from 1. In `onError`, that of the last attempt, or 0 if the Worker
+   * restarted after it.
+   */
   attempt: number
   /** Nested durable operations and sleep */
   step: StepContext
@@ -319,9 +323,6 @@ async function withTimeout<T>(
     cancel()
   }
 }
-
-/** The steps of createLocalWorkflowStep(), which retries only if it is told to */
-const localSteps = new WeakSet<WorkflowStep>()
 
 /** Runs steps in this process. Honors retries and timeouts, and persists nothing. */
 function createLocalWorkflowStep(): WorkflowStep {
@@ -837,15 +838,14 @@ export class TopologicalExecutor<TInput = unknown> {
         localSteps.has(workflowStep) ? 0 : undefined
       ),
     })
-    const execute = async () => {
-      attempt++
+    // Workflows passes the number of the attempt, which a restart of the Worker does not reset
+    const execute = async (context?: { attempt?: number }) => {
+      attempt = context?.attempt ?? attempt + 1
       return step.executor(input, previousResults, createContext())
     }
 
     try {
-      return await (config
-        ? workflowStep.do(step.id, config, execute)
-        : workflowStep.do(step.id, execute))
+      return await runStep(workflowStep, step.id, config, execute)
     } catch (error) {
       const { onError } = step
       if (!onError) throw error
