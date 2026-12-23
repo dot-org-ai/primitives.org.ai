@@ -135,17 +135,42 @@ function effectiveLimit(requestedLimit?: number): number {
   return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
 }
 
+interface Conditions {
+  sql: string
+  params: unknown[]
+  /** Whether a row that SQL gives meets the conditions. Absent if it always does. */
+  matches?: ((row: Record<string, unknown>) => boolean) | undefined
+}
+
+function isStorable(value: unknown): boolean {
+  return value == null || ['boolean', 'number', 'string'].includes(typeof value)
+}
+
+/**
+ * What a statement of a Durable Object has room for. An expression can be 100 levels deep, and each
+ * field of a `where` takes two. The names are part of the text, which can have 100 KB.
+ */
+const MAX_SQL_FIELDS = 30
+const MAX_SQL_NAME = 200
+
 /** SQL for `where`, to add to a query on things. Undefined if no stored value can match. */
-function whereConditions(
-  where: Record<string, unknown> | undefined
-): { sql: string; params: unknown[] } | undefined {
+function whereConditions(where: Record<string, unknown> | undefined): Conditions | undefined {
   let sql = ''
   const params: unknown[] = []
+  let inSql = 0
+  /** The fields that SQL has no room for */
+  const others: [key: string, value: unknown][] = []
   // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.entries
   for (const key of Object.getOwnPropertyNames(where ?? {})) {
     // Validate field name to prevent JSON path traversal and prototype pollution
     validateWhereField(key)
     const value = where![key]
+    if (typeof value === 'number' ? !Number.isFinite(value) : !isStorable(value)) return undefined
+    if (inSql === MAX_SQL_FIELDS || key.length > MAX_SQL_NAME) {
+      others.push([key, value])
+      continue
+    }
+    inSql++
     const type = `json_type(data, '$.${key}')`
     // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
     if (value === undefined) {
@@ -153,27 +178,30 @@ function whereConditions(
     } else if (value === null || typeof value === 'boolean') {
       sql += ` AND ${type} = ?`
       params.push(String(value))
-    } else if (typeof value === 'string' || Number.isFinite(value)) {
+    } else {
       sql +=
         typeof value === 'string' ? ` AND ${type} = 'text'` : ` AND ${type} IN ('integer', 'real')`
       sql += ` AND json_extract(data, '$.${key}') = ?`
       params.push(value)
-    } else {
-      return undefined
     }
   }
-  return { sql, params }
+  if (others.length === 0) return { sql, params }
+  return {
+    sql,
+    params,
+    matches: (row) => {
+      const data = JSON.parse(row['data'] as string) as Record<string, unknown> | null
+      const isObject = typeof data === 'object' && !Array.isArray(data)
+      return others.every(
+        ([key, value]) =>
+          (isObject && data && Object.hasOwn(data, key) ? data[key] : undefined) === value
+      )
+    },
+  }
 }
 
 /** One RPC call carries 32 MiB, and a character can take two bytes */
 const MAX_FIND_SIZE = 12_000_000
-
-interface Conditions {
-  sql: string
-  params: unknown[]
-  /** Whether a row that SQL gives meets the conditions. Absent if it always does. */
-  matches?: ((row: Record<string, unknown>) => boolean) | undefined
-}
 
 /**
  * SQL for a filter, to use after WHERE in a query on things, and a check for each row that it
@@ -197,13 +225,15 @@ function thingConditions({ noun, where, query }: ExportFilter): Conditions | und
     parts.push('noun = ?')
     params.push(noun)
   }
+  const { matches } = conditions
   return {
     sql: (parts.join(' AND ') || '1=1') + conditions.sql,
     params: [...params, ...conditions.params],
     matches:
       text === undefined
-        ? undefined
-        : (row) => (row['data'] as string).toLowerCase().includes(text),
+        ? matches
+        : (row) =>
+            (row['data'] as string).toLowerCase().includes(text) && (!matches || matches(row)),
   }
 }
 
@@ -628,7 +658,7 @@ export class NS implements DigitalObjectsProvider {
     const derived = deriveNoun(def.name)
     const now = Date.now()
 
-    this.sql.exec(
+    this.store(
       `INSERT OR REPLACE INTO nouns (name, singular, plural, slug, description, schema, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       def.name,
@@ -727,7 +757,7 @@ export class NS implements DigitalObjectsProvider {
       canonical: def.canonical ?? false,
       createdAt: new Date(now),
     }
-    this.sql.exec(
+    this.store(
       `INSERT OR REPLACE INTO verbs
        (name, action, act, activity, event, reverse_by, reverse_at, reverse_in, inverse, description, created_at, frame, source, canonical)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -797,12 +827,12 @@ export class NS implements DigitalObjectsProvider {
     requireThingId(thingId)
     const now = this.creationTimes.next(thingId)
 
-    this.sql.exec(
+    this.store(
       `INSERT INTO things (id, noun, data, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)`,
       thingId,
       noun,
-      JSON.stringify(data),
+      this.encode(data),
       now,
       now
     )
@@ -814,6 +844,35 @@ export class NS implements DigitalObjectsProvider {
       createdAt: new Date(now),
       updatedAt: new Date(now),
     }
+  }
+
+  /** A statement with data to store. A Durable Object limits the size of a value and of a row. */
+  private store(sql: string, ...params: unknown[]): Iterable<Record<string, unknown>> {
+    try {
+      return this.sql.exec(sql, ...params)
+    } catch (error) {
+      if (!String(error).includes('SQLITE_TOOBIG')) throw error
+      throw new ValidationError('The data is too large to store in one record', [
+        { field: 'data', message: 'Too large' },
+      ])
+    }
+  }
+
+  /**
+   * The JSON of a thing. SQLite reads no JSON with more than 1,000 levels, so one such thing would
+   * make every query with a `where` or an `orderBy` fail.
+   */
+  private encode(data: unknown): string {
+    const json = JSON.stringify(data)
+    // Less text cannot have as many levels
+    if (json?.length > 2000) {
+      const [row] = this.store('SELECT json_valid(?) AS valid', json)
+      if (row?.['valid'] === 0)
+        throw new ValidationError('The data is nested too deeply. NS stores up to 1,000 levels', [
+          { field: 'data', message: 'Nested too deeply' },
+        ])
+    }
+    return json
   }
 
   async get<T>(id: string): Promise<Thing<T> | null> {
@@ -851,7 +910,8 @@ export class NS implements DigitalObjectsProvider {
       ])
     }
     if (!conditions) return []
-    if (conditions.matches) return this.selectMatching<T>(conditions, options)
+    if (conditions.matches || (options?.orderBy?.length ?? 0) > MAX_SQL_NAME)
+      return this.selectMatching<T>(conditions, options)
     const { params } = conditions
     let sql = `SELECT * FROM things WHERE ${conditions.sql}`
 
@@ -875,7 +935,7 @@ export class NS implements DigitalObjectsProvider {
     return [...this.sql.exec(sql, ...params)].map(thingFromRow<T>)
   }
 
-  /** `select()` with a query */
+  /** `select()` with a part that is done here and not in SQL */
   private selectMatching<T>(
     conditions: Conditions,
     { orderBy, order, limit, offset }: ListOptions = {}
@@ -939,6 +999,7 @@ export class NS implements DigitalObjectsProvider {
       `SELECT * FROM things WHERE ${conditions.sql} ORDER BY rowid`,
       ...conditions.params
     )) {
+      if (conditions.matches && !conditions.matches(row)) continue
       size += (row['data'] as string).length + 200
       if (size > MAX_FIND_SIZE)
         throw new ValidationError(
@@ -966,9 +1027,9 @@ export class NS implements DigitalObjectsProvider {
 
     const now = updateTime(existing)
 
-    this.sql.exec(
+    this.store(
       `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
-      JSON.stringify(updated),
+      this.encode(updated),
       now,
       id
     )
@@ -993,14 +1054,14 @@ export class NS implements DigitalObjectsProvider {
     const existing = this.readThing(id)
     if (existing) this.creationTimes.deleted(id, existing.createdAt)
     const now = this.creationTimes.next(id)
-    this.sql.exec(
+    this.store(
       `INSERT INTO things (id, noun, data, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET noun = excluded.noun, data = excluded.data,
          created_at = excluded.created_at, updated_at = excluded.updated_at`,
       id,
       noun,
-      JSON.stringify(data),
+      this.encode(data),
       now,
       now
     )
@@ -1036,7 +1097,7 @@ export class NS implements DigitalObjectsProvider {
     const id = crypto.randomUUID()
     const now = Date.now()
 
-    this.sql.exec(
+    this.store(
       `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
@@ -1090,7 +1151,7 @@ export class NS implements DigitalObjectsProvider {
     }
 
     if (options?.status) {
-      const statuses = [options.status].flat().flatMap(storedActionStatuses)
+      const statuses = [...new Set([options.status].flat().flatMap(storedActionStatuses))]
       sql += ` AND status IN (${statuses.map(() => '?').join(', ')})`
       params.push(...statuses)
     }
@@ -1231,12 +1292,12 @@ export class NS implements DigitalObjectsProvider {
     this.storage.transactionSync(() => {
       for (const item of items) {
         const thingId = crypto.randomUUID()
-        this.sql.exec(
+        this.store(
           `INSERT INTO things (id, noun, data, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?)`,
           thingId,
           noun,
-          JSON.stringify(item),
+          this.encode(item),
           now,
           now
         )
@@ -1273,9 +1334,9 @@ export class NS implements DigitalObjectsProvider {
         const now = updateTime(existing)
 
         const updated = { ...existing.data, ...data } as T
-        this.sql.exec(
+        this.store(
           `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
-          JSON.stringify(updated),
+          this.encode(updated),
           now,
           id
         )
@@ -1330,7 +1391,7 @@ export class NS implements DigitalObjectsProvider {
     this.storage.transactionSync(() => {
       for (const action of actions) {
         const id = crypto.randomUUID()
-        this.sql.exec(
+        this.store(
           `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           id,
