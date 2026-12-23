@@ -6918,3 +6918,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Passive callable reexport broad provenance
 
 - Exact R `978a3cd8ebae5663c71361746776b0a28f7aee98` / P `94631873d0b1022295afb098c8ff3faac95d6964` scoped broad **1706/1707**, sole historical authored-mock provenance classifier failure. No rerun.
+
+### Bounded inert ESM alias binding lineage
+
+- R `566b3b7777d98ffbc34ae421d340e12630dea1e7` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`. Both held files byte-match `32b425a1d55337171a983484174be62ec86e676b`; independent archive Node/Bun **3/3** each across two files, zero skips; no broad.
+- Exact 80 declarations: 40 TS2305/no emit; 15 strict-valid actual emits refused at all three portable inputs; 25 across typed, exact-erased and actual emit produce common checked bytes. Nine accepted passive/direct pairs converge byte-for-byte. Independent source aliases/request roles and TS checker declaration kind/arity distinguished from checked owner: scalar snapshot owns barrel cell, relay retains provider cell; eight callable snapshot and seven alternate passive callable excluded. No generated source or plan evaluated, no runtime or admission changes.
