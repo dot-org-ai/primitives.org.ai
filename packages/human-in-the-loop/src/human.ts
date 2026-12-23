@@ -212,6 +212,8 @@ export class HumanManager {
   /**
    * Request approval from a human
    *
+   * Stores the request and waits for the answer. It does not tell the assignee.
+   *
    * @example
    * ```ts
    * const result = await human.approve({
@@ -264,6 +266,8 @@ export class HumanManager {
   /**
    * Ask a question to a human
    *
+   * Stores the request and waits for the answer. It does not tell the assignee.
+   *
    * @example
    * ```ts
    * const answer = await human.ask({
@@ -308,6 +312,8 @@ export class HumanManager {
 
   /**
    * Request a human to perform a task
+   *
+   * Stores the request and waits for the answer. It does not tell the assignee.
    *
    * @example
    * ```ts
@@ -355,6 +361,8 @@ export class HumanManager {
   /**
    * Request a human to make a decision
    *
+   * Stores the request and waits for the answer. It does not tell the assignee.
+   *
    * @example
    * ```ts
    * const choice = await human.decide({
@@ -400,6 +408,8 @@ export class HumanManager {
 
   /**
    * Request a human to review content
+   *
+   * Stores the request and waits for the answer. It does not tell the assignee.
    *
    * @example
    * ```ts

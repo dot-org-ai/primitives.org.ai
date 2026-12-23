@@ -53,6 +53,8 @@ if (result.approved) {
 }
 ```
 
+**Nobody is told about a request.** `approve()`, `ask()`, `do()`, `decide()` and `review()` store it and wait until somebody answers with `human.completeRequest()`. Without a `timeout` they can wait for ever. Show the open requests with `human.getQueue()`, or send them with [`digital-workers`](#human-as-worker-target).
+
 ## API Reference
 
 ### Core Functions
