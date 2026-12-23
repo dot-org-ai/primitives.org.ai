@@ -281,6 +281,28 @@ it('Cloudinary deletes an asset only if one type has its ID', async () => {
   expect(deletes()).toEqual([])
 })
 
+it('HubSpot names the deal that it created but did not link', async () => {
+  const deal = { id: '9', properties: { dealname: 'a' }, createdAt: '2026-01-01' }
+  const options = { name: 'a', stage: 'new', contactId: '1', companyId: '2' }
+  const provider = await hubspot()
+  const refuse = (part: string) =>
+    fetch.mockImplementation(async (url) =>
+      String(url).includes(part)
+        ? Response.json({ message: 'No access' }, { status: 403 })
+        : Response.json(deal)
+    )
+  refuse('/contacts/')
+  await expect(provider.createDeal!(options)).rejects.toThrow(
+    /created the deal 9.*contact 1 \(No access\).*second deal/
+  )
+  // The other link is there
+  expect(String(fetch.mock.lastCall![0])).toContain('/companies/2')
+  refuse('/associations/')
+  await expect(provider.createDeal!(options)).rejects.toThrow(/contact 1 .*company 2 /)
+  refuse('nothing')
+  expect(await provider.createDeal!(options)).toMatchObject({ id: '9' })
+})
+
 it('Resend and Twilio throw for what they do not give', async () => {
   const resend = await ready(createResendProvider, { apiKey: 'test' })
   const twilio = await ready(createTwilioSmsProvider, { accountSid: 'AC1', authToken: 'test' })

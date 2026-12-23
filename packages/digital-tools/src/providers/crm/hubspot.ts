@@ -7,7 +7,6 @@
  */
 
 import { thrownError } from '@org.ai/types'
-import { getLogger } from 'ai-functions'
 import type {
   CRMProvider,
   ProviderConfig,
@@ -221,11 +220,16 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
   let accessToken: string
   let baseUrl: string
 
-  // Helper function to associate deal with contact
-  async function associateDealWithContact(dealId: string, contactId: string): Promise<void> {
+  /** Links a deal to a contact or a company. Gives the reason if HubSpot does not. */
+  async function linkDeal(
+    dealId: string,
+    type: 'contact' | 'company',
+    id: string
+  ): Promise<string | undefined> {
+    const path = type === 'contact' ? 'contacts' : 'companies'
     try {
       const response = await fetch(
-        `${baseUrl}/objects/deals/${dealId}/associations/contacts/${contactId}/deal_to_contact`,
+        `${baseUrl}/objects/deals/${dealId}/associations/${path}/${id}/deal_to_${type}`,
         {
           method: 'PUT',
           headers: {
@@ -234,36 +238,11 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
           },
         }
       )
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
+      if (response.ok) return undefined
+      const { message } = (await response.json().catch(() => ({}))) as HubSpotErrorResponse
+      return `${type} ${id} (${message || `HTTP ${response.status}`})`
     } catch (error) {
-      // Log but don't throw - association is optional
-      getLogger().warn('Failed to associate deal with contact:', thrownError(error, 'The request'))
-    }
-  }
-
-  // Helper function to associate deal with company
-  async function associateDealWithCompany(dealId: string, companyId: string): Promise<void> {
-    try {
-      const response = await fetch(
-        `${baseUrl}/objects/deals/${dealId}/associations/companies/${companyId}/deal_to_company`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      )
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-    } catch (error) {
-      // Log but don't throw - association is optional
-      getLogger().warn('Failed to associate deal with company:', thrownError(error, 'The request'))
+      return `${type} ${id} (${thrownError(error, 'The request').message})`
     }
   }
 
@@ -571,6 +550,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       if (deal.probability !== undefined)
         properties['hs_deal_stage_probability'] = String(deal.probability)
 
+      let dealData: DealData
       try {
         const response = await fetch(`${baseUrl}/objects/deals`, {
           method: 'POST',
@@ -587,24 +567,25 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         }
 
         const data = (await response.json()) as HubSpotDeal
-        const dealData = mapDealFromHubSpot(data)
-
-        // Associate with contact if specified
-        if (deal.contactId) {
-          await associateDealWithContact(dealData.id, deal.contactId)
-        }
-
-        // Associate with company if specified
-        if (deal.companyId) {
-          await associateDealWithCompany(dealData.id, deal.companyId)
-        }
-
-        return dealData
+        dealData = mapDealFromHubSpot(data)
       } catch (error) {
         throw new Error(
           `Failed to create deal: ${error instanceof Error ? error.message : 'Unknown error'}`
         )
       }
+
+      const failed = [
+        deal.contactId && (await linkDeal(dealData.id, 'contact', deal.contactId)),
+        deal.companyId && (await linkDeal(dealData.id, 'company', deal.companyId)),
+      ].filter(Boolean)
+      if (failed.length > 0) {
+        throw new Error(
+          `HubSpot created the deal ${dealData.id}, but did not link it to ${failed.join(
+            ' and '
+          )}. ` + 'Add the link at HubSpot. Another createDeal() would make a second deal.'
+        )
+      }
+      return dealData
     },
 
     async getDeal(dealId: string): Promise<DealData | null> {
