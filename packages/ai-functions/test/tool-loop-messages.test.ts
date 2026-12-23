@@ -98,6 +98,18 @@ describe.each(['run', 'stream'] as const)('AgenticLoop.%s()', (method) => {
     ['an empty string', '', 'The tool failed without a message'],
     ['nothing', undefined, 'The tool failed without a message'],
     ['an object with a message', { message: 'odd' }, 'odd'],
+    ['an object with a code', { code: 7 }, 'The tool failed (code 7)'],
+    [
+      'a message, a code and a status',
+      { message: 'odd', code: 'E1', status: 401 },
+      'odd (code E1, status 401)',
+    ],
+    ['an object with an error text', { error: 'no paper' }, 'no paper'],
+    ['an object with an error', { message: '', error: new Error('no ink') }, 'no ink'],
+    ['a message that is no text', { message: { code: 7 } }, 'The tool failed without a message'],
+    ['an empty object', {}, 'The tool failed without a message'],
+    ['a function', () => 'source', 'The tool failed without a message'],
+    ['a number', 0, '0'],
   ])('counts a tool that throws %s as failed', async (_, thrown, error) => {
     const execute = async () => {
       throw thrown
@@ -127,6 +139,78 @@ describe.each(['run', 'stream'] as const)('AgenticLoop.%s()', (method) => {
     expect(result.toolCalls.map(({ error }) => error)).toEqual([undefined, 'broken', undefined])
     expect(result.messages.slice(1)).toEqual(turn)
     if (method === 'stream') expect(events.slice(-2)).toEqual(['step_end', 'end'])
+  })
+})
+
+describe.each(['run', 'stream'] as const)('what a tool throws in AgenticLoop.%s()', (method) => {
+  const secret = 'sk-secret-value'
+  const headers = { 'x-api-key': secret }
+  const config = { headers }
+
+  /** Everything that the model and the caller get after a tool threw this */
+  async function told(thrown: unknown) {
+    const execute = async () => {
+      throw thrown
+    }
+    const { result, generate } = await run(method, { tools: [{ ...tools[2]!, execute }] })
+    expect(generate).toHaveBeenCalledTimes(2)
+    const { error } = result.toolCalls.find(({ name }) => name === 'fail')!
+    return { error: error!, all: JSON.stringify([generate.mock.calls, result]) }
+  }
+
+  it.each<[string, unknown, string]>([
+    ['an object with its request', { status: 401, config }, 'The tool failed (status 401)'],
+    [
+      'an Error without a message',
+      Object.assign(new Error(''), { headers }),
+      'The tool failed without a message',
+    ],
+    [
+      'an HTTP error with toJSON()',
+      Object.assign(new Error('Unauthorized'), { status: 401, config, toJSON: () => ({ config }) }),
+      'Unauthorized (status 401)',
+    ],
+    [
+      'secrets in other fields',
+      { message: config, error: config, code: config, status: config },
+      'The tool failed without a message',
+    ],
+    ['a long code', { code: secret.repeat(20), status: 500 }, 'The tool failed (status 500)'],
+  ])('leaves out the secrets of %s', async (_, thrown, expected) => {
+    const { error, all } = await told(thrown)
+    expect(error).toBe(expected)
+    expect(all).not.toContain(secret)
+  })
+
+  it.each<[string, unknown, string]>([
+    [
+      'a list',
+      Array.from({ length: 50_000 }, (_, id) => ({ id })),
+      'The tool failed without a message',
+    ],
+    ['a text', 'x'.repeat(5_000), 'x'.repeat(1_000)],
+    ['a message', new Error('x'.repeat(5_000)), 'x'.repeat(1_000)],
+    [
+      'a message with a status',
+      { message: 'x'.repeat(5_000), status: 500 },
+      `${'x'.repeat(987)} (status 500)`,
+    ],
+  ])('cuts %s that is too long', async (_, thrown, expected) => {
+    expect((await told(thrown)).error).toBe(expected)
+  })
+
+  it('survives getters that throw', async () => {
+    const get = () => {
+      throw new Error(secret)
+    }
+    const thrown = Object.defineProperties(
+      {},
+      { message: { get }, error: { get }, code: { get }, status: { value: 503 } }
+    )
+    const revoked = Proxy.revocable({}, {})
+    revoked.revoke()
+    expect((await told(thrown)).error).toBe('The tool failed (status 503)')
+    expect((await told(revoked.proxy)).error).toBe('The tool failed without a message')
   })
 })
 

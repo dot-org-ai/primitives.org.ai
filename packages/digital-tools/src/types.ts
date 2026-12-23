@@ -661,6 +661,7 @@ export interface ToolResult<TOutput = unknown> {
   error?: {
     code: string
     message: string
+    /** What the tool threw. JSON and copies of the error leave it out, because it can hold secrets. */
     details?: unknown
   }
   /** Execution metadata */

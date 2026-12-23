@@ -138,6 +138,22 @@ interface ZendeskUsersSearchResponse {
   users: ZendeskUser[]
 }
 
+interface ZendeskCustomField {
+  id: number
+  value: unknown
+}
+
+/** Zendesk takes a list. The keys of `customFields` are the IDs of the fields. */
+function toCustomFields(customFields: Record<string, unknown>): ZendeskCustomField[] {
+  if (Array.isArray(customFields)) return customFields as ZendeskCustomField[]
+  return Object.entries(customFields).map(([id, value]) => {
+    if (!/^\d+$/.test(id)) {
+      throw new Error(`Zendesk identifies a custom field by its numeric ID, not "${id}"`)
+    }
+    return { id: Number(id), value }
+  })
+}
+
 /**
  * Zendesk ticket update request body
  */
@@ -147,7 +163,7 @@ interface ZendeskTicketUpdateBody {
   type?: string
   assignee_id?: string
   tags?: string[]
-  custom_fields?: Record<string, unknown>
+  custom_fields?: ZendeskCustomField[]
 }
 
 /**
@@ -229,7 +245,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           ...(ticket.requesterId && { requester_id: ticket.requesterId }),
           ...(ticket.assigneeId && { assignee_id: ticket.assigneeId }),
           ...(ticket.tags && { tags: ticket.tags }),
-          ...(ticket.customFields && { custom_fields: ticket.customFields }),
+          ...(ticket.customFields && { custom_fields: toCustomFields(ticket.customFields) }),
         },
       }
 
@@ -295,7 +311,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         ...(updates.type && { type: updates.type }),
         ...(updates.assigneeId && { assignee_id: updates.assigneeId }),
         ...(updates.tags && { tags: updates.tags }),
-        ...(updates.customFields && { custom_fields: updates.customFields }),
+        ...(updates.customFields && { custom_fields: toCustomFields(updates.customFields) }),
       }
 
       const body = { ticket: ticketBody }

@@ -110,7 +110,7 @@ describe('decide parity — autonomous-agents.decide vs digital-workers.decide(a
     await expect(workerDecide(worker, { options })).rejects.toThrow(/none of the options/)
   })
 
-  it.each(['keep\n2. Archive', 'red | blue'])(
+  it.each(['keep\n2. Archive', 'red | blue', ' red', 'red ', '|red', 'red |'])(
     'lets the agent choose by number when a text can look like several options: %j',
     async (option) => {
       mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 0 } } as never)
@@ -121,6 +121,13 @@ describe('decide parity — autonomous-agents.decide vs digital-workers.decide(a
       expect(prompt).toContain(`0. ${JSON.stringify(option)}\n1. "delete"`)
     }
   )
+
+  it('lets the agent choose by number when the only option ends like a type', async () => {
+    mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 0 } } as never)
+    const worker = agentAsWorker(makeAgent())
+    const { choice } = await workerDecide(worker, { options: ['Count (number)'] })
+    expect(choice).toBe('Count (number)')
+  })
 
   it('snapshot via the worker dispatch path matches the standalone snapshot', async () => {
     const worker = agentAsWorker(makeAgent())

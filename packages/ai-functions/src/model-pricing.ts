@@ -7,8 +7,13 @@
 import { ALIASES, list } from 'language-models'
 import type { ModelPricing } from './budget.js'
 
-/** Models that the `language-models` catalog may lack, by the name their provider gave them */
-const OTHER_PRICING: Record<string, ModelPricing> = {
+/**
+ * Models that the `language-models` catalog may lack, by the name their provider gave them. The
+ * catalog comes first.
+ *
+ * @internal
+ */
+export const OTHER_PRICING: Record<string, ModelPricing> = {
   // OpenAI models
   'gpt-4o': { inputPricePerMillion: 2.5, outputPricePerMillion: 10 },
   'gpt-4o-mini': { inputPricePerMillion: 0.15, outputPricePerMillion: 0.6 },
@@ -24,8 +29,6 @@ const OTHER_PRICING: Record<string, ModelPricing> = {
   // Anthropic models
   'claude-opus-4-20250514': { inputPricePerMillion: 15, outputPricePerMillion: 75 },
   'claude-sonnet-4-20250514': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-5-sonnet-latest': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-5-haiku-latest': { inputPricePerMillion: 0.25, outputPricePerMillion: 1.25 },
   'claude-3-opus-20240229': { inputPricePerMillion: 15, outputPricePerMillion: 75 },
   'claude-3-sonnet-20240229': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
   'claude-3-haiku-20240307': { inputPricePerMillion: 0.25, outputPricePerMillion: 1.25 },
@@ -43,17 +46,16 @@ const spell = (model: string): string => model.trim().toLowerCase().replace(/[.@
 const normalize = (model: string): string => spell(model).replace(/^([^/:]+):/, '$1/')
 
 /**
- * The name of a Claude or Nova model that has a Bedrock ID:
- * `us.anthropic.claude-opus-4-5-20251101-v1:0` -> `anthropic/claude-opus-4-5-20251101`.
- * Other vendors have different prices on Bedrock than in the catalog.
+ * A Bedrock ID or ARN of a Claude or Nova model, such as `us.anthropic.claude-opus-4-5-20251101-v1:0`
+ * or `amazon.nova-pro-v1:0:300k`. Other vendors have different prices on Bedrock than in the catalog.
  */
-function fromBedrock(model: string): string {
-  const [, vendor, id] =
-    /^(?:(?:amazon-)?bedrock[/:])?(?:[a-z-]+\.)?(anthropic|amazon)\.([^:]+)(?::\w+)?$/i.exec(
-      model.trim()
-    ) ?? []
-  if (!vendor || !id) return model
-  return `${vendor}/${vendor.toLowerCase() === 'anthropic' ? id.replace(/(\d)-v\d+$/i, '$1') : id}`
+const BEDROCK =
+  /^(?:arn:aws[\w-]*:bedrock:[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:([a-z-]+)\.)?(anthropic|amazon)\.([^:]+)(?::\w+)*$/
+
+/** From Claude 4.5 on, Bedrock costs 10% more outside its global endpoint */
+function bedrockFactor(region: string | undefined, id: string): number {
+  const [, major, minor] = /^claude-[a-z]+-(\d+)(?:[.-](\d{1,2})(?!\d))?/.exec(id) ?? []
+  return region !== 'global' && Number(major) + Number(minor ?? 0) / 10 >= 4.5 ? 1.1 : 1
 }
 
 /** `anthropic/claude-opus-4-5` -> `claude-opus-4-5` */
@@ -119,21 +121,37 @@ function catalogPricing(name: string): ModelPricing | undefined {
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
  * and a release date at the end (`'claude-opus-4-5-20251101'`) do not matter. The ID that OpenAI or
- * Anthropic itself uses, `-latest` after a Claude version and the Bedrock IDs of Claude and Nova are known, and
- * so are a few older models outside the catalog.
+ * Anthropic itself uses and `-latest` after a Claude version are known, and so are a few older models
+ * outside the catalog. The Bedrock IDs and ARNs of Claude and Nova are known too, but not the ARN of an
+ * application inference profile, which does not name its model.
  */
 export function findModelPricing(model: string): ModelPricing | undefined {
-  model = fromBedrock(model)
+  const [, region, vendor, id] = BEDROCK.exec(model.trim().toLowerCase()) ?? []
+  if (!vendor || !id) return listPrice(model)
+
+  const price = listPrice(
+    `${vendor}/${vendor === 'anthropic' ? id.replace(/(\d)-v\d+$/, '$1') : id}`
+  )
+  const factor = bedrockFactor(region, id)
+  return (
+    price && {
+      inputPricePerMillion: price.inputPricePerMillion * factor,
+      outputPricePerMillion: price.outputPricePerMillion * factor,
+    }
+  )
+}
+
+function listPrice(model: string): ModelPricing | undefined {
   const name = normalize(model)
   // A colon can also start a variant without a provider, such as `gpt-4o:extended`
-  const found = catalogPricing(spell(model)) ?? catalogPricing(name)
+  const exact = catalogPricing(spell(model)) ?? catalogPricing(name)
+  if (exact) return exact
+
+  const isClaude = withoutProvider(name).startsWith('claude-')
+  const undated = name.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
+  const found = catalogPricing(isClaude ? undated.replace(/-latest$/, '') : undated)
   if (found) return found
 
   const other = withoutProvider(model.trim().toLowerCase().replace(':', '/'))
-  if (Object.hasOwn(OTHER_PRICING, other)) return OTHER_PRICING[other]
-
-  const isClaude = withoutProvider(name).startsWith('claude-')
-  return catalogPricing(
-    name.replace(isClaude ? /-(\d{8}|latest)$/ : /-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
-  )
+  return Object.hasOwn(OTHER_PRICING, other) ? OTHER_PRICING[other] : undefined
 }

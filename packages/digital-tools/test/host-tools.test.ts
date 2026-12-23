@@ -181,6 +181,17 @@ describe('with the providers of the host', () => {
     expect(sent).toHaveBeenCalledWith({ ...email, text: 'B', attachments: [attachment] })
   })
 
+  it.each(['a.txt', {}, [null], ['a.txt']])(
+    'sends no email with attachments that are no list of files: %j',
+    async (attachments) => {
+      const email = { to: ['a@b.example'], subject: 'S', body: 'B', attachments }
+      await expect(run('communication.email.send', email)).rejects.toThrow(
+        /"attachments" must be a list.*Nothing was sent/
+      )
+      expect(sent).not.toHaveBeenCalled()
+    }
+  )
+
   it('names the recipients it did not reach', async () => {
     const push = {
       send: async ({ to }: { to: string }) => {
@@ -223,6 +234,21 @@ describe('with the handlers of the host', () => {
     expect(await agent.execute('system.fs.write', { path: 'a', content: '' })).toMatchObject({
       success: false,
     })
+  })
+
+  it('says when the input is missing, and needs none for a tool without required fields', async () => {
+    const fsRead = vi.fn()
+    const bashEnv = vi.fn(async () => ({ variables: {}, shell: 'zsh', cwd: '/w', user: 'ann' }))
+    const own = createRegistry()
+    for (const tool of createSystemTools({ fsRead, bashEnv })) own.register(tool)
+    for (const input of [undefined, null, 'a']) {
+      await expect(executeTool('system.fs.read', input, own)).rejects.toThrow(
+        /system\.fs\.read.*input must be an object with path.*Nothing was done/
+      )
+    }
+    expect(fsRead).not.toHaveBeenCalled()
+    expect(await executeTool('system.bash.env', undefined, own)).toMatchObject({ user: 'ann' })
+    expect(bashEnv).toHaveBeenCalledWith({})
   })
 
   it('registers them with the other built-in tools', async () => {

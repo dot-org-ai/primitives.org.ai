@@ -60,7 +60,11 @@ describe('built package in plain Node', () => {
 
   it('keeps the disk cache between processes', () => {
     const diskPath = join(scratch, 'nested', 'cache.json')
-    const content = (text: string) => ({ content: [{ type: 'text', text }] })
+    const content = (text: string) => ({
+      content: [{ type: 'text', text }],
+      finishReason: 'stop',
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    })
     const generate = (text: string) =>
       runInNode(`
         import { cacheMiddleware } from ${JSON.stringify(dist('middleware/cache.js'))}
