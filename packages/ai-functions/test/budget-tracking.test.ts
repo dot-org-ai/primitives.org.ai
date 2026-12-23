@@ -658,9 +658,9 @@ describe('Cost Tracking by Model', () => {
     })
 
     const cost = tracker.getTotalCost()
-    // Claude Haiku pricing: $0.25/1M input, $1.25/1M output
-    // Expected: $0.25 + $0.625 = $0.875
-    expect(cost).toBeCloseTo(0.875, 2)
+    // Claude Haiku 3.5 pricing: $0.80/1M input, $4/1M output
+    // Expected: $0.80 + $2 = $2.80
+    expect(cost).toBeCloseTo(2.8, 2)
   })
 
   it('aggregates costs across multiple models', () => {
