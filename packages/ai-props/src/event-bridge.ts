@@ -29,6 +29,8 @@
  * @packageDocumentation
  */
 
+import { messageOf } from './error-message.js'
+
 /**
  * Queued event structure
  */
@@ -141,8 +143,8 @@ export interface EmitOptions {
   metadata?: Record<string, unknown> | undefined
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
+/** For how many types there is a warning, because a type can come from outside */
+const MAX_UNHANDLED_TYPES = 1000
 
 /**
  * EventBridge - Unified event system with Queue support
@@ -340,7 +342,10 @@ export class EventBridge {
       return
     } catch (error) {
       if (this.config.debug) {
-        console.error(`[EventBridge] Error processing event: ${event.type}`, error)
+        // Only the message, because the other fields of an error can hold secrets
+        console.error(
+          `[EventBridge] Error processing event ${JSON.stringify(event.type)}: ${messageOf(error)}`
+        )
       }
       if (this.config.deadLetterQueue && attempts >= this.config.maxRetries) {
         try {
@@ -350,9 +355,9 @@ export class EventBridge {
         } catch (refusal) {
           // An error here would make the queue send the whole batch again
           console.error(
-            `[EventBridge] The dead letter queue refused the event ${event.type} (${
-              event.id
-            }): ${messageOf(refusal)}`
+            `[EventBridge] The dead letter queue refused the event ${JSON.stringify(
+              event.type
+            )} (${JSON.stringify(event.id)}): ${messageOf(refusal)}`
           )
         }
       }
@@ -402,9 +407,12 @@ export class EventBridge {
     const allHandlers = [...handlers, ...this.wildcardHandlers]
 
     if (allHandlers.length === 0) {
-      if (!this.unhandledTypes.has(event.type)) {
-        this.unhandledTypes.add(event.type)
-        console.warn(`[EventBridge] No handlers for event: ${event.type}. It is dropped.`)
+      const { unhandledTypes: warned } = this
+      if (!warned.has(event.type) && warned.size < MAX_UNHANDLED_TYPES) {
+        warned.add(event.type)
+        console.warn(
+          `[EventBridge] No handlers for event: ${JSON.stringify(event.type)}. It is dropped.`
+        )
       }
       return
     }
