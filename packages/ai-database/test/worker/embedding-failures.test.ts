@@ -128,7 +128,7 @@ it('a search leaves out the record that the model cannot embed', async () => {
     expect(await idsOf(await search('pasta', kind))).toEqual(['a'])
   }
   expect(warn).toHaveBeenCalledExactlyOnceWith(
-    'Records of Post without an embedding, which a search by meaning does not find: 1. The first that failed is b:',
+    'Records of Post that have no embedding of the model, so a search by meaning does not find them: 1. The first that failed is b:',
     expect.objectContaining({ message: 'refused' })
   )
 })
@@ -380,7 +380,7 @@ describe('many records', () => {
       const query = kind === 'list' ? 0 : 1
       expect(await callsOf(read)).toBe(query + 1 + 3)
       expect(warn).toHaveBeenCalledExactlyOnceWith(
-        'Records of Post without an embedding, which a search by meaning does not find: 300. The first that failed is secret-0:',
+        'Records of Post that have no embedding of the model, so a search by meaning does not find them: 300. The first that failed is secret-0:',
         expect.objectContaining({ message: 'refused' })
       )
     }
@@ -605,4 +605,45 @@ it('a text that the earlier model refused is given to the new one', async () => 
   expect(await warmup()).toEqual({ warmed: 0, errors: 1 })
   await configure('new')
   expect(await warmup()).toEqual({ warmed: 1, errors: 0 })
+})
+
+describe('a search that is incomplete says so in a header', () => {
+  const leftOut = (response: Response) => response.headers.get('X-Records-Left-Out')
+
+  it.each(['semantic', 'hybrid', 'list'])('after failures of the model: %s', async (kind) => {
+    const read = () =>
+      kind === 'list' ? doRequest(stub, '/embeddings?entity_type=Post') : search('pasta', kind)
+    await bindAI((model, options) =>
+      options.text.some((text) => text.includes('secret'))
+        ? Promise.reject(new Error('refused'))
+        : works(model, options)
+    )
+    await post('a', 'Cooking pasta')
+    expect(leftOut(await read())).toBeNull()
+    await post('b', 'secret')
+    expect(leftOut(await read())).toBe('1')
+    expect(leftOut(await read())).toBe('1') // Not asked for again
+  })
+
+  it.each(['semantic', 'hybrid'])('after a change of the model: %s', async (kind) => {
+    await bindAI(works)
+    await post('a', 'Cooking pasta')
+    await search('pasta')
+    await configure('new')
+    expect(leftOut(await search('pasta', kind))).toBe('1')
+  })
+})
+
+it('/embeddings/generate keeps a good embedding and says what it could not embed', async () => {
+  await bindAI(works)
+  await post('a', 'Cooking pasta')
+  await search('pasta')
+  await bindAI(() => Promise.reject(new Error('quota exceeded')))
+  const generated = await doJSON(stub, '/embeddings/generate', { type: 'Post' })
+  expect(await generated.json()).toEqual({ generated: 0, errors: 1 })
+  expect(warn).toHaveBeenCalledExactlyOnceWith(
+    'Records of Post that could not be embedded: 1. The first that failed is a:',
+    expect.objectContaining({ message: 'quota exceeded' })
+  )
+  expect(await rows()).toMatchObject([{ vector: [1, 0, 0.1], source: 'ai' }])
 })

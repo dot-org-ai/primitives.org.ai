@@ -288,7 +288,7 @@ For the packages below.
 
 For `ai-database`, if you use `DatabaseDO` with an `AI` binding.
 
-When the model failed, version 2.4.0 stored made-up vectors as embeddings. This release deletes them, and makes real ones at the first search of each type. With many records, that search can take minutes. So make them before your users search, for each type:
+When the model failed, version 2.4.0 stored made-up vectors as embeddings. This release deletes them, and makes real ones at the first search of each type. With many records, that search can take minutes. If you chose another model with `POST /config/embeddings`, choose it again first: version 2.4.0 forgot it at each restart, and now it stays. Then make the embeddings before your users search, for each type:
 
 ```ts
 await stub.fetch('https://do/embeddings/warmup', {
