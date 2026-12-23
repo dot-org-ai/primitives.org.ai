@@ -11,7 +11,6 @@
  * @packageDocumentation
  */
 
-import { randomUUID } from 'crypto'
 import {
   canFindBudgets,
   currentBudget,
@@ -744,7 +743,7 @@ export class RequestContext implements IRequestContext {
   private readonly spanId: string
 
   constructor(options: RequestContextOptions & { depth?: number } = {}) {
-    this.requestId = options.requestId ?? randomUUID()
+    this.requestId = options.requestId ?? crypto.randomUUID()
     if (options.userId !== undefined) this.userId = options.userId
     if (options.tenantId !== undefined) this.tenantId = options.tenantId
     if (options.parentRequestId !== undefined) this.parentRequestId = options.parentRequestId
@@ -752,8 +751,8 @@ export class RequestContext implements IRequestContext {
     if (options.metadata !== undefined) this.metadata = options.metadata
 
     // Generate trace/span IDs for W3C traceparent
-    this.traceId = randomUUID().replace(/-/g, '')
-    this.spanId = randomUUID().replace(/-/g, '').slice(0, 16)
+    this.traceId = crypto.randomUUID().replace(/-/g, '')
+    this.spanId = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
   }
 
   /**
@@ -845,6 +844,48 @@ let fallbackTracker: BudgetTracker | undefined
 let hasWarned = false
 
 /**
+ * Runs a function in a new budget, inside the one around it. If it returns a promise or a template, that
+ * settles in the budget too, because a template only starts when somebody waits for it.
+ */
+export function openBudget<T>(config: BudgetConfig, fn: (tracker: BudgetTracker) => T): T {
+  const settleInside = (tracker: BudgetTracker): T => {
+    const result = fn(tracker)
+    const isPromise =
+      typeof (result as PromiseLike<unknown> | null | undefined)?.then === 'function'
+    return isPromise ? (Promise.resolve(result) as T) : result
+  }
+  if (canFindBudgets()) {
+    const tracker = new BudgetTracker(config, currentBudget())
+    return runInBudget(tracker, () => settleInside(tracker))
+  }
+
+  if (!hasWarned) {
+    hasWarned = true
+    getLogger().warn(
+      'A budget of withBudget() or withContext() cannot count calls by itself, because this runtime has no ' +
+        'AsyncLocalStorage. In a Worker, set the compatibility flag "nodejs_compat" or "nodejs_als". ' +
+        'Until then, only recordUsage() and budgetMiddleware() count.'
+    )
+  }
+  const parent = fallbackTracker
+  const close = () => {
+    fallbackTracker = parent
+  }
+  const tracker = new BudgetTracker(config, parent)
+  fallbackTracker = tracker
+  let result: T
+  try {
+    result = settleInside(tracker)
+  } catch (error) {
+    close()
+    throw error
+  }
+  if (result instanceof Promise) return result.finally(close) as T
+  close()
+  return result
+}
+
+/**
  * Execute a function with a budget. All calls of this package inside it count: texts, objects, streams,
  * templates, `.map()`, batches and `AgenticLoop`. Embeddings and calls of other libraries do not, unless you
  * give them to `tracker.recordUsage()`.
@@ -877,26 +918,5 @@ export async function withBudget<T>(
   if (tenantId !== undefined) ctxOptions.tenantId = tenantId
   const ctx = userId || tenantId ? createRequestContext(ctxOptions) : undefined
 
-  if (canFindBudgets()) {
-    const tracker = new BudgetTracker(budgetConfig, currentBudget())
-    // Awaited inside, because a template only starts then
-    return runInBudget(tracker, async () => await fn(tracker, ctx))
-  }
-
-  if (!hasWarned) {
-    hasWarned = true
-    getLogger().warn(
-      'withBudget() cannot count calls by itself, because this runtime has no AsyncLocalStorage. ' +
-        'In a Worker, set the compatibility flag "nodejs_compat" or "nodejs_als". ' +
-        'Until then, only recordUsage() and budgetMiddleware() count.'
-    )
-  }
-  const parent = fallbackTracker
-  const tracker = new BudgetTracker(budgetConfig, parent)
-  fallbackTracker = tracker
-  try {
-    return await fn(tracker, ctx)
-  } finally {
-    fallbackTracker = parent
-  }
+  return openBudget(budgetConfig, async (tracker) => await fn(tracker, ctx))
 }

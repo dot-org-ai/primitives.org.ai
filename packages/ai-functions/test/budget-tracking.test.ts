@@ -21,7 +21,7 @@ import {
   BudgetExceededError,
   type RequestInfo,
 } from '../src/budget.js'
-import { configure, resetContext, withContext } from '../src/context.js'
+import { resetContext, withContext } from '../src/context.js'
 
 // ============================================================================
 // Token Counting Tests
@@ -712,20 +712,6 @@ describe('Cost Tracking by Model', () => {
 describe('Context Integration', () => {
   beforeEach(() => {
     resetContext()
-  })
-
-  it('integrates budget tracking with execution context', async () => {
-    configure({
-      budget: {
-        maxTokens: 10000,
-        maxCost: 1.0,
-      },
-    })
-
-    await withContext({}, async () => {
-      // Budget should be available in context
-      // This tests integration with the context system
-    })
   })
 
   it('propagates request context through withContext', async () => {

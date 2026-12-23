@@ -445,6 +445,61 @@ describe('nested budgets', () => {
   })
 })
 
+describe('withContext({ budget })', () => {
+  const stopped = { name: 'BudgetExceededError', limit: 15 }
+
+  it('stops the calls inside it at the limit, as withBudget() does', async () => {
+    const onAlert = vi.fn()
+    const budget = { maxTokens: 15, alertThresholds: [1], onAlert }
+    const run = async () => (await text(), await text())
+    await expect(withContext({ budget }, run)).rejects.toMatchObject(stopped)
+    expect(calls()).toBe(1)
+    expect(onAlert).toHaveBeenCalledTimes(1)
+    await text() // Not outside
+  })
+
+  it('counts in a budget around it, and has a new one each time', async () => {
+    const once = () => withContext({ budget: { maxTokens: 15 } }, () => text())
+    const run = async () => (await once(), await once())
+    expect(await tokensOf(run)).toBe(30)
+  })
+
+  it('keeps one budget for withContext() without a budget inside', async () => {
+    const run = async () => {
+      await text()
+      await withContext({ model: 'other' }, () => text())
+    }
+    await expect(withContext({ budget: { maxTokens: 15 } }, run)).rejects.toMatchObject(stopped)
+  })
+
+  it('counts a template that the function returns without await', async () => {
+    const run = async () =>
+      await withContext({ budget: { maxTokens: 10 } }, () => write('Hi') as PromiseLike<string>)
+    expect(await tokensOf(run)).toBe(15)
+  })
+
+  it('gives the result of a function that is not async', () => {
+    expect(withContext({ budget: {} }, () => 5)).toBe(5)
+  })
+
+  it('with a budget from configure() has no limit, and configure() warns once', async () => {
+    vi.resetModules()
+    const lib = await import('../src/index.js')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    lib.configure({ model: 'any' })
+    expect(warn).not.toHaveBeenCalled()
+    lib.configure({ budget: { maxTokens: 1 } })
+    lib.configure({ budget: { maxTokens: 1 } })
+    expect(warn.mock.calls).toEqual([[expect.stringMatching(/configure\(\).*withBudget\(\)/)]])
+    warn.mockRestore()
+    const run = async () => {
+      await lib.generateText({ model: scripted, prompt: 'Hi' })
+      return lib.generateText({ model: scripted, prompt: 'Hi' })
+    }
+    expect((await lib.withContext({}, run)).text).toContain('Hi')
+  })
+})
+
 describe('nothing counts twice', () => {
   const measured = (tracker: BudgetTracker) =>
     wrapLanguageModel({ model: scripted, middleware: budgetMiddleware({ tracker }) })

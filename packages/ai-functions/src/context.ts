@@ -25,7 +25,13 @@
 
 import { asyncLocal } from './async-local.js'
 import type { BatchProvider } from './batch-queue.js'
-import type { RequestContext as IRequestContext, ModelPricing } from './budget.js'
+import {
+  openBudget,
+  type BudgetAlert,
+  type ModelPricing,
+  type RequestContext as IRequestContext,
+} from './budget.js'
+import { getLogger } from './logger.js'
 
 // ============================================================================
 // Core Types (from template.ts equivalent)
@@ -68,6 +74,8 @@ export interface ContextBudgetConfig {
   maxCost?: number
   /** Alert thresholds as fractions (e.g., [0.5, 0.8, 1.0]) */
   alertThresholds?: number[]
+  /** Called when a threshold is reached */
+  onAlert?: (alert: BudgetAlert) => void
   /** Custom pricing for models not in default pricing table */
   customPricing?: Record<string, ModelPricing>
 }
@@ -88,7 +96,10 @@ export interface ExecutionContext extends FunctionOptions {
   webhookUrl?: string
   /** Custom metadata for batch jobs */
   metadata?: Record<string, unknown>
-  /** Budget configuration for tracking and limits */
+  /**
+   * Only for `withContext()`: a new budget for the calls inside it, as with `withBudget()`. It counts in the
+   * budget around it too. A `withContext()` inside without a budget stays in this one.
+   */
   budget?: ContextBudgetConfig
   /** Request context for tracing */
   requestContext?: IRequestContext
@@ -99,6 +110,7 @@ export interface ExecutionContext extends FunctionOptions {
 // ============================================================================
 
 let globalContext: ExecutionContext = {}
+let hasWarnedOfBudget = false
 
 /**
  * Configure global defaults for AI functions
@@ -113,7 +125,19 @@ let globalContext: ExecutionContext = {}
  * })
  * ```
  */
-export function configure(context: ExecutionContext): void {
+export function configure(
+  context: ExecutionContext & {
+    /** @deprecated It has no effect. Use `withBudget()`, or `withContext()` with a budget. */
+    budget?: ContextBudgetConfig
+  }
+): void {
+  if (context.budget && !hasWarnedOfBudget) {
+    hasWarnedOfBudget = true
+    getLogger().warn(
+      'The budget of configure() has no effect and is deprecated. Put the calls in withBudget(), or in ' +
+        'withContext() with a budget.'
+    )
+  }
   globalContext = { ...globalContext, ...context }
 }
 
@@ -226,12 +250,21 @@ export function getContext(): ExecutionContext {
  *   const titles = await list`10 blog titles`
  *   return titles.map(title => write`blog post: ${title}`)
  * })
+ *
+ * // With a limit for the calls inside. Throws a BudgetExceededError once nothing is left.
+ * await withContext({ model: 'sonnet', budget: { maxCost: 0.5 } }, async () => { ... })
  * ```
  */
 export function withContext<T>(
   context: ExecutionContext,
   fn: () => T | Promise<T>
 ): T | Promise<T> {
+  // Not a budget from the context around: that one is open already
+  if (context.budget) return openBudget(context.budget, () => runInContext(context, fn))
+  return runInContext(context, fn)
+}
+
+function runInContext<T>(context: ExecutionContext, fn: () => T): T {
   const mergedContext = { ...getContext(), ...context }
 
   if (local.storage) {

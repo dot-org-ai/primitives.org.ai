@@ -381,6 +381,8 @@ const results = await withContext(
 )
 ```
 
+With `budget`, the calls inside have a limit, as in `withBudget()`: `withContext({ model: 'sonnet', budget: { maxCost: 0.50 } }, fn)`. It takes `maxTokens`, `maxCost`, `alertThresholds`, `onAlert` and `customPricing`. A budget in `configure()` has no effect and is deprecated.
+
 ### Environment Variables
 
 ```bash
