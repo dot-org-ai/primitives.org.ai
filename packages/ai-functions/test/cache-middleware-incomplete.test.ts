@@ -89,3 +89,19 @@ it('asks again for a part that an older version kept', async () => {
   expect(await Array.fromAsync(stream as never)).toEqual(parts)
   expect(entries.size).toBe(1)
 })
+
+it('keeps the answers of calls that alternate between a stream and none', async () => {
+  const middleware = cacheMiddleware({ enabled: true, keyHash: () => 'k' })
+  const parts = [text, finish(reason('stop', 'stop'))]
+  const doStream = vi.fn(async () => ({ stream: ReadableStream.from(parts) }))
+  const result = { content: [], finishReason: reason('stop', 'stop'), usage }
+  const doGenerate = vi.fn(async () => result)
+  const input = { doGenerate, doStream, params: { prompt: [] }, model: { modelId: 'm' } } as never
+  for (let i = 0; i < 3; i++) {
+    const { stream } = await middleware.wrapStream!(input)
+    expect(await Array.fromAsync(stream as never)).toEqual(parts)
+    expect(await middleware.wrapGenerate!(input)).toEqual(result)
+  }
+  expect(doStream).toHaveBeenCalledOnce()
+  expect(doGenerate).toHaveBeenCalledOnce()
+})
