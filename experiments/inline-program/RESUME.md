@@ -7094,3 +7094,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Native-only R `418b05cb9ffb3296fb679a7ff2e864a068c7243e` and portable R `e622b220956c3e1c2ee5a1c8ef124a3edc0080cc` / P `709faf33d3795cc09a0a26984c4337f6b17c51a8`, inert red `815b02ad`. Both exact revisions retain all five held files of `b6a8db3599d0e7be0386e7221779bb2b1bea54bd`. Independent Node/Bun **2/2** each native-only and **4/4** each portable + prior block scope, zero skips/no broad.
 - Named/anonymous source pins `453648d9…`/`293d52f1…`, carriers `fba89602…`/`817cd187…`. Actual paired ordinary [] invokes separately saved original F, named private readonly self cell holds F versus anonymous actual outer cell changed to G. Exact private comparison of callable records yields [1,6] versus [0,6], same latest6; native independently confirms public only. Inert malformed source/byte and wrong-cell receipt forgeries, predecessor block byte pin, no generic callable ABI/recursion/object exposure.
+
+### Native array assignment member target and IteratorClose
+
+- Exact R `3b255a33a4abdd4d5c2d7349a9417acbdbb3a85f` / unchanged P `709faf33d3795cc09a0a26984c4337f6b17c51a8`: all six held files byte-match `36f028974270f8e49fd721bd51f02e43c9106efe`. Independently archived Node/Bun **2/2** each one native scope, zero skips/no broad.
+- Three fixed strict .mjs originals differ only in mode. Normal [1,2,3,4,5,6]/6; key Throw [1,2,5], setter Throw [1,2,3,4,5], both outward 17 despite authored close Throw29. Held target Reference exists before Next only after successful key, and normal write belongs inside setter before completion. Close provenance/receiver/call identity are held roles, not native pointer observations. No portable admission or runtime.
