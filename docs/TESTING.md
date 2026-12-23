@@ -25,11 +25,11 @@ it('extracts email addresses from text', async () => {
 
 ### Unit Tests vs Integration Tests
 
-| Type | Purpose | Speed | Dependencies |
-|------|---------|-------|--------------|
-| **Unit** | Test isolated logic | Fast | Mocked |
-| **Integration** | Test component interaction | Slower | Real or mocked |
-| **E2E/Evals** | Test real AI responses | Slowest | Real AI APIs |
+| Type            | Purpose                    | Speed   | Dependencies   |
+| --------------- | -------------------------- | ------- | -------------- |
+| **Unit**        | Test isolated logic        | Fast    | Mocked         |
+| **Integration** | Test component interaction | Slower  | Real or mocked |
+| **E2E/Evals**   | Test real AI responses     | Slowest | Real AI APIs   |
 
 - **Unit tests**: Use mocks, run without network access
 - **Integration tests**: May use real providers. Live models only with `AI_LIVE_TESTS=true`
@@ -38,6 +38,7 @@ it('extracts email addresses from text', async () => {
 ### Test Isolation
 
 Each test should:
+
 - Set up its own state in `beforeEach`
 - Clean up in `afterEach`
 - Not depend on other tests' execution order
@@ -212,6 +213,8 @@ import { setProvider, createMemoryProvider } from '../src/index.js'
 
 describe('database operations', () => {
   beforeEach(() => {
+    // Clear the store of the last test first, or setProvider() warns about a second store
+    setProvider(null)
     // Use memory provider for fast, isolated tests
     setProvider(createMemoryProvider())
   })
@@ -219,6 +222,7 @@ describe('database operations', () => {
 ```
 
 **Key patterns:**
+
 - Mock providers with `createMemoryProvider()`
 - Test provider resolution without real database URLs
 - Validate interface compliance for custom providers
@@ -248,6 +252,7 @@ describe.skipIf(skipReason)(liveTitle('generateObject', skipReason), () => {
 ```
 
 **Key patterns:**
+
 - Pass `liveSkipReason` the alternatives that suffice. Join variables needed together with `+`
 - Set appropriate timeouts (30-60s for AI calls)
 - Validate output structure, not exact content
@@ -274,7 +279,7 @@ describe('Workflow', () => {
 
   it('triggers schedule handlers', async () => {
     const handler = vi.fn()
-    const workflow = Workflow($ => {
+    const workflow = Workflow(($) => {
       $.every.seconds(1)(handler)
     })
 
@@ -287,6 +292,7 @@ describe('Workflow', () => {
 ```
 
 **Key patterns:**
+
 - Clear handlers between tests for isolation
 - Use `vi.useFakeTimers()` for schedule testing
 - Test event chaining with mock handlers
@@ -342,7 +348,7 @@ it('returns empty array when no users exist', async () => {
 
 // Avoid - tests internal implementation
 it('has internal _users Map with 0 entries', () => {
-  expect(provider._users.size).toBe(0)  // Don't access internals
+  expect(provider._users.size).toBe(0) // Don't access internals
 })
 ```
 
@@ -381,10 +387,10 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    globals: false,              // Explicit imports preferred
+    globals: false, // Explicit imports preferred
     environment: 'node',
     include: ['test/**/*.test.ts'],
-    testTimeout: 30000,          // Higher for AI calls
+    testTimeout: 30000, // Higher for AI calls
     hookTimeout: 15000,
     coverage: {
       provider: 'v8',
@@ -415,18 +421,18 @@ poolOptions: {
 Live suites read these. Offline runs of ai-functions, ai-database, ai-props and digital-workers
 ignore the credentials:
 
-| Variable | Purpose |
-|----------|---------|
-| `AI_LIVE_TESTS` | `true` lets tests call hosted models |
-| `AI_GATEWAY_URL` | Cloudflare AI Gateway URL |
-| `AI_GATEWAY_TOKEN` | Gateway authentication |
-| `ANTHROPIC_API_KEY` | Direct Anthropic API access |
-| `OPENAI_API_KEY` | Direct OpenAI API access |
-| `OPENROUTER_API_KEY` | Direct OpenRouter access, for ai-props and digital-workers |
-| `IMAGE_GATEWAY_URL` | Gateway for the image tests of digital-workers, instead of `AI_GATEWAY_URL` |
-| `RDB_SRC` | `src` directory of an `rdb` checkout |
-| `MODEL` | Specific model for eval tests |
-| `EVAL_TIERS` | Comma-separated: `fast`, `standard`, `comprehensive` |
+| Variable             | Purpose                                                                     |
+| -------------------- | --------------------------------------------------------------------------- |
+| `AI_LIVE_TESTS`      | `true` lets tests call hosted models                                        |
+| `AI_GATEWAY_URL`     | Cloudflare AI Gateway URL                                                   |
+| `AI_GATEWAY_TOKEN`   | Gateway authentication                                                      |
+| `ANTHROPIC_API_KEY`  | Direct Anthropic API access                                                 |
+| `OPENAI_API_KEY`     | Direct OpenAI API access                                                    |
+| `OPENROUTER_API_KEY` | Direct OpenRouter access, for ai-props and digital-workers                  |
+| `IMAGE_GATEWAY_URL`  | Gateway for the image tests of digital-workers, instead of `AI_GATEWAY_URL` |
+| `RDB_SRC`            | `src` directory of an `rdb` checkout                                        |
+| `MODEL`              | Specific model for eval tests                                               |
+| `EVAL_TIERS`         | Comma-separated: `fast`, `standard`, `comprehensive`                        |
 
 ## Deterministic AI Testing
 
@@ -437,16 +443,18 @@ AI tests should be **truly deterministic**. Flaky AI tests waste time and erode 
 1. **AI Gateway Caching**: Route all AI calls through Cloudflare AI Gateway with caching enabled (1 month TTL). Same prompt = same cached response = deterministic results.
 
 2. **Self-Validating Pattern**: Generate content, then verify each item with `is()`:
+
    ```typescript
    const colors = await list`exactly 5 colors`
-   expect(colors).toHaveLength(5)  // Exact count
+   expect(colors).toHaveLength(5) // Exact count
 
    for (const color of colors) {
-     expect(await is`${color} a color`).toBe(true)  // Self-validation
+     expect(await is`${color} a color`).toBe(true) // Self-validation
    }
    ```
 
 3. **Exact Count Validation**: When asking for N items, expect exactly N—no ranges:
+
    ```typescript
    // ❌ Bad - allows flakiness
    expect(colors.length).toBeGreaterThanOrEqual(3)
@@ -458,6 +466,7 @@ AI tests should be **truly deterministic**. Flaky AI tests waste time and erode 
    ```
 
 4. **Objectively Deterministic Questions**: Use questions with unambiguous answers:
+
    ```typescript
    // ✅ Objectively true/false
    expect(await is`red a color`).toBe(true)
@@ -466,8 +475,8 @@ AI tests should be **truly deterministic**. Flaky AI tests waste time and erode 
    expect(await is`Paris the capital of France`).toBe(true)
 
    // ❌ Subjective/ambiguous
-   expect(await is`this code good`).toBe(true)  // Subjective
-   expect(await is`the weather nice`).toBe(true)  // Depends on context
+   expect(await is`this code good`).toBe(true) // Subjective
+   expect(await is`the weather nice`).toBe(true) // Depends on context
    ```
 
 ### Running Deterministic Tests
@@ -485,6 +494,7 @@ TEST_MODEL=haiku pnpm --filter ai-functions test:live test/evals/deterministic.e
 Location: `packages/ai-functions/test/evals/deterministic.eval.test.ts`
 
 This file demonstrates all patterns:
+
 - `is()` with objectively deterministic questions
 - `list()` with exact counts and self-validation
 - `extract()` from known text (deterministic input)
@@ -506,16 +516,21 @@ const testCases = [
 for (const model of models) {
   describe(`[${model.name}]`, () => {
     for (const tc of testCases) {
-      it(tc.name, async () => {
-        const result = await is(tc.prompt, { model: model.id })
-        expect(result).toBe(tc.expected)
-      }, AI_TIMEOUT)
+      it(
+        tc.name,
+        async () => {
+          const result = await is(tc.prompt, { model: model.id })
+          expect(result).toBe(tc.expected)
+        },
+        AI_TIMEOUT
+      )
     }
   })
 }
 ```
 
 **Best practices for evals:**
+
 - Validate type and structure, allow content flexibility
 - Use reasonable assertions (contains keyword, length bounds)
 - Set appropriate timeouts for AI calls
