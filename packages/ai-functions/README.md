@@ -544,6 +544,8 @@ A `handler` is your own function: it does not run in the sandbox, and `fetch` ha
 
 `createDigitalObjectsRegistry()` stores `fetch` with the function. When you store a function again, the new definition counts, also after a restart: without `fetch`, the code can reach the network, even if the older definition had `fetch: false`.
 
+A name has one function there. When you store it as another kind, such as `human` instead of `code`, the new one replaces the old one, also after a restart.
+
 ## API Reference
 
 ### Smaller Entries
