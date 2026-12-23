@@ -1729,11 +1729,16 @@ export class DatabaseDO extends DurableObjectBase {
     })
 
     // If embedding exists, update it with new content
-    const existingEmbedding = this.sql
-      .exec('SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?', existing.type, id)
-      .toArray()
-    if (existingEmbedding.length > 0) {
-      await this.tryToEmbed(existing.type, id, mergedData)
+    const embedding = this.embeddingRow(existing.type, id)
+    if (embedding) {
+      const isOfOldText =
+        this.extractEmbeddableText(existing.data) !== this.extractEmbeddableText(mergedData)
+      await this.tryToEmbed(
+        existing.type,
+        id,
+        mergedData,
+        isOfOldText ? embedding.updated_at : undefined
+      )
     }
 
     const result = {
@@ -3873,15 +3878,24 @@ export class DatabaseDO extends DurableObjectBase {
     }
   }
 
-  /** As generateEmbeddingForEntity(), but a failure is only a warning */
+  /**
+   * As generateEmbeddingForEntity(), but a failure is only a warning.
+   *
+   * `outdated` is the time of the stored embedding if it is of an older text. Its hash can be the same
+   * as that of the new text, so the hash alone does not tell.
+   */
   private async tryToEmbed(
     entityType: string,
     entityId: string,
-    data: Record<string, unknown>
+    data: Record<string, unknown>,
+    outdated: string | undefined
   ): Promise<void> {
     try {
       await this.generateEmbeddingForEntity(entityType, entityId, data)
     } catch (error) {
+      if (outdated && this.embeddingRow(entityType, entityId)?.updated_at === outdated) {
+        this.deleteEmbedding(entityType, entityId)
+      }
       // Without the ID, because warnings go to the console, and an ID can be personal data
       logWarn(
         `No embedding stored for a record of ${entityType}:`,
