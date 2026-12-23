@@ -39,9 +39,6 @@ describe.each(['flex', 'deferred'] as const)('%s', (batchMode) => {
     [true, true],
     ['true', true],
     [' "False".\n', false],
-    ['It depends', undefined],
-    [{ a: true, b: false }, undefined],
-    [null, undefined],
   ])('is: %j gives %j', async (given, value) => {
     result = given
     expect(await map((n) => is`${n} is a color`)).toBe(value)
@@ -57,12 +54,28 @@ describe.each(['flex', 'deferred'] as const)('%s', (batchMode) => {
     [{ colors: ['a'] }, ['a']],
     ['```json\n["a"]\n```', ['a']],
     ['{"items":["a"]}', ['a']],
-    ['Red and blue', undefined],
-    [{ a: ['a'], b: ['b'] }, undefined],
   ])('list: %j gives %j', async (given, value) => {
     result = given
     expect(await map((n) => list`parts of ${n}`)).toEqual(value)
     expect(sent[0]!.schema).toEqual({ items: ['List items'] })
+  })
+
+  it.each([
+    ['boolean', 'It depends', /1 of 2 requests failed: The answer .* is no boolean: It depends/],
+    ['boolean', { a: true, b: false }, /is no boolean: {"a":true,"b":false}/],
+    ['boolean', null, /is no boolean: null/],
+    ['list', 'Red and blue', /is no list: Red and blue/],
+    ['list', { a: ['a'], b: ['b'] }, /is no list/],
+  ])('no %s in %j is a failure of the item', async (type, given, message) => {
+    result = given
+    const ask = type === 'list' ? list : is
+    const error = await map((n) => ({ n, text: write`about ${n}`, value: ask`${n}` })).then(
+      () => undefined,
+      (error) => error
+    )
+    expect(error.message).toMatch(message)
+    // The write`` is an answer that is paid for
+    expect(error.results).toEqual([{ n: 'one', text: given, value: undefined }])
   })
 
   it('keeps the other answers', async () => {

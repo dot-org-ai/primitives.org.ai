@@ -1,7 +1,7 @@
 /** An invocation reports only what happened. */
 import { expect, it } from 'vitest'
 import { z } from 'zod'
-import { Code, type FunctionRef } from 'digital-tools'
+import { Code, Human, type FunctionRef } from 'digital-tools'
 import { Service, type InvocationEvent } from '../../src/v3/index.js'
 
 function define(step: FunctionRef, options: object = {}) {
@@ -36,6 +36,23 @@ it('fails when a step names an action, which nothing runs', async () => {
     detail: expect.stringMatching(/charge.*action:charge-card.*not supported/),
   })
   expect(events.some(({ kind }) => kind === 'delivered')).toBe(false)
+})
+
+const approve = (options: object = {}) =>
+  Human({ name: 'approve', rationale: 'approval', expirationPolicy: {} as never, ...options })
+
+it('reports no sign-off for a human step that asks nobody, and says that it was skipped', async () => {
+  const events = await run(define(approve({ oversight: { mode: 'autonomous' } })))
+  expect(events.at(-1)!.kind).toBe('delivered')
+  expect(events.filter(({ kind }) => kind === 'evaluator-signoff')).toEqual([])
+  expect(events.filter(({ kind }) => kind === 'cascade-progress')).toEqual([
+    { kind: 'cascade-progress', functionRef: 'approve', pct: 100, skipped: true },
+  ])
+})
+
+it('does not call a step skipped when it ran', async () => {
+  const events = await run(define(Code({ name: 'work', handler: () => 'done' })))
+  expect(events.find(({ kind }) => kind === 'cascade-progress')).not.toHaveProperty('skipped')
 })
 
 it('reports no approval by evaluators that were not asked', async () => {

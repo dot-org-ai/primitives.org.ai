@@ -156,13 +156,37 @@ describe.each(['immediate', 'flex', 'deferred'] as const)('map(), %s', (batchMod
   })
 })
 
-it('has no value for a request that failed in a batch', async () => {
-  configure({ batchMode: 'deferred' })
-  const results = await numbers().map((n) => {
-    const { summary } = ai`fail ${n}` as unknown as { summary: string }
-    return { n, summary, good: is`${n}` }
-  })
-  expect(results[0]).toEqual({ n: 'one', summary: undefined, good: true })
+it.each(['immediate', 'flex', 'deferred'] as const)(
+  'a request that fails, %s',
+  async (batchMode) => {
+    configure({ batchMode })
+    const map = numbers().map((n) => {
+      const { summary } = ai`${n === 'two' ? 'fail' : 'about'} ${n}` as unknown as {
+        summary: string
+      }
+      return { n, summary, good: is`${n}` }
+    })
+    const error = await map.resolve().catch((error) => error)
+    expect(error.message).toMatch(/overloaded/)
+    // The answers that there are, in the objects of the callback
+    expect(error.results).toEqual([
+      { n: 'one', summary: 'S', good: true },
+      { n: 'two', summary: undefined, good: true },
+    ])
+    // Nobody asks again for the one that failed
+    expect(requests.length).toBeLessThanOrEqual(5)
+  }
+)
+
+it.each(['immediate', 'deferred'] as const)('another promise that fails, %s', async (batchMode) => {
+  configure({ batchMode })
+  const map = numbers().map((n) => ({
+    good: is`${n}`,
+    other: n === 'two' ? Promise.reject(new Error('gone')) : n,
+  }))
+  const error = await map.resolve().catch((error) => error)
+  expect(error.message).toMatch(/gone/)
+  expect(error.results[0]).toEqual({ good: true, other: 'one' })
 })
 
 it('does not send a batch again when a result cannot be used', async () => {

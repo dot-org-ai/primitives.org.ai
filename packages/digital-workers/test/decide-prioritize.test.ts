@@ -39,3 +39,25 @@ it('throws when the model gives no list', async () => {
   vi.mocked(generateObject).mockResolvedValue({ object: {} } as never)
   await expect(decide.prioritize(items)).rejects.toThrow(/each item once/)
 })
+
+it.each([undefined, NaN, 0, -1, 1.5, 3, '1', null])('throws for the rank %j', async (rank) => {
+  const prioritized = [
+    { index: 0, rank, reasoning: 'Because', confidence: 1 },
+    { index: 1, rank: 2, reasoning: 'Because', confidence: 1 },
+  ]
+  vi.mocked(generateObject).mockResolvedValue({ object: { prioritized } } as never)
+  await expect(decide.prioritize(items)).rejects.toThrow(/no valid rank/)
+})
+
+it('leaves out a confidence that is no number', async () => {
+  const prioritized = [
+    { index: 0, rank: 1, reasoning: 'Because', confidence: NaN },
+    { index: 1, rank: 1, reasoning: 'Because' },
+  ]
+  vi.mocked(generateObject).mockResolvedValue({ object: { prioritized } } as never)
+  for (const item of await decide.prioritize(items)) expect(item).not.toHaveProperty('confidence')
+
+  const object = { choiceIndex: 0, reasoning: 'Because', confidence: NaN }
+  vi.mocked(generateObject).mockResolvedValue({ object } as never)
+  expect(await decide({ options: items })).not.toHaveProperty('confidence')
+})

@@ -1040,22 +1040,31 @@ describe('EscalationEngine', () => {
       expect(metrics.escalationsByTier['code']).toBeGreaterThan(0)
     })
 
-    it('should track retry success rate', async () => {
-      // Successful retry
-      await engine.handleError(new Error('Retry success'), {
-        tier: 'code',
-        simulateRetrySuccess: true,
+    it('counts retries as the caller reports them', async () => {
+      const retry = await engine.handleError(new Error('Retry'), { tier: 'code' })
+      expect(retry.action).toBe('retry')
+      // It has only been advised, so there is no success or failure yet
+      expect(engine.getMetrics()).toMatchObject({ retriesTotal: 1, retriesSuccessful: 0 })
+      expect(engine.getMetrics().retrySuccessRate).toBe(0)
+
+      engine.recordRetry(true)
+      expect(engine.getMetrics()).toMatchObject({ retriesSuccessful: 1, retrySuccessRate: 1 })
+      engine.recordRetry(false)
+      expect(engine.getMetrics()).toMatchObject({
+        retriesTotal: 1,
+        retriesSuccessful: 1,
+        retrySuccessRate: 0.5,
       })
 
-      // Failed retry
-      await engine.handleError(new Error('Retry fail'), {
-        tier: 'code',
-        simulateRetryFailure: true,
-      })
+      engine.reset()
+      engine.recordRetry(false)
+      expect(engine.getMetrics()).toMatchObject({ retriesSuccessful: 0, retrySuccessRate: 0 })
+    })
 
-      const metrics = engine.getMetrics()
-
-      expect(metrics.retrySuccessRate).toBeDefined()
+    it('has no option that only pretends that a retry succeeded', async () => {
+      const options = { tier: 'code' as const, simulateRetrySuccess: true }
+      await engine.handleError(new Error('Retry'), options)
+      expect(engine.getMetrics()).toMatchObject({ retriesTotal: 1, retriesSuccessful: 0 })
     })
   })
 

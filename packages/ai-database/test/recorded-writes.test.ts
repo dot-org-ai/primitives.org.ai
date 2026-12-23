@@ -43,7 +43,7 @@ function counting(store: MemoryProvider): DBProvider {
   } as DBProvider
 }
 
-it('takes back what a provider stored under an id of its own', async () => {
+it('names what a provider stored under an id of its own, and keeps it', async () => {
   const store = new MemoryProvider()
   await store.create('Team', '11', { name: 'Original' })
   const { provider: outer, undo } = recordWrites(counting(store))
@@ -54,8 +54,9 @@ it('takes back what a provider stored under an id of its own', async () => {
   // An id of the provider can be part of another id, which does not make that new
   await expect(provider.create('Team', '11', {})).rejects.toThrow('already exists')
 
-  expect((await undo(new Error('disk full'))).message).toBe('disk full')
-  expect((await store.list('Team')).map((row) => row['$id'])).toEqual(['11'])
+  const { message } = await undo(new Error('disk full'))
+  expect(message).toBe('disk full. Could not undo: Team/2, Team/1')
+  expect((await store.list('Team')).map((row) => row['$id'])).toEqual(['11', '1', '2'])
 })
 
 it('names a record with a chosen id by the id that the provider gave it', async () => {
@@ -104,11 +105,10 @@ for (const undoCreate of [true, false]) {
       () => expect.unreachable(),
       (e) => e
     )
-    expect(error.message).toMatch(/already exists/)
-    expect(error.message).not.toContain('Could not undo')
-    // The premise: a tag got the same number, and is taken back
+    // The premise: a tag got the same number
     expect(create).toHaveBeenCalledWith('Tag', '1', expect.anything())
-    expect(await store.list('Tag')).toEqual([])
+    expect(error.message).toMatch(/already exists.*\. Could not undo: Tag\/1$/)
+    expect(await store.list('Tag')).toHaveLength(1)
     expect(await store.get('Company', '1')).toMatchObject({ name: 'Original' })
     expect(await store.related('Company', '1', 'employs')).toMatchObject([{ $id: 'ann' }])
   })
@@ -125,98 +125,126 @@ for (const undoCreate of [true, false]) {
     await expect(provider.update('Company', '1', { name: 'New' })).rejects.toThrow('timeout')
     await store.update('Company', '1', { name: 'New' })
     expect((await undo(new Error('disk full'))).message).toBe(
-      'disk full. Could not undo: the previous values of Company/1'
+      'disk full. Could not undo: the previous values of Company/1, Tag/1'
     )
-    expect(await store.list('Tag')).toEqual([])
+    expect(await store.list('Tag')).toHaveLength(1)
     expect(await store.get('Company', '1')).toMatchObject({ name: 'New' })
     expect(await store.related('Company', '1', 'employs')).toHaveLength(1)
   })
 }
 
 it('tells a type and an id apart, whatever they contain', async () => {
-  const records = new Map([['["A","B/1"]', { $id: 'B/1', $type: 'A', createdAt: new Date(0) }]])
   const key = (type: string, id: string) => JSON.stringify([type, id])
+  const records = new Map([[key('A', 'B/1'), { $id: 'B/1', name: 'Original' }]])
   const { provider, undo } = recordWrites({
     get: async (type, id) => records.get(key(type, id)) ?? null,
-    delete: async (type, id) => records.delete(key(type, id)),
-    async create(type, id) {
-      const row = { $id: id === 'B/1' ? id : '1', $type: type, createdAt: new Date() }
-      if (records.has(key(type, row.$id))) throw new Error('already exists')
-      records.set(key(type, row.$id), row)
+    create: async () => ({ $id: '1' }),
+    async update(type, id, data) {
+      const row = { ...records.get(key(type, id))!, ...data }
+      records.set(key(type, id), row)
       return row
     },
   } as Partial<DBProvider> as DBProvider)
   await provider.create('A/B', undefined, {})
-  await expect(provider.create('A', 'B/1', {})).rejects.toThrow('already exists')
-  expect((await undo(new Error('disk full'))).message).toBe('disk full')
-  expect([...records.keys()]).toEqual(['["A","B/1"]'])
+  await provider.update('A', 'B/1', { name: 'New' })
+  expect((await undo(new Error('disk full'))).message).toBe('disk full. Could not undo: A/B/1')
+  expect(records.get(key('A', 'B/1'))).toEqual({ $id: 'B/1', name: 'Original' })
 })
 
-const HOUR = 3_600_000
-const at = (offset: number) => new Date(Date.now() + offset).toISOString()
-
-/** What a provider returns as createdAt, and whether that proves that it made the record just now */
-const dates: Array<[string, () => unknown, boolean]> = [
-  ['now', () => at(0), true],
-  ['now, as a Date', () => new Date(), true],
-  ['now, in milliseconds', () => Date.now(), true],
-  ['missing', () => undefined, false],
-  ['null', () => null, false],
-  ['not a date', () => 'yesterday', false],
-  ['an invalid Date', () => new Date(NaN), false],
-  ['an object', () => ({}), false],
-  ['older', () => at(-HOUR), false],
-  ['a little older', () => at(-50), false],
-  ['of a clock that is ahead', () => at(HOUR), false],
-]
-
-for (const undoCreate of [true, false]) {
-  it.each(dates)(
-    `an id of the provider with a createdAt that is %s, ${
-      undoCreate ? 'with' : 'without'
-    } undoCreate()`,
-    async (_, createdAt, isProof) => {
-      const store = new MemoryProvider()
-      await store.create('Tag', 'red', { name: 'Red' })
-      await store.create('Person', 'ann', {})
-      await store.relate('Tag', 'red', 'likes', 'Person', 'ann')
-      // As an upsert by name does, it answers with the record that it has
-      const upserting = new Proxy(store, {
-        get(target, key) {
-          if (key === 'create') {
-            return async () => ({ $id: 'red', $type: 'Tag', name: 'Red', createdAt: createdAt() })
-          }
-          if (key === 'undoCreate') {
-            return undoCreate
-              ? async (type: string, id: string) => void (await store.delete(type, id))
-              : undefined
-          }
-          const value: unknown = Reflect.get(target, key)
-          return typeof value === 'function' ? value.bind(target) : value
-        },
-      })
-      const { provider: outer, undo } = recordWrites(upserting)
-      const { provider } = recordWrites(outer)
-      await provider.create('Tag', undefined, { name: 'Red' })
-      const { message } = await undo(new Error('disk full'))
-      expect(message).toBe(isProof ? 'disk full' : 'disk full. Could not undo: Tag/red')
-      expect((await store.get('Tag', 'red')) === null).toBe(isProof)
-      if (!isProof) expect(await store.related('Tag', 'red', 'likes')).toHaveLength(1)
-    }
-  )
+/** The other things that a provider can do with the id that it is given */
+function changing(store: MemoryProvider, undoCreate: boolean, create: DBProvider['create']) {
+  return new Proxy<DBProvider>(store, {
+    get(target, key) {
+      if (key === 'create') return create
+      if (key === 'undoCreate') {
+        // One that trusts its caller
+        return undoCreate
+          ? async (type: string, id: string) => void (await store.delete(type, id))
+          : undefined
+      }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
 }
 
-it('needs no createdAt from a provider that stores the given id', async () => {
-  const ids = new Set<string>()
-  const { provider, undo } = recordWrites({
-    get: async (_type, id) => (ids.has(id) ? { $id: id } : null),
-    delete: async (_type, id) => ids.delete(id),
-    create: async (type, id) => {
-      ids.add(id!)
-      return { $id: id, $type: type }
-    },
-  } as Partial<DBProvider> as DBProvider)
-  await provider.create('Tag', undefined, {})
-  expect((await undo(new Error('disk full'))).message).toBe('disk full')
-  expect(ids.size).toBe(0)
-})
+for (const undoCreate of [true, false]) {
+  const how = undoCreate ? 'with undoCreate()' : 'without undoCreate()'
+
+  it.each([
+    ['of the same millisecond', () => new Date().toISOString()],
+    ['rounded up to a second', () => new Date(Math.ceil(Date.now() / 1000) * 1000).toISOString()],
+    ['of an hour ago', () => new Date(Date.now() - 3_600_000).toISOString()],
+    ['missing', () => undefined],
+  ])(`keeps a record that the provider had, with a createdAt %s, ${how}`, async (_, createdAt) => {
+    const store = new MemoryProvider()
+    await store.create('Tag', 'red', { name: 'Red' })
+    await store.create('Person', 'ann', {})
+    await store.relate('Tag', 'red', 'likes', 'Person', 'ann')
+    // As an upsert by name does
+    const provider = changing(store, undoCreate, async () => ({
+      ...(await store.get('Tag', 'red')),
+      createdAt: createdAt(),
+    }))
+    const { provider: outer, undo } = recordWrites(provider)
+    await recordWrites(outer).provider.create('Tag', undefined, { name: 'Red' })
+    const { message } = await undo(new Error('disk full'))
+    expect(message).toBe('disk full. Could not undo: Tag/red')
+    expect(await store.get('Tag', 'red')).toMatchObject({ name: 'Red' })
+    expect(await store.related('Tag', 'red', 'likes')).toHaveLength(1)
+  })
+
+  it(`keeps what two create() calls at once were both given, ${how}`, async () => {
+    const store = new MemoryProvider()
+    await store.create('Person', 'ann', {})
+    let tag: Promise<Record<string, unknown>> | undefined
+    const provider = changing(store, undoCreate, (type, id, data) =>
+      type === 'Tag' ? (tag ??= store.create('Tag', 'red', data)) : store.create(type, id, data)
+    )
+    const calls = [recordWrites(provider), recordWrites(provider)]
+    const posts = await Promise.all(
+      calls.map(async ({ provider: recorded }, n) => {
+        const [post] = await Promise.all([
+          n === 0 ? recorded.create('Post', 'chosen', {}) : recorded.create('Post', undefined, {}),
+          recorded.create('Tag', undefined, { name: 'Red' }),
+        ])
+        return post['$id'] as string
+      })
+    )
+    for (const [n, { provider: recorded }] of calls.entries()) {
+      await recorded.relate('Post', posts[n]!, 'tag', 'Tag', 'red')
+      await recorded.relate('Tag', 'red', 'likes', 'Person', 'ann')
+      await recorded.update('Tag', 'red', { color: '#f00' })
+    }
+    const { message } = await calls[0]!.undo(new Error('disk full'))
+    const names = message.split('. Could not undo: ')[1]!.split(', ')
+    // Without undoCreate(), a chosen id is never removed
+    expect(names.sort()).toEqual(
+      [
+        ...(undoCreate ? [] : ['Post/chosen']),
+        'Tag/red',
+        'Tag/red.likes',
+        'the previous values of Tag/red',
+      ].sort()
+    )
+    // The other call keeps everything
+    expect(await store.get('Tag', 'red')).toMatchObject({ name: 'Red', color: '#f00' })
+    expect(await store.related('Tag', 'red', 'likes')).toHaveLength(1)
+    expect(await store.related('Post', posts[1]!, 'tag')).toHaveLength(1)
+    // And the relation of the record that the first call made is gone
+    expect(await store.related('Post', 'chosen', 'tag')).toEqual([])
+  })
+
+  it(`keeps and names a record whose id came back in another spelling, ${how}`, async () => {
+    const store = new MemoryProvider()
+    const provider = changing(store, undoCreate, (type, id, data) =>
+      store.create(type, id!.toUpperCase(), data)
+    )
+    const { provider: recorded, undo } = recordWrites(provider)
+    const { $id } = await recorded.create('Tag', undefined, {})
+    expect($id).toMatch(/^[0-9A-F-]{36}$/)
+    const { message } = await undo(new Error('disk full'))
+    expect(message).toBe(`disk full. Could not undo: Tag/${$id}`)
+    expect(await store.list('Tag')).toHaveLength(1)
+  })
+}

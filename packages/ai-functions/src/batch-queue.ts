@@ -163,10 +163,12 @@ export interface BatchResult<T = unknown> {
   customId?: string
   /** Status */
   status: 'completed' | 'failed'
-  /** The result (if successful) */
+  /** The result, or the part that there is if the answer was cut off (then `status` is `failed`) */
   result?: T
   /** Error message (if failed) */
   error?: string
+  /** Why the model stopped before the end of the answer, if it did */
+  cutOff?: string
   /** Token usage */
   usage?: {
     promptTokens: number

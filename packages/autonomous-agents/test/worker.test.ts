@@ -10,11 +10,17 @@
  * These tests should FAIL initially because src/worker.ts doesn't exist yet.
  */
 
-import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
+import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest'
 import { createExecutionContext, env } from 'cloudflare:test'
 import { model, planSteps } from './fixtures/host.js'
 
 const hostEnv = { ...env, AI: model }
+
+/** A model that stops at the limit of the request */
+const cutOff = (response: string) => async (_model: string, input: { max_tokens: number }) => ({
+  response,
+  usage: { completion_tokens: input.max_tokens },
+})
 
 // Types for expected agent interfaces
 interface AgentConfig {
@@ -503,6 +509,18 @@ describe('AgentServiceCore via connect()', () => {
           async () => ({ response: '{"steps":[{"description":"Go"}]}' }),
           /no valid plan/,
         ],
+        ['the plan was cut off', cutOff('{"steps":[{"action":"go"}]}'), /cut off/],
+        ...[
+          '"description":5',
+          '"description":{"a":1}',
+          '"dependencies":"step-1"',
+          '"dependencies":{}',
+          '"dependencies":[1]',
+        ].map((field): [string, () => Promise<unknown>, RegExp] => [
+          `a step has ${field}`,
+          async () => ({ response: `{"steps":[{"action":"go",${field}}]}` }),
+          /no valid plan/,
+        ]),
       ])('throws and keeps the old plan when %s', async (_name, run, error) => {
         const { AgentServiceCore } = await import('../src/worker.js')
         const scope = { tenant: 'p', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
@@ -593,6 +611,7 @@ describe('AgentServiceCore via connect()', () => {
         ['there is no model', undefined, /AI binding/],
         ['the model says nothing', async () => ({ response: '' }), /no answer/],
         ['the model says only spaces', async () => ({ response: ' \n' }), /no answer/],
+        ['the answer was cut off', cutOff('Life is'), /cut off/],
       ])('fails when %s', async (_name, run, error) => {
         const { AgentServiceCore } = await import('../src/worker.js')
         const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
@@ -609,6 +628,50 @@ describe('AgentServiceCore via connect()', () => {
         expect(team).toMatchObject({ status: 'failed', results: {} })
         expect(team.errors?.[ids[1]!]).toMatch(error)
         expect(team.consensus).toBeUndefined()
+      })
+
+      it.each([
+        [{}, '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
+        [{ WORKERS_AI_MODEL: '@cf/own/model' }, '@cf/own/model'],
+      ])('with the variables %j asks %s', async (vars, model) => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const run = vi.fn(async () => ({ response: 'Hello' }))
+        const host = { ...env, ...vars, AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        expect((await core.execute(id, 'think', {})).status).toBe('success')
+        expect(run).toHaveBeenCalledWith(model, expect.anything())
+      })
+
+      it('uses the context window of the chosen model', async () => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const usage = { completion_tokens: 100, total_tokens: 40_100 }
+        const run = vi.fn(async () => ({ response: 'Yes.', usage }))
+        const WORKERS_AI_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'
+        const host = { ...env, WORKERS_AI_MODEL, AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        const thought = await core.execute(id, 'think', { about: 'word '.repeat(32_000) })
+        expect(thought).toMatchObject({ status: 'success', result: 'Yes.' })
+        expect(run).toHaveBeenCalledWith(
+          WORKERS_AI_MODEL,
+          expect.objectContaining({ max_tokens: 2048 })
+        )
+      })
+
+      it('names the model and the variable and keeps the error of the AI when the request fails', async () => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const run = async () => Promise.reject(new Error('5007: No such model'))
+        const host = { ...env, WORKERS_AI_MODEL: '@cf/own/model', AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        const { status, error } = await core.execute(id, 'think', {})
+        expect(status).toBe('failure')
+        expect(error).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
+        expect(error).toContain('5007: No such model')
       })
 
       it('should handle action failure gracefully', async () => {

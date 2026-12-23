@@ -31,6 +31,7 @@
  */
 
 import { generateObject, streamObject, streamText } from './generate.js'
+import { completeText, streamEnd } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
 import {
@@ -915,6 +916,7 @@ export function createPromptPromise<T>(
       type: type === 'text' || type === 'boolean' || type === 'list' ? type : 'object',
       schema: rules ? rules.schema(new Set()) : options.baseSchema,
       system: options.system,
+      maxTokens: options.maxTokens,
       finish: rules?.finish,
       source: {
         promise: raw,
@@ -1068,6 +1070,7 @@ function createStreamingAIPromise<T>(
       for (const chunk of cachedTextChunks) {
         yield chunk
       }
+      if (streamError) throw streamError
       return
     }
 
@@ -1099,6 +1102,7 @@ function createStreamingAIPromise<T>(
         yield chunk
       }
 
+      completeText({ text: fullText, ...(await streamEnd(result)) }, promiseOptions.maxTokens)
       finalValue = finish(fullText, true) as T
       resultResolve!(finalValue)
     } catch (error) {
@@ -1115,6 +1119,7 @@ function createStreamingAIPromise<T>(
       for (const partial of cachedPartialObjects) {
         yield partial
       }
+      if (streamError) throw streamError
       return
     }
 

@@ -406,7 +406,8 @@ const company = await db.Company.create(
 
 `create()` rejects with an `AIGenerationError` and removes every record it stored, the root
 included. The message says whether no model is configured or the call failed, and `cause` holds the
-original error. If a record cannot be removed, the message names it.
+original error. If a record cannot be removed, the message names it. That is always so for a record
+that a provider of your own stored under another id than it was given.
 
 This is an undo, not a transaction: other readers can see a record before it is removed, and a
 process that dies during the cascade leaves what it had stored. A write that reaches the store only after the undo, for example after a timeout, stays and is not named.

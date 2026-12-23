@@ -144,3 +144,45 @@ test('next build starts no local runtime for the site, and next dev does', async
     'phase-development-server': 1,
   })
 })
+
+test('the server for the storage of Workers tests keeps idle connections', async () => {
+  // Node.js closes a connection that is idle for some seconds. workerd cannot see that while a test
+  // computes, and uses the connection for the next change of the storage. That request is lost, and
+  // the test fails with "Network connection lost" or "Stack underflow". Newer versions of Miniflare
+  // keep the connections, and patches/ has that change for ours.
+  const paths = getPackageDirs().flatMap((dir) => {
+    try {
+      const pool = createRequire(join(dir, 'package.json')).resolve(
+        '@cloudflare/vitest-pool-workers/config'
+      )
+      return [createRequire(pool).resolve('miniflare')]
+    } catch {
+      return []
+    }
+  })
+  assert.ok(paths.length > 0)
+  for (const path of new Set(paths)) {
+    // In a process of its own, because it watches each server that Miniflare makes
+    const script = `
+      import http from 'node:http'
+      import { createRequire } from 'node:module'
+      const servers = []
+      const { createServer } = http
+      http.createServer = (...args) => {
+        servers.push(createServer(...args))
+        return servers.at(-1)
+      }
+      const { Miniflare } = createRequire(import.meta.url)(${JSON.stringify(path)})
+      const runtime = new Miniflare({ modules: true, script: 'export default {}' })
+      await runtime.ready
+      console.log(servers.map((server) => server.keepAliveTimeout).join())
+      await runtime.dispose()
+    `
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { cwd: here('..') }
+    )
+    assert.equal(stdout.trim(), '0', path)
+  }
+})

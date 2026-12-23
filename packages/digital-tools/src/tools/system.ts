@@ -776,7 +776,7 @@ export type SystemToolHandlers = {
 
 /** The fields of an input that the tool describes. Throws if there is no input but it needs one. */
 function describedFields(tool: AnyTool, input: unknown): Record<string, unknown> {
-  const isObject = typeof input === 'object' && input !== null
+  const isObject = typeof input === 'object' && input !== null && !Array.isArray(input)
   const needed = tool.parameters.filter(({ required }) => required).map(({ name }) => name)
   if (!isObject && (needed.length > 0 || input !== undefined)) {
     const fields = needed.length > 0 ? ` with ${needed.join(', ')}` : ''
