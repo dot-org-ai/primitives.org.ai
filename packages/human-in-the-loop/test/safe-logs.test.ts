@@ -30,10 +30,8 @@ const worker = { id: 'w', contacts: { slack: { user: 'U' } } } as never
 const task = { id: 'k', title: 'Pay' } as never
 const person = { id: 'p', name: 'P' } as never
 const resolve = async () => 'answer'
-const failing = (error: unknown) => ({
-  channelAdapter: { kind: 'web' as const, deliver: () => Promise.reject(error) },
-  resolve,
-})
+const failing = (error: unknown) =>
+  ({ channelAdapter: { kind: 'web', deliver: () => Promise.reject(error) }, resolve } as never)
 
 /** Each place that logs what the application threw */
 const places: Array<[string, (error: unknown) => Promise<unknown>]> = [

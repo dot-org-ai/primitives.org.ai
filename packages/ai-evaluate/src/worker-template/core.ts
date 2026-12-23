@@ -209,7 +209,7 @@ const __reportRejections__ = async () => {
     // The runtime tells of them only after the current turn
     await new __Promise__((resolve) => __nextTurn__(resolve, 0));
     for (const reason of __rejections__.values()) {
-      try { __logError__('Unhandled rejection:', reason); } catch {}
+      try { __logError__('Unhandled rejection:', __thrown__(reason)); } catch {}
     }
     __rejections__.clear();
   } catch {}
