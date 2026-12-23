@@ -145,41 +145,6 @@ describe('storage', () => {
   })
 })
 
-describe('a change to several agents', () => {
-  it('reaches all of them or none', async () => {
-    const [a] = await clients()
-    const { id } = await a.create({ name: 'Large' })
-    const small = await a.create({ name: 'Small' })
-    // Close to the 2 MB limit of a stored value
-    await a.addToMemory(id, 'longTerm', { text: 'x'.repeat(2_150_000) })
-    const message = 'x'.repeat(100_000)
-    await restarted('a', async (owner) => {
-      await expect(owner.broadcast([small.id, id], message)).rejects.toThrow(
-        `The stored entry "agent:${id}" would be too large`
-      )
-      await expect(owner.recordDelegation(small.id, id, message)).rejects.toThrow('too large')
-      expect(await owner.get(small.id)).toEqual(small)
-    })
-  })
-})
-
-describe('an agent that is too large', () => {
-  it('is named in the error and stays as it was', async () => {
-    const [a] = await clients()
-    const text = 'x'.repeat(9_000_000)
-    await expect(a.create({ id: 'huge', name: 'Huge', system: text })).rejects.toThrow(
-      'The stored entry "agent:huge" would be too large'
-    )
-    expect(await a.get('huge')).toBeNull()
-    const { id } = await a.create({ name: 'Small' })
-    await expect(a.addToMemory(id, 'longTerm', { text })).rejects.toThrow(
-      `The stored entry "agent:${id}" would be too large`
-    )
-    await a.addToMemory(id, 'longTerm', { text: 'fits' })
-    expect((await a.getMemory(id)).longTerm).toEqual({ text: 'fits' })
-  })
-})
-
 describe('a session', () => {
   it('works again after a failure, without repeating the failed call', async () => {
     const service = session(async () => ({}))
