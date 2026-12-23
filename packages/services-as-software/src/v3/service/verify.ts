@@ -59,6 +59,10 @@ export interface VerifyOpts {
    * report's `emittedEvents` array stays empty in that case). Emission
    * failures are swallowed with a `console.warn` so verify never breaks on
    * observability errors.
+   *
+   * The log gets no output that a person has not approved: a question is there
+   * without its `output`, and a preview has its `payload` only if the
+   * invocation delivered.
    */
   emitToCascadeEventLog?: boolean
   /** Tags applied to verify-time events for downstream filtering. */
@@ -153,6 +157,22 @@ function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionV
     generation: 'verify-fallback',
     fh: 'verify-fallback',
   }
+}
+
+/** The events of one invocation as they go to the action log, without an unapproved output */
+function forLog<TOut>(events: InvocationEvent<TOut>[]): Array<{ kind: string; payload: object }> {
+  const delivered = events.some(({ kind }) => kind === 'delivered')
+  return events.map((event) => {
+    const { kind, ...payload } = event
+    if (event.kind === 'clarification-needed') {
+      const { output: _output, ...request } = event.request
+      return { kind, payload: { request } }
+    }
+    if (event.kind === 'preview-available' && !delivered) {
+      return { kind, payload: { slot: event.slot } }
+    }
+    return { kind, payload }
+  })
 }
 
 /**
@@ -257,11 +277,13 @@ export async function verifyService<TIn, TOut>(
   const passingFixtures: string[] = []
   const evaluatorPasses: VerificationEvaluatorPass[] = []
   const failures: VerificationFailure[] = []
-  const events: InvocationEvent<TOut>[] | undefined =
+  const log: ReturnType<typeof forLog> | undefined =
     opts?.emitToCascadeEventLog === true ? [] : undefined
 
   for (const [index, fixture] of fixtures.entries()) {
+    const events: InvocationEvent<TOut>[] | undefined = log && []
     const { passes, failure } = await runFixture(svc, fixture, opts ?? {}, events)
+    if (events) log?.push(...forLog(events))
     evaluatorPasses.push(...passes)
     if (failure) failures.push(failure)
     else passingFixtures.push(`${reportId}#fixture-${index}`)
@@ -270,11 +292,11 @@ export async function verifyService<TIn, TOut>(
   const passed = failures.length === 0
 
   let emittedEvents: string[] | undefined
-  if (events) {
+  if (log) {
     const repo = getMarketplaceRepo()
     const tags = opts?.cascadeEventTags ?? []
     emittedEvents = []
-    for (const { kind, ...payload } of events) {
+    for (const { kind, payload } of log) {
       const ref = await emitAction(repo, {
         actor: 'role:verifier',
         action: 'verify-step',

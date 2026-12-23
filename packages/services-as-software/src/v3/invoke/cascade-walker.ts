@@ -46,6 +46,7 @@ import type { ServiceInstance } from '../service.js'
 import {
   type ClarificationInbox,
   ClarificationTimeoutError,
+  NoReaderError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'
 import { estimateCostFromSteps, estimateCostFromUsage, isEstimated } from './cost-estimate.js'
@@ -54,7 +55,9 @@ import type {
   ClarificationResponse,
   InvocationEvent,
 } from './invocation-event.js'
-import { needsSignOff, SIGN_OFF_CHOICES } from './sign-off.js'
+import { copyOutput } from './copy-output.js'
+import { READER_WAIT_MS } from './handle.js'
+import { isApproval, needsSignOff, SIGN_OFF_CHOICES } from './sign-off.js'
 
 // ============================================================================
 // Public surface
@@ -86,8 +89,6 @@ export interface RunCascadeOpts<TIn, TOut> {
   tenantRef?: string
   /** How long a human step or a sign-off waits for an answer. By default 30 seconds. */
   clarificationTimeout?: number
-  /** Whether anybody gets the events. A sign-off fails at once if not. By default they do. */
-  hasListener?: () => boolean
 }
 
 /**
@@ -110,8 +111,12 @@ export interface RunCascadeOpts<TIn, TOut> {
  *                     Honours `fn.modelHint` (round 8).
  *   - `human`       — emits `clarification-needed` and pauses on the
  *                     {@link ClarificationInbox} until the buyer calls
- *                     `handle.clarify(response)`. The response payload
- *                     becomes the next step's `carry`. `mode: 'autonomous'`
+ *                     `handle.clarify(response)`. With the rationale
+ *                     `'approval'` or `'regulatory'` it asks for an approval
+ *                     of its `carry`, as a sign-off does (see below). With
+ *                     another one, the response payload or choice becomes the
+ *                     next step's `carry`, and the choice `'reject'` ends the
+ *                     invocation like a refused sign-off. `mode: 'autonomous'`
  *                     human steps (rare — declared via `oversight.mode`)
  *                     are skipped: nobody is asked, `carry` is unchanged and
  *                     the `cascade-progress` event has `skipped: true`. The wait
@@ -121,14 +126,13 @@ export interface RunCascadeOpts<TIn, TOut> {
  * `signOff: 'human'`, and a code or generative step with such an `oversight`,
  * asks a person after its work: a `clarification-needed` event with the output
  * and the choices `'approve'` and `'reject'`. No preview and no later step gets
- * the output before the approval. The invocation fails after a refusal
+ * the output before the approval. The output is copied for the question, and
+ * that copy goes on, so it has to be plain data. The invocation fails after a refusal
  * (`'evaluator-blocked'`), without an answer in time (`'timeout'`), after an
- * answer that is neither, and at once if nobody listens to the events.
+ * answer that is neither, and when nobody reads the events for five seconds.
  *
- * Errors throw; `runtime.ts` catches and emits the typed `'failed'` event,
- * with the exception of {@link ClarificationTimeoutError} and a refused
- * sign-off, which the walker itself converts to a typed `'failed'` event with
- * `reason: 'timeout'` or `'evaluator-blocked'`.
+ * Errors throw; `runtime.ts` catches and emits the typed `'failed'` event. Its
+ * reason is that of a {@link CascadeFailedError}, or else `'external-failure'`.
  */
 export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Promise<TOut> {
   const { service, input, emit, inbox, signal } = opts
@@ -147,47 +151,70 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
   // step (they don't preserve TIn → TOut composition yet).
   let current: unknown = input
 
-  /** Emit the typed `'failed'` event here. The error tells `runtime.ts` not to emit another one. */
-  function fail(reason: 'timeout' | 'evaluator-blocked', detail: string): never {
-    emit({ kind: 'failed', reason, detail })
-    throw new CascadeAlreadyFailedError(detail)
-  }
-
   /** Emit `clarification-needed` and wait for the answer from `handle.clarify()` */
-  async function ask(request: ClarificationRequest<TOut>): Promise<ClarificationResponse> {
+  async function ask(
+    name: string,
+    request: ClarificationRequest<TOut>
+  ): Promise<ClarificationResponse> {
     emit({ kind: 'clarification-needed', request })
     try {
       return await inbox.register(request.id, clarificationTimeout, signal)
     } catch (err) {
+      if (err instanceof NoReaderError) {
+        throw new Error(
+          `Step '${name}' asks a person, but nobody read handle.events for ${
+            READER_WAIT_MS / 1000
+          } seconds. Read them, and answer the 'clarification-needed' event with handle.clarify()`
+        )
+      }
       if (!(err instanceof ClarificationTimeoutError)) throw err
       inbox.forget(request.id)
-      return fail('timeout', err.message)
+      throw new CascadeFailedError('timeout', err.message)
     }
   }
 
-  /** Return only if a person approved the output, or if the step needs no person */
-  async function signOff(fn: FunctionRef, index: number, output: unknown): Promise<void> {
-    if (!needsSignOff(fn, service)) return
+  /** The preview of a step. A change of it does not change an output that a person approved. */
+  function preview(fn: FunctionRef, value: unknown): Partial<TOut> {
+    return (needsSignOff(fn, service) ? copyOutput(value) : value) as Partial<TOut>
+  }
+
+  /** End the invocation, because a person refused. A text in the answer is the reason. */
+  function refuse(what: string, { payload }: ClarificationResponse): never {
+    const rationale = typeof payload === 'string' && payload ? `: ${payload}` : ''
+    throw new CascadeFailedError('evaluator-blocked', `${what} was refused${rationale}`)
+  }
+
+  /**
+   * Return the output only if a person approved it. Only the choice `'approve'` does that. The
+   * result is a copy from before the question, so a later change of the output has no effect.
+   */
+  async function askApproval(
+    name: string,
+    request: { id: string; question: string; output: unknown }
+  ): Promise<unknown> {
     signal.throwIfAborted()
-    if (opts.hasListener?.() === false) {
+    let output: unknown
+    try {
+      output = copyOutput(request.output)
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
       throw new Error(
-        `Step '${fn.name}' needs the approval of a person, but nobody can be asked: read handle.events, and answer the 'clarification-needed' event with handle.clarify()`
+        `Step '${name}' cannot ask for an approval, because ${why}. A person can approve only plain data`
       )
     }
-    const { choice, payload } = await ask({
-      id: `sgn:${fn.$id}:${index}`,
-      question: `Do you approve the output of the step '${fn.name}'?`,
-      choices: [...SIGN_OFF_CHOICES],
-      output,
-    })
-    if (choice === 'approve') return
-    if (choice === 'reject') {
-      const rationale = typeof payload === 'string' && payload ? `: ${payload}` : ''
-      fail('evaluator-blocked', `The output of the step '${fn.name}' was refused${rationale}`)
-    }
+    const response = await ask(name, { ...request, output, choices: [...SIGN_OFF_CHOICES] })
+    if (response.choice === 'approve') return output
+    if (response.choice === 'reject') refuse(`The output of the step '${name}'`, response)
     throw new Error(
-      `Step '${fn.name}' has no approval: the answer has to have the choice 'approve' or 'reject'`
+      `Step '${name}' has no approval: the answer has to have the choice 'approve' or 'reject'`
     )
+  }
+
+  /** Return the output if a person approved it, or if the step needs no person */
+  async function signOff(fn: FunctionRef, index: number, output: unknown): Promise<unknown> {
+    if (!needsSignOff(fn, service)) return output
+    const question = `Do you approve the output of the step '${fn.name}'?`
+    return askApproval(fn.name, { id: `sgn:${fn.$id}:${index}`, question, output })
   }
 
   for (let i = 0; i < cascade.length; i++) {
@@ -207,7 +234,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           cost: { amount: 0n, currency: 'USD' } satisfies Money,
           functionRef: fn.name,
         })
-        await signOff(fn, i, current)
+        current = await signOff(fn, i, current)
         break
       }
 
@@ -229,14 +256,13 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           emit: emit as (event: InvocationEvent<unknown>) => void,
           signal,
         })
-        await signOff(fn, i, value)
-        current = value
+        current = await signOff(fn, i, value)
         // Emit a partial preview keyed by the Function's name so the
         // customer-runtime can render mid-cascade output.
         emit({
           kind: 'preview-available',
           slot: fn.name,
-          payload: isLast ? (value as Partial<TOut>) : ({} as Partial<TOut>),
+          payload: isLast ? preview(fn, current) : ({} as Partial<TOut>),
         })
         break
       }
@@ -256,14 +282,13 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           stepProgressBase: pct,
           signal,
         })
-        await signOff(fn, i, value)
-        current = value
+        current = await signOff(fn, i, value)
         // Emit a partial preview keyed by the Function's name so the
         // customer-runtime can render mid-cascade output.
         emit({
           kind: 'preview-available',
           slot: fn.name,
-          payload: isLast ? (value as Partial<TOut>) : ({} as Partial<TOut>),
+          payload: isLast ? preview(fn, current) : ({} as Partial<TOut>),
         })
         break
       }
@@ -279,24 +304,24 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           break
         }
 
-        // Standard path: emit a `clarification-needed` event, register a
-        // pending request id with the inbox, and `await` the matching
-        // `ClarificationResponse` delivered via `handle.clarify(response)`.
-        // The response payload becomes the next step's `carry` value.
+        // Emit a `clarification-needed` event and wait for the matching
+        // `ClarificationResponse` from `handle.clarify(response)`.
         const requestId = `clr:${fn.$id}:${i}`
         const question =
           fn.description ?? `Human step '${fn.name}' requires clarification to proceed.`
-        const response = await ask({ id: requestId, question })
-        // Use the typed payload when present; fall back to `choice` for
-        // picker-style responses; preserve `carry` as a last resort so the
-        // cascade can still progress on a no-op acknowledgement.
-        if (response.payload !== undefined) {
-          current = response.payload
-        } else if (response.choice !== undefined) {
-          current = response.choice
+        if (isApproval(fn)) {
+          // The answer is not the result: it is what the person approved
+          current = await askApproval(fn.name, { id: requestId, question, output: current })
+        } else {
+          const response = await ask(fn.name, { id: requestId, question })
+          if (response.choice === 'reject') refuse(`The step '${fn.name}'`, response)
+          // The payload is the work of the person, or else the choice is. With
+          // `'approve'` or neither, the person passes on what the step got.
+          if (response.payload !== undefined) current = response.payload
+          else if (response.choice !== undefined && response.choice !== 'approve') {
+            current = response.choice
+          }
         }
-        // else: keep `current` unchanged — the buyer acknowledged without
-        // supplying new data.
         emit({
           kind: 'cost-incurred',
           cost: { amount: 0n, currency: 'USD' } satisfies Money,
@@ -629,18 +654,13 @@ function usdToMicroCents(usd: number): bigint {
 }
 
 // ============================================================================
-// Sentinel error
+// Failure with a reason
 // ============================================================================
 
-/**
- * Sentinel thrown by the cascade walker after it has already emitted a
- * typed `'failed'` event (an answer that did not come in time, or a refusal).
- * The runtime in `runtime.ts` recognises this and skips the generic
- * external-failure emission so the consumer sees exactly one failure event.
- */
-export class CascadeAlreadyFailedError extends Error {
-  constructor(message: string) {
+/** Ends the invocation with this reason in its `'failed'` event, and not `'external-failure'` */
+export class CascadeFailedError extends Error {
+  constructor(readonly reason: 'timeout' | 'evaluator-blocked', message: string) {
     super(message)
-    this.name = 'CascadeAlreadyFailedError'
+    this.name = 'CascadeFailedError'
   }
 }

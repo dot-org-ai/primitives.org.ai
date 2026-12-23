@@ -1,0 +1,76 @@
+import { runInNewContext } from 'node:vm'
+import { expect, it } from 'vitest'
+import { copyOutput } from '../../src/v3/invoke/copy-output.js'
+
+it.each<[string, unknown]>([
+  ['primitive values', ['a', 1, 1n, true, null, undefined, NaN]],
+  ['nested data', { a: [{ b: { c: 1 } }], d: undefined }],
+  ['a date', new Date(0)],
+  ['an invalid date', new Date(NaN)],
+  ['a map', new Map<unknown, unknown>([['a', { b: 1 }]])],
+  ['a set', new Set([{ a: 1 }])],
+  ['bytes', new Uint8Array([1, 2]).buffer],
+  ['a typed array', new Float32Array([1, 2])],
+  ['a buffer', Buffer.from('text')],
+  ['an object without a prototype', Object.assign(Object.create(null), { a: 1 })],
+  ['an object of a sandbox', runInNewContext('({ a: { b: 1 } })')],
+  ['a key __proto__', JSON.parse('{"__proto__":{"a":1}}')],
+  // eslint-disable-next-line no-sparse-arrays
+  ['an array with a hole', [1, , 3]],
+])('copies %s', (_, value) => {
+  const copy = copyOutput(value)
+  expect(copy).toStrictEqual(value)
+  if (typeof value === 'object') expect(copy).not.toBe(value)
+})
+
+it('shares nothing with the original', () => {
+  const original = {
+    list: [{ a: 1 }],
+    map: new Map([['a', { b: 1 }]]),
+    bytes: Buffer.from('text'),
+    date: new Date(0),
+  }
+  const copy = copyOutput(original)
+  original.list[0]!.a = 2
+  original.map.get('a')!.b = 2
+  original.bytes[0] = 0
+  original.date.setTime(1)
+  expect(copy).toEqual({
+    list: [{ a: 1 }],
+    map: new Map([['a', { b: 1 }]]),
+    bytes: Buffer.from('text'),
+    date: new Date(0),
+  })
+})
+
+it('copies a circle, and an object that is there twice', () => {
+  const shared = {}
+  const value: Record<string, unknown> = { a: shared, b: shared }
+  value['self'] = value
+  const copy = copyOutput(value)
+  expect(copy['self']).toBe(copy)
+  expect(copy['a']).toBe(copy['b'])
+  expect(copy['a']).not.toBe(shared)
+})
+
+class Invoice {
+  #total = 1
+  total = () => this.#total
+}
+
+it.each<[string, unknown, string]>([
+  ['a function', { a: [() => 1] }, 'output.a[0] is a function'],
+  ['a symbol', Symbol('a'), 'output is a symbol'],
+  [
+    'an instance of a class',
+    { invoice: new Invoice() },
+    'output.invoice is an instance of Invoice',
+  ],
+  ['an error', new Error('a'), 'instance of Error'],
+  ['a URL', new URL('https://example.com'), 'instance of URL'],
+  ['a promise', Promise.resolve(), 'instance of Promise'],
+  ['data behind a prototype', Object.create({ total: 1 }), 'an instance of'],
+  ['a subclass of Map', [new (class Sub extends Map {})()], 'instance of Sub'],
+])('refuses %s', (_, value, message) => {
+  expect(() => copyOutput(value)).toThrow(message)
+})
