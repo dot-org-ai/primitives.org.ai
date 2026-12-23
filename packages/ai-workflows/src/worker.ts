@@ -775,15 +775,11 @@ export class WorkflowServiceCore extends RpcTarget {
   }
 
   /**
-   * Send an event to every workflow of this service
+   * Send an event to every workflow of this service. WorkflowStateDO stores it for all or for none.
    */
   emitToAll<T = unknown>(event: string, data: T): { eventIds: string[] } {
     assertEventName(event)
-    return {
-      eventIds: Array.from(this.#workflows.values(), ({ instance }) =>
-        instance.$.send(event, data)
-      ),
-    }
+    return { eventIds: this.#workflows.each(({ instance }) => instance.$.send(event, data)) }
   }
 
   // ==================== State Management ====================
@@ -925,26 +921,50 @@ export class WorkflowServiceCore extends RpcTarget {
     return this.#workflows.size
   }
 
-  /** Get info for all workflows */
-  getAll(): WorkflowInstanceInfo[] {
-    return Array.from(this.#workflows.values(), describeEntry)
+  /**
+   * Get info for all workflows, oldest first. The result holds their history, so read a large scope
+   * by page, with `limit` and `offset`. If a workflow may be destroyed meanwhile, which moves the
+   * later ones, use `list()` and `get()` instead.
+   */
+  getAll(options: { limit?: number; offset?: number } = {}): WorkflowInstanceInfo[] {
+    const { limit = Infinity, offset = 0 } = options
+    const ids = [...this.#workflows.keys()].slice(offset, offset + limit)
+    return ids.flatMap((id) => this.get(id) ?? [])
   }
 
   /**
    * Get info for workflows that match a predicate. An async predicate, which
    * every predicate is when called over RPC, gives a promise.
+   *
+   * WorkflowStateDO reads its workflows a part at a time, so a change during an async search can be
+   * in the result or not. The matches must fit in memory together.
    */
   find(predicate: (info: WorkflowInstanceInfo) => boolean): WorkflowInstanceInfo[]
   find(predicate: (info: WorkflowInstanceInfo) => Promise<boolean>): Promise<WorkflowInstanceInfo[]>
   find(
     predicate: (info: WorkflowInstanceInfo) => boolean | Promise<boolean>
   ): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> {
-    const all = this.getAll()
-    const matches = all.map((info) => predicate(info))
-    const select = (results: boolean[]) => all.filter((_, index) => results[index])
-    const isSync = (results: typeof matches): results is boolean[] =>
+    const found: WorkflowInstanceInfo[] = []
+    const pages = this.#workflows.pages()[Symbol.iterator]()
+    const isSync = (results: (boolean | Promise<boolean>)[]): results is boolean[] =>
       results.every((result) => typeof result !== 'object' && typeof result !== 'function')
-    return isSync(matches) ? select(matches) : Promise.all(matches).then(select)
+    const search = (): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> => {
+      for (let page = pages.next(); !page.done; page = pages.next()) {
+        const infos = page.value.map(describeEntry)
+        const matches = infos.map((info) => predicate(info))
+        const keep = (results: boolean[]) => {
+          for (const [index, info] of infos.entries()) if (results[index]) found.push(info)
+        }
+        if (!isSync(matches))
+          return Promise.all(matches).then((results) => {
+            keep(results)
+            return search()
+          })
+        keep(matches)
+      }
+      return found
+    }
+    return search()
   }
 
   // ==================== Batch Operations ====================
