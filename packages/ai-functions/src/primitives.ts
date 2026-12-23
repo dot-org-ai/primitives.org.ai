@@ -609,6 +609,8 @@ export async function browse(
 /**
  * LLM as judge - compare options and pick the best
  *
+ * Throws if the model does not give the number of one of the options.
+ *
  * @example
  * ```ts
  * const winner = await decide`higher click-through rate`(headlineA, headlineB)
@@ -631,32 +633,35 @@ export function decide(
       .map((opt, i) => `Option ${i + 1}: ${JSON.stringify(opt)}`)
       .join('\n')
 
-    const promise = new AIPromise<T>(
+    return new AIPromise<T>(
       `Given these options:\n${optionDescriptions}\n\nChoose the best option based on: ${criteria}`,
       {
         type: 'object',
-        baseSchema: {
-          chosenIndex: 'The index (1-based) of the best option as a number',
-          reasoning: 'Brief explanation of why this option is best',
+        rules: {
+          schema: () => ({
+            chosenIndex: 'The index (1-based) of the best option as a number',
+            reasoning: 'Brief explanation of why this option is best',
+          }),
+          finish: (generated, done) => (done ? chosenOption(options, generated) : generated),
         },
       }
     )
-
-    // Override resolve to return the actual option. AIPromise rejects assignment, so define it.
-    const originalResolve = promise.resolve.bind(promise)
-    Object.defineProperty(promise, 'resolve', {
-      value: async (): Promise<T> => {
-        const result = (await originalResolve()) as { chosenIndex: string | number }
-        const index =
-          typeof result.chosenIndex === 'string'
-            ? parseInt(result.chosenIndex, 10)
-            : result.chosenIndex
-        return options[index - 1] as T
-      },
-    })
-
-    return promise
   }
+}
+
+/** The option with the 1-based number that a model gave. Throws if there is none. */
+function chosenOption<T>(options: T[], generated: unknown): T {
+  const { chosenIndex } = (generated ?? {}) as { chosenIndex?: unknown }
+  const index =
+    typeof chosenIndex === 'string' && /^\s*\d+\s*$/.test(chosenIndex)
+      ? Number(chosenIndex)
+      : chosenIndex
+  if (Number.isInteger(index) && (index as number) >= 1 && (index as number) <= options.length) {
+    return options[(index as number) - 1] as T
+  }
+  throw new Error(
+    `The model chose none of the ${options.length} options: ${JSON.stringify(chosenIndex)}`
+  )
 }
 
 // ============================================================================

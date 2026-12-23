@@ -229,7 +229,9 @@ export class AIPromise<T> implements PromiseLike<T> {
     // If this is a property access on a parent, resolve the parent first
     if (this._parent) {
       const parentValue = await this._parent.resolve()
-      const value = getNestedValue(parentValue, this._propertyPath)
+      // The parent has the value of its own path
+      const ownPath = this._propertyPath.slice(this._parent.path.length)
+      const value = getNestedValue(parentValue, ownPath)
       this._resolvedValue = value as T
       this._isResolved = true
       return this._resolvedValue
