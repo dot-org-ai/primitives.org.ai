@@ -6,7 +6,7 @@
  * Round-8 status: **all four Function kinds dispatch for real.**
  *   - Generative: `ai-functions.generateObject` (round 6).
  *   - Agentic:    `ai-functions.generateText` with the tool-use loop
- *                 (`tools` + `stopWhen`) — round 7. Tools are looked up in
+ *                 (`tools` + `maxSteps`) — round 7. Tools are looked up in
  *                 the `digital-tools` registry by `toolPermissions` name.
  *                 `modelHint` is honoured on the FunctionRef (round 8).
  *   - Code:       inline handler. An `ActionRef` fails the invocation.
@@ -366,9 +366,9 @@ async function runGenerativeStep<TIn>(opts: {
  * Resolves each name in `fn.toolPermissions` against the global
  * `digital-tools` registry, converts each `Tool` to the AI-SDK tool shape
  * (`{ description, inputSchema, execute }`), then calls
- * `generateText({ tools, stopWhen })`. The AI SDK drives the
- * model→tool→model loop internally; `stopWhen` ends it after 10 model calls.
- * Without `stopWhen` it would end after the first one.
+ * `generateText({ tools, maxSteps })`. The AI SDK drives the
+ * model→tool→model loop internally; `maxSteps` ends it after 10 model calls.
+ * Without `maxSteps` it would end after the first one.
  *
  * It throws when the model still asks for tools at the limit, or ends without
  * a text, because there is no result then. It emits `cost-incurred` for all
@@ -483,23 +483,19 @@ async function runAgenticStep<TIn>(opts: {
 
   type TextResult = Awaited<ReturnType<typeof generateText>>
   const finished: Array<TextResult['steps'][number]> = []
-  // `GenerateTextOptions` does not declare these two, but passes them on to the AI SDK
-  const loop = {
-    stopWhen: ({ steps }: { steps: readonly unknown[] }) => steps.length >= maxIterations,
-    // Called after each model call and its tools
-    onStepFinish: (step: TextResult['steps'][number]) => {
-      finished.push(step)
-      emit({
-        kind: 'cascade-progress',
-        functionRef: fn.name,
-        pct: stepProgressBase + (finished.length / maxIterations) * 0.0001,
-      })
-      emit({
-        kind: 'preview-available',
-        slot: `${fn.name}:iter:${finished.length}`,
-        payload: {},
-      })
-    },
+  // Called after each model call and its tools
+  const onStepFinish = (step: TextResult['steps'][number]) => {
+    finished.push(step)
+    emit({
+      kind: 'cascade-progress',
+      functionRef: fn.name,
+      pct: stepProgressBase + (finished.length / maxIterations) * 0.0001,
+    })
+    emit({
+      kind: 'preview-available',
+      slot: `${fn.name}:iter:${finished.length}`,
+      payload: {},
+    })
   }
   let result: TextResult
   try {
@@ -509,7 +505,8 @@ async function runAgenticStep<TIn>(opts: {
       prompt,
       tools: sdkTools,
       abortSignal: signal,
-      ...loop,
+      maxSteps: maxIterations,
+      onStepFinish,
     })
   } catch (error) {
     // The calls before the one that failed were paid for
@@ -524,6 +521,13 @@ async function runAgenticStep<TIn>(opts: {
   // `usage` has only the last call
   emitCost(result.totalUsage)
 
+  const isFull = result.rawFinishReason === 'model_context_window_exceeded'
+  if (result.finishReason === 'length' || isFull) {
+    const limit = isFull ? 'the end of its context window' : 'its limit of output tokens'
+    throw new Error(
+      `Agentic step '${fn.name}' has no complete result: the answer was cut off when the model reached ${limit}`
+    )
+  }
   // Not `finishReason`: a provider can give another one with a tool call
   if (result.toolCalls.length > 0) {
     const wanted = result.toolCalls.map(({ toolName }) => names.toOriginal(toolName)).join(', ')
