@@ -369,7 +369,7 @@ Thresholds apply only to a provider with semantic search.
 
 **Threshold values:**
 - `0.9` - Very strict: Only near-exact semantic matches
-- `0.7` - Default: Balanced matching
+- `0.75` - Default: Balanced matching
 - `0.5` - Lenient: Accept loosely related matches
 
 ---
@@ -1029,7 +1029,7 @@ await db.Trip.create({ seenHint: 'Indian' }) // No equal name: `seen` stays empt
 - Without a hint, or with a blank one, nothing is looked for. The prompt of the field is not used.
 - Thresholds such as `~>Country(0.9)` and `$fuzzyThreshold` do not apply, and no `$score` is stored.
 - If several records match, the oldest is linked, or the one with the lowest id if the provider does not return `createdAt`. A union takes the first of its types that has a match. A type without a name field counts here too, with any of its texts, so put it last. A `<~` list takes every match of each hint, of all types.
-- Each hint costs one `search()` per type, and more if 100 or more records contain the hint, because all of them are read. No provider has an index for this. Postgres, ClickHouse, `DatabaseDO` and digital-objects scan the type and send the records that contain the hint, and the RDB adapter reads the whole type. A hint without a part that every provider can search for, such as `Ελλάδα`, reads the whole type everywhere.
+- Each hint costs one `search()` per type, and more if 100 or more records contain the hint, because all of them are read. No provider has an index for this. Postgres, ClickHouse, `DatabaseDO` and digital-objects scan the type and send the records that contain the hint, and the RDB adapter reads the whole type, once per `create()`, so it does not see what others write to that type during the `create()`. A hint without a part that every provider can search for, such as `Ελλάδα`, reads the whole type everywhere.
 
 **Explicit Search Methods**: When you need semantic search but it's unavailable, the methods throw with helpful alternatives:
 
@@ -1407,7 +1407,7 @@ const { db } = DB(schema, {
 When AI is disabled:
 - Generated fields hold deterministic placeholder text, and `$placeholderFields` on the record lists them
 - Fuzzy operators (`~>`, `<~`) search as before: by meaning, or for an equal name if the provider has no semantic search. A search by meaning can call an embedding model
-- No API calls are made to AI providers
+- No model is asked to generate anything
 - Tests run faster and don't require API keys
 
 This is the only way to get placeholder values. With generation on, a missing model or a failed call

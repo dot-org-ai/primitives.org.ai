@@ -637,3 +637,26 @@ describe('$instructions Template Variable Resolution', () => {
     })
   })
 })
+
+it('$instructions guide the referenced record, and are stored with neither record', async () => {
+  configureAIGeneration({ enabled: false })
+  try {
+    const provider = createMemoryProvider()
+    setProvider(provider)
+    const { db } = dynamicDB({
+      Post: { $instructions: 'Write for beekeepers', title: 'string', author: '->Author' },
+      Author: { bio: 'Write a bio' },
+    })
+    await db.Post.create('p', { title: 'Hello' })
+    const [author] = await provider.list('Author')
+    for (const row of [await provider.get('Post', 'p'), author]) {
+      expect(row).not.toHaveProperty('$instructions')
+    }
+    expect(await db.Post.search('beekeepers')).toEqual([])
+
+    const draft = await db.Post.draft({ title: 'Hello' })
+    expect(await db.Post.resolve(draft)).not.toHaveProperty('$instructions')
+  } finally {
+    configureAIGeneration({ enabled: true })
+  }
+})
