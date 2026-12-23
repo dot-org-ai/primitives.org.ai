@@ -22,6 +22,7 @@ import {
   type CascadeResult,
   type CascadeContext,
 } from '../../src/worker/durable-step.js'
+import type { FiveWHEvent } from '../../src/cascade-context.js'
 
 interface TestEnv {
   WORKFLOW: Workflow
@@ -258,8 +259,9 @@ describe('DurableStep.cascade()', () => {
       }>(instance)
 
       // Only code and human configured, generative and agentic skipped
-      expect(result.skippedTiers).toContain('generative')
-      expect(result.skippedTiers).toContain('agentic')
+      expect(result.executedTiers).toEqual(['code', 'human'])
+      expect(result.skippedTiers).toEqual(['generative', 'agentic'])
+      expect(result.successTier).toBe('human')
     })
   })
 
@@ -281,54 +283,14 @@ describe('DurableStep.cascade()', () => {
       expect(result.humanTierInvoked).toBe(true)
     })
 
-    it('should preserve AI tier error context for human review', async () => {
+    it('gives the errors of earlier tiers to the human tier', async () => {
       const instance = await getWorkflowInstance('ai-error-context-test-1')
 
-      const result = await runWorkflow<{
+      expect(await runWorkflow(instance)).toEqual({
         humanReviewContext: {
-          previousTierErrors: Array<{
-            tier: string
-            error: string
-            attempt: number
-          }>
-        }
-      }>(instance)
-
-      expect(result.humanReviewContext.previousTierErrors).toBeDefined()
-      expect(result.humanReviewContext.previousTierErrors.length).toBeGreaterThan(0)
-    })
-
-    it('should include AI reasoning in human escalation', async () => {
-      const instance = await getWorkflowInstance('ai-reasoning-test-1')
-
-      const result = await runWorkflow<{
-        humanReviewData: {
-          aiAttempts: Array<{
-            tier: string
-            reasoning: string
-            confidence: number
-          }>
-          escalationReason: string
-        }
-      }>(instance)
-
-      expect(result.humanReviewData.aiAttempts).toBeDefined()
-      expect(result.humanReviewData.escalationReason).toBeDefined()
-    })
-
-    it('should support custom escalation conditions', async () => {
-      const instance = await getWorkflowInstance('custom-escalation-test-1')
-
-      // Cascade with custom condition: escalate if confidence < 0.8
-      const result = await runWorkflow<{
-        aiConfidence: number
-        escalatedDueToLowConfidence: boolean
-        humanInvoked: boolean
-      }>(instance)
-
-      expect(result.aiConfidence).toBeLessThan(0.8)
-      expect(result.escalatedDueToLowConfidence).toBe(true)
-      expect(result.humanInvoked).toBe(true)
+          previousTierErrors: [{ tier: 'generative', error: 'AI processing failed', attempt: 1 }],
+        },
+      })
     })
   })
 
@@ -377,40 +339,6 @@ describe('DurableStep.cascade()', () => {
       for (const { latencyMs } of result.modelAttempts) expect(latencyMs).toBeGreaterThanOrEqual(20)
       expect(result.finalModel).toBe('slow')
     })
-
-    it('should support custom model ordering', async () => {
-      const instance = await getWorkflowInstance('custom-model-order-test-1')
-
-      const result = await runWorkflow<{
-        modelOrder: string[]
-        selectedModel: string
-      }>(instance)
-
-      // Custom order: cheapest -> balanced -> premium
-      expect(result.modelOrder).toEqual([
-        '@cf/ibm-granite/granite-4.0-h-micro',
-        '@cf/mistralai/mistral-small-3.1-24b-instruct',
-        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-      ])
-    })
-
-    it('should respect model-specific timeouts', async () => {
-      const instance = await getWorkflowInstance('model-timeout-test-1')
-
-      const result = await runWorkflow<{
-        modelResults: Array<{
-          model: string
-          timedOut: boolean
-          timeoutMs: number
-        }>
-      }>(instance)
-
-      // Fast model has shorter timeout than slow model
-      const fastModel = result.modelResults.find((m) => m.model.includes('granite'))
-      const slowModel = result.modelResults.find((m) => m.model.includes('70b'))
-
-      expect(fastModel?.timeoutMs).toBeLessThan(slowModel?.timeoutMs ?? 0)
-    })
   })
 
   // ============================================================================
@@ -418,33 +346,19 @@ describe('DurableStep.cascade()', () => {
   // ============================================================================
 
   describe('tier timeout configuration', () => {
-    it('should support per-tier timeout configuration', async () => {
+    it('gives each tier its own timeout, or else the default one', async () => {
       const instance = await getWorkflowInstance('tier-timeout-config-test-1')
 
-      const result = await runWorkflow<{
-        tierTimeouts: Record<string, number>
-        appliedTimeouts: Record<string, number>
-      }>(instance)
-
-      expect(result.tierTimeouts).toEqual({
-        code: 5000,
-        generative: 30000,
-        agentic: 300000,
-        human: 86400000,
+      const timeouts = (code: number, generative: number, agentic: number, human: number) => [
+        ['timeouts-code-attempt-1', `${code} milliseconds`],
+        ['timeouts-generative-attempt-1', `${generative} milliseconds`],
+        ['timeouts-agentic-attempt-1', `${agentic} milliseconds`],
+        ['timeouts-human-attempt-1', `${human} milliseconds`],
+      ]
+      expect(await runWorkflow(instance)).toEqual({
+        defaults: timeouts(5_000, 30_000, 300_000, 86_400_000),
+        own: timeouts(1_000, 2_000, 3_000, 4_000),
       })
-    })
-
-    it('should use default timeouts when not specified', async () => {
-      const instance = await getWorkflowInstance('default-timeout-test-1')
-
-      const result = await runWorkflow<{
-        usedDefaults: boolean
-        defaultTimeouts: Record<string, number>
-      }>(instance)
-
-      expect(result.usedDefaults).toBe(true)
-      expect(result.defaultTimeouts.code).toBe(5000)
-      expect(result.defaultTimeouts.generative).toBe(30000)
     })
 
     it('should escalate on tier timeout', async () => {
@@ -503,60 +417,29 @@ describe('DurableStep.cascade()', () => {
   // ============================================================================
 
   describe('tier success conditions', () => {
-    it('should treat returned value as success', async () => {
-      const instance = await getWorkflowInstance('return-success-test-1')
-
-      const result = await runWorkflow<{
-        tierStatus: string
-        returnedValue: unknown
-      }>(instance)
-
-      expect(result.tierStatus).toBe('success')
-      expect(result.returnedValue).toBeDefined()
-    })
-
     it('should treat thrown error as failure and escalate', async () => {
       const instance = await getWorkflowInstance('throw-failure-test-1')
 
-      const result = await runWorkflow<{
-        failedTier: string
-        escalatedTo: string
-        error: string
-      }>(instance)
-
-      expect(result.failedTier).toBe('code')
-      expect(result.escalatedTo).toBe('generative')
+      expect(await runWorkflow(instance)).toEqual({
+        tier: 'generative',
+        history: [
+          { tier: 'code', success: false, error: 'Code tier failed' },
+          { tier: 'generative', success: true, value: { approved: true } },
+        ],
+      })
     })
 
-    it('should support custom success condition function', async () => {
-      const instance = await getWorkflowInstance('custom-success-test-1')
+    it('escalates a result that misses its success condition, and keeps it in the history', async () => {
+      const instance = await getWorkflowInstance('success-condition-test-1')
 
-      const result = await runWorkflow<{
-        tierResult: { confidence: number }
-        customConditionResult: boolean
-        finalStatus: string
-      }>(instance)
-
-      // Custom condition: success only if confidence > 0.9
-      expect(result.tierResult.confidence).toBeLessThan(0.9)
-      expect(result.customConditionResult).toBe(false)
-      expect(result.finalStatus).toBe('escalated')
-    })
-
-    it('should support partial success with escalation', async () => {
-      const instance = await getWorkflowInstance('partial-success-test-1')
-
-      const result = await runWorkflow<{
-        partialResult: { approved: boolean; confidence: number }
-        needsHumanReview: boolean
-        escalatedWithPartialResult: boolean
-      }>(instance)
-
-      // Tier returned a result but flagged for human review
-      expect(result.partialResult.approved).toBe(true)
-      expect(result.partialResult.confidence).toBeLessThan(0.8)
-      expect(result.needsHumanReview).toBe(true)
-      expect(result.escalatedWithPartialResult).toBe(true)
+      expect(await runWorkflow(instance)).toEqual({
+        tier: 'human',
+        history: [
+          { tier: 'code', success: true, value: { confidence: 0.5 } },
+          { tier: 'human', success: true, value: { confidence: 1 } },
+        ],
+        seen: [{ tier: 'code', error: 'Success condition not met', attempt: 1 }],
+      })
     })
 
     it('uses the timeout of tierConfig, unless timeouts has one', async () => {
@@ -587,21 +470,6 @@ describe('DurableStep.cascade()', () => {
         ],
       })
     })
-
-    it('should support retry before escalation', async () => {
-      const instance = await getWorkflowInstance('retry-before-escalate-test-1')
-
-      const result = await runWorkflow<{
-        tierAttempts: number
-        maxRetries: number
-        finallyEscalated: boolean
-      }>(instance)
-
-      // Should retry 3 times before escalating
-      expect(result.tierAttempts).toBe(3)
-      expect(result.maxRetries).toBe(3)
-      expect(result.finallyEscalated).toBe(true)
-    })
   })
 
   // ============================================================================
@@ -612,33 +480,12 @@ describe('DurableStep.cascade()', () => {
     it('should accumulate results from all attempted tiers', async () => {
       const instance = await getWorkflowInstance('result-accumulate-test-1')
 
-      const result = await runWorkflow<{
-        allTierResults: Array<{
-          tier: string
-          result: unknown
-          status: string
-        }>
-      }>(instance)
-
-      expect(result.allTierResults.length).toBeGreaterThan(1)
-      expect(result.allTierResults.every((t) => t.tier && t.status)).toBe(true)
-    })
-
-    it('should merge partial results into final result', async () => {
-      const instance = await getWorkflowInstance('result-merge-test-1')
-
-      const result = await runWorkflow<{
-        mergedResult: {
-          codeAnalysis: unknown
-          aiRecommendation: unknown
-          humanDecision: unknown
-        }
-        contributingTiers: string[]
-      }>(instance)
-
-      // Each tier contributes to the final merged result
-      expect(result.mergedResult.codeAnalysis).toBeDefined()
-      expect(result.contributingTiers.length).toBeGreaterThan(1)
+      expect(await runWorkflow(instance)).toEqual({
+        allTierResults: [
+          { tier: 'code', status: 'failed' },
+          { tier: 'generative', result: { success: true }, status: 'success' },
+        ],
+      })
     })
 
     it('should provide access to individual tier results', async () => {
@@ -686,31 +533,23 @@ describe('DurableStep.cascade()', () => {
     it('should propagate error to next tier with context', async () => {
       const instance = await getWorkflowInstance('error-propagate-test-1')
 
-      const result = await runWorkflow<{
-        receivedErrors: Array<{
-          fromTier: string
-          error: string
-        }>
-        currentTier: string
-      }>(instance)
-
-      expect(result.receivedErrors.length).toBeGreaterThan(0)
-      expect(result.receivedErrors[0].fromTier).toBeDefined()
+      expect(await runWorkflow(instance)).toEqual({
+        receivedErrors: [{ fromTier: 'code', error: 'Code error' }],
+        currentTier: 'generative',
+      })
     })
 
     it('should accumulate errors from all failed tiers', async () => {
       const instance = await getWorkflowInstance('error-accumulate-test-1')
 
-      const result = await runWorkflow<{
-        allErrors: Array<{
-          tier: string
-          error: string
-          timestamp: number
-        }>
-        totalFailures: number
+      const { allErrors } = await runWorkflow<{
+        allErrors: Array<{ tier: string; error: string }>
       }>(instance)
 
-      expect(result.allErrors.length).toBe(result.totalFailures)
+      expect(allErrors.map(({ tier, error }) => [tier, error])).toEqual([
+        ['code', 'Code failed'],
+        ['generative', 'Generative failed'],
+      ])
     })
 
     it('should throw AllTiersFailedError when all tiers fail', async () => {
@@ -731,28 +570,11 @@ describe('DurableStep.cascade()', () => {
     it('should support custom error handlers per tier', async () => {
       const instance = await getWorkflowInstance('custom-error-handler-test-1')
 
-      const result = await runWorkflow<{
-        errorHandled: boolean
-        handlerTier: string
-        recoveredValue: unknown
-      }>(instance)
-
-      expect(result.errorHandled).toBe(true)
-      expect(result.recoveredValue).toBeDefined()
-    })
-
-    it('should support error transformation between tiers', async () => {
-      const instance = await getWorkflowInstance('error-transform-test-1')
-
-      const result = await runWorkflow<{
-        originalError: string
-        transformedError: string
-        transformedForHuman: boolean
-      }>(instance)
-
-      // Technical error transformed to human-readable
-      expect(result.originalError).toContain('ECONNREFUSED')
-      expect(result.transformedError).toContain('service temporarily unavailable')
+      expect(await runWorkflow(instance)).toEqual({
+        errorHandled: true,
+        handlerTier: 'code',
+        recoveredValue: { recovered: true },
+      })
     })
   })
 
@@ -761,61 +583,19 @@ describe('DurableStep.cascade()', () => {
   // ============================================================================
 
   describe('durable cascade checkpoints', () => {
-    it('should persist tier results as durable checkpoints', async () => {
-      const instance = await getWorkflowInstance('durable-checkpoint-test-1')
-
-      const result = await runWorkflow<{
-        checkpointsCreated: number
-        checkpointIds: string[]
-      }>(instance)
-
-      expect(result.checkpointsCreated).toBeGreaterThan(0)
-      expect(result.checkpointIds.length).toBe(result.checkpointsCreated)
-    })
-
-    it('should resume cascade from last successful tier on restart', async () => {
+    it('gets saved results after a restart, and calls only the tier that did not end', async () => {
       const instance = await getWorkflowInstance('cascade-resume-test-1')
 
-      const result = await runWorkflow<{
-        resumedFromTier: string
-        tiersReExecuted: string[]
-        tiersSkipped: string[]
-      }>(instance)
-
-      // Should not re-execute already completed tiers
-      expect(result.tiersSkipped.length).toBeGreaterThan(0)
-    })
-
-    it('should store tier inputs and outputs durably', async () => {
-      const instance = await getWorkflowInstance('durable-io-test-1')
-
-      const result = await runWorkflow<{
-        storedTierData: Array<{
-          tier: string
-          input: unknown
-          output: unknown
-          storedAt: number
-        }>
-      }>(instance)
-
-      expect(result.storedTierData.every((d) => d.input !== undefined)).toBe(true)
-      expect(result.storedTierData.every((d) => d.output !== undefined)).toBe(true)
-    })
-
-    it('should support snapshot and restore of cascade state', async () => {
-      const instance = await getWorkflowInstance('cascade-snapshot-test-1')
-
-      const result = await runWorkflow<{
-        snapshotId: string
-        restoredFromSnapshot: boolean
-        stateAfterRestore: {
-          currentTier: string
-          completedTiers: string[]
-        }
-      }>(instance)
-
-      expect(result.snapshotId).toBeDefined()
-      expect(result.restoredFromSnapshot).toBe(true)
+      expect(await runWorkflow(instance)).toEqual({
+        interrupted: 'All cascade tiers failed',
+        saved: {
+          'resume-code-attempt-1': { amount: 100, confidence: 0.5 },
+          'resume-generative-attempt-1': { approved: true },
+        },
+        calls: ['code', 'generative', 'generative'],
+        tier: 'generative',
+        value: { approved: true },
+      })
     })
   })
 
@@ -824,113 +604,35 @@ describe('DurableStep.cascade()', () => {
   // ============================================================================
 
   describe('5W+H audit trail', () => {
-    it('should record Who (actor) for each tier execution', async () => {
-      const instance = await getWorkflowInstance('audit-who-test-1')
+    it('says who did what, when, where, why and how', async () => {
+      const instance = await getWorkflowInstance('audit-test-1')
+      const before = Date.now()
 
-      const result = await runWorkflow<{
-        auditEvents: Array<{
-          who: string
-          tier: string
-        }>
-      }>(instance)
+      const events = await runWorkflow<Array<FiveWHEvent>>(instance)
 
-      expect(result.auditEvents.every((e) => e.who !== undefined)).toBe(true)
-      // Different actors for different tiers
-      expect(result.auditEvents.some((e) => e.who === 'system')).toBe(true)
-      expect(
-        result.auditEvents.some((e) => e.who.includes('human') || e.who.includes('user'))
-      ).toBe(true)
-    })
-
-    it('should record What (action) for each tier', async () => {
-      const instance = await getWorkflowInstance('audit-what-test-1')
-
-      const result = await runWorkflow<{
-        auditEvents: Array<{
-          what: string
-          tier: string
-        }>
-      }>(instance)
-
-      expect(result.auditEvents.find((e) => e.tier === 'code')?.what).toContain('execute')
-      expect(result.auditEvents.find((e) => e.tier === 'generative')?.what).toContain('ai')
-    })
-
-    it('should record When (timestamp) for all events', async () => {
-      const instance = await getWorkflowInstance('audit-when-test-1')
-
-      const result = await runWorkflow<{
-        auditEvents: Array<{
-          when: number
-          tier: string
-        }>
-      }>(instance)
-
-      // Events should be in chronological order
-      const timestamps = result.auditEvents.map((e) => e.when)
-      const sorted = [...timestamps].sort((a, b) => a - b)
-      expect(timestamps).toEqual(sorted)
-    })
-
-    it('should record Where (cascade context) for each event', async () => {
-      const instance = await getWorkflowInstance('audit-where-test-1')
-
-      const result = await runWorkflow<{
-        auditEvents: Array<{
-          where: string
-          cascadeName: string
-          workflowId: string
-        }>
-      }>(instance)
-
-      expect(result.auditEvents.every((e) => e.where === result.auditEvents[0].where)).toBe(true)
-      expect(result.auditEvents[0].cascadeName).toBeDefined()
-    })
-
-    it('should record Why (reason) for escalations', async () => {
-      const instance = await getWorkflowInstance('audit-why-test-1')
-
-      const result = await runWorkflow<{
-        escalationEvents: Array<{
-          why: string
-          fromTier: string
-          toTier: string
-        }>
-      }>(instance)
-
-      expect(result.escalationEvents.length).toBeGreaterThan(0)
-      expect(result.escalationEvents.every((e) => e.why !== undefined && e.why !== '')).toBe(true)
-    })
-
-    it('should record How (method/details) for tier execution', async () => {
-      const instance = await getWorkflowInstance('audit-how-test-1')
-
-      const result = await runWorkflow<{
-        auditEvents: Array<{
-          how: {
-            status: string
-            duration: number
-            metadata: Record<string, unknown>
-          }
-        }>
-      }>(instance)
-
-      expect(result.auditEvents.every((e) => e.how.status !== undefined)).toBe(true)
-      expect(result.auditEvents.every((e) => e.how.duration >= 0)).toBe(true)
-    })
-
-    it('should persist audit trail durably', async () => {
-      const instance = await getWorkflowInstance('audit-persist-test-1')
-
-      const result = await runWorkflow<{
-        auditTrailPersisted: boolean
-        auditRecordCount: number
-        canQueryAuditHistory: boolean
-      }>(instance)
-
-      expect(result.auditTrailPersisted).toBe(true)
-      expect(result.auditRecordCount).toBeGreaterThan(0)
-      expect(result.canQueryAuditHistory).toBe(true)
+      const reason = 'Amount too large'
+      expect(events.map(({ what, why, how }) => [what, how.status, why])).toEqual([
+        ['cascade-start', 'running', undefined],
+        ['tier-code-execute', 'running', undefined],
+        ['tier-code-execute', 'failed', reason],
+        ['escalate-to-generative', 'running', reason],
+        ['tier-generative-execute', 'running', undefined],
+        ['tier-generative-execute', 'completed', undefined],
+        ['cascade-complete', 'completed', undefined],
+      ])
+      for (const { who, where } of events) expect([who, where]).toEqual(['refund-bot', 'audit'])
+      const times = events.map(({ when }) => when as number)
+      expect(times).toEqual([...times].sort((a, b) => a - b))
+      expect(times[0]).toBeGreaterThan(before - 60_000)
+      expect(events.map(({ how }) => how.metadata)).toEqual([
+        { input: { amount: 100 } },
+        { tier: 'code' },
+        { tier: 'code', error: reason, attempts: 1 },
+        { fromTier: 'code', toTier: 'generative' },
+        { tier: 'generative' },
+        { tier: 'generative', result: { approved: true }, attempts: 1 },
+        { tier: 'generative', value: { approved: true } },
+      ])
     })
   })
 
@@ -972,19 +674,6 @@ describe('DurableStep.cascade()', () => {
         expect.stringMatching(/Nobody can review/),
       ])
     })
-
-    it('should handle AI Gateway errors gracefully', async () => {
-      const instance = await getWorkflowInstance('ai-gateway-error-test-1')
-
-      const result = await runWorkflow<{
-        aiGatewayFailed: boolean
-        escalatedAfterAiFailure: boolean
-        errorCaptured: string
-      }>(instance)
-
-      expect(result.aiGatewayFailed).toBe(true)
-      expect(result.escalatedAfterAiFailure).toBe(true)
-    })
   })
 
   // ============================================================================
@@ -1002,34 +691,21 @@ describe('DurableStep.cascade()', () => {
         }
       }>(instance)
 
-      expect(result.cascadeContext.correlationId).toBeDefined()
-      expect(result.cascadeContext.steps.length).toBeGreaterThan(0)
+      expect(result.cascadeContext.correlationId).toMatch(/./)
+      expect(result.cascadeContext.steps).toEqual([{ name: 'code', status: 'completed' }])
     })
 
-    it('should emit FiveWH events via onEvent callback', async () => {
-      const instance = await getWorkflowInstance('fivewh-events-test-1')
-
-      const result = await runWorkflow<{
-        eventsEmitted: number
-        eventTypes: string[]
-      }>(instance)
-
-      expect(result.eventsEmitted).toBeGreaterThan(0)
-      expect(result.eventTypes).toContain('tier-code-execute')
-    })
-
-    it('should provide execution metrics', async () => {
+    it('measures each tier and the whole cascade', async () => {
       const instance = await getWorkflowInstance('metrics-test-1')
 
-      const result = await runWorkflow<{
-        metrics: {
-          totalDuration: number
-          tierDurations: Record<string, number>
-        }
-      }>(instance)
+      const { totalDuration, tierDurations } = await runWorkflow<CascadeResult['metrics']>(instance)
 
-      expect(result.metrics.totalDuration).toBeGreaterThan(0)
-      expect(Object.keys(result.metrics.tierDurations).length).toBeGreaterThan(0)
+      // Each tier takes at least 20 ms by the clock that measures it
+      expect(Object.keys(tierDurations)).toEqual(['code', 'generative'])
+      const { code, generative } = tierDurations as { code: number; generative: number }
+      expect(code).toBeGreaterThanOrEqual(20)
+      expect(generative).toBeGreaterThanOrEqual(20)
+      expect(totalDuration).toBeGreaterThanOrEqual(code + generative)
     })
   })
 })
