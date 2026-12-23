@@ -1,8 +1,20 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
-import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+import { resolve } from 'path'
+import {
+  liveEnvironment,
+  liveSkipReason,
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
 
-prepareModelEnvironment([])
+// Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
+prepareModelEnvironment([resolve(__dirname, '../../.env')])
+
+const live = liveTestsRequested()
+const skipReason = liveSkipReason('AI_GATEWAY_URL+AI_GATEWAY_TOKEN', 'OPENROUTER_API_KEY')
+// The reporters do not print the names of skipped suites
+if (skipReason) console.log(`Skipping the live tests of autonomous-agents: ${skipReason}`)
 
 endWorkerdOnExit()
 
@@ -34,6 +46,11 @@ export default defineWorkersConfig({
           },
           // The one scope that AgentService.open() serves
           bindings: {
+            LIVE_MODEL_ENVIRONMENT: liveEnvironment(
+              'AI_GATEWAY_TOKEN',
+              'AI_GATEWAY_URL',
+              'OPENROUTER_API_KEY'
+            ),
             AGENT_SCOPE: {
               tenant: 'test-tenant',
               env: 'test',
@@ -48,7 +65,7 @@ export default defineWorkersConfig({
       },
     },
 
-    setupFiles: ['./test/support/offline.ts'],
+    setupFiles: [live ? './test/support/live.ts' : './test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // These need a bundler, see vitest.bundle.config.ts
     exclude: ['**/node_modules/**', 'test/bundle/**'],

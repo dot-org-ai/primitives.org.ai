@@ -2,6 +2,7 @@ import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { configDefaults } from 'vitest/config'
 import { resolve } from 'path'
 import {
+  liveEnvironment,
   liveSkipReason,
   liveTestsRequested,
   prepareModelEnvironment,
@@ -19,22 +20,6 @@ const skipReason = liveSkipReason(
 )
 // The reporters do not print the names of skipped suites
 if (skipReason) console.log(`Skipping the live tests of digital-workers: ${skipReason}`)
-
-/** What a live run passes to workerd, for test/support/live.ts */
-const LIVE_VARIABLES = [
-  'AI_LIVE_TESTS',
-  'AI_GATEWAY_TOKEN',
-  'AI_GATEWAY_URL',
-  'IMAGE_GATEWAY_URL',
-  'OPENAI_API_KEY',
-  'OPENROUTER_API_KEY',
-]
-const liveEnvironment = Object.fromEntries(
-  LIVE_VARIABLES.flatMap((name) => {
-    const value = process.env[name]
-    return live && value ? [[name, value]] : []
-  })
-)
 
 // The value of miniflare's kCurrentWorker, which is not a direct dependency
 const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
@@ -64,7 +49,13 @@ export default defineWorkersConfig({
           },
           // The one scope that DigitalWorkersService.open() serves
           bindings: {
-            LIVE_MODEL_ENVIRONMENT: liveEnvironment,
+            LIVE_MODEL_ENVIRONMENT: liveEnvironment(
+              'AI_GATEWAY_TOKEN',
+              'AI_GATEWAY_URL',
+              'IMAGE_GATEWAY_URL',
+              'OPENAI_API_KEY',
+              'OPENROUTER_API_KEY'
+            ),
             WORKER_SCOPE: {
               tenant: 'test-tenant',
               env: 'test',
