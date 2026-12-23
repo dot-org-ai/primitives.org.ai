@@ -30,7 +30,7 @@ pnpm add human-in-the-loop
 ## Quick Start
 
 ```typescript
-import { Human, approve, ask, notify } from 'human-in-the-loop'
+import { Human, approve } from 'human-in-the-loop'
 
 // Create a Human-in-the-loop manager
 const human = Human({
@@ -50,12 +50,6 @@ const result = await approve({
 
 if (result.approved) {
   await deploy()
-  await notify({
-    type: 'success',
-    title: 'Deployment complete',
-    message: 'v2.0.0 deployed to production',
-    recipient: 'team@example.com',
-  })
 }
 ```
 
@@ -178,7 +172,7 @@ const valid = await is({
 
 #### `notify(params)`
 
-Send a notification to a human.
+Deprecated. This makes the record of a notification, and **sends and stores nothing**: `sent` in the result is `false`. To tell somebody something, use `notify()` of `digital-workers`, as in [Human as Worker Target](#human-as-worker-target).
 
 ```typescript
 await notify({
@@ -245,7 +239,7 @@ const alice = registerHuman({
 
 #### `defineGoals(goals)`
 
-Define goals for a team or individual.
+Define goals for a team or individual. This and the two functions below return what you give, and store nothing.
 
 ```typescript
 const q1Goals = defineGoals([
@@ -466,6 +460,7 @@ If you write your own `HumanStore`, make `complete()`, `reject()` and `escalate(
 ## Integration with digital-workers
 
 Human-in-the-loop implements the `Worker` interface from `digital-workers`, enabling humans to:
+
 - Receive notifications, questions, and approval requests via Worker Actions
 - Be targeted by workflow actions
 - Communicate through configured contact channels
@@ -495,7 +490,7 @@ const alice: Worker = {
 createSlackTransport({ botToken, signingSecret }).register()
 createEmailTransport({ apiKey, from: 'approvals@company.com' }).register()
 
-const workflow = Workflow(workflow => {
+const workflow = Workflow((workflow) => {
   const $ = createDollar({ workflow }).extend(workers)
 
   $.on.Expense.submitted<Expense>(async (expense, $) => {
@@ -510,11 +505,7 @@ const workflow = Workflow(workflow => {
     if (approval.pending) {
       await saveRequest(approval.pending.requestId, expense)
     } else if (approval.approved) {
-      await $.notify(
-        expense.submitter,
-        'Your expense has been approved!',
-        { via: 'email' }
-      )
+      await $.notify(expense.submitter, 'Your expense has been approved!', { via: 'email' })
     }
   })
 
@@ -557,7 +548,7 @@ const manager = registerHuman({
 // A `Human` has `channels` and no `contacts`, so make a worker of it first.
 // You write the functions that wait for the answer of the person.
 const managerWorker = personAsWorker(manager, {
-  channelAdapter, // Delivers the message. Without it, nobody is told.
+  channelAdapter, // Delivers the message. `slackAdapter` and `emailAdapter` are stubs that only log.
   resolve: ({ item }) => waitForAnswer(item.id),
   approveResolver: ({ item }) => waitForDecision(item.id),
 })

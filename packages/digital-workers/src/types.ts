@@ -788,6 +788,8 @@ export interface NotifyResult {
     status: 'sent' | 'delivered' | 'failed'
     error?: string
   }>
+  /** What the `notify` dispatcher of the worker says about it, such as why nothing was sent */
+  notes?: string
 }
 
 /**

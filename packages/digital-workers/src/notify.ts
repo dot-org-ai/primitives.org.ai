@@ -134,6 +134,7 @@ export async function sendNotification(
       sentAt: new Date(),
       messageId: generateMessageId(),
       delivery: [],
+      ...(out.notes !== undefined && { notes: out.notes }),
     }
   }
 

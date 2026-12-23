@@ -15,7 +15,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { personAsWorker } from '../src/person-worker.js'
 import { LifecycleStoreMemory } from '../src/lifecycle-store-memory.js'
-import type { Worker } from 'digital-workers'
+import { emailAdapter } from '../src/adapters/email-adapter.js'
+import { slackAdapter } from '../src/adapters/slack-adapter.js'
+import type { LifecycleItem } from '../src/request-lifecycle.js'
+import { notify, type Worker } from 'digital-workers'
 import type { Human } from '../src/types.js'
 
 function makePerson(overrides: Partial<Human> = {}): Human {
@@ -336,10 +339,41 @@ describe('personAsWorker.dispatch.notify — channel delivery (PRD aip-9l4r)', (
     const worker = personAsWorker(makePerson(), { store, resolve: async () => 'noop' })
     const result = await worker.dispatch!.notify!({ message: 'Deploy complete' })
     expect(result).toEqual({ sent: false, notes: expect.stringMatching(/channelAdapter/) })
-    expect(await store.list()).toHaveLength(1)
+    expect(await store.list()).toMatchObject([{ status: 'pending' }])
   })
 
-  it('creates a notify lifecycle item, delivers, and resolves with acknowledged', async () => {
+  it.each([slackAdapter, emailAdapter])(
+    'says that the $kind stub sent nothing',
+    async (channelAdapter) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const store = new LifecycleStoreMemory()
+      const resolve = async () => 'noop'
+      const worker = personAsWorker(makePerson(), { store, resolve, channelAdapter })
+      const result = await notify(worker, 'Deploy complete')
+      expect(result).toMatchObject({ sent: false, notes: expect.stringMatching(/stub/) })
+      expect(await store.list()).toMatchObject([{ status: 'pending' }])
+      log.mockRestore()
+    }
+  )
+
+  it('keeps an acknowledgement that the person gives during delivery', async () => {
+    const store = new LifecycleStoreMemory()
+    const deliver = async ({ id }: LifecycleItem) => {
+      await store.update(id, { status: 'claimed', claimedBy: 'person_priya' })
+      await store.complete(id, { verb: 'acknowledged', resolvedBy: 'person_priya' })
+    }
+    const channelAdapter = { ...slackAdapter, deliver }
+    const worker = personAsWorker(makePerson(), {
+      store,
+      channelAdapter,
+      resolve: async () => 'noop',
+    })
+    expect(await worker.dispatch!.notify!({ message: 'm' })).toEqual({ sent: true })
+    const resolution = { verb: 'acknowledged', resolvedBy: 'person_priya' }
+    expect(await store.list()).toMatchObject([{ resolution }])
+  })
+
+  it('creates a notify lifecycle item, delivers, and records the delivery', async () => {
     const store = new LifecycleStoreMemory()
     const deliver = vi.fn().mockResolvedValue({ ok: true })
     const adapter = { kind: 'web' as const, deliver }
@@ -359,7 +393,9 @@ describe('personAsWorker.dispatch.notify — channel delivery (PRD aip-9l4r)', (
     const items = await store.list()
     expect(items).toHaveLength(1)
     expect(items[0]?.status).toBe('completed')
-    expect(items[0]?.resolution?.verb).toBe('acknowledged')
+    // The person has not reacted, so the record does not name them
+    expect(items[0]?.resolution).toMatchObject({ verb: 'delivered', resolvedBy: 'web' })
+    expect(items[0]?.claimedBy).toBe('web')
   })
 
   it('reflects sent=false when channel delivery fails (but lifecycle still records the item)', async () => {
@@ -377,32 +413,37 @@ describe('personAsWorker.dispatch.notify — channel delivery (PRD aip-9l4r)', (
 
     const result = await worker.dispatch!.notify!({ message: 'm' })
     expect(result.sent).toBe(false)
-    expect(result.notes).toContain('channel adapter delivery failed')
+    expect(result.notes).toBe('web threw: slack down')
 
     const items = await store.list()
-    expect(items[0]?.status).toBe('completed')
-    expect(items[0]?.resolution?.verb).toBe('acknowledged')
+    expect(items[0]?.status).toBe('pending')
+    expect(items[0]?.resolution).toBeUndefined()
 
     warnSpy.mockRestore()
   })
 
-  it('invokes the optional notifyHandler after delivery + resolution', async () => {
+  it('delivers with the optional notifyHandler', async () => {
     const handler = vi.fn().mockResolvedValue(undefined)
+    const store = new LifecycleStoreMemory()
     const worker = personAsWorker(makePerson(), {
+      store,
       resolve: async () => 'noop',
       notifyHandler: handler,
     })
 
-    await worker.dispatch!.notify!({ message: 'hello', priority: 'high' })
+    const result = await worker.dispatch!.notify!({ message: 'hello', priority: 'high' })
+    expect(result).toEqual({ sent: true })
+    const resolution = { verb: 'delivered', resolvedBy: 'notifyHandler' }
+    expect(await store.list()).toMatchObject([{ resolution }])
     expect(handler).toHaveBeenCalledOnce()
     const ctx = handler.mock.calls[0]?.[0]
     expect(ctx.message).toBe('hello')
     expect(ctx.priority).toBe('high')
-    expect(ctx.item.status).toBe('completed')
+    expect(ctx.item.status).toBe('pending')
     expect(ctx.person.id).toBe('person_priya')
   })
 
-  it('swallows notifyHandler errors (fire-and-forget)', async () => {
+  it('reports sent=false when the notifyHandler is the only way and throws', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const worker = personAsWorker(makePerson(), {
       resolve: async () => 'noop',
@@ -412,7 +453,7 @@ describe('personAsWorker.dispatch.notify — channel delivery (PRD aip-9l4r)', (
     })
 
     const result = await worker.dispatch!.notify!({ message: 'm' })
-    expect(result.sent).toBe(true)
+    expect(result).toEqual({ sent: false, notes: expect.stringMatching(/subscriber blew up/) })
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('notifyHandler threw'),
       expect.any(Error)

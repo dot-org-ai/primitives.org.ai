@@ -492,7 +492,7 @@ describe('notify() - Notification Delivery Primitive', () => {
       }
 
       const result = await notify(worker, 'Hello')
-      expect(result.sent).toBe(false)
+      expect(result).toMatchObject({ sent: false, notes: 'no surface' })
     })
 
     it('resolves a Role target to its current filler at dispatch time', async () => {

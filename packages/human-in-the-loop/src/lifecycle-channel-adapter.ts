@@ -65,6 +65,13 @@ export type LifecycleChannelKind = 'web' | 'email' | 'slack' | 'teams' | 'sms'
 // LifecycleChannelAdapter port
 // ============================================================================
 
+/** What `deliver` returns when the item did not go out, such as from a stub */
+export interface NotDelivered {
+  delivered: false
+  /** Why not */
+  notes?: string
+}
+
 /**
  * Channel adapter port for Human Function delivery and response.
  *
@@ -106,10 +113,10 @@ export interface LifecycleChannelAdapter {
    *
    * @param item  - The LifecycleItem to deliver (status=pending)
    * @param store - The store backing the lifecycle (for any store-reads needed)
-   * @returns Promise<void> — fire-and-forget delivery; failures should be logged
-   *          rather than throwing, to avoid breaking the caller's flow.
+   * @returns Nothing if the channel took the item, or `{ delivered: false }` if it did not.
+   *          `personAsWorker` also catches an error, logs it and counts it as not delivered.
    */
-  deliver(item: LifecycleItem, store: LifecycleStore): Promise<void>
+  deliver(item: LifecycleItem, store: LifecycleStore): Promise<void | NotDelivered>
 
   /**
    * Re-enter a human's response into the lifecycle.

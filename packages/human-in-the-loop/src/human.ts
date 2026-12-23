@@ -258,13 +258,6 @@ export class HumanManager {
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
-    // In a real implementation, this would:
-    // 1. Send notification to assignee
-    // 2. Wait for response (polling, webhook, or event)
-    // 3. Handle timeout and escalation
-    // 4. Return the response
-
-    // For now, return the request ID as a placeholder
     return this.waitForResponse<ApprovalRequest<TData>, ApprovalResponse>(request)
   }
 
@@ -453,7 +446,8 @@ export class HumanManager {
   }
 
   /**
-   * Send a notification to a human
+   * Make the record of a notification. Nothing is sent or stored, and `sent` is `false`.
+   * To send one, call `notify()` of `digital-workers` with a worker of `personAsWorker()`.
    *
    * @example
    * ```ts
@@ -485,12 +479,8 @@ export class HumanManager {
       ...(params.priority !== undefined && { priority: params.priority }),
       ...(params.data !== undefined && { data: params.data }),
       createdAt: new Date(),
+      sent: false,
     }
-
-    // In a real implementation, this would:
-    // 1. Send the notification via specified channels
-    // 2. Track delivery status
-    // 3. Handle failures and retries
 
     return notification
   }
@@ -603,26 +593,23 @@ export class HumanManager {
   }
 
   /**
-   * Define or update goals
+   * Define or update goals. Returns what you give, and stores nothing.
    */
   defineGoals(goals: Goal[]): Goal[] {
-    // In a real implementation, this would persist goals
     return goals
   }
 
   /**
-   * Track KPIs
+   * Track KPIs. Returns what you give, and stores nothing.
    */
   trackKPIs(kpi: KPI): KPI {
-    // In a real implementation, this would persist KPIs
     return kpi
   }
 
   /**
-   * Define or update OKRs
+   * Define or update OKRs. Returns what you give, and stores nothing.
    */
   defineOKRs(okr: OKR): OKR {
-    // In a real implementation, this would persist OKRs
     return okr
   }
 
