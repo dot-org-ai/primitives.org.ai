@@ -39,6 +39,7 @@ import type {
 import type { BudgetTracker, ModelPricing } from '../budget.js'
 import { currentCall, recordAnswer, type BudgetCall } from '../budget-context.js'
 import { reportedCost } from '../reported-cost.js'
+import { unreadUsage } from '../unread-answer.js'
 
 // ============================================================================
 // Types
@@ -121,8 +122,8 @@ function record(
  * Build a budget middleware for `wrapLanguageModel`. Records
  * {@link LanguageModelV3Usage} into the supplied {@link BudgetTracker} on
  * every successful `doGenerate` / `doStream` completion. Errors from the
- * downstream model propagate unchanged — the tracker is only updated on
- * success.
+ * downstream model propagate unchanged. An error counts only if it has an
+ * answer with its usage, such as a refusal of OpenAI.
  *
  * For streaming calls, we accumulate the final `usage` from the `'finish'`
  * stream part (per the V3 spec, the final `'finish'` event carries the
@@ -146,8 +147,18 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
     specificationVersion: 'v3',
     async wrapGenerate({ doGenerate, model }) {
       const around = currentCall()
-      const result = await doGenerate()
       const modelId = modelIdOverride ?? model.modelId
+      let result: LanguageModelV3GenerateResult
+      try {
+        result = await doGenerate()
+      } catch (error) {
+        const usage = unreadUsage(error)
+        if (usage) {
+          const recorded = { ...usage, model: modelId, reportedCost: undefined }
+          recordAnswer({ around, answer: error }, () => tracker.recordUsage(recorded))
+        }
+        throw error
+      }
       record(tracker, pricing, modelId, result.usage, result.providerMetadata, around)
       return result
     },
