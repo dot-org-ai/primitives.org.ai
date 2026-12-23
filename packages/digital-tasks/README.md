@@ -307,6 +307,13 @@ Earlier versions kept every task in one object named `global`. Those tasks stay
 where they are. If any exist, every operation fails until `TASK_GLOBAL_SCOPE`
 names the scope that owns them.
 
+**Stop the old version before the new one takes traffic.** An instance looks for
+old tasks until it once finds none, and then not again. In a gradual deployment,
+a task that the old version still stores in `global` can stay hidden after that
+until the instance is replaced. Pause whatever creates tasks, deploy to 100% at
+once, and resume when no old instance is left. If you cannot pause, deploy the
+new version with `TASK_GLOBAL_SCOPE` set, so that those tasks have an owner.
+
 - **One tenant.** Set `TASK_GLOBAL_SCOPE` to the same value as `TASK_SCOPE`.
   That scope keeps using the existing object. No data moves.
 - **Several tenants sharing the object.** Stored tasks carry no tenant, so only
