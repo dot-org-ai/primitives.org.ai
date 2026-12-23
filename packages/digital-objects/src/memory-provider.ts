@@ -36,6 +36,7 @@ import {
 } from './types.js'
 import { deriveNoun, deriveVerb } from './linguistic.js'
 import { requireThingId, validateData } from './schema-validation.js'
+import { sortByField } from './sort-order.js'
 import { CreationTimes } from './creation-times.js'
 import { ConflictError, NotFoundError, ValidationError, TokenStratumViolation } from './errors.js'
 
@@ -67,33 +68,10 @@ function paged<Item>(items: Item[], options?: ListOptions): Item[] {
 /** Applies `where`, then the order, the offset and the limit */
 function selected<T>(things: Thing<T>[], options?: ListOptions): Thing<T>[] {
   const results = matchingWhere(things, options?.where)
-
-  if (options?.orderBy) {
-    const key = options.orderBy
-    const dir = options.order === 'desc' ? -1 : 1
-    results.sort((a, b) => {
-      const aVal = (a.data as Record<string, unknown>)[key] as
-        | string
-        | number
-        | boolean
-        | null
-        | undefined
-      const bVal = (b.data as Record<string, unknown>)[key] as
-        | string
-        | number
-        | boolean
-        | null
-        | undefined
-      if (aVal == null && bVal == null) return 0
-      if (aVal == null) return 1 * dir
-      if (bVal == null) return -1 * dir
-      if (aVal < bVal) return -1 * dir
-      if (aVal > bVal) return 1 * dir
-      return 0
-    })
-  }
-
-  return paged(results, options)
+  return paged(
+    options?.orderBy ? sortByField(results, options.orderBy, options.order) : results,
+    options
+  )
 }
 
 function generateId(): string {
