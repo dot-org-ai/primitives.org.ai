@@ -194,8 +194,11 @@ for await (const event of handle.events) {
 ```
 
 - Nothing is delivered without `'approve'`. The invocation fails after
-  `'reject'`, without an answer in time (30 seconds by default), and at once if
-  nobody reads `handle.events`.
+  `'reject'`, without an answer in time (30 seconds by default), and if nobody
+  reads `handle.events` within five seconds after the question.
+- A question stays open when its reader leaves. A new loop over `handle.events`
+  gets it first. With `clarificationTimeout: 0` it waits until somebody answers
+  or calls `handle.cancel()`.
 - `output` is a copy, and what was approved is delivered, whatever changes later.
   So it must be plain data, without functions or instances of classes.
 - The step has done its work by then. A refusal does not undo what its tools did,

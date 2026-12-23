@@ -140,6 +140,7 @@ function wireBuyerControls<TOut>(
     // either way.
     inbox.deliver(response)
   }
+  handle.onNoReader = (requestId) => inbox.rejectUnread(requestId)
   handle.onCancel = async (reason?: string): Promise<void> => {
     if (canTransition(handle.state, 'CANCELLED')) {
       transition(handle, 'CANCELLED')
@@ -192,7 +193,6 @@ async function driveInvocation<TIn, TOut>(
       },
       inbox,
       signal,
-      hasListener: () => handle.hasListener,
       ...(opts?.tenantRef !== undefined ? { tenantRef: opts.tenantRef } : {}),
       ...(opts?.clarificationTimeout !== undefined && {
         clarificationTimeout: opts.clarificationTimeout,

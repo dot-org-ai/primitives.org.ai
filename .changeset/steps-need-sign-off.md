@@ -11,7 +11,8 @@ After the work of the step, `handle.events` has a `clarification-needed` event. 
 
 - with the reason `'evaluator-blocked'` after `'reject'`. A text in `payload` is the reason in the error.
 - with the reason `'timeout'` without an answer in time. **That is only 30 seconds by default**, so set `clarificationTimeout`.
-- at once if nobody reads `handle.events`, or if the answer is neither of the two choices.
+- if nobody reads `handle.events` within five seconds after the question.
+- if the answer is neither of the two choices.
 
 The model and the tools of the step have run by then: a refusal does not undo what a tool did, and `cost-incurred` still reports the cost. If no person has to approve a step, set `mode: 'autonomous'`, also in its `oversight`, and leave out `signOff: 'human'`.
 

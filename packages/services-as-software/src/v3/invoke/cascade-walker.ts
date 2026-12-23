@@ -46,6 +46,7 @@ import type { ServiceInstance } from '../service.js'
 import {
   type ClarificationInbox,
   ClarificationTimeoutError,
+  NoReaderError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'
 import { estimateCostFromSteps, estimateCostFromUsage, isEstimated } from './cost-estimate.js'
@@ -55,6 +56,7 @@ import type {
   InvocationEvent,
 } from './invocation-event.js'
 import { copyOutput } from './copy-output.js'
+import { READER_WAIT_MS } from './handle.js'
 import { isApproval, needsSignOff, SIGN_OFF_CHOICES } from './sign-off.js'
 
 // ============================================================================
@@ -87,8 +89,6 @@ export interface RunCascadeOpts<TIn, TOut> {
   tenantRef?: string
   /** How long a human step or a sign-off waits for an answer. By default 30 seconds. */
   clarificationTimeout?: number
-  /** Whether anybody gets the events. A sign-off fails at once if not. By default they do. */
-  hasListener?: () => boolean
 }
 
 /**
@@ -129,7 +129,7 @@ export interface RunCascadeOpts<TIn, TOut> {
  * the output before the approval. The output is copied for the question, and
  * that copy goes on, so it has to be plain data. The invocation fails after a refusal
  * (`'evaluator-blocked'`), without an answer in time (`'timeout'`), after an
- * answer that is neither, and at once if nobody listens to the events.
+ * answer that is neither, and when nobody reads the events for five seconds.
  *
  * Errors throw; `runtime.ts` catches and emits the typed `'failed'` event. Its
  * reason is that of a {@link CascadeFailedError}, or else `'external-failure'`.
@@ -152,11 +152,21 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
   let current: unknown = input
 
   /** Emit `clarification-needed` and wait for the answer from `handle.clarify()` */
-  async function ask(request: ClarificationRequest<TOut>): Promise<ClarificationResponse> {
+  async function ask(
+    name: string,
+    request: ClarificationRequest<TOut>
+  ): Promise<ClarificationResponse> {
     emit({ kind: 'clarification-needed', request })
     try {
       return await inbox.register(request.id, clarificationTimeout, signal)
     } catch (err) {
+      if (err instanceof NoReaderError) {
+        throw new Error(
+          `Step '${name}' asks a person, but nobody read handle.events for ${
+            READER_WAIT_MS / 1000
+          } seconds. Read them, and answer the 'clarification-needed' event with handle.clarify()`
+        )
+      }
       if (!(err instanceof ClarificationTimeoutError)) throw err
       inbox.forget(request.id)
       throw new CascadeFailedError('timeout', err.message)
@@ -183,11 +193,6 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
     request: { id: string; question: string; output: unknown }
   ): Promise<unknown> {
     signal.throwIfAborted()
-    if (opts.hasListener?.() === false) {
-      throw new Error(
-        `Step '${name}' needs the approval of a person, but nobody can be asked: read handle.events, and answer the 'clarification-needed' event with handle.clarify()`
-      )
-    }
     let output: unknown
     try {
       output = copyOutput(request.output)
@@ -197,7 +202,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         `Step '${name}' cannot ask for an approval, because ${why}. A person can approve only plain data`
       )
     }
-    const response = await ask({ ...request, output, choices: [...SIGN_OFF_CHOICES] })
+    const response = await ask(name, { ...request, output, choices: [...SIGN_OFF_CHOICES] })
     if (response.choice === 'approve') return output
     if (response.choice === 'reject') refuse(`The output of the step '${name}'`, response)
     throw new Error(
@@ -308,7 +313,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           // The answer is not the result: it is what the person approved
           current = await askApproval(fn.name, { id: requestId, question, output: current })
         } else {
-          const response = await ask({ id: requestId, question })
+          const response = await ask(fn.name, { id: requestId, question })
           if (response.choice === 'reject') refuse(`The step '${fn.name}'`, response)
           // The payload is the work of the person, or else the choice is. With
           // `'approve'` or neither, the person passes on what the step got.

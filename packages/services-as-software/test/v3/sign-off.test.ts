@@ -131,10 +131,20 @@ describe.each(gated)('a step with %s', (_, step) => {
     expect(next).not.toHaveBeenCalled()
   })
 
-  it('fails at once if nobody listens, so that nobody can be asked', async () => {
-    const handle = define([step]).invoke('42', { clarificationTimeout: 0 })
-    await expect(handle.result).rejects.toThrow(/'work'.*nobody.*handle\.events/i)
-    expect(handle.state).toBe('FAILED')
+  it('fails after five seconds without a reader, even without a time limit', async () => {
+    vi.useFakeTimers()
+    try {
+      const handle = define([step]).invoke('42', { clarificationTimeout: 0 })
+      const failed = expect(handle.result).rejects.toThrow(/'work'.*nobody.*handle\.events/i)
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(handle.state).toBe('DELIVERING')
+      await vi.advanceTimersByTimeAsync(1)
+      await failed
+      expect(handle.state).toBe('FAILED')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
