@@ -1,0 +1,256 @@
+/** A step that needs a person is delivered only after that person has approved its output. */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import type * as AiFunctions from 'ai-functions'
+import {
+  Agentic,
+  Code,
+  Generative,
+  type AgenticFunctionSpec,
+  type FunctionRef,
+} from 'digital-tools'
+import {
+  Service,
+  type ClarificationRequest,
+  type ClarificationResponse,
+  type InvocationEvent,
+  type InvokeOpts,
+} from '../../src/v3/index.js'
+
+const usage = { inputTokens: 1000, outputTokens: 1000 }
+const model = vi.hoisted(() => ({ text: vi.fn(), object: vi.fn() }))
+vi.mock('ai-functions', async (original) => ({
+  ...(await original<typeof AiFunctions>()),
+  generateText: async (options: { onStepFinish: (step: object) => void }) => {
+    const step = { text: await model.text(), finishReason: 'stop', usage, toolCalls: [] }
+    options.onStepFinish(step)
+    return { ...step, steps: [step] }
+  },
+  generateObject: async () => ({ object: await model.object(), usage }),
+}))
+
+beforeEach(() => {
+  model.text.mockReset().mockResolvedValue('draft')
+  model.object.mockReset().mockResolvedValue('draft')
+})
+
+function define(cascade: FunctionRef[], options: object = {}) {
+  return Service.define({
+    $id: 'svc:signed',
+    name: 'Signed',
+    promise: 'Deliver what a person approved',
+    audience: 'business',
+    archetype: 'transactional-workflow',
+    schema: { input: z.string(), output: z.string() },
+    binding: { cascade, toolPermissions: [], clarificationPolicy: { enabled: false } },
+    ...options,
+  })
+}
+
+const agent = (options: Partial<AgenticFunctionSpec>) =>
+  Agentic({ name: 'work', mode: 'autonomous', toolPermissions: [], ...options })
+
+type Answer = Omit<ClarificationResponse, 'requestId'>
+
+/** Invoke the service, give each question this answer, and return what happened */
+async function run(
+  service: ReturnType<typeof define>,
+  answer?: Answer | ((request: ClarificationRequest) => Answer),
+  options?: InvokeOpts
+) {
+  const handle = service.invoke('42', options)
+  handle.result.catch(() => {})
+  const events: InvocationEvent<string>[] = []
+  const requests: ClarificationRequest[] = []
+  for await (const event of handle.events) {
+    events.push(event)
+    if (event.kind !== 'clarification-needed') continue
+    requests.push(event.request)
+    const reply = typeof answer === 'function' ? answer(event.request) : answer
+    if (reply) await handle.clarify({ requestId: event.request.id, ...reply })
+  }
+  return { handle, events, requests, last: events.at(-1)! }
+}
+
+const approve = { choice: 'approve' }
+
+/** Every way to say that a step needs a person */
+const gated: Array<[string, FunctionRef]> = [
+  ['mode manual', agent({ mode: 'manual' })],
+  ['mode supervised', agent({ mode: 'supervised' })],
+  ['signOff human', agent({ signOff: 'human' })],
+  // The mode says that a person reviews every output
+  ['mode manual and signOff none', agent({ mode: 'manual', signOff: 'none' })],
+  ['mode supervised and signOff panel', agent({ mode: 'supervised', signOff: 'panel' })],
+  ['oversight manual', agent({ oversight: { mode: 'manual' } })],
+  ['oversight supervised', agent({ oversight: { mode: 'supervised' } })],
+  ['a mode that does not exist', agent({ mode: 'Manual' as never })],
+  ['a signOff that does not exist', agent({ signOff: 'must-approve' as never })],
+  [
+    'oversight of a generative step',
+    Generative({ name: 'work', oversight: { mode: 'supervised' } }),
+  ],
+  [
+    'oversight of a code step',
+    Code({ name: 'work', handler: () => 'draft', oversight: { mode: 'manual' } }),
+  ],
+]
+
+describe.each(gated)('a step with %s', (_, step) => {
+  it('asks a person once, shows the output, and delivers it after the approval', async () => {
+    const { requests, last, events } = await run(define([step]), approve)
+    expect(requests).toEqual([
+      {
+        id: expect.any(String),
+        question: expect.stringContaining("'work'"),
+        choices: ['approve', 'reject'],
+        output: 'draft',
+      },
+    ])
+    expect(last).toMatchObject({ kind: 'delivered', payload: 'draft' })
+    // Nothing shows the output before that
+    const asked = events.findIndex(({ kind }) => kind === 'clarification-needed')
+    expect(
+      JSON.stringify(events.slice(0, asked), (_k, v) => (typeof v === 'bigint' ? 0 : v))
+    ).not.toContain('draft')
+  })
+
+  it('fails after a refusal, and starts no other step', async () => {
+    const next = vi.fn()
+    const service = define([step, Code({ name: 'next', handler: next })])
+    const { handle, last } = await run(service, { choice: 'reject', payload: 'wrong total' })
+    expect(last).toEqual({
+      kind: 'failed',
+      reason: 'evaluator-blocked',
+      detail: expect.stringMatching(/'work'.*wrong total/),
+    })
+    expect(handle.state).toBe('FAILED')
+    await expect(handle.result).rejects.toThrow('evaluator-blocked')
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('fails at once if nobody listens, so that nobody can be asked', async () => {
+    const handle = define([step]).invoke('42', { clarificationTimeout: 0 })
+    await expect(handle.result).rejects.toThrow(/'work'.*nobody.*handle\.events/i)
+    expect(handle.state).toBe('FAILED')
+  })
+})
+
+it.each<[string, Answer]>([
+  ['an acknowledgement', {}],
+  ['only a payload', { payload: 'approve' }],
+  ['another choice', { choice: 'yes' }],
+])('does not take %s for an approval', async (_, answer) => {
+  const { last } = await run(define([agent({ mode: 'manual' })]), answer)
+  expect(last).toMatchObject({ kind: 'failed', detail: expect.stringContaining("'approve'") })
+})
+
+it('fails when no answer comes in time', async () => {
+  const { last } = await run(define([agent({ mode: 'manual' })]), undefined, {
+    clarificationTimeout: 20,
+  })
+  expect(last).toMatchObject({ kind: 'failed', reason: 'timeout' })
+})
+
+it('ends the wait when the invocation is cancelled', async () => {
+  const handle = define([agent({ mode: 'manual' })]).invoke('42', { clarificationTimeout: 0 })
+  for await (const event of handle.events) {
+    if (event.kind === 'clarification-needed') await handle.cancel('enough')
+  }
+  await expect(handle.result).rejects.toThrow('enough')
+  expect(handle.state).toBe('CANCELLED')
+})
+
+it('asks for each step, and passes on only what was approved', async () => {
+  const next = vi.fn((input: unknown) => `${input}!`)
+  const { requests, last } = await run(
+    define([
+      agent({ mode: 'manual' }),
+      Code({ name: 'next', handler: next }),
+      // The same step again
+      agent({ mode: 'manual' }),
+    ]),
+    ({ output }) => {
+      expect(next).toHaveBeenCalledTimes(model.text.mock.calls.length - 1)
+      expect(output).toBe('draft')
+      return approve
+    }
+  )
+  expect(new Set(requests.map(({ id }) => id)).size).toBe(2)
+  expect(next.mock.calls).toEqual([['draft']])
+  expect(last.kind).toBe('delivered')
+})
+
+it('reports the cost of the work once, also after a refusal', async () => {
+  const cost = async (answer: Answer) => {
+    const { events } = await run(define([agent({ mode: 'manual' })]), answer)
+    return events.filter(({ kind }) => kind === 'cost-incurred')
+  }
+  const refused = await cost({ choice: 'reject' })
+  expect(refused).toHaveLength(1)
+  expect(refused).toEqual(await cost(approve))
+})
+
+it('opens no dispute after a refusal, because nothing was delivered', async () => {
+  const { handle } = await run(define([agent({ mode: 'manual' })]), { choice: 'reject' })
+  await handle.dispute('bad work')
+  expect(handle.state).toBe('FAILED')
+})
+
+it('takes the mode of the service for an agentic step without one', async () => {
+  const step = agent({ mode: undefined as never })
+  const supervised = await run(define([step], { oversight: { mode: 'supervised' } }), approve)
+  expect(supervised.requests).toHaveLength(1)
+  const { requests, last } = await run(define([step], { oversight: { mode: 'autonomous' } }))
+  expect(requests).toEqual([])
+  expect(last).toEqual({ kind: 'delivered', payload: 'draft' })
+})
+
+it('asks nobody for an autonomous step, whatever the service says', async () => {
+  const service = define([agent({ signOff: 'none' })], { oversight: { mode: 'manual' } })
+  const { requests, last } = await run(service)
+  expect(requests).toEqual([])
+  expect(last).toEqual({ kind: 'delivered', payload: 'draft' })
+})
+
+it.each(['self', 'peer', 'panel'] as const)(
+  'says that nothing did the review of signOff %s',
+  async (signOff) => {
+    const delivered = { kind: 'delivered', payload: 'draft', notReviewed: true }
+    expect((await run(define([agent({ signOff })]))).last).toEqual(delivered)
+    const supervised = await run(define([agent({ signOff, mode: 'supervised' })]), approve)
+    expect(supervised.last).toEqual(delivered)
+  }
+)
+
+it('does not call an approved step unreviewed', async () => {
+  const { last } = await run(define([agent({ mode: 'supervised' })]), approve)
+  expect(last).toEqual({ kind: 'delivered', payload: 'draft' })
+})
+
+describe('verify()', () => {
+  const service = () => define([agent({ mode: 'supervised' })])
+
+  it('fails at once without anybody who answers', async () => {
+    const report = await service().verify({ fixtures: [{ input: '42' }] })
+    expect(report.failures).toEqual([
+      { reason: 'external-failure', detail: expect.stringContaining('onClarification') },
+    ])
+  })
+
+  it('passes with an approval, and fails with a refusal', async () => {
+    const onClarification = vi.fn<(request: ClarificationRequest) => Answer>(() => approve)
+    const fixtures = [{ input: '42' }]
+    expect(await service().verify({ fixtures, onClarification })).toMatchObject({ passed: true })
+    expect(onClarification.mock.calls).toEqual([[expect.objectContaining({ output: 'draft' })]])
+    onClarification.mockReturnValue({ choice: 'reject' })
+    const { failures } = await service().verify({ fixtures, onClarification })
+    expect(failures).toMatchObject([{ reason: 'evaluator-blocked' }])
+    onClarification.mockImplementation(() => {
+      throw new Error('nobody is there')
+    })
+    expect((await service().verify({ fixtures, onClarification })).failures).toMatchObject([
+      { detail: 'nobody is there' },
+    ])
+  })
+})

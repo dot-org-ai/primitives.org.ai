@@ -63,7 +63,8 @@ export interface InvocationHandle<TOut> {
 
   /**
    * Reply to the most recent {@link ClarificationRequest}. Resumes the
-   * cascade from `NEEDS_CLARIFICATION`.
+   * cascade from `NEEDS_CLARIFICATION`. A step that needs a sign-off goes on
+   * only with the choice `'approve'`. Nothing here checks who answers.
    */
   clarify(response: ClarificationResponse): Promise<void>
   /**
@@ -225,6 +226,11 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
         w({ value: undefined, done: true })
       }
     }
+  }
+
+  /** Whether anybody reads the events now. One that nobody reads is lost. */
+  get hasListener(): boolean {
+    return [...this.subs].some((sub) => !sub.done)
   }
 
   // ---- consumer side (InvocationHandle surface) --------------------------

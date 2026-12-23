@@ -39,6 +39,7 @@ import {
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
 import type { InvokeOpts } from './invoke-opts.js'
+import { hasSkippedReview } from './sign-off.js'
 import { canTransition, type InvocationState } from './invocation-state.js'
 
 // ============================================================================
@@ -191,6 +192,7 @@ async function driveInvocation<TIn, TOut>(
       },
       inbox,
       signal,
+      hasListener: () => handle.hasListener,
       ...(opts?.tenantRef !== undefined ? { tenantRef: opts.tenantRef } : {}),
       ...(opts?.clarificationTimeout !== undefined && {
         clarificationTimeout: opts.clarificationTimeout,
@@ -202,10 +204,10 @@ async function driveInvocation<TIn, TOut>(
     transition(handle, 'QUALITY_REVIEW')
     transition(handle, 'DELIVERED')
 
-    // Neither `svc.evaluators` nor a supervisor is asked here, so there is no `evaluator-signoff`
+    // A person has approved what needed one. Neither `svc.evaluators` nor another agent is asked
+    // here, so there is no `evaluator-signoff`.
     const reviewExpected =
-      svc.evaluators !== undefined ||
-      svc.binding.cascade.some((fn) => fn.kind === 'agentic' && fn.mode === 'supervised')
+      svc.evaluators !== undefined || svc.binding.cascade.some(hasSkippedReview)
     const deliveredEvent: InvocationEvent<TOut> = {
       kind: 'delivered',
       payload,
