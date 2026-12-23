@@ -14,6 +14,7 @@ import {
   type ExecutionPriority,
   type BatchScheduler,
 } from './durable-promise.js'
+import { outsideContext } from './execution-context.js'
 import { logError, logInfo } from './logger.js'
 import { thrownError } from '@org.ai/types'
 
@@ -290,7 +291,7 @@ export class ExecutionQueue implements BatchScheduler {
 
       // Check for auto-flush on size
       if (this.queues.batch.length >= this.options.maxBatchSize) {
-        this.flush()
+        outsideContext(() => this.flush())
       }
     } else {
       // For other priorities, process immediately
@@ -301,10 +302,13 @@ export class ExecutionQueue implements BatchScheduler {
   private startBatchTimer(): void {
     if (this.batchTimer) return
 
-    this.batchTimer = setTimeout(async () => {
-      this.batchTimer = null
-      await this.flush()
-    }, this.options.batchWindow)
+    // The batch also holds promises of other calls
+    this.batchTimer = outsideContext(() =>
+      setTimeout(async () => {
+        this.batchTimer = null
+        await this.flush()
+      }, this.options.batchWindow)
+    )
   }
 
   private async processQueue(priority: ExecutionPriority): Promise<void> {
