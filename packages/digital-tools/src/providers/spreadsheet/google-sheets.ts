@@ -22,7 +22,9 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
+import { readJson } from '../read-json.js'
 
 const SHEETS_API_URL = 'https://sheets.googleapis.com/v4/spreadsheets'
 const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files'
@@ -187,10 +189,24 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
 
     if (!response.ok) {
       const error = (await response.json().catch(() => ({}))) as GoogleErrorResponse
-      throw new Error(error.error?.message || `HTTP ${response.status}`)
+      const message = error.error?.message || `HTTP ${response.status}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
-    return response.json() as Promise<T>
+    return readJson<T>(response)
+  }
+
+  /** Takes a text for a name only: another sheet can have it as its ID, which a delete would hit */
+  function isSheet({ properties }: GoogleSheet, sheet: string | number): boolean {
+    return (typeof sheet === 'number' ? properties.sheetId : properties.title) === sheet
+  }
+
+  /** The ID of a sheet by its name or ID. Throws `NotFoundError` if there is none. */
+  async function findSheetId(spreadsheetId: string, sheet: string | number): Promise<number> {
+    const { sheets = [] } = await sheetsApi<GoogleSpreadsheet>(`/${spreadsheetId}`)
+    const found = sheets.find((candidate) => isSheet(candidate, sheet))
+    if (!found) throw new NotFoundError(`Spreadsheet ${spreadsheetId} has no sheet ${sheet}`)
+    return found.properties.sheetId
   }
 
   return {
@@ -252,12 +268,10 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     },
 
     async get(spreadsheetId: string): Promise<SpreadsheetData | null> {
-      try {
+      return orNull(async () => {
         const data = await sheetsApi<GoogleSpreadsheet>(`/${spreadsheetId}?includeGridData=false`)
         return mapSpreadsheet(data)
-      } catch {
-        return null
-      }
+      })
     },
 
     async list(options?: SpreadsheetListOptions): Promise<PaginatedResult<SpreadsheetData>> {
@@ -292,29 +306,23 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
             url: `https://docs.google.com/spreadsheets/d/${f.id}`,
           })) || [],
         hasMore: !!data.nextPageToken,
-        ...(data.nextPageToken !== undefined && { nextCursor: data.nextPageToken }),
+        ...(data.nextPageToken != null && { nextCursor: data.nextPageToken }),
       }
     },
 
     async delete(spreadsheetId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await sheetsApi(`/${spreadsheetId}`, 'DELETE', undefined, DRIVE_API_URL)
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async getSheet(spreadsheetId: string, sheetId: string | number): Promise<SheetData | null> {
-      try {
+      return orNull(async () => {
         const spreadsheet = await sheetsApi<GoogleSpreadsheet>(
           `/${spreadsheetId}?includeGridData=true`
         )
 
-        const sheet =
-          typeof sheetId === 'number'
-            ? spreadsheet.sheets?.find((s) => s.properties.sheetId === sheetId)
-            : spreadsheet.sheets?.find((s) => s.properties.title === sheetId)
+        const sheet = spreadsheet.sheets?.find((candidate) => isSheet(candidate, sheetId))
 
         if (!sheet) return null
 
@@ -341,16 +349,14 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
           rowCount: sheet.properties.gridProperties?.rowCount || 0,
           columnCount: sheet.properties.gridProperties?.columnCount || 0,
           data,
-          ...(sheet.properties.gridProperties?.frozenRowCount !== undefined && {
+          ...(sheet.properties.gridProperties?.frozenRowCount != null && {
             frozenRows: sheet.properties.gridProperties.frozenRowCount,
           }),
-          ...(sheet.properties.gridProperties?.frozenColumnCount !== undefined && {
+          ...(sheet.properties.gridProperties?.frozenColumnCount != null && {
             frozenColumns: sheet.properties.gridProperties.frozenColumnCount,
           }),
         }
-      } catch {
-        return null
-      }
+      })
     },
 
     async addSheet(
@@ -392,17 +398,8 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     },
 
     async deleteSheet(spreadsheetId: string, sheetId: string | number): Promise<boolean> {
-      try {
-        // If sheetId is a string (name), we need to look up the actual sheet ID
-        let actualSheetId = typeof sheetId === 'number' ? sheetId : parseInt(sheetId, 10)
-
-        if (isNaN(actualSheetId)) {
-          // Look up by name
-          const spreadsheet = await sheetsApi<GoogleSpreadsheet>(`/${spreadsheetId}`)
-          const sheet = spreadsheet.sheets?.find((s) => s.properties.title === sheetId)
-          if (!sheet) return false
-          actualSheetId = sheet.properties.sheetId
-        }
+      return ifFound(async () => {
+        const actualSheetId = await findSheetId(spreadsheetId, sheetId)
 
         const body = {
           requests: [
@@ -415,10 +412,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
         }
 
         await sheetsApi(`/${spreadsheetId}:batchUpdate`, 'POST', body)
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async renameSheet(
@@ -426,15 +420,8 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
       sheetId: string | number,
       name: string
     ): Promise<boolean> {
-      try {
-        let actualSheetId = typeof sheetId === 'number' ? sheetId : parseInt(sheetId, 10)
-
-        if (isNaN(actualSheetId)) {
-          const spreadsheet = await sheetsApi<GoogleSpreadsheet>(`/${spreadsheetId}`)
-          const sheet = spreadsheet.sheets?.find((s) => s.properties.title === sheetId)
-          if (!sheet) return false
-          actualSheetId = sheet.properties.sheetId
-        }
+      return ifFound(async () => {
+        const actualSheetId = await findSheetId(spreadsheetId, sheetId)
 
         const body = {
           requests: [
@@ -451,10 +438,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
         }
 
         await sheetsApi<GoogleBatchUpdateResponse>(`/${spreadsheetId}:batchUpdate`, 'POST', body)
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async readRange(spreadsheetId: string, range: string): Promise<CellValue[][]> {
@@ -513,12 +497,9 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     },
 
     async clearRange(spreadsheetId: string, range: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await sheetsApi(`/${spreadsheetId}/values/${encodeURIComponent(range)}:clear`, 'POST', {})
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async batchRead(spreadsheetId: string, ranges: string[]): Promise<Map<string, CellValue[][]>> {
@@ -602,7 +583,7 @@ function mapSpreadsheet(data: GoogleSpreadsheet): SpreadsheetData {
         columnCount: s.properties.gridProperties?.columnCount ?? 0,
       })) || [],
     // createdAt and modifiedAt not available from Sheets API
-    ...(data.spreadsheetUrl !== undefined && { url: data.spreadsheetUrl }),
+    ...(data.spreadsheetUrl != null && { url: data.spreadsheetUrl }),
   }
 }
 

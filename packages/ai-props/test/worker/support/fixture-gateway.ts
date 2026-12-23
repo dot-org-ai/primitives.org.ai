@@ -8,7 +8,8 @@
 
 import { createHash } from 'node:crypto'
 
-export const FIXTURE_GATEWAY_URL = 'https://models.fixture'
+/** Local, because the suite refuses requests to other machines */
+export const FIXTURE_GATEWAY_URL = 'http://models.localhost'
 
 /** What a test can ask for at `FIXTURE_GATEWAY_URL/calls` */
 export interface FixtureCall {

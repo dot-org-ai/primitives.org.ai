@@ -520,16 +520,16 @@ export interface SpreadsheetProvider extends BaseProvider {
   delete?(spreadsheetId: string): Promise<boolean>
 
   // Sheet operations
-  /** Get sheet */
+  /** Get a sheet by its name, or by its number if `sheetId` is a number */
   getSheet(spreadsheetId: string, sheetId: string | number): Promise<SheetData | null>
 
   /** Add sheet */
   addSheet(spreadsheetId: string, name: string, options?: AddSheetOptions): Promise<SheetData>
 
-  /** Delete sheet */
+  /** Delete a sheet by its name, or by its number if `sheetId` is a number */
   deleteSheet(spreadsheetId: string, sheetId: string | number): Promise<boolean>
 
-  /** Rename sheet */
+  /** Rename a sheet by its name, or by its number if `sheetId` is a number */
   renameSheet?(spreadsheetId: string, sheetId: string | number, name: string): Promise<boolean>
 
   // Cell operations
@@ -1026,7 +1026,8 @@ export interface TaskData {
   dueDate?: Date
   completed: boolean
   labels: string[]
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
   completedAt?: Date
 }
 
@@ -1040,8 +1041,10 @@ export interface CommentData {
   id: string
   taskId: string
   content: string
-  authorId: string
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  authorId?: string
+  /** Missing if the provider does not give it */
+  createdAt?: Date
 }
 
 // =============================================================================
@@ -1209,7 +1212,8 @@ export interface CreateActivityOptions {
 
 export interface CRMActivityData {
   id: string
-  type: string
+  /** Missing if the provider does not give it */
+  type?: string
   subject: string
   body?: string
   contactId: string
@@ -1764,12 +1768,13 @@ export interface EcommerceProductData {
   id: string
   title: string
   description?: string
-  price: number
+  /** Missing if the provider does not give it, which is not 0 */
+  price?: number
   compareAtPrice?: number
   sku?: string
   inventory?: number
   images: string[]
-  variants?: Array<{ id: string; title: string; price: number; sku?: string; inventory?: number }>
+  variants?: Array<{ id: string; title: string; price?: number; sku?: string; inventory?: number }>
   tags: string[]
   status: string
   url?: string
@@ -1791,11 +1796,12 @@ export interface OrderData {
   fulfillmentStatus: string
   customerId?: string
   email: string
-  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price: number }>
-  subtotal: number
-  tax: number
-  shipping: number
-  total: number
+  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price?: number }>
+  /** An amount is missing if the provider does not give it, which is not 0 */
+  subtotal?: number
+  tax?: number
+  shipping?: number
+  total?: number
   /** Missing if the provider does not give it */
   currency?: string
   shippingAddress?: AddressData
@@ -1831,8 +1837,10 @@ export interface EcommerceCustomerData {
   firstName?: string
   lastName?: string
   phone?: string
-  ordersCount: number
-  totalSpent: number
+  /** Missing if the provider does not give it, which is not 0 */
+  ordersCount?: number
+  /** Missing if the provider does not give it, which is not 0 */
+  totalSpent?: number
   createdAt: Date
 }
 
@@ -1876,8 +1884,7 @@ export interface AnalyticsReportData {
   id: string
   name: string
   description?: string
-  /** Missing if the provider does not give it */
-  query?: AnalyticsQueryOptions
+  query: AnalyticsQueryOptions
   result?: AnalyticsQueryResult
   /** Missing if the provider does not give it */
   createdAt?: Date
@@ -1965,7 +1972,8 @@ export interface MeetingData {
   duration?: number
   timezone?: string
   agenda?: string
-  joinUrl: string
+  /** Missing if the provider does not give it, such as for an event of a calendar without a call */
+  joinUrl?: string
   hostId?: string
   status: 'waiting' | 'started' | 'finished'
   password?: string

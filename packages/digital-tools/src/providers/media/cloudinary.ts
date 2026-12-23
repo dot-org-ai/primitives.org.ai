@@ -236,9 +236,9 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
           format: data.format,
           bytes: data.bytes,
           createdAt: new Date(data.created_at),
-          ...(data.width !== undefined && { width: data.width }),
-          ...(data.height !== undefined && { height: data.height }),
-          ...(data.duration !== undefined && { duration: data.duration }),
+          ...(data.width != null && { width: data.width }),
+          ...(data.height != null && { height: data.height }),
+          ...(data.duration != null && { duration: data.duration }),
         }
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Upload failed')
@@ -246,45 +246,29 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
     },
 
     async get(assetId: string): Promise<MediaAssetData | null> {
-      try {
-        // Try image first
-        const response = await fetch(`${getApiUrl()}/resources/image/upload/${assetId}`, {
+      // Try image first
+      const response = await fetch(`${getApiUrl()}/resources/image/upload/${assetId}`, {
+        method: 'GET',
+        headers: {
+          Authorization: getAuthHeader(),
+        },
+      })
+
+      if (response.status === 404) {
+        // Try video
+        const videoResponse = await fetch(`${getApiUrl()}/resources/video/upload/${assetId}`, {
           method: 'GET',
           headers: {
             Authorization: getAuthHeader(),
           },
         })
 
-        if (!response.ok) {
-          // Try video
-          const videoResponse = await fetch(`${getApiUrl()}/resources/video/upload/${assetId}`, {
-            method: 'GET',
-            headers: {
-              Authorization: getAuthHeader(),
-            },
-          })
-
-          if (!videoResponse.ok) {
-            return null
-          }
-
-          const data = (await videoResponse.json()) as CloudinaryResource
-          return {
-            id: data.public_id,
-            publicId: data.public_id,
-            url: data.url,
-            secureUrl: data.secure_url,
-            resourceType: data.resource_type as 'image' | 'video' | 'raw',
-            format: data.format,
-            bytes: data.bytes,
-            createdAt: new Date(data.created_at),
-            ...(data.width !== undefined && { width: data.width }),
-            ...(data.height !== undefined && { height: data.height }),
-            ...(data.duration !== undefined && { duration: data.duration }),
-          }
+        if (videoResponse.status === 404) return null
+        if (!videoResponse.ok) {
+          throw new Error(`Cloudinary API error: ${videoResponse.status}`)
         }
 
-        const data = (await response.json()) as CloudinaryResource
+        const data = (await videoResponse.json()) as CloudinaryResource
         return {
           id: data.public_id,
           publicId: data.public_id,
@@ -294,51 +278,68 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
           format: data.format,
           bytes: data.bytes,
           createdAt: new Date(data.created_at),
-          ...(data.width !== undefined && { width: data.width }),
-          ...(data.height !== undefined && { height: data.height }),
-          ...(data.duration !== undefined && { duration: data.duration }),
+          ...(data.width != null && { width: data.width }),
+          ...(data.height != null && { height: data.height }),
+          ...(data.duration != null && { duration: data.duration }),
         }
-      } catch {
-        return null
+      }
+
+      if (!response.ok) {
+        throw new Error(`Cloudinary API error: ${response.status}`)
+      }
+
+      const data = (await response.json()) as CloudinaryResource
+      return {
+        id: data.public_id,
+        publicId: data.public_id,
+        url: data.url,
+        secureUrl: data.secure_url,
+        resourceType: data.resource_type as 'image' | 'video' | 'raw',
+        format: data.format,
+        bytes: data.bytes,
+        createdAt: new Date(data.created_at),
+        ...(data.width != null && { width: data.width }),
+        ...(data.height != null && { height: data.height }),
+        ...(data.duration != null && { duration: data.duration }),
       }
     },
 
     async delete(assetId: string): Promise<boolean> {
-      try {
-        // Try deleting as image first
-        let response = await fetch(`${getApiUrl()}/resources/image/upload`, {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: getAuthHeader(),
-          },
-          body: JSON.stringify({ public_ids: [assetId] }),
-        })
-
-        if (response.ok) {
-          const result = (await response.json()) as CloudinaryDeleteResponse
-          return result.deleted?.[assetId] === 'deleted'
-        }
-
-        // Try video if image failed
-        response = await fetch(`${getApiUrl()}/resources/video/upload`, {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: getAuthHeader(),
-          },
-          body: JSON.stringify({ public_ids: [assetId] }),
-        })
-
-        if (response.ok) {
-          const result = (await response.json()) as CloudinaryDeleteResponse
-          return result.deleted?.[assetId] === 'deleted'
-        }
-
-        return false
-      } catch {
-        return false
+      const failure = async (response: Response) => {
+        const { error } = (await response.json().catch(() => ({}))) as CloudinaryErrorResponse
+        return new Error(`Delete failed: ${error?.message || `HTTP ${response.status}`}`)
       }
+      // An ID says nothing of its type, and assets of several types can have the same one
+      const path = assetId.split('/').map(encodeURIComponent).join('/')
+      const types: string[] = []
+      for (const type of ['image', 'video', 'raw']) {
+        const response = await fetch(`${getApiUrl()}/resources/${type}/upload/${path}`, {
+          method: 'GET',
+          headers: { Authorization: getAuthHeader() },
+        })
+        if (response.ok) types.push(type)
+        else if (response.status !== 404) throw await failure(response)
+      }
+      if (types.length === 0) return false
+      if (types.length > 1) {
+        throw new Error(
+          `Cloudinary has ${assetId} as ${types.join(
+            ', '
+          )}, so nothing was deleted. Delete the right one at Cloudinary.`
+        )
+      }
+
+      const response = await fetch(`${getApiUrl()}/resources/${types[0]}/upload`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: getAuthHeader(),
+        },
+        body: JSON.stringify({ public_ids: [assetId] }),
+      })
+      if (!response.ok) throw await failure(response)
+      const { deleted } = (await response.json()) as CloudinaryDeleteResponse
+      return deleted?.[assetId] === 'deleted'
     },
 
     async list(options?: MediaListOptions): Promise<PaginatedResult<MediaAssetData>> {
@@ -379,15 +380,15 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
           format: resource.format,
           bytes: resource.bytes,
           createdAt: new Date(resource.created_at),
-          ...(resource.width !== undefined && { width: resource.width }),
-          ...(resource.height !== undefined && { height: resource.height }),
-          ...(resource.duration !== undefined && { duration: resource.duration }),
+          ...(resource.width != null && { width: resource.width }),
+          ...(resource.height != null && { height: resource.height }),
+          ...(resource.duration != null && { duration: resource.duration }),
         }))
 
         return {
           items,
           hasMore: !!data.next_cursor,
-          ...(data.next_cursor !== undefined && { nextCursor: data.next_cursor }),
+          ...(data.next_cursor != null && { nextCursor: data.next_cursor }),
         }
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'List failed')

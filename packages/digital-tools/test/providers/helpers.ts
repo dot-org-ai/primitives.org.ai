@@ -249,19 +249,6 @@ export const hubspotMocks = {
       updatedAt: '2024-01-15T00:00:00Z',
     }
   },
-  engagement(id: string, type = 'note', overrides?: Record<string, unknown>) {
-    return {
-      id,
-      properties: {
-        hs_engagement_type: type,
-        hs_engagement_subject: 'Test Subject',
-        hs_note_body: 'Test note body',
-        hs_createdate: '2024-01-01T00:00:00Z',
-        ...overrides,
-      },
-      createdAt: '2024-01-01T00:00:00Z',
-    }
-  },
   listResponse<T>(items: T[], hasMore = false, after?: string) {
     return {
       results: items,
@@ -323,6 +310,7 @@ export const stripeMocks = {
       id,
       payment_intent: paymentIntentId,
       amount: 5000,
+      currency: 'usd',
       status: 'succeeded',
       created: Math.floor(Date.now() / 1000),
       ...overrides,

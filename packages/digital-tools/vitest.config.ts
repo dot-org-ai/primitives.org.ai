@@ -1,6 +1,9 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { nodeTests } from './vitest.node.config'
 import { site } from './test/support/site'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 export default defineWorkersConfig({
   test: {

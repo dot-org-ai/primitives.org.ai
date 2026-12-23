@@ -21,22 +21,28 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 import { urlAt } from '../key-hosts.js'
 
-const API_VERSION = '2023-10'
+/** Shopify serves a version for about a year, and then answers with its oldest one: this until October 2027 */
+const API_VERSION = '2026-10'
 
 const MAX_REDIRECTS = 5
 
-/** The shop answers from another host, which must not get the token. No call can work until the setting changes. */
+/** The shop answers from another address, which must not get the token. The caller must know. */
 class ShopMovedError extends Error {
-  constructor(from: string, to: string) {
+  constructor(from: URL, to: URL) {
     super(
-      `The Shopify shopDomain ${from} redirects to ${to}, which must not get the access token. ${
-        to.endsWith('.myshopify.com')
-          ? `If ${to} is your shop, set shopDomain to it.`
-          : 'Set shopDomain to the permanent myshopify.com name of the shop.'
-      }`
+      from.hostname === to.hostname
+        ? `Shopify redirects from ${from.origin} to ${to.origin}, which must not get the access token. The shopDomain is right, so look for a proxy in between.`
+        : `The Shopify shopDomain ${from.host} redirects to ${
+            to.host
+          }, which must not get the access token. ${
+            to.host.endsWith('.myshopify.com')
+              ? `If ${to.host} is your shop, set shopDomain to it.`
+              : 'Set shopDomain to the permanent myshopify.com name of the shop.'
+          }`
     )
     this.name = 'ShopMovedError'
   }
@@ -227,7 +233,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       if (!location) break
       const from = new URL(url)
       const to = new URL(location, url)
-      if (to.origin !== from.origin) throw new ShopMovedError(from.host, to.host)
+      if (to.origin !== from.origin) throw new ShopMovedError(from, to)
       url = to.href
       // As fetch() does
       if (status === 303 || (status < 307 && method === 'POST')) {
@@ -245,7 +251,8 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           : errorData.errors
           ? JSON.stringify(errorData.errors)
           : response.statusText
-      throw new Error(`Shopify API error: ${response.status} - ${errorMessage}`)
+      const message = `Shopify API error: ${response.status} - ${errorMessage}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     return response
@@ -304,6 +311,11 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async createProduct(product: CreateProductOptions): Promise<EcommerceProductData> {
+      // Shopify ignores `inventory_quantity`, which apps can only read. updateInventory() sets it.
+      refuseOptions('shopify.createProduct', product, ['inventory'])
+      for (const variant of product.variants ?? []) {
+        refuseOptions('shopify.createProduct', variant, ['inventory'], 'in variants')
+      }
       const shopifyProduct: {
         title: string
         body_html?: string
@@ -315,12 +327,11 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           price: string
           compare_at_price?: string
           sku?: string
-          inventory_quantity: number
         }>
         images?: Array<{ src: string }>
       } = {
         title: product.title,
-        ...(product.description !== undefined && { body_html: product.description }),
+        ...(product.description != null && { body_html: product.description }),
         product_type: '',
         tags: product.tags?.join(', ') || '',
         status: product.status || 'active',
@@ -330,12 +341,16 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       // Add variants
       if (product.variants && product.variants.length > 0) {
         // It is a price of a variant, and nothing says of which
-        refuseOptions('shopify.createProduct with variants', product, ['compareAtPrice'])
+        refuseOptions(
+          'shopify.createProduct',
+          product,
+          ['compareAtPrice'],
+          'together with variants'
+        )
         shopifyProduct.variants = product.variants.map((v) => ({
           title: v.title,
           price: v.price.toString(),
-          ...(v.sku !== undefined && { sku: v.sku }),
-          inventory_quantity: v.inventory || 0,
+          ...(v.sku != null && { sku: v.sku }),
         }))
       } else {
         // Single variant
@@ -343,11 +358,10 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           {
             title: 'Default Title',
             price: product.price.toString(),
-            ...(product.compareAtPrice !== undefined && {
+            ...(product.compareAtPrice != null && {
               compare_at_price: product.compareAtPrice.toString(),
             }),
-            ...(product.sku !== undefined && { sku: product.sku }),
-            inventory_quantity: product.inventory || 0,
+            ...(product.sku != null && { sku: product.sku }),
           },
         ]
       }
@@ -365,16 +379,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async getProduct(productId: string): Promise<EcommerceProductData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{ product: ShopifyProduct }>(
           `/products/${productId}.json`,
           'GET'
         )
         return mapShopifyProduct(response.product)
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return null
-      }
+      })
     },
 
     async updateProduct(
@@ -418,13 +429,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async deleteProduct(productId: string): Promise<boolean> {
-      try {
-        await makeRequest(`/products/${productId}.json`, 'DELETE')
-        return true
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return false
-      }
+      return ifFound(() => makeRequest(`/products/${productId}.json`, 'DELETE'))
     },
 
     async listProducts(
@@ -446,16 +451,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async getOrder(orderId: string): Promise<OrderData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{ order: ShopifyOrder }>(
           `/orders/${orderId}.json`,
           'GET'
         )
         return mapShopifyOrder(response.order)
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return null
-      }
+      })
     },
 
     async listOrders(options?: OrderListOptions): Promise<PaginatedResult<OrderData>> {
@@ -493,16 +495,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async getEcommerceCustomer(customerId: string): Promise<EcommerceCustomerData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{ customer: ShopifyCustomer }>(
           `/customers/${customerId}.json`,
           'GET'
         )
         return mapShopifyCustomer(response.customer)
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return null
-      }
+      })
     },
 
     async listEcommerceCustomers(
@@ -524,7 +523,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       variantId: string,
       quantity: number
     ): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         // First get the inventory item ID from the variant
         const variantResponse = await makeRequest<{ variant: ShopifyVariant }>(
           `/variants/${variantId}.json`,
@@ -554,14 +553,14 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           inventory_item_id: inventoryItemId,
           available: quantity,
         })
-
-        return true
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return false
-      }
+      })
     },
   }
+}
+
+/** An amount of a record, if Shopify gives it. A missing one is not 0. */
+function amount<Name extends string>(name: Name, value: string | null | undefined) {
+  return (value ? { [name]: parseFloat(value) } : {}) as { [Key in Name]?: number }
 }
 
 /**
@@ -573,13 +572,13 @@ function mapShopifyProduct(product: ShopifyProduct): EcommerceProductData {
   return {
     id: product.id.toString(),
     title: product.title,
-    ...(product.body_html !== undefined && { description: product.body_html }),
-    price: parseFloat(firstVariant?.price || '0'),
+    ...(product.body_html != null && { description: product.body_html }),
+    ...amount('price', firstVariant?.price),
     ...(firstVariant?.compare_at_price && {
       compareAtPrice: parseFloat(firstVariant.compare_at_price),
     }),
-    ...(firstVariant?.sku !== undefined && { sku: firstVariant.sku }),
-    ...(firstVariant?.inventory_quantity !== undefined && {
+    ...(firstVariant?.sku != null && { sku: firstVariant.sku }),
+    ...(firstVariant?.inventory_quantity != null && {
       inventory: firstVariant.inventory_quantity,
     }),
     images: product.images?.map((img) => img.src) || [],
@@ -587,13 +586,13 @@ function mapShopifyProduct(product: ShopifyProduct): EcommerceProductData {
       product.variants?.map((v) => ({
         id: v.id.toString(),
         title: v.title,
-        price: parseFloat(v.price),
-        ...(v.sku !== undefined && { sku: v.sku }),
-        inventory: v.inventory_quantity,
+        ...amount('price', v.price),
+        ...(v.sku != null && { sku: v.sku }),
+        ...(v.inventory_quantity != null && { inventory: v.inventory_quantity }),
       })) || [],
     tags: product.tags ? product.tags.split(', ') : [],
     status: product.status || 'active',
-    ...(product.admin_graphql_api_id !== undefined && { url: product.admin_graphql_api_id }),
+    ...(product.admin_graphql_api_id != null && { url: product.admin_graphql_api_id }),
     createdAt: new Date(product.created_at),
     updatedAt: new Date(product.updated_at),
   }
@@ -609,36 +608,36 @@ function mapShopifyOrder(order: ShopifyOrder): OrderData {
     status: order.cancelled_at ? 'cancelled' : order.closed_at ? 'closed' : 'open',
     financialStatus: order.financial_status || 'pending',
     fulfillmentStatus: order.fulfillment_status || 'unfulfilled',
-    ...(order.customer?.id !== undefined && { customerId: order.customer.id.toString() }),
+    ...(order.customer?.id != null && { customerId: order.customer.id.toString() }),
     email: order.email || order.customer?.email || '',
     lineItems:
       order.line_items?.map((item) => ({
         productId: item.product_id?.toString() || '',
-        ...(item.variant_id !== undefined && { variantId: item.variant_id.toString() }),
+        ...(item.variant_id != null && { variantId: item.variant_id.toString() }),
         title: item.title,
         quantity: item.quantity,
-        price: parseFloat(item.price),
+        ...amount('price', item.price),
       })) || [],
-    subtotal: parseFloat(order.subtotal_price || '0'),
-    tax: parseFloat(order.total_tax || '0'),
-    shipping: parseFloat(order.total_shipping_price_set?.shop_money?.amount || '0'),
-    total: parseFloat(order.total_price || '0'),
+    ...amount('subtotal', order.subtotal_price),
+    ...amount('tax', order.total_tax),
+    ...amount('shipping', order.total_shipping_price_set?.shop_money?.amount),
+    ...amount('total', order.total_price),
     ...(order.currency && { currency: order.currency }),
     ...(order.shipping_address && {
       shippingAddress: {
         firstName: order.shipping_address.first_name || '',
         lastName: order.shipping_address.last_name || '',
         address1: order.shipping_address.address1 || '',
-        ...(order.shipping_address.address2 !== undefined && {
+        ...(order.shipping_address.address2 != null && {
           address2: order.shipping_address.address2,
         }),
         city: order.shipping_address.city || '',
-        ...(order.shipping_address.province !== undefined && {
+        ...(order.shipping_address.province != null && {
           province: order.shipping_address.province,
         }),
         postalCode: order.shipping_address.zip || '',
         country: order.shipping_address.country || '',
-        ...(order.shipping_address.phone !== undefined && { phone: order.shipping_address.phone }),
+        ...(order.shipping_address.phone != null && { phone: order.shipping_address.phone }),
       },
     }),
     ...(order.billing_address && {
@@ -646,16 +645,16 @@ function mapShopifyOrder(order: ShopifyOrder): OrderData {
         firstName: order.billing_address.first_name || '',
         lastName: order.billing_address.last_name || '',
         address1: order.billing_address.address1 || '',
-        ...(order.billing_address.address2 !== undefined && {
+        ...(order.billing_address.address2 != null && {
           address2: order.billing_address.address2,
         }),
         city: order.billing_address.city || '',
-        ...(order.billing_address.province !== undefined && {
+        ...(order.billing_address.province != null && {
           province: order.billing_address.province,
         }),
         postalCode: order.billing_address.zip || '',
         country: order.billing_address.country || '',
-        ...(order.billing_address.phone !== undefined && { phone: order.billing_address.phone }),
+        ...(order.billing_address.phone != null && { phone: order.billing_address.phone }),
       },
     }),
     createdAt: new Date(order.created_at),
@@ -670,11 +669,11 @@ function mapShopifyCustomer(customer: ShopifyCustomer): EcommerceCustomerData {
   return {
     id: customer.id.toString(),
     email: customer.email || '',
-    ...(customer.first_name !== undefined && { firstName: customer.first_name }),
-    ...(customer.last_name !== undefined && { lastName: customer.last_name }),
-    ...(customer.phone !== undefined && { phone: customer.phone }),
-    ordersCount: customer.orders_count || 0,
-    totalSpent: parseFloat(customer.total_spent || '0'),
+    ...(customer.first_name != null && { firstName: customer.first_name }),
+    ...(customer.last_name != null && { lastName: customer.last_name }),
+    ...(customer.phone != null && { phone: customer.phone }),
+    ...(customer.orders_count != null && { ordersCount: customer.orders_count }),
+    ...amount('totalSpent', customer.total_spent),
     createdAt: new Date(customer.created_at),
   }
 }

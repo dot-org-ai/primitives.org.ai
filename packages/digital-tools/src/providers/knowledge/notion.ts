@@ -276,15 +276,15 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     return {
       id: notionPage.id,
       title,
-      ...(parentId !== undefined && { parentId }),
+      ...(parentId != null && { parentId }),
       ...(notionPage.parent?.workspace
         ? { spaceId: 'workspace' }
         : parentId !== undefined
         ? { spaceId: parentId }
         : {}),
       url: notionPage.url,
-      ...(icon !== undefined && { icon }),
-      ...(cover !== undefined && { cover }),
+      ...(icon != null && { icon }),
+      ...(cover != null && { cover }),
       createdAt: new Date(notionPage.created_time),
       updatedAt: new Date(notionPage.last_edited_time),
       createdBy: notionPage.created_by?.id,
@@ -475,9 +475,6 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         const notionPage = (await response.json()) as NotionPage
         return convertNotionPage(notionPage)
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`
         )
@@ -533,6 +530,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           body: JSON.stringify({ archived: true }),
         })
 
+        if (response.status === 404) return false
         if (!response.ok) {
           const errorData = (await response
             .json()
@@ -588,7 +586,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         return {
           items: pages,
           hasMore: data.has_more,
-          ...(data.next_cursor !== null && { nextCursor: data.next_cursor }),
+          ...(data.next_cursor != null && { nextCursor: data.next_cursor }),
         }
       } catch (error) {
         throw new Error(
@@ -634,7 +632,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         return {
           items: pages,
           hasMore: data.has_more,
-          ...(data.next_cursor !== null && { nextCursor: data.next_cursor }),
+          ...(data.next_cursor != null && { nextCursor: data.next_cursor }),
         }
       } catch (error) {
         throw new Error(
@@ -676,8 +674,8 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           return {
             id: db.id,
             name: extractTitle(db),
-            ...(description !== undefined && { description }),
-            ...(icon !== undefined && { icon }),
+            ...(description != null && { description }),
+            ...(icon != null && { icon }),
             url: db.url,
           }
         })
@@ -713,14 +711,11 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         return {
           id: db.id,
           name: extractTitle(db),
-          ...(description !== undefined && { description }),
-          ...(icon !== undefined && { icon }),
+          ...(description != null && { description }),
+          ...(icon != null && { icon }),
           url: db.url,
         }
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get Notion space: ${error instanceof Error ? error.message : 'Unknown error'}`
         )

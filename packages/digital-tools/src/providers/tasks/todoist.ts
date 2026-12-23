@@ -1,7 +1,8 @@
 /**
  * Todoist Task Provider
  *
- * Concrete implementation of TaskProvider using Todoist REST API v2.
+ * Concrete implementation of TaskProvider using Todoist API v1. It replaced the REST API v2, which
+ * answers with 410 Gone.
  *
  * @packageDocumentation
  */
@@ -20,8 +21,9 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 
-const TODOIST_API_URL = 'https://api.todoist.com/rest/v2'
+const TODOIST_API_URL = 'https://api.todoist.com/api/v1'
 
 /**
  * Todoist provider info
@@ -32,7 +34,7 @@ export const todoistInfo: ProviderInfo = {
   description: 'Todoist task management service',
   category: 'tasks',
   website: 'https://todoist.com',
-  docsUrl: 'https://developer.todoist.com/rest/v2',
+  docsUrl: 'https://developer.todoist.com/api/v1/',
   requiredConfig: ['apiKey'],
   optionalConfig: [],
 }
@@ -44,15 +46,7 @@ interface TodoistProject {
   id: string
   name: string
   color: string
-  parent_id?: string
-  order: number
-  comment_count: number
-  is_shared: boolean
-  is_favorite: boolean
-  is_inbox_project: boolean
-  is_team_inbox: boolean
-  view_style: string
-  url: string
+  parent_id: string | null
 }
 
 interface TodoistTask {
@@ -60,37 +54,30 @@ interface TodoistTask {
   project_id: string
   content: string
   description: string
-  is_completed: boolean
+  checked: boolean
   labels: string[]
-  parent_id?: string
-  order: number
+  parent_id: string | null
   priority: number
-  due?: {
-    date: string
-    string: string
-    datetime?: string
-    timezone?: string
-  }
-  url: string
-  comment_count: number
-  created_at: string
-  creator_id: string
-  assignee_id?: string
-  assigner_id?: string
+  /** The date can have a time */
+  due: { date: string } | null
+  added_at: string | null
+  completed_at: string | null
 }
 
 interface TodoistComment {
   id: string
-  task_id?: string
-  project_id?: string
   content: string
-  posted_at: string
-  attachment?: {
-    file_name: string
-    file_type: string
-    file_url: string
-  }
+  posted_uid: string | null
+  posted_at: string | null
 }
+
+interface TodoistPage<T> {
+  results: T[]
+  next_cursor: string | null
+}
+
+/** The most that Todoist gives at once */
+const MAX_PAGE = 200
 
 /**
  * Create Todoist task provider
@@ -113,15 +100,13 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
 
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(`Todoist API error (${response.status}): ${errorText}`)
+      const message = `Todoist API error (${response.status}): ${errorText}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
-    // Handle 204 No Content responses
-    if (response.status === 204) {
-      return undefined as T
-    }
-
-    return response.json() as T
+    // Some answers have no content
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as T
   }
 
   /**
@@ -132,7 +117,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
       id: project.id,
       name: project.name,
       color: project.color,
-      ...(project.parent_id !== undefined && { parentId: project.parent_id }),
+      ...(project.parent_id && { parentId: project.parent_id }),
     }
   }
 
@@ -140,37 +125,31 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
    * Convert Todoist task to TaskData
    */
   function toTaskData(task: TodoistTask): TaskData {
-    let dueDate: Date | undefined
-    if (task.due?.datetime) {
-      dueDate = new Date(task.due.datetime)
-    } else if (task.due?.date) {
-      dueDate = new Date(task.due.date)
-    }
-
     return {
       id: task.id,
       content: task.content,
       description: task.description,
       projectId: task.project_id,
-      ...(task.parent_id !== undefined && { parentId: task.parent_id }),
+      ...(task.parent_id && { parentId: task.parent_id }),
       priority: task.priority,
-      ...(dueDate !== undefined && { dueDate }),
-      completed: task.is_completed,
+      ...(task.due && { dueDate: new Date(task.due.date) }),
+      completed: task.checked,
       labels: task.labels,
-      createdAt: new Date(task.created_at),
+      ...(task.added_at && { createdAt: new Date(task.added_at) }),
+      ...(task.completed_at && { completedAt: new Date(task.completed_at) }),
     }
   }
 
   /**
    * Convert Todoist comment to CommentData
    */
-  function toCommentData(comment: TodoistComment): CommentData {
+  function toCommentData(taskId: string, comment: TodoistComment): CommentData {
     return {
       id: comment.id,
-      taskId: comment.task_id || '',
+      taskId,
       content: comment.content,
-      authorId: '', // Todoist doesn't provide author_id in v2 API
-      createdAt: new Date(comment.posted_at),
+      ...(comment.posted_uid && { authorId: comment.posted_uid }),
+      ...(comment.posted_at && { createdAt: new Date(comment.posted_at) }),
     }
   }
 
@@ -190,7 +169,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
       const start = Date.now()
       try {
         // Try to fetch projects to verify connectivity
-        await todoistRequest<TodoistProject[]>('/projects')
+        await todoistRequest<TodoistPage<TodoistProject>>('/projects?limit=1')
 
         return {
           healthy: true,
@@ -213,8 +192,15 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async listProjects(): Promise<ProjectData[]> {
-      const projects = await todoistRequest<TodoistProject[]>('/projects')
-      return projects.map(toProjectData)
+      const projects: ProjectData[] = []
+      let cursor: string | null = null
+      do {
+        const params = new URLSearchParams({ limit: String(MAX_PAGE), ...(cursor && { cursor }) })
+        const page: TodoistPage<TodoistProject> = await todoistRequest(`/projects?${params}`)
+        projects.push(...page.results.map(toProjectData))
+        cursor = page.next_cursor
+      } while (cursor)
+      return projects
     },
 
     async createTask(task: CreateTaskOptions): Promise<TaskData> {
@@ -261,16 +247,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async getTask(taskId: string): Promise<TaskData | null> {
-      try {
-        const task = await todoistRequest<TodoistTask>(`/tasks/${taskId}`)
-        return toTaskData(task)
-      } catch (error) {
-        // Return null if task not found
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      return orNull(async () => toTaskData(await todoistRequest<TodoistTask>(`/tasks/${taskId}`)))
     },
 
     async updateTask(taskId: string, updates: Partial<CreateTaskOptions>): Promise<TaskData> {
@@ -314,70 +291,48 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async deleteTask(taskId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await todoistRequest<void>(`/tasks/${taskId}`, {
           method: 'DELETE',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async completeTask(taskId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await todoistRequest<void>(`/tasks/${taskId}/close`, {
           method: 'POST',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async reopenTask(taskId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await todoistRequest<void>(`/tasks/${taskId}/reopen`, {
           method: 'POST',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async listTasks(options?: TaskListOptions): Promise<PaginatedResult<TaskData>> {
-      refuseOptions('todoist.listTasks', options, ['cursor'])
+      refuseOptions('todoist.listTasks', options, ['offset'])
+      if (options?.completed) {
+        throw new Error('todoist.listTasks() gives open tasks only, so nothing was done.')
+      }
       const params = new URLSearchParams()
+      if (options?.projectId) params.set('project_id', options.projectId)
+      if (options?.filter) params.set('query', options.filter)
+      if (options?.cursor) params.set('cursor', options.cursor)
+      if (options?.limit) params.set('limit', String(Math.min(options.limit, MAX_PAGE)))
 
-      if (options?.projectId) {
-        params.append('project_id', options.projectId)
-      }
-
-      if (options?.filter) {
-        params.append('filter', options.filter)
-      }
-
-      const queryString = params.toString()
-      const endpoint = `/tasks${queryString ? `?${queryString}` : ''}`
-
-      const tasks = await todoistRequest<TodoistTask[]>(endpoint)
-
-      // Filter by completed status if specified
-      let filteredTasks = tasks
-      if (options?.completed !== undefined) {
-        filteredTasks = tasks.filter((t) => t.is_completed === options.completed)
-      }
-
-      // Apply pagination
-      const limit = options?.limit || 50
-      const offset = options?.offset || 0
-      const paginatedTasks = filteredTasks.slice(offset, offset + limit)
+      const page = await todoistRequest<TodoistPage<TodoistTask>>(
+        `/tasks${options?.filter ? '/filter' : ''}?${params}`
+      )
 
       return {
-        items: paginatedTasks.map(toTaskData),
-        total: filteredTasks.length,
-        hasMore: offset + limit < filteredTasks.length,
+        items: page.results.map(toTaskData),
+        hasMore: page.next_cursor !== null,
+        ...(page.next_cursor && { nextCursor: page.next_cursor }),
       }
     },
 
@@ -392,7 +347,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
         body: JSON.stringify(body),
       })
 
-      return toCommentData(comment)
+      return toCommentData(taskId, comment)
     },
   }
 }

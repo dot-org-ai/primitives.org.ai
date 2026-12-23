@@ -27,6 +27,7 @@
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
+    "test:live": "AI_LIVE_TESTS=true vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test:e2e": "vitest run --config e2e/node/vitest.config.ts",

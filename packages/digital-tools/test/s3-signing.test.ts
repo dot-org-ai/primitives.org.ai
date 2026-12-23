@@ -196,6 +196,9 @@ describe('S3 requests', () => {
   })
 
   it('encode the source of a copy', async () => {
+    send.mockResolvedValueOnce(
+      new Response('<CopyObjectResult><ETag>"a"</ETag></CopyObjectResult>')
+    )
     await (
       await s3()
     ).copy!('ü/a b.txt', 'c d.txt')

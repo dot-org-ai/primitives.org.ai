@@ -21,6 +21,8 @@ import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const RESEND_API_URL = 'https://api.resend.com'
+/** Required by Resend, and not sent by `fetch` in Cloudflare Workers */
+const USER_AGENT = 'digital-tools'
 
 // =============================================================================
 // Resend API Response Types
@@ -139,6 +141,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         const response = await fetch(`${RESEND_API_URL}/domains`, {
           headers: {
             Authorization: `Bearer ${apiKey}`,
+            'User-Agent': USER_AGENT,
           },
         })
 
@@ -200,6 +203,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${apiKey}`,
+            'User-Agent': USER_AGENT,
           },
           body: JSON.stringify(body),
         })
@@ -264,6 +268,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${apiKey}`,
+            'User-Agent': USER_AGENT,
           },
           body: JSON.stringify(batch),
         })
@@ -299,33 +304,30 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
     },
 
     async get(messageId: string): Promise<EmailData | null> {
-      try {
-        const response = await fetch(`${RESEND_API_URL}/emails/${messageId}`, {
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-          },
-        })
+      const response = await fetch(`${RESEND_API_URL}/emails/${messageId}`, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'User-Agent': USER_AGENT,
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
+      }
 
-        const data = (await response.json()) as ResendEmailData
-        return {
-          id: data.id,
-          from: data.from,
-          to: Array.isArray(data.to) ? data.to : [data.to],
-          ...(data.cc !== undefined && { cc: data.cc }),
-          ...(data.bcc !== undefined && { bcc: data.bcc }),
-          subject: data.subject,
-          ...(data.text !== undefined && { text: data.text }),
-          ...(data.html !== undefined && { html: data.html }),
-          status: mapResendStatus(data.last_event),
-          ...(data.created_at && { sentAt: new Date(data.created_at) }),
-        }
-      } catch {
-        return null
+      const data = (await response.json()) as ResendEmailData
+      return {
+        id: data.id,
+        from: data.from,
+        to: Array.isArray(data.to) ? data.to : [data.to],
+        ...(data.cc != null && { cc: data.cc }),
+        ...(data.bcc != null && { bcc: data.bcc }),
+        subject: data.subject,
+        ...(data.text != null && { text: data.text }),
+        ...(data.html != null && { html: data.html }),
+        status: mapResendStatus(data.last_event),
+        ...(data.created_at && { sentAt: new Date(data.created_at) }),
       }
     },
 
@@ -335,9 +337,11 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
+          'User-Agent': USER_AGENT,
         },
         body: JSON.stringify({ name: domain }),
       })
+      if (!response.ok) throw await failure(response)
 
       const data = (await response.json()) as ResendDomainResponse
 
@@ -358,9 +362,11 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
       const response = await fetch(`${RESEND_API_URL}/domains`, {
         headers: {
           Authorization: `Bearer ${apiKey}`,
+          'User-Agent': USER_AGENT,
         },
       })
 
+      if (!response.ok) throw await failure(response)
       const data = (await response.json()) as ResendDomainsListResponse
       return (
         data.data?.map((d) => ({
@@ -371,6 +377,12 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
       )
     },
   }
+}
+
+/** The error of an answer, with the message of Resend */
+async function failure(response: Response): Promise<Error> {
+  const { message } = (await response.json().catch(() => ({}))) as { message?: string }
+  return new Error(`Resend: ${message || `HTTP ${response.status}`}`)
 }
 
 function mapResendStatus(event: string): EmailData['status'] {

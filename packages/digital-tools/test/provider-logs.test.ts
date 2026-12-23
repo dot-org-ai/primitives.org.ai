@@ -38,10 +38,12 @@ it('prints what was thrown without the request in it, if it is no error', async 
   const hubspot = createHubSpotProvider({})
   await hubspot.initialize({ accessToken: 'test' })
   fetch.mockResolvedValueOnce(Response.json(deal))
-  await hubspot.createDeal({ name: 'Deal', stage: 'new', contactId: '1', companyId: '2' })
+  await expect(
+    hubspot.createDeal({ name: 'Deal', stage: 'new', contactId: '1', companyId: '2' })
+  ).rejects.toThrow(/^(?!.*secret-value).*offline/)
 
   const calls = spies.flatMap((spy) => spy.mock.calls)
-  expect(calls).toHaveLength(3)
+  expect(calls).toHaveLength(1)
   for (const [, error] of calls) {
     expect(error).toMatchObject({ message: 'offline', cause: { message: 'offline' } })
     expect((error as Error).cause).not.toHaveProperty('config')

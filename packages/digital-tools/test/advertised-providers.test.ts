@@ -16,7 +16,9 @@ const advertised: string[] = Object.values(allProviders).flat()
 
 /** Creates an adapter from placeholder values for its own required config. */
 function create(id: string) {
-  const required = getProvider(id)?.info.requiredConfig ?? []
+  const required = [...(getProvider(id)?.info.requiredConfig ?? [])]
+  // Zendesk needs one of two kinds of credentials, so `requiredConfig` cannot name them
+  if (id === 'support.zendesk') required.push('accessToken')
   return createProvider(id, Object.fromEntries(required.map((key) => [key, 'test'])))
 }
 

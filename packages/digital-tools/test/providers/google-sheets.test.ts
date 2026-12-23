@@ -321,12 +321,10 @@ describe('Google Sheets Provider', () => {
       expect(options?.method).toBe('DELETE')
     })
 
-    it('should return false on deletion failure', async () => {
+    it('should throw on deletion failure', async () => {
       mockFetch.mockResolvedValueOnce(mockErrorResponse({ error: { message: 'Forbidden' } }, 403))
 
-      const result = await provider.delete!('sheet-123')
-
-      expect(result).toBe(false)
+      await expect(provider.delete!('sheet-123')).rejects.toThrow('Forbidden')
     })
   })
 
@@ -474,7 +472,13 @@ describe('Google Sheets Provider', () => {
     })
 
     it('should delete sheet by numeric ID', async () => {
-      mockFetch.mockResolvedValueOnce(mockJsonResponse(googleSheetsMocks.batchUpdateResponse([])))
+      mockFetch
+        .mockResolvedValueOnce(
+          mockJsonResponse(
+            googleSheetsMocks.spreadsheet('sheet-123', 'Test', [{ id: 456, title: 'Old' }])
+          )
+        )
+        .mockResolvedValueOnce(mockJsonResponse(googleSheetsMocks.batchUpdateResponse([])))
 
       const result = await provider.deleteSheet('sheet-123', 456)
 
@@ -513,7 +517,13 @@ describe('Google Sheets Provider', () => {
     })
 
     it('should rename sheet successfully', async () => {
-      mockFetch.mockResolvedValueOnce(mockJsonResponse(googleSheetsMocks.batchUpdateResponse([])))
+      mockFetch
+        .mockResolvedValueOnce(
+          mockJsonResponse(
+            googleSheetsMocks.spreadsheet('sheet-123', 'Test', [{ id: 0, title: 'Old' }])
+          )
+        )
+        .mockResolvedValueOnce(mockJsonResponse(googleSheetsMocks.batchUpdateResponse([])))
 
       const result = await provider.renameSheet!('sheet-123', 0, 'NewName')
 
@@ -808,9 +818,7 @@ describe('Google Sheets Provider', () => {
         mockErrorResponse(googleSheetsMocks.error('Permission denied', 403), 403)
       )
 
-      const spreadsheet = await provider.get('sheet-123')
-
-      expect(spreadsheet).toBeNull()
+      await expect(provider.get('sheet-123')).rejects.toThrow('Permission denied')
     })
 
     it('should handle rate limit errors', async () => {

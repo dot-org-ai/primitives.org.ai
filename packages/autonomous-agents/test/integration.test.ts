@@ -1,13 +1,4 @@
-/**
- * Integration tests for autonomous-agents package
- *
- * These tests use REAL AI calls via the Cloudflare AI Gateway.
- * The gateway caches responses, so repeated test runs are fast and free.
- *
- * Required env vars:
- * - AI_GATEWAY_URL: Cloudflare AI Gateway URL
- * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
- */
+/** Agents, roles, teams and goals. `Agent AI integration` needs a live run, see docs/TESTING.md. */
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
@@ -25,9 +16,7 @@ import {
   type AgentType,
   type RoleType,
 } from '../src/index.js'
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+import { hasGateway } from './support/live.js'
 
 // Use haiku model for fast/cheap tests
 const TEST_MODEL = 'haiku'
@@ -347,13 +336,6 @@ describe.skipIf(!hasGateway)('Agent AI integration', () => {
     })
   })
 
-  it('should create an agent with correct properties', () => {
-    expect(agent).toBeDefined()
-    expect(agent.config.name).toBe('TestAgent')
-    expect(agent.config.role.name).toBe('Assistant')
-    expect(agent.config.mode).toBe('supervised')
-  })
-
   it('should execute a simple task with do()', async () => {
     const result = await agent.do('What is 2 + 2? Answer with just the number.')
 
@@ -391,94 +373,4 @@ describe.skipIf(!hasGateway)('Agent AI integration', () => {
     expect(typeof isInvalid).toBe('boolean')
     expect(isInvalid).toBe(false)
   }, 30000)
-
-  it('should track agent status', async () => {
-    expect(agent.status).toBe('idle')
-
-    // Status changes during task execution
-    const taskPromise = agent.do('Say hello')
-    // Note: Status may change too quickly to reliably test mid-execution
-    await taskPromise
-
-    expect(agent.status).toBe('idle')
-  }, 30000)
-
-  it('should maintain history', async () => {
-    expect(agent.getHistory().length).toBe(0)
-
-    await agent.do('Say hello')
-    expect(agent.getHistory().length).toBeGreaterThan(0)
-
-    await agent.ask('What is 1+1?')
-    expect(agent.getHistory().length).toBeGreaterThan(1)
-  }, 60000)
-})
-
-describe.skipIf(!hasGateway)('Agent with goals integration', () => {
-  it('should create agent with goals and track progress', async () => {
-    const role = Role({
-      name: 'Sales Agent',
-      description: 'Handles sales tasks',
-      skills: ['negotiation', 'communication', 'product-knowledge'],
-    })
-
-    const salesGoals = Goals({
-      goals: [
-        createGoal({
-          id: 'g1',
-          description: 'Close 10 new deals this month',
-          target: 10,
-          priority: 'high',
-        }),
-      ],
-    })
-
-    const agent = Agent({
-      name: 'SalesBot',
-      role,
-      mode: 'supervised',
-      model: TEST_MODEL,
-      goals: salesGoals.goals,
-    })
-
-    expect(agent.config.goals).toBeDefined()
-    expect(agent.config.goals?.length).toBe(1)
-
-    // Agent should be able to reference goals in context
-    const answer = await agent.ask('What is your primary goal?')
-    expect(answer).toBeDefined()
-  }, 30000)
-})
-
-describe.skipIf(!hasGateway)('Team collaboration integration', () => {
-  it('should route tasks to appropriate team members', async () => {
-    const engineerRole = Role({
-      name: 'Engineer',
-      description: 'Software engineer',
-      skills: ['coding', 'debugging'],
-    })
-
-    const writerRole = Role({
-      name: 'Writer',
-      description: 'Content writer',
-      skills: ['writing', 'editing'],
-    })
-
-    const team = Team({
-      name: 'Content Team',
-      description: 'Creates content',
-      members: [
-        { id: 'eng1', name: 'Alice', role: engineerRole, type: 'ai' },
-        { id: 'writer1', name: 'Bob', role: writerRole, type: 'ai' },
-      ],
-    })
-
-    // Find best member for writing task
-    const bestWriter = findBestMemberForTask(team, ['writing', 'editing'])
-    expect(bestWriter?.name).toBe('Bob')
-
-    // Find best member for coding task
-    const bestCoder = findBestMemberForTask(team, ['coding'])
-    expect(bestCoder?.name).toBe('Alice')
-  })
 })

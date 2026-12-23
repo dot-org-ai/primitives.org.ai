@@ -21,6 +21,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { readJson } from '../read-json.js'
 
 const GOOGLE_CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -81,7 +82,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       })
 
       if (response.ok) {
-        const data = (await response.json()) as T
+        const data = await readJson<T>(response)
         return { ok: true, status: response.status, data }
       }
 
@@ -98,6 +99,14 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         error: error instanceof Error ? error.message : 'Unknown error',
       }
     }
+  }
+
+  /** The data of an answer. Without it, a list would look as if it had no records. */
+  function dataOf<T>(result: { ok: boolean; data?: T; error?: string }): T {
+    if (!result.ok || !result.data) {
+      throw new Error(`Google Calendar API error: ${result.error || 'the answer is empty'}`)
+    }
+    return result.data
   }
 
   return {
@@ -140,11 +149,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         nextPageToken?: string
       }>(`/users/me/calendarList?${params}`)
 
-      if (!result.ok || !result.data) {
-        return { items: [], hasMore: false }
-      }
-
-      const items = result.data.items.map((cal: any) => ({
+      const data = dataOf(result)
+      const items = data.items.map((cal: any) => ({
         id: cal.id,
         name: cal.summary,
         description: cal.description,
@@ -155,8 +161,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
 
       return {
         items,
-        hasMore: !!result.data.nextPageToken,
-        ...(result.data.nextPageToken !== undefined && { nextCursor: result.data.nextPageToken }),
+        hasMore: !!data.nextPageToken,
+        ...(data.nextPageToken != null && { nextCursor: data.nextPageToken }),
       }
     },
 
@@ -164,11 +170,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       calendarId ||= defaultCalendarId
       const result = await apiRequest<any>(`/calendars/${encodeURIComponent(calendarId)}`)
 
-      if (!result.ok || !result.data) {
-        return null
-      }
-
-      const cal = result.data
+      if (result.status === 404) return null
+      const cal = dataOf(result)
       return {
         id: cal.id,
         name: cal.summary,
@@ -242,11 +245,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
       )
 
-      if (!result.ok || !result.data) {
-        return null
-      }
-
-      const evt = result.data
+      if (result.status === 404) return null
+      const evt = dataOf(result)
       return {
         id: evt.id,
         calendarId,
@@ -346,7 +346,10 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         }
       )
 
-      return result.ok
+      // 410 is for an event that is already deleted
+      if (result.status === 404 || result.status === 410) return false
+      if (!result.ok) throw new Error(`Google Calendar API error: ${result.error}`)
+      return true
     },
 
     async listEvents(
@@ -369,11 +372,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         nextPageToken?: string
       }>(`/calendars/${encodeURIComponent(calendarId)}/events?${params}`)
 
-      if (!result.ok || !result.data) {
-        return { items: [], hasMore: false }
-      }
-
-      const items = result.data.items.map((evt: any) => ({
+      const data = dataOf(result)
+      const items = data.items.map((evt: any) => ({
         id: evt.id,
         calendarId,
         summary: evt.summary,
@@ -392,8 +392,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
 
       return {
         items,
-        hasMore: !!result.data.nextPageToken,
-        ...(result.data.nextPageToken !== undefined && { nextCursor: result.data.nextPageToken }),
+        hasMore: !!data.nextPageToken,
+        ...(data.nextPageToken != null && { nextCursor: data.nextPageToken }),
       }
     },
 
@@ -411,25 +411,30 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       }
 
       const result = await apiRequest<{
-        calendars: Record<string, { busy: Array<{ start: string; end: string }> }>
+        calendars: Record<
+          string,
+          { busy?: Array<{ start: string; end: string }>; errors?: Array<{ reason: string }> }
+        >
       }>('/freeBusy', {
         method: 'POST',
         body: JSON.stringify(body),
       })
 
-      if (!result.ok || !result.data) {
-        return []
-      }
-
+      const { calendars } = dataOf(result)
       return calendarIds.map((calendarId) => {
-        const calendar = result.data!.calendars[calendarId]
+        const calendar = calendars[calendarId]
+        if (!calendar || calendar.errors?.length) {
+          const reason = calendar?.errors?.map((error) => error.reason).join(', ')
+          throw new Error(
+            `Google Calendar does not say when ${calendarId} is free: ${reason ?? 'no answer'}`
+          )
+        }
         return {
           calendarId,
-          busy:
-            calendar?.busy?.map((slot) => ({
-              start: new Date(slot.start),
-              end: new Date(slot.end),
-            })) || [],
+          busy: (calendar.busy ?? []).map((slot) => ({
+            start: new Date(slot.start),
+            end: new Date(slot.end),
+          })),
         }
       })
     },

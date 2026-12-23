@@ -1,5 +1,8 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url))
 const test = (file: string) => fileURLToPath(new URL(`./test/${file}`, import.meta.url))

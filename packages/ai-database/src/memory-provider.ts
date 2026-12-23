@@ -21,6 +21,7 @@ import type {
   HybridSearchOptions,
 } from './schema.js'
 import type { Transaction } from './schema/provider.js'
+import { withoutLogins } from './schema/context-text.js'
 import { recordWrites } from './schema/recorded-writes.js'
 import {
   cosineSimilarity,
@@ -795,7 +796,7 @@ export class MemoryProvider implements DBProvider {
     const [provider, source] = this.embeddingProvider
       ? [this.embeddingProvider, 'custom-provider']
       : [await import('ai-functions'), 'ai-functions']
-    const [embedding] = (await provider.embedTexts([text])).embeddings
+    const [embedding] = (await provider.embedTexts([withoutLogins(text)])).embeddings
     if (!embedding) throw new Error(`The embedding provider (${source}) returned no embedding`)
     return { embedding, source }
   }

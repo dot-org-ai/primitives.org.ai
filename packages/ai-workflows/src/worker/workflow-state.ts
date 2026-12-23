@@ -132,8 +132,21 @@ const READS: ReadonlySet<Method> = new Set<Method>([
   'describe',
 ])
 
+/**
+ * A result with no `unknown` in it, because `Service<WorkflowService>` makes a method `never` if its
+ * result has one. This takes the same values.
+ */
+type Sent<T> = unknown extends T
+  ? // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+    {} | null | undefined
+  : T extends Date | RpcTarget
+  ? T
+  : T extends object
+  ? { [Key in keyof T]: Sent<T[Key]> }
+  : T
+
 type Remote<F> = F extends (...args: infer Args) => infer Result
-  ? (...args: Args) => Promise<Awaited<Result>>
+  ? (...args: Args) => Promise<Sent<Awaited<Result>>>
   : never
 
 type RemoteMethods = { [Name in Method]: Remote<WorkflowServiceCore[Name]> }
