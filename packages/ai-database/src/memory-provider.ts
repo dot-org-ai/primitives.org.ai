@@ -827,7 +827,8 @@ export class MemoryProvider implements DBProvider {
       embedded = await this.embed(text)
     } catch (err) {
       // Without an embedding, a semantic search leaves the record out. An old one is of the old text.
-      logWarn(`No embedding stored for ${url}:`, thrownError(err, 'The provider'))
+      // The console gets this by default, so it does not name the record.
+      logWarn(`A record of ${type} has no embedding:`, thrownError(err, 'The provider'))
       await this.deleteArtifact(url, 'embedding')
       return
     }

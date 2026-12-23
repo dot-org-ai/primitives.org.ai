@@ -280,8 +280,7 @@ export function setProvider(provider: DBProvider | null): void {
   if (provider !== given) {
     if (provider && given && wasUsed && !hasWarned) {
       hasWarned = true
-      // Not with logWarn(), because the default logger is silent
-      console.warn(`[ai-database:warn] ${SECOND_STORE}`)
+      logWarn(SECOND_STORE)
     }
     given = provider
     wasUsed = false
