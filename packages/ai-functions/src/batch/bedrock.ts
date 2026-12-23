@@ -17,7 +17,8 @@ import {
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
+  textOf,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -409,12 +410,18 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     usage?: { input_tokens: number; output_tokens: number }
     results?: Array<{ outputText: string; tokenCount: number; completionReason?: string }>
     stop_reason?: string
+    outputs?: Array<{ text: string; stop_reason?: string }>
+    choices?: Array<{
+      message?: { content?: string | null }
+      stop_reason?: string
+      finish_reason?: string
+    }>
     generation?: string
     generation_token_count?: number
     prompt_token_count?: number
   }
 
-  let content: string | undefined
+  let content: string | null | undefined
   let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
 
   if (data.content) {
@@ -433,7 +440,13 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
       completionTokens: data.results[0].tokenCount || 0,
       totalTokens: data.results[0].tokenCount || 0,
     }
-  } else if (data.generation) {
+  } else if (data.outputs?.[0]) {
+    // Mistral, which reports no usage
+    content = data.outputs[0].text
+  } else if (data.choices?.[0]) {
+    // Newer models of Mistral
+    content = data.choices[0].message?.content
+  } else if (data.generation !== undefined) {
     content = data.generation
     if (data.generation_token_count !== undefined) {
       usage = {
@@ -444,16 +457,28 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     }
   }
 
-  return checkCutOff(
+  const stopReason =
+    data.stop_reason ??
+    data.outputs?.[0]?.stop_reason ??
+    data.choices?.[0]?.stop_reason ??
+    data.choices?.[0]?.finish_reason ??
+    data.results?.[0]?.completionReason
+  const isThere = !!(
+    data.content ??
+    data.results?.[0] ??
+    data.outputs?.[0] ??
+    data.choices?.[0]?.message
+  )
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
       status: 'completed',
-      result: tryParseJson(content, !!item.schema),
+      result: tryParseJson(textOf(content, isThere, stopReason), !!item.schema),
       ...(usage && { usage }),
     },
-    data.stop_reason ?? data.results?.[0]?.completionReason,
-    item.options?.maxTokens || 4096
+    stopReason,
+    { maxTokens: item.options?.maxTokens || 4096, hasSchema: !!item.schema }
   )
 }
 

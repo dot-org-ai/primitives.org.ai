@@ -104,6 +104,15 @@ describe.each([
     expect(bodies()).toHaveLength(3)
   })
 
+  it('takes an empty text as an answer, but not for a list', async () => {
+    for (const name of names) replies[name] = { text: '' }
+    const texts = createBatchMap(names, (name: string) => write(`About <${name}>`), options)
+    expect(await texts).toEqual(['', '', ''])
+    const lists = createBatchMap(names, (name: string) => list(`About <${name}>`), options)
+    const { error } = await outcome(lists)
+    expect(error!.message).toMatch(/^3 of 3 requests failed: The provider gave no answer/)
+  })
+
   it('gives all answers when none fails', async () => {
     const ask = (name: string) => write(`About <${name}>`)
     const { value } = await outcome(createBatchMap(names, ask, options))
@@ -145,6 +154,20 @@ it('keeps the answers until a failure when each one is asked for immediately', a
   expect(error!.results).toHaveLength(3)
   expect(Array.from(error!.results!, Boolean)).toEqual([true, false, false])
   expect(generateObject).toHaveBeenCalledTimes(2)
+})
+
+it('keeps an error that takes no new field', async () => {
+  class Closed extends Error {
+    get results() {
+      return 'own'
+    }
+  }
+  for (const down of [new Closed('down'), Object.freeze(new Error('down'))]) {
+    vi.mocked(generateObject).mockRejectedValueOnce(down)
+    const ask = (name: string) => list(`About <${name}>`)
+    const { error } = await outcome(createBatchMap(names, ask, { immediate: true }))
+    expect(error).toBe(down)
+  }
 })
 
 it('passes the limit on when each one is asked for immediately', async () => {

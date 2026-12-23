@@ -17,7 +17,8 @@ import {
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
+  textOf,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -39,8 +40,8 @@ interface GeminiMessage {
 
 interface GeminiResponse {
   candidates: Array<{
-    content: {
-      parts: Array<{ text: string }>
+    content?: {
+      parts?: Array<{ text: string }>
       role: string
     }
     finishReason: string
@@ -259,9 +260,10 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 }
 
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
-  const content = data.candidates?.[0]?.content?.parts?.[0]?.text
+  const candidate = data.candidates?.[0]
+  const content = textOf(candidate?.content?.parts?.[0]?.text, !!candidate, candidate?.finishReason)
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
@@ -275,8 +277,8 @@ function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult
         },
       }),
     },
-    data.candidates?.[0]?.finishReason,
-    item.options?.maxTokens
+    candidate?.finishReason,
+    { maxTokens: item.options?.maxTokens, hasSchema: !!item.schema }
   )
 }
 

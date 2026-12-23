@@ -36,7 +36,10 @@ import type { RequestContext as IRequestContext, ModelPricing } from './budget.j
 export interface FunctionOptions {
   /** Model to use (e.g., 'claude-opus-4-5', 'gpt-5-1', 'gemini-3-pro') */
   model?: string
-  /** Thinking level: 'none', 'low', 'medium', 'high', or token budget number */
+  /**
+   * @deprecated Has no effect: no model gets it. To let a model think, give `providerOptions` to
+   * `generateText()` or `generateObject()`.
+   */
   thinking?: 'none' | 'low' | 'medium' | 'high' | number
   /** Temperature (0-2) */
   temperature?: number

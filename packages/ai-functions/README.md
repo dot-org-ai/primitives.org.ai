@@ -301,6 +301,7 @@ const { text, totalUsage } = await generateText({
 
 - **The thinking of a model counts too**, so leave room for it in `maxTokens`.
 - **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
+- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost. It has the `text` until then. A stream that you abort ends without an error.
 - **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
 - **For costs, use `totalUsage`.** `usage` has only the last call of the model.
 

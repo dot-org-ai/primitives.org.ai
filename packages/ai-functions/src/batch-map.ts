@@ -28,7 +28,13 @@ import {
   type ExecutionTier,
 } from './context.js'
 import { getLogger } from './logger.js'
-import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
+import {
+  createBatch,
+  getBatchAdapter,
+  NO_ANSWER,
+  type BatchItem,
+  type BatchResult,
+} from './batch-queue.js'
 import { tryParseJson } from './batch/provider.js'
 import { generateObject, generateText } from './generate.js'
 import { completeText, OutputLimitError } from './output-limit.js'
@@ -124,10 +130,10 @@ function finishOperation({ type, source, finish }: CapturedOperation, generated:
 }
 
 /**
- * What a batch gave for an operation, in the form that its schema asks for. Some providers ignore the
+ * What a model gave for an operation, in the form that its schema asks for. Some providers ignore the
  * schema, and give a text or another object. Throws if that does not say the answer.
  */
-function batchAnswer(type: CapturedOperation['type'], generated: unknown): unknown {
+function checkedAnswer(type: CapturedOperation['type'], generated: unknown): unknown {
   if (type !== 'boolean' && type !== 'list') return generated
   let value = generated
   if (typeof value === 'string') {
@@ -447,7 +453,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       schema === undefined
         ? completeText(await generateText(options), op.maxTokens)
         : (await generateObject({ ...options, schema })).object
-    return finishOperation(op, generated)
+    return finishOperation(op, checkedAnswer(op.type, generated))
   }
 
   /**
@@ -475,13 +481,18 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       })
 
     for (const { id, itemIndex, op, answer } of prepared) {
-      const item = byId.get(id)
+      let item = byId.get(id)
+      // An empty text is an answer only where a text is wanted
+      const isEmpty = item?.result === undefined || (op.type !== 'text' && item.result === '')
+      if (item?.status === 'completed' && isEmpty) {
+        item = { ...item, status: 'failed', error: NO_ANSWER }
+      }
       let value: unknown
       if (answer) value = answer.value
       else {
         try {
           if (item?.status === 'completed')
-            value = finishOperation(op, batchAnswer(op.type, item.result))
+            value = finishOperation(op, checkedAnswer(op.type, item.result))
           else failed.push({ ...item, op })
         } catch (cause) {
           // The answer does not fit, such as an option that does not exist
@@ -567,9 +578,12 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
 
 /** The error of a run, with the results of the other items in their places */
 function withResults(error: unknown, results: unknown[]): unknown {
-  return error instanceof Error && Object.isExtensible(error)
-    ? Object.assign(error, { results })
-    : error
+  try {
+    return error instanceof Error ? Object.assign(error, { results }) : error
+  } catch {
+    // It takes no new field. What went wrong matters more than the results.
+    return error
+  }
 }
 
 // ============================================================================
