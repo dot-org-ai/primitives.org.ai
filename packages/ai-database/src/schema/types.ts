@@ -57,7 +57,9 @@ export interface ReferenceSpec {
   resolved: boolean
   /** Natural language prompt for generation */
   prompt?: string
-  /** Generated natural language text (before resolution) */
+  /** The hint of the caller, if there is one */
+  hint?: string
+  /** The hint, or else generated natural language text (before resolution) */
   generatedText?: string
   /** Source entity's $instructions for context propagation */
   sourceInstructions?: string

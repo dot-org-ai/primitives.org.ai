@@ -318,7 +318,7 @@ describe('ai-database without semantic search', () => {
 
       const product = await db.Product.create({
         name: 'Laptop',
-        categoryHint: 'Electronics', // Will use text search fallback
+        categoryHint: 'Electronics',
       })
 
       expect(product.$id).toBeDefined()
@@ -360,7 +360,7 @@ describe('ai-database without semantic search', () => {
       // Without semantic search, it will generate new
     })
 
-    it('backward fuzzy (<~) uses text search fallback when semantic unavailable', async () => {
+    it('backward fuzzy (<~) matches an equal name when semantic unavailable', async () => {
       const schema = {
         ICP: {
           title: 'string',
@@ -380,14 +380,15 @@ describe('ai-database without semantic search', () => {
         description: 'Develops software applications',
       })
 
-      // Without semantic search, backward fuzzy should attempt text search fallback
+      // Without semantic search, only a record with an equal name is linked
       const icp = await db.ICP.create({
         title: 'Developer ICP',
-        occupationHint: 'Software', // Will try text match
+        occupationHint: 'Software',
       })
 
       expect(icp.$id).toBeDefined()
       expect(icp.title).toBe('Developer ICP')
+      expect(await icp['occupation']).toBeNull()
     })
 
     it('array fuzzy fields degrade gracefully', async () => {
@@ -623,7 +624,7 @@ describe('fuzzy operator text fallback', () => {
     setProvider(minimalProvider)
   })
 
-  it('~> uses basic text search when semantic unavailable', async () => {
+  it('~> matches an equal name when semantic unavailable', async () => {
     const schema = {
       Article: {
         title: 'string',
@@ -638,7 +639,7 @@ describe('fuzzy operator text fallback', () => {
     const { db } = dynamicDB(schema)
 
     // Create categories
-    await db.Category.create({
+    const technology = await db.Category.create({
       name: 'Technology',
       description: 'Tech articles and tutorials',
     })
@@ -648,16 +649,17 @@ describe('fuzzy operator text fallback', () => {
       description: 'Food and recipes',
     })
 
-    // With text fallback, should find "Technology" via basic string matching
     const article = await db.Article.create({
       title: 'New JavaScript Framework',
-      categoryHint: 'Tech', // Basic text match should work
+      categoryHint: 'technology',
     })
 
-    expect(article.$id).toBeDefined()
+    expect(await minimalProvider.get('Article', article.$id)).toMatchObject({
+      category: technology.$id,
+    })
   })
 
-  it('<~ uses basic text search for backward fuzzy', async () => {
+  it('<~ matches an equal name when semantic unavailable', async () => {
     const schema = {
       UserProfile: {
         bio: 'string',
@@ -682,7 +684,6 @@ describe('fuzzy operator text fallback', () => {
       description: 'Musical arts and instruments',
     })
 
-    // Basic text search should find matching topics
     const profile = await db.UserProfile.create({
       bio: 'I love coding',
       interestsHint: ['Programming', 'Music'],
