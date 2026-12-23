@@ -254,7 +254,27 @@ describe('an input without properties of its own', () => {
       { type: 'object', oneOf: [{ properties: { a: id } }, { type: 'string' }] },
       ['a'],
     ],
+    [
+      'a type in a list and no other names',
+      { ...order, type: ['object'], additionalProperties: false },
+      ['id!', 'note'],
+    ],
     ['no field at all', { type: 'object', additionalProperties: false }, []],
+    [
+      'a choice with an object without fields',
+      { anyOf: [order, { type: 'object', additionalProperties: false }] },
+      ['id', 'note'],
+    ],
+    [
+      'a reference to an object with more names',
+      { $ref: '#/$defs/order', $defs: { order: { ...order, additionalProperties: id } } },
+      ['id!', 'note'],
+    ],
+    [
+      'a choice that only requires',
+      { allOf: [{ ...order, anyOf: [{ required: ['id'] }, { required: ['note'] }] }] },
+      ['id!', 'note'],
+    ],
   ])('is an object with %s', (_, input, expected) => {
     expect(names(input)).toEqual(expected)
     const { inputSchema } = toMCP(define(input))
@@ -277,7 +297,86 @@ describe('an input without properties of its own', () => {
     ['a reference to another file', { $ref: 'https://example.com/order.json' }],
     ['a reference to itself', { $ref: '#' }],
     ['anything', {}],
+    [
+      'names that follow a pattern',
+      { type: 'object', patternProperties: { '^.*$': id }, additionalProperties: false },
+    ],
+    [
+      'a choice with a dictionary',
+      { anyOf: [order, { type: 'object', additionalProperties: id }] },
+    ],
+    ['a choice with any object', { anyOf: [order, { type: 'object' }] }],
+    ['a choice of objects with a part that says nothing', { type: 'object', anyOf: [order, {}] }],
+    [
+      'a choice with a reference to a dictionary',
+      { oneOf: [order, { $ref: '#/$defs/any' }], $defs: { any: { type: 'object' } } },
+    ],
+    [
+      'a choice with an object with more names',
+      { anyOf: [order, { ...order, additionalProperties: true }] },
+    ],
+    [
+      'a part that is a dictionary',
+      { allOf: [order, { type: 'object', additionalProperties: id }] },
+    ],
+    ['a part that is any object', { allOf: [order, { type: 'object' }] }],
+    ['a choice in a part', { allOf: [{ anyOf: [order, { type: 'object' }] }] }],
   ])('is the parameter `input` for %s', (_, input) => expect(names(input)).toEqual(['input!']))
+
+  it('gives the handler a dictionary that is one of the choices', async () => {
+    const tool = define(z.union([z.object({ a: z.string() }), z.record(z.number())]))
+    expect(names(z.union([z.object({ a: z.string() }), z.record(z.number())]))).toEqual(['input!'])
+    const service = new ToolServiceCore()
+    service.register(tool as AnyTool)
+    expect(await service.executeTool('a.b', { input: { b: 1 } })).toEqual({ input: { b: 1 } })
+  })
+
+  it('reads a schema whose parts refer to each other many times', () => {
+    const levels = 40
+    const $defs = Object.fromEntries(
+      Array.from({ length: levels }, (_, i) => {
+        const $ref = `#/$defs/d${i + 1}`
+        return [`d${i}`, { $ref, anyOf: [{ $ref }, { $ref }], allOf: [{ $ref }] }]
+      })
+    )
+    const start = { $ref: '#/$defs/d0' }
+    expect(names({ ...start, $defs: { ...$defs, [`d${levels}`]: order } })).toEqual(['id!', 'note'])
+    // Each level also refers to the whole
+    for (const def of Object.values($defs)) def.allOf.push({ $ref: '#' })
+    expect(names({ ...start, $defs: { ...$defs, [`d${levels}`]: order } })).toHaveLength(1)
+  })
+
+  it('takes a schema that contains itself, is very deep or shares its parts', () => {
+    const list: Record<string, unknown> = { type: 'array' }
+    list.items = list
+    expect(define(list).parameters[0]!.schema).toBe(list)
+    const moved: Record<string, any> = { type: 'array', prefixItems: [{ $ref: '#' }] }
+    moved.items = moved
+    const schema = define(moved).parameters[0]!.schema as any
+    expect(schema.prefixItems).toEqual([{ $ref: '#/properties/input' }])
+    expect(schema.items).toBe(schema)
+
+    let deep: object = { $ref: '#' }
+    for (let i = 0; i < 20_000; i++) deep = { type: 'array', items: deep }
+    let found: any = define(deep).parameters[0]!.schema
+    while (found.items) found = found.items
+    expect(found).toEqual({ $ref: '#/properties/input' })
+    let parts: object = order
+    for (let i = 0; i < 20_000; i++) parts = { allOf: [parts] }
+    expect(names(parts)).toEqual(['input!'])
+
+    let shared: object = { $ref: '#' }
+    for (let i = 0; i < 40; i++) shared = { type: 'array', items: [shared, shared] }
+    const [first, second] = (define(shared).parameters[0]!.schema as any).items
+    expect(first).toBe(second)
+    // The same for a field that two choices declare
+    let field: object = id
+    for (let i = 0; i < 40; i++) field = { type: 'array', items: [field, field] }
+    const choice = (field: object) => ({ type: 'object', properties: { field } })
+    expect(
+      names({ anyOf: [choice(field), choice({ ...field }), choice(list), choice({ ...list })] })
+    ).toEqual(['field'])
+  })
 
   it('joins what the parts say of one field', () => {
     const schemaOf = (input: unknown) => define(input).parameters[0]!.schema

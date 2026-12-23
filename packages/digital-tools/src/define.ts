@@ -20,7 +20,14 @@ import type {
 } from './types.js'
 import { registry } from './registry.js'
 import { errorMessage } from './error-message.js'
-import { inputRules, objectFields, toJSONSchema, WRAPPED, wrappedSchema } from './json-schema.js'
+import {
+  type Fields,
+  inputRules,
+  objectFields,
+  toJSONSchema,
+  WRAPPED,
+  wrappedSchema,
+} from './json-schema.js'
 
 /**
  * A tool needs something that the host did not give, such as a provider or a handler.
@@ -36,10 +43,9 @@ export class ToolNotConfiguredError extends Error {
 }
 
 /**
- * Convert a schema definition to tool parameters
+ * The parameters of a tool: the fields of its input, or without those the input as one parameter
  */
-function schemaToParameters(jsonSchema: JSONSchema): ToolParameter[] {
-  const fields = objectFields(jsonSchema)
+function toParameters(jsonSchema: JSONSchema, fields: Fields | undefined): ToolParameter[] {
   if (!fields) {
     // Single parameter
     return [
@@ -94,9 +100,9 @@ export function defineTool<TInput, TOutput>(
   options: DefineToolOptions<TInput, TOutput>
 ): Tool<TInput, TOutput> {
   const given = toJSONSchema(options.input, options.id)
-  const isWrapped = !objectFields(given)
-  const schema = isWrapped ? wrappedSchema(given, options.id) : given
-  const rules = inputRules(isWrapped ? schema : options.input, options.id)
+  const fields = objectFields(given)
+  const schema = fields ? given : wrappedSchema(given, options.id)
+  const rules = inputRules(fields ? options.input : schema, options.id, fields)
   const tool: Tool<TInput, TOutput> = {
     id: options.id,
     name: options.name,
@@ -111,7 +117,7 @@ export function defineTool<TInput, TOutput>(
     ...(options.frame !== undefined && { frame: options.frame }),
     ...(options.auth !== undefined && { auth: options.auth }),
     ...(options.pricing !== undefined && { pricing: options.pricing }),
-    parameters: schemaToParameters(schema),
+    parameters: toParameters(schema, fields),
     ...(rules && { inputRules: rules }),
     ...(options.output && {
       output: {
