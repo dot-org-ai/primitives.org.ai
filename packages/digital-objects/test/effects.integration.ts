@@ -547,6 +547,23 @@ test('a denied effect is refused even if its provider is gone', async () => {
   expect((await audit(w)).budgets.get('cards/2026-12')).toMatchObject({ held: '0', spent: '0' })
 })
 
+test.each(['dedupes and finds', 'repeats and finds'] as const)(
+  'a provider that %s is asked before it is called again',
+  async (kind) => {
+    const w = await world(kind)
+    // Cut off after the call, and before it records the receipt
+    await w
+      .runner({}, new Process({ at: 5, side: 'after', mode: 'crash' }))
+      .run(request)
+      .catch(() => {})
+    expect(await w.provider.calls()).toBe(1)
+    expect(await w.runner().run(request)).toMatchObject({ status: 'completed' })
+    // A second call would be harmless for the first of them, but it is not needed
+    expect(await w.provider.calls()).toBe(1)
+    await expectOneOutcome(w, await recover(w))
+  }
+)
+
 test('an expired deduplication window ends blind retries', async () => {
   const w = await world('dedupes')
   await w
