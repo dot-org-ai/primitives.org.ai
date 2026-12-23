@@ -6470,3 +6470,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - P `d011877db90f7b95f757cabf5236137584d98080` / R `aa4a5c5de49a017820b7349c262f262c263ec1fe`: all three held paths identical to `4a4eaedc0f596584bcd07147b96dd2af976ae7cd`. Independent exact Node/Bun **21/21** each same eight archive files no skips, no broad duplicate.
 - Strict original, frozen actual emitter and annotation erasure produce same narrowly checked private capsule for one authored callback/two fixed pulses, not generic linked Promise grammar or arbitrary thenables. Actual neutral/socketless full normalized snapshots distinguish original outcome holding, one cleanup invocation, separate owned adoption, downstream only after selection, and same reason17 with distinct original/cleanup origin. Native public checkpoints remain separate and not native job count proof. No new runtime registration or host authority asserted.
+
+### Finally broad terminal; independent source/role obligation hold
+
+- Exact Finally P `d011877db90f7b95f757cabf5236137584d98080` / R `aa4a5c5de49a017820b7349c262f262c263ec1fe` scoped terminal **1490/1491**, sole historical authored-mock provenance failure. No duplicate.
+- Pure source-role peer `d2d48eea4aab9be0e11392a2da2f8b134b90a393` covers eleven prior finite coordinates (/6 target four, Find three, Finally four) and six altered witness controls, Node/Bun **2/2**. Static obligations separate from expected normalized observations, not an actual snapshot extraction or general proof. Waiting exact bridge pin before scoped audit.
