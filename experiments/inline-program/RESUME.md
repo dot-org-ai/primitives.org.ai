@@ -7061,3 +7061,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `7c727eadc51bcac545439b0a04f9c08dd7973e1f` / unchanged P `31dd465bba11367c7d51aaa4b531eefffe982502`. Independent exact Node/Bun **4/4** each across three scopes, zero skips/no broad.
 - Two pinned original /2 artifacts compare actual paired receipts. Both publish [4,5,5]/5; replacement selects actual B distinct from initial A, while base control keeps A. Phase projection checks existing field/read/selected-token custody without claiming an actual exit GetThisBinding event. Five counterfactuals are inert receipt-only; abstract 15-row selector remains separate. No generated input, portable extension or general Construct agreement claim.
+
+### Exact pre-super scalar replacement endpoint
+
+- R `b1d6d66dc705b84e6fad955ace192b11c3bcb26f` / P `7077a3b9c0ed3fa71d7b4d27f470b7622a08d1b0`, inert red `87172e94`; all four held files match `663c48f11a014a065a74a355eb5967482056520c`. Independent archived Node/Bun **5/5** each across native, portable and observed /2 predecessor files, zero skips/no broad.
+- Exact authored source SHA-256 `bcb75f85…`, canonical checked `a1c99bad…`; actual paired same unbound derived frame and owned record allocation→object Return/selection→own v read→6. No super, field initialization, leaked object, ABI/prototype/instanceof expansion or generic no-super semantics. Source and canonical carrier foils inert; prior /2 observed replacement/base control pins still pass. Native [2,6]/6 public only; symbolic identity not a native observation.
