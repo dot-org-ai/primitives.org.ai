@@ -147,7 +147,7 @@ const posts = (
 
 ## Edge Records
 
-Every relationship of the schema creates an Edge record:
+Every relationship of the schema creates an Edge record. A union, such as `->Person|Company`, creates one for each type:
 
 ```typescript
 // Query edges for introspection

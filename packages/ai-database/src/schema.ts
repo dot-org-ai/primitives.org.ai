@@ -564,6 +564,9 @@ export const SystemSchema: DatabaseSchema = {
  * - Forward: from = typeName, to = relatedType
  * - Backward: from = relatedType, to = typeName
  *
+ * A union has an edge for each of its types. Those after the first have the id `from:name:to`,
+ * because `from:name` belongs to the first.
+ *
  * This enables proper graph traversal where backward edges represent
  * "pointing to" relationships (e.g., Post.comments -> Comments that point TO Post)
  */
@@ -581,8 +584,6 @@ export function createEdgeRecords(
 
       // For backward edges, invert from/to and adjust cardinality
       const isBackward = direction === 'backward'
-      const from = isBackward ? field.relatedType : typeName
-      const to = isBackward ? typeName : field.relatedType
 
       // Cardinality from the perspective of the field definition
       // - Array with backref = many-to-many (Post.tags <-> Tag.posts)
@@ -597,15 +598,21 @@ export function createEdgeRecords(
         cardinality = 'many-to-one'
       }
 
-      edges.push({
-        from,
-        name: fieldName,
-        to,
-        backref: field.backref,
-        cardinality,
-        direction,
-        matchMode,
-      })
+      const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType]
+      for (const [index, type] of types.entries()) {
+        const from = isBackward ? type : typeName
+        const to = isBackward ? typeName : type
+        edges.push({
+          ...(index > 0 && { $id: `${from}:${fieldName}:${to}` }),
+          from,
+          name: fieldName,
+          to,
+          backref: field.backref,
+          cardinality,
+          direction,
+          matchMode,
+        })
+      }
     }
   }
 

@@ -1051,8 +1051,7 @@ export function createEdgeEntityOperations(
         (e) => e['$id'] === id || `${e['from']}:${e['name']}` === id
       )
       if (runtimeMatch) return { ...runtimeMatch, $type: 'Edge' }
-      const edge = schemaEdgeRecords.find((e) => `${e['from']}:${e['name']}` === id)
-      return edge ? addEdgeMetadata(edge) : null
+      return schemaEdgeRecords.map(addEdgeMetadata).find((e) => e.$id === id) ?? null
     },
 
     async list(options?: ListOptions) {
