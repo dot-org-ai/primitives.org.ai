@@ -1099,6 +1099,17 @@ describe('Stateless Actions - decide()', () => {
     await expect(serviceWith().core.decide({ options })).rejects.toThrow(/no AI binding/)
   })
 
+  it('throws when the answer was cut off, also if there is a decision in it', async () => {
+    const { core, run } = serviceWith(answer)
+    run.mockImplementation(async () => ({
+      response: JSON.stringify(answer),
+      usage: { completion_tokens: 2048 },
+    }))
+    await expect(core.decide({ options })).rejects.toThrow('cut off')
+    await expect(core.askAI('Which one?')).rejects.toThrow('cut off')
+    expect((run.mock.calls[0] as any)[1].max_tokens).toBe(2048)
+  })
+
   it('throws when the AI fails', async () => {
     const { core } = serviceWith(new Error('overloaded'))
     await expect(core.decide({ options })).rejects.toThrow(/AI failed.*overloaded/)

@@ -17,8 +17,8 @@ const bytes = (text: string) => new TextEncoder().encode(text).length
  * into the context window. Never less than the 256 of Workers AI.
  */
 export function outputLimit(prompt: string): number {
-  // English has about 4 bytes for each token. 3 leaves room for text with more tokens.
-  const room = CONTEXT_WINDOW - Math.ceil(bytes(prompt) / 3)
+  // English has about 4 bytes for each token, but hex and base64 have only about 2
+  const room = CONTEXT_WINDOW - Math.ceil(bytes(prompt) / 2)
   return Math.max(DEFAULT_LIMIT, Math.min(LONGEST_ANSWER, room))
 }
 
@@ -35,5 +35,5 @@ export function isCutOff(response: unknown, limit: number): boolean {
     return usage.completion_tokens >= limit || (usage.total_tokens ?? 0) >= CONTEXT_WINDOW
   }
   if (typeof answer !== 'string') return false
-  return bytes(answer) >= limit * 3 && !/[.!?…。！？:;)\]}>"'”’»`*]\s*$/.test(answer)
+  return bytes(answer) >= limit * 3 && !/[.!?…。！？:;)\]}>"'”’»`*|]\s*$/.test(answer)
 }

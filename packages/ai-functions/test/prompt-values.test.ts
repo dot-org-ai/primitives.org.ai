@@ -1,6 +1,6 @@
 /** How the values in a template become text for the model */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AIPromise, ai, configure, decide, list, parseTemplate } from '../src/index.js'
+import { AIPromise, ai, configure, decide, list, parseTemplate, write } from '../src/index.js'
 import { generateObject, streamObject } from '../src/generate.js'
 
 vi.mock('../src/generate.js', () => ({
@@ -340,6 +340,79 @@ describe('an instance of a class with a secret', () => {
     await ai`about ${{ name }}`
     expect(prompts()).toEqual(['about \nname: Ann'])
   })
+})
+
+it('an error of an SDK with headers keeps its name and message inside others', async () => {
+  class RateLimitError extends Error {
+    override name = 'RateLimitError'
+    headers = { authorization: 's3cret' }
+    toJSON = () => ({ headers: this.headers })
+  }
+  const error = new RateLimitError('429 rate limited')
+  const text = 'RateLimitError: 429 rate limited'
+  for (const value of [
+    error,
+    [error],
+    { a: { error } },
+    new Map([[error, error]]),
+    new Set([error]),
+  ]) {
+    await ai`about ${value}`
+    expect(prompts().at(-1)).toContain(text)
+    await ai`about ${{ title: book().title, value }}`
+    expect(prompts().at(-1)).toContain(text)
+  }
+  expect(JSON.stringify(requests)).not.toMatch(/s3cret|\[object/)
+})
+
+describe('a large value', () => {
+  const nested = (levels: number, inner: unknown = 'end') => {
+    let value = inner
+    for (let i = 0; i < levels; i++) value = i % 2 ? [value] : { a: value }
+    return value
+  }
+
+  it('is searched once for a promise, however often it is used', async () => {
+    let searches = 0
+    const large = new Proxy({}, { ownKeys: () => (searches++, []) })
+    class Client {
+      state = large
+    }
+    const client = new Client()
+    await ai`about ${Array.from({ length: 1000 }, () => ({ client, other: new Client() }))}`
+    expect(searches).toBe(1)
+  })
+
+  it('can have 500 levels', async () => {
+    await ai`about ${nested(500)}`
+    expect(prompts()[0]).toMatch(/^about \n[^]*end$/)
+  })
+
+  it.each([501, 100_000])('is a clear error with %d levels', async (levels) => {
+    for (const inner of ['end', book().title]) {
+      const promise = ai`about ${nested(levels, inner)}`
+      await expect(promise.resolve()).rejects.toThrow(/more than 500 levels/)
+    }
+    expect(prompts()).toEqual([])
+  })
+})
+
+it('a stream that fails has no second rejection that nobody can handle', async () => {
+  const unhandled = vi.fn()
+  process.on('unhandledRejection', unhandled)
+  try {
+    for (const promise of [ai`about ${[() => 1]}`, write`about ${[() => 1]}`]) {
+      const read = async () => {
+        for await (const part of promise.stream()) void part
+      }
+      await expect(read()).rejects.toThrow(/has a function in it/)
+      await expect(promise.stream().result).rejects.toThrow(/has a function in it/)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(unhandled).not.toHaveBeenCalled()
+  } finally {
+    process.off('unhandledRejection', unhandled)
+  }
 })
 
 describe('a function in a value', () => {

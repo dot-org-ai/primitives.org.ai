@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBatchMap } from '../src/batch-map.js'
 import { configureAWSBedrock } from '../src/batch/bedrock.js'
 import { configureOpenAI } from '../src/batch/openai.js'
-import { configure, list, OutputLimitError, resetContext, write } from '../src/index.js'
+import { configure, decide, list, OutputLimitError, resetContext, write } from '../src/index.js'
 import { generateObject } from '../src/generate.js'
 import type * as generateModule from '../src/generate.js'
 
@@ -110,6 +110,41 @@ describe.each([
     expect(value).toHaveLength(3)
     expect(bodies()).toHaveLength(3)
   })
+})
+
+it.each([
+  ['flex', {}],
+  ['immediate', { immediate: true }],
+])(
+  'counts an answer that does not fit as failed, and keeps the others: %s',
+  async (_tier, options) => {
+    configure({ provider: 'openai', model: 'sonnet', batchMode: 'flex' })
+    const choice = (chosenIndex: number) => ({ chosenIndex, reasoning: 'Better', confidence: 1 })
+    for (const name of names)
+      replies[name] = { text: JSON.stringify(choice(name === 'b' ? 77 : 1)) }
+    for (const index of 'immediate' in options ? [1, 77] : []) {
+      vi.mocked(generateObject).mockResolvedValueOnce({ object: choice(index) } as never)
+    }
+    const ask = (name: string) => decide`best for <${name}>?`('x', 'y')
+    const { error } = await outcome(createBatchMap(names, ask, options))
+    expect(error!.message).toContain('77')
+    // The third is not asked for immediately, because the second failed
+    expect(Array.from(error!.results!, Boolean)).toEqual([true, false, !('immediate' in options)])
+  }
+)
+
+it('keeps the answers until a failure when each one is asked for immediately', async () => {
+  const down = Object.assign(new Error('model is down'), { status: 500 })
+  vi.mocked(generateObject)
+    .mockResolvedValueOnce({ object: { items: ['done'] } } as never)
+    .mockRejectedValueOnce(down)
+  const ask = (name: string) => list(`About <${name}>`)
+  const { error } = await outcome(createBatchMap(names, ask, { immediate: true }))
+  // The error of the provider itself, with its status
+  expect(error).toBe(down)
+  expect(error!.results).toHaveLength(3)
+  expect(Array.from(error!.results!, Boolean)).toEqual([true, false, false])
+  expect(generateObject).toHaveBeenCalledTimes(2)
 })
 
 it('passes the limit on when each one is asked for immediately', async () => {

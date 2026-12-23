@@ -2,30 +2,41 @@ import { describe, it, expect } from 'vitest'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import type { DigitalObjectsProvider } from '../src/types.js'
 
+type Run = () => Promise<unknown>
+
+const SMALL = 5000
+const LARGE = 20_000
+/** Four times as many items take about 4 times as long in linear time, and 16 times in quadratic time */
+const MOST_GROWTH = 10
+
 /**
- * Fastest of several runs. Other work on the machine can only add time, and shared CI machines are
- * busy, so one slow run says nothing about the code.
+ * The processor time of a run in milliseconds. Time by the clock also has the time that the process
+ * waits for its turn, which on a busy machine is more than the run itself.
  */
-async function fastest(run: () => Promise<unknown>): Promise<number> {
-  let best = Infinity
-  for (let i = 0; i < 5; i++) {
-    const start = performance.now()
-    await run()
-    best = Math.min(best, performance.now() - start)
-  }
-  return best
+async function timeOf(run: Run, times = 1): Promise<number> {
+  const start = process.cpuUsage()
+  for (let i = 0; i < times; i++) await run()
+  const { user, system } = process.cpuUsage(start)
+  return (user + system) / 1000
 }
 
-const SMALL = 1000
-const LARGE = 10_000
 /**
- * Ten times as many items take about ten times as long in linear time, and a hundred times in
- * quadratic time. A slow machine is slow at both sizes, so this does not measure the machine.
+ * Compares the fastest runs of two sizes, because other work can only add time. The sizes take turns,
+ * so that both get the quiet moments. A quick run is measured `times` times together.
  */
-const MOST_GROWTH = 40
-
-async function expectLinear(label: string, time: (items: number) => Promise<number>) {
-  const [small, large] = [await time(SMALL), await time(LARGE)]
+async function expectLinear(
+  label: string,
+  times: number,
+  prepare: (items: number) => Promise<Run> | Run
+) {
+  const runs = [await prepare(SMALL), await prepare(LARGE)] as const
+  // The first runs are slower, because the code is not compiled yet
+  for (const run of runs) await timeOf(run, times)
+  let [small, large] = [Infinity, Infinity]
+  for (let i = 0; i < 15; i++) {
+    small = Math.min(small, await timeOf(runs[0], times))
+    large = Math.min(large, await timeOf(runs[1], times))
+  }
   console.log(`${label}: ${small.toFixed(2)}ms for ${SMALL}, ${large.toFixed(2)}ms for ${LARGE}`)
   expect(large / small).toBeLessThan(MOST_GROWTH)
 }
@@ -37,56 +48,64 @@ async function open(): Promise<DigitalObjectsProvider> {
   return provider
 }
 
-async function filled(items: number) {
-  const provider = await open()
+async function add(provider: DigitalObjectsProvider, items: number): Promise<string[]> {
   const ids: string[] = []
   for (let index = 0; index < items; index++) {
     const name = `Item ${index}`
     const description = `This is a searchable description for item number ${index}`
     ids.push((await provider.create('Item', { index, name, description })).id)
   }
-  return { provider, ids }
+  return ids
+}
+
+async function filled(items: number) {
+  const provider = await open()
+  return { provider, ids: await add(provider, items) }
 }
 
 describe('Performance Benchmarks', () => {
   it('has a clock that runs while code does', async () => {
     const { provider } = await filled(LARGE)
-    expect(await fastest(() => provider.list('Item'))).toBeGreaterThan(0)
+    expect(await timeOf(() => provider.list('Item'))).toBeGreaterThan(0)
   })
 
   it('creates things in linear time', () =>
-    expectLinear('create()', (items) => fastest(() => filled(items))))
+    expectLinear('create()', 1, async (items) => {
+      const { provider } = await filled(items)
+      // A tenth more, not all: that needs so much memory that it measures the garbage collector
+      return () => add(provider, items / 10)
+    }))
 
   it('lists 100 things in linear time', () =>
-    expectLinear('list() of 100', async (items) => {
+    expectLinear('list() of 100', 20, async (items) => {
       const { provider } = await filled(items)
       expect(await provider.list('Item', { limit: 100 })).toHaveLength(100)
-      return fastest(() => provider.list('Item', { limit: 100 }))
+      return () => provider.list('Item', { limit: 100 })
     }))
 
   it('lists with a where filter in linear time', () =>
-    expectLinear('list() with where', async (items) => {
+    expectLinear('list() with where', 20, async (items) => {
       const { provider } = await filled(items)
       const where = { index: items / 2 }
       expect(await provider.list('Item', { where })).toHaveLength(1)
-      return fastest(() => provider.list('Item', { where }))
+      return () => provider.list('Item', { where })
     }))
 
   it('traverses relations in linear time', () =>
-    expectLinear('related()', async (items) => {
+    expectLinear('related()', 20, async (items) => {
       // Ten relations for each thing
       const { provider, ids } = await filled(items / 10)
       for (let i = 0; i < ids.length; i++)
         for (let j = 1; j <= 10; j++)
           await provider.perform('link', ids[i], ids[(i + j) % ids.length])
       expect(await provider.related(ids[0]!, 'link', 'out')).toHaveLength(10)
-      return fastest(() => provider.related(ids[0]!, 'link', 'out'))
+      return () => provider.related(ids[0]!, 'link', 'out')
     }))
 
   it('searches in linear time', () =>
-    expectLinear('search()', async (items) => {
+    expectLinear('search()', 5, async (items) => {
       const { provider } = await filled(items)
       expect(await provider.search('searchable', { limit: 100 })).toHaveLength(100)
-      return fastest(() => provider.search('searchable', { limit: 100 }))
+      return () => provider.search('searchable', { limit: 100 })
     }))
 })

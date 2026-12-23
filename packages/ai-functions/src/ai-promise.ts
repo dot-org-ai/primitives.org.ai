@@ -1003,7 +1003,7 @@ function createStreamingAIPromise<T>(
     resultResolve = resolve
     resultReject = reject
   })
-  // Whoever reads only the stream gets the error there
+  // Whoever reads the stream gets the failure from that, and may never look at the result
   resultPromise.catch(() => {})
 
   // Shared state to prevent multiple API calls

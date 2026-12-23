@@ -61,7 +61,7 @@ import type {
 import type { Agent as AutonomousAgent } from './types.js'
 import type { AIGenerateOptions, JSONSchema, SimpleSchema } from 'ai-functions'
 import { generateObject } from 'ai-functions'
-import { isCutOff, outputLimit } from 'digital-workers/workers-ai'
+import { isCutOff, outputLimit } from '@org.ai/types/workers-ai'
 import { runAsk, runDo, runDecide, runDecideByNumber, runGenerate, runIs } from './ask-dispatch.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'

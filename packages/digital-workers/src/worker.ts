@@ -28,7 +28,7 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
-import { isCutOff, outputLimit } from './workers-ai.js'
+import { isCutOff, outputLimit } from '@org.ai/types/workers-ai'
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import { ascendingDates } from 'digital-objects/creation-times'
 import {

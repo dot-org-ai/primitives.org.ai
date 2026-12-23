@@ -37,10 +37,6 @@
     "./options": {
       "import": "./dist/options.js",
       "types": "./dist/options.d.ts"
-    },
-    "./workers-ai": {
-      "import": "./dist/workers-ai.js",
-      "types": "./dist/workers-ai.d.ts"
     }
   },
   "scripts": {
