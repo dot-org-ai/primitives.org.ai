@@ -18,8 +18,8 @@ const { db } = DB({
 ## Syntax
 
 ```typescript
-db.Type.list()
-db.Type.list(options)
+db.Post.list()
+db.Post.list({ limit: 10 })
 ```
 
 ## Examples
@@ -29,7 +29,7 @@ db.Type.list(options)
 const posts = await db.Post.list()
 
 // With pagination
-const posts = await db.Post.list({
+const page = await db.Post.list({
   limit: 10,
   offset: 20,
 })
@@ -55,7 +55,6 @@ const published = await db.Post.list({
 | `order` | `'asc'` \| `'desc'` | Sort direction |
 | `limit` | number | Max results |
 | `offset` | number | Skip results |
-| `include` | string[] | Relationships to eager load |
 
 ## Filtering
 
@@ -63,7 +62,7 @@ const published = await db.Post.list({
 const posts = await db.Post.list({
   where: {
     published: true,
-    createdAt: { $gte: lastWeek },
+    createdAt: { $gte: lastWeek.toISOString() },
   },
 })
 ```

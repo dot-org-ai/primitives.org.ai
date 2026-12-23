@@ -9,9 +9,10 @@ When AI generates a "Software Developer" for your customer profile, does it matc
 **ai-database grounds AI generation against your domain.**
 
 ```typescript
-import { DB } from 'ai-database'
+import { DB, type DatabaseSchema } from 'ai-database'
 
-const { db } = DB({
+// With DB<DatabaseSchema>(), create() may leave fields out. DB() asks for all of them.
+const { db } = DB<DatabaseSchema>({
   IdealCustomerProfile: {
     as: 'Who are they? <~Occupation',      // Ground against O*NET occupations
     at: 'Where do they work? <~Industry',  // Ground against NAICS industries
@@ -27,7 +28,7 @@ await db.Occupation.create({ title: 'Software Developer', description: 'Develops
 await db.Industry.create({ name: 'Technology', naicsCode: '5112' })
 
 // AI generation is grounded against real reference data
-const icp = await db.ICP.create({
+const icp = await db.IdealCustomerProfile.create({
   asHint: 'Engineers who build software',  // Matches "Software Developer"
   atHint: 'Tech companies',                 // Matches "Technology"
 })
@@ -35,6 +36,8 @@ const icp = await db.ICP.create({
 const occupation = await icp.as
 // => { title: 'Software Developer', ... } — matched via semantic search, not hallucinated
 ```
+
+A match by meaning needs [real embeddings](#for-embeddingssemantic-search). Without them, a simple comparison of words stands in.
 
 ---
 
@@ -141,7 +144,7 @@ const { db } = DB({
     to: 'What is their goal? (e.g. "ship faster") <~Outcome',
   },
 
-  // Reference data seeded from O*NET, NAICS, etc.
+  // Reference data from O*NET, NAICS, etc. Load it with db.Occupation.seed()
   Occupation: {
     $seed: 'https://onet.data/occupations.tsv',
     $id: '$.oNETSOCCode',
@@ -161,7 +164,7 @@ const { db } = DB({
 
 **How it works:**
 
-1. AI generates ICP with `as: "Engineers who build software"`
+1. You create an ICP with `asHint: 'Engineers who build software'`
 2. Runtime embeds the text and searches the `Occupation` collection
 3. Best match found: "Software Developer" (via vector similarity)
 4. Link created with human-readable label: `"Software Developer"`
@@ -190,44 +193,36 @@ IdealCustomerProfile: {
 The forward and backward exact operators create hierarchical content. This is the **cascading generation** pattern.
 
 ```typescript
-const { db } = DB({
+const { db } = DB<DatabaseSchema>({
   Blog: {
     title: 'string',
     description: 'string',
-    topics: ['List 5 topics covered ->Topic'],  // Creates Topic children
-    posts: ['<-Post'],                           // Aggregates Post children
+    topics: ['A topic of the blog ->Topic'],     // Creates a Topic
   },
   Topic: {
     name: 'string',
-    titles: ['List 3 blog post titles ->Post'], // Creates Post children
+    posts: ['A blog post on the topic ->Post'],  // Creates a Post
   },
   Post: {
     title: 'string',
-    synopsis: 'string',
-    content: 'markdown',
-    blog: '->Blog',     // Links back to parent Blog
-    topic: '->Topic',   // Links to Topic
+    synopsis: 'What is the post about?',
   },
 })
 
-// One call generates the entire blog structure
+// One call generates a blog with a topic and a post
 const blog = await db.Blog.create(
   { title: 'AI Engineering', description: 'Building with LLMs' },
   { cascade: true, maxDepth: 3 }
 )
 
-// Topics were auto-generated
 const topics = await blog.topics
-// => [{ name: 'Prompt Engineering' }, { name: 'RAG Systems' }, ...]
+// => [{ name: 'Prompt Engineering', ... }]
 
-// Posts were auto-generated under each topic
-const posts = await topics[0].titles
-// => [{ title: 'Getting Started with Prompts' }, ...]
-
-// Backward refs enable aggregation queries
-const allPosts = await blog.posts
-// => All posts that reference this blog
+const posts = await db.Post.list()
+// => [{ title: 'Getting Started with Prompts', ... }]
 ```
+
+> Not supported yet: a cascade creates one record for a list field, also if the prompt says "List 5 topics". And a `->Blog` in `Post` would create another blog, not a link to the one that the cascade began with. For more records, call `create()` for each, with the id of its parent.
 
 ### Forward Exact (`->`)
 
@@ -280,9 +275,12 @@ Post: {
 Searches existing entities first, creates if not found:
 
 ```typescript
-Campaign: {
-  audience: 'Target audience ~>Audience',  // Find existing or create new
-}
+const { db } = DB<DatabaseSchema>({
+  Campaign: {
+    audience: 'Target audience ~>Audience',  // Find existing or create new
+  },
+  Audience: { name: 'string' },
+})
 
 // If "Enterprise" audience exists, reuses it
 const campaign = await db.Campaign.create({
@@ -302,15 +300,15 @@ const audience = await campaign.audience
 
 ## Example 3: Startup Generator (Mixed Operators)
 
-A complete example showing all four operators working together:
+A complete example with three of the four operators. The idea has `->`, because `<-` creates nothing:
 
 ```typescript
-const { db } = DB({
+const { db } = DB<DatabaseSchema>({
   Startup: {
     $instructions: 'Generate a B2B SaaS startup',
     name: 'string',
-    idea: 'What problem does this solve? <-Idea',           // Idea spawns Startup
-    founders: ['Who are the founding team? ->Founder'],      // Create founders
+    idea: 'What problem does this solve? ->Idea',           // Create an idea
+    founders: ['Who is a founder? ->Founder'],               // Create a founder
     customer: 'Who is the target customer? ~>CustomerPersona', // Find existing
     industry: 'What industry? <~Industry',                   // Ground to NAICS
   },
@@ -329,7 +327,11 @@ await db.CustomerPersona.create({
 
 // Generate complete startup with grounded relationships
 const startup = await db.Startup.create(
-  { name: 'DevFlow' },
+  {
+    name: 'DevFlow',
+    customerHint: 'Leads engineering teams',
+    industryHint: 'Software and technology',
+  },
   { cascade: true, maxDepth: 2 }
 )
 
@@ -379,6 +381,12 @@ Thresholds apply only to a provider with semantic search.
 Build complex entity graphs from a single `create()` call:
 
 ```typescript
+const { db } = DB<DatabaseSchema>({
+  Company: { name: 'string', departments: ['A department ->Department'] },
+  Department: { name: 'string', teams: ['A team ->Team'] },
+  Team: { name: 'string' },
+})
+
 const company = await db.Company.create(
   { name: 'TechCorp' },
   {
@@ -388,7 +396,7 @@ const company = await db.Company.create(
   }
 )
 
-// Entire org chart generated: Company → Departments → Teams → Employees
+// Generated: Company → Department → Team
 ```
 
 ### Cascade Options
@@ -451,7 +459,7 @@ Character: {
 }
 ```
 
-Template variables resolve against entity data:
+Template variables resolve against the fields of the record and of the records that it references. The model sees no other data of the record:
 
 ```typescript
 Problem: {
@@ -466,13 +474,13 @@ Problem: {
 
 ### `$context`
 
-Explicit context dependencies pre-fetched before generation:
+> Not supported yet: what `$context` names does not reach the model. Reference the record, and name its fields in `$instructions`:
 
 ```typescript
 Ad: {
-  $context: ['Startup', 'ICP'],
-  $instructions: 'Generate ad for {startup.name} targeting {icp.as}',
-  headline: 'string (30 chars)',
+  startup: '->Startup',
+  $instructions: 'Generate ad for {startup.name} targeting {startup.icp.as}',
+  headline: 'A headline of at most 30 characters',
 }
 ```
 
@@ -480,7 +488,7 @@ Ad: {
 
 ## Schema Definition
 
-Define once, get typed operations everywhere:
+Define once, get typed operations everywhere. With `as const` after the schema, the fields have types too:
 
 ```typescript
 const { db, events, actions } = DB({
@@ -526,6 +534,11 @@ Post: { tags: ['Tag.posts'] }
 Chain database operations without `await`:
 
 ```typescript
+const { db } = DB({
+  Lead: { name: 'string', score: 'number', company: '->Company' },
+  Company: { name: 'string' },
+} as const)
+
 const leads = db.Lead.list()
 const topLeads = leads.filter(l => l.score > 80)
 const names = topLeads.map(l => l.name)
@@ -553,21 +566,26 @@ const enriched = await db.Lead.list().map(lead => ({
 ## CRUD Operations
 
 ```typescript
+const { db, events } = DB({
+  Lead: { name: 'string', score: 'number', status: 'string', analysis: 'string' },
+  Order: { status: 'string' },
+} as const)
+
 // Read
-const lead = await db.Lead.get('lead-123')
+const found = await db.Lead.get('lead-123') // null if there is none
 const leads = await db.Lead.list()
-const found = await db.Lead.find({ status: 'active' })
+const active = await db.Lead.find({ status: 'active' })
 
 // Search
 const results = await db.Lead.search('enterprise SaaS')
 
-// Natural language queries
+// Natural language queries. Without setNLQueryGenerator(), a search for the words
 const pending = await db.Order`what's stuck in processing?`
 
 // Write
-const lead = await db.Lead.create({ name: 'Acme Corp' })
-await db.Lead.update(lead.$id, { score: 90 })
-await db.Lead.delete(lead.$id)
+await db.Lead.create('acme', { name: 'Acme Corp', score: 50, status: 'active', analysis: '' })
+await db.Lead.update('acme', { score: 90 })
+await db.Lead.delete('acme')
 ```
 
 ### Chainable Methods
@@ -584,11 +602,11 @@ db.Lead.list()
 
 ## Events
 
-React to changes in real-time:
+React to changes in real-time. The record is in `event.objectData`:
 
 ```typescript
 events.on('Lead.created', event => {
-  notifySlack(`New lead: ${event.data.name}`)
+  notifySlack(`New lead: ${event.objectData?.['name']}`)
 })
 
 events.on('*.updated', event => {
@@ -603,6 +621,8 @@ events.on('*.updated', event => {
 Process thousands of items with concurrency and error handling:
 
 ```typescript
+import { write } from 'ai-functions'
+
 const result = await db.Lead.forEach(async lead => {
   const analysis = await write`analyze ${lead}`
   await db.Lead.update(lead.$id, { analysis })
@@ -611,7 +631,7 @@ const result = await db.Lead.forEach(async lead => {
   maxRetries: 3,
   retryDelay: attempt => 1000 * Math.pow(2, attempt),
   onProgress: p => console.log(`${p.completed}/${p.total}`),
-  onError: (err, lead) => err.code === 'RATE_LIMIT' ? 'retry' : 'continue',
+  onError: err => err.message.includes('429') ? 'retry' : 'continue',
 })
 ```
 
@@ -645,7 +665,7 @@ const result = await db.Lead.forEach(processLead, {
 
 // Resume by ID. Recover the ID from the actions API if the caller lost the reply.
 await db.Lead.forEach(processLead, {
-  resume: result.actionId,
+  ...(result.actionId && { resume: result.actionId }),
 })
 ```
 
@@ -683,10 +703,13 @@ pnpm add ai-database
 ## Configuration
 
 ```bash
-DATABASE_URL=./content         # filesystem (default)
-DATABASE_URL=sqlite://./data   # SQLite
+DATABASE_URL=./content         # filesystem (default). Needs @mdxdb/fs
 DATABASE_URL=:memory:          # in-memory
 ```
+
+Without the package `@mdxdb/fs`, the data is in memory only, with a warning.
+
+> Not supported yet: `DATABASE_URL=sqlite://./data`. The published `@mdxdb/sqlite` lacks what `ai-database` needs, so the data is in memory only, with a warning.
 
 ---
 
@@ -801,13 +824,13 @@ Use the `/client` export when consuming ai-database from another worker or HTTP 
 import type { DatabaseService } from 'ai-database/worker'
 
 interface Env {
-  AI_DATABASE: Service<DatabaseService>
+  AI_DATABASE: Pick<DatabaseService, 'open'>
 }
 
 export default {
   async fetch(request: Request, env: Env) {
     // Direct RPC via service binding - no HTTP overhead
-    const service = env.AI_DATABASE.open()
+    const service = await env.AI_DATABASE.open()
     const post = await service.create('Post', { title: 'Hello' })
     return Response.json(post)
   }
@@ -826,11 +849,12 @@ export default {
 **With HTTP Client (rpc.do):**
 
 ```typescript
-import { createDatabaseClient, DB } from 'ai-database/client'
+import { createDatabaseClient } from 'ai-database/client'
 
 // Connect to production
 const client = createDatabaseClient('https://ai-database.workers.dev')
-const service = client.connect('my-namespace')
+const service = await client.connect('my-namespace')
+const userId = 'user-1'
 
 // CRUD operations
 const post = await service.create('Post', { title: 'Hello', content: 'World' })
@@ -874,10 +898,12 @@ For proper type inference with service bindings, import the worker types:
 import type { DatabaseService } from 'ai-database/worker'
 
 export interface Env {
-  AI_DATABASE: Service<DatabaseService>
+  AI_DATABASE: Pick<DatabaseService, 'open'>
   // ... other bindings
 }
 ```
+
+> Not supported yet: `Service<DatabaseService>`. The class does not have the types of a `WorkerEntrypoint`, so that binding has no `open()`.
 
 ---
 
@@ -896,12 +922,20 @@ Node: {
 ### Union Types for Polymorphic References
 
 ```typescript
-Comment: {
-  content: 'string',
-  target: '->Post|Article|Video',
-}
+const { db } = DB<DatabaseSchema>({
+  Comment: {
+    content: 'string',
+    target: '->Post|Article|Video',
+  },
+  Post: { title: 'string' },
+  Article: { title: 'string' },
+  Video: { title: 'string' },
+})
 
-const target = await comment.target
+await db.Video.create('intro', { title: 'Introduction' })
+const comment = await db.Comment.create({ content: 'Nice', target: 'intro' })
+
+const target = await comment.target as { $matchedType: string }
 console.log(target.$matchedType)  // 'Post', 'Article', or 'Video'
 ```
 
@@ -936,22 +970,22 @@ import type {
   DocSearchOptions,
 } from 'ai-database'
 
+declare const documents: DocumentDatabase // for example from @mdxdb/fs, see below
+
 // Same interface regardless of backend
-const doc = await db.get('posts/hello-world')
-await db.set('posts/new', { data: { title: 'New Post' }, content: '# Hello' })
+const doc = await documents.get('posts/hello-world')
+await documents.set('posts/new', { data: { title: 'New Post' }, content: '# Hello' })
 ```
 
 ### Usage with @mdxdb adapters
 
 ```typescript
 import { createFsDatabase } from '@mdxdb/fs'
-import { createSqliteDatabase } from '@mdxdb/sqlite'
-import { createApiDatabase } from '@mdxdb/api'
 
-const db = createFsDatabase({ root: './content' })
-const db = createSqliteDatabase({ path: './data.db' })
-const db = createApiDatabase({ baseUrl: 'https://api.example.com' })
+const documents = createFsDatabase({ root: './content' })
 ```
+
+> Not supported yet: `createSqliteDatabase()` of `@mdxdb/sqlite`, and the package `@mdxdb/api`.
 
 ---
 
@@ -960,8 +994,9 @@ const db = createApiDatabase({ baseUrl: 'https://api.example.com' })
 Different database providers support different features. Use `detectCapabilities()` to check what's available at runtime:
 
 ```typescript
-import { detectCapabilities, requireCapability, CapabilityNotSupportedError } from 'ai-database'
+import { createMemoryProvider, detectCapabilities, requireCapability } from 'ai-database'
 
+const provider = createMemoryProvider()
 const capabilities = await detectCapabilities(provider)
 
 // Check capabilities
@@ -974,7 +1009,7 @@ if (capabilities.hasSemanticSearch) {
 
 // Require capabilities (throws if unavailable)
 requireCapability(capabilities, 'hasEvents')
-provider.on('Post.created', handleCreate)
+provider.on('Post.created', (event) => console.log(event.object))
 ```
 
 ### Capability Matrix
@@ -1002,8 +1037,9 @@ provider.on('Post.created', handleCreate)
 When a capability isn't available, use fallbacks:
 
 ```typescript
-import { detectCapabilities, warnIfUnavailable } from 'ai-database'
+import { createMemoryProvider, detectCapabilities, warnIfUnavailable } from 'ai-database'
 
+const provider = createMemoryProvider()
 const capabilities = await detectCapabilities(provider)
 
 // Log a warning (once) if semantic search unavailable
@@ -1033,7 +1069,7 @@ When using a provider without semantic search support (e.g., RDB), some features
 **Fuzzy operators match equal names**: without semantic search, `~>` and `<~` link a record only if its `name`, `title` or `label` is equal to the hint. Case, space around the text and the way Unicode composes a letter do not matter:
 
 ```typescript
-const { db } = DB({
+const { db } = DB<DatabaseSchema>({
   Trip: {
     to: '~>Country?',
     seen: '<~Country',
@@ -1058,7 +1094,9 @@ await db.Trip.create({ seenHint: 'Indian' }) // No equal name: `seen` stays empt
 **Explicit Search Methods**: When you need semantic search but it's unavailable, the methods throw with helpful alternatives:
 
 ```typescript
-import { CapabilityNotSupportedError, isCapabilityNotSupportedError } from 'ai-database'
+import { DB, isCapabilityNotSupportedError } from 'ai-database'
+
+const { db } = DB({ Post: { title: 'string' } })
 
 try {
   await db.Post.semanticSearch('machine learning')
@@ -1076,6 +1114,8 @@ try {
 
 ## Integration with RDB
 
+> `@dotdo/rdb` is not on npm yet. `RDBProviderAdapter` takes any object with the same methods.
+
 [RDB](https://github.com/ai-primitives/rdb) provides a simple relational database backend for ai-database. Use it when you want:
 
 - Edge-native storage via Cloudflare Durable Objects or D1
@@ -1085,13 +1125,14 @@ try {
 ### Using RDB as the Provider
 
 ```typescript
+import { DurableObject } from 'cloudflare:workers'
 import { DB, RDBProviderAdapter } from 'ai-database'
 import { RDB } from '@dotdo/rdb'
 
 const schema = {
   Post: { title: 'string', author: '->Author.posts' },
   Author: { name: 'string' },
-} as const
+}
 
 // Usage in a Durable Object
 export class MyDO extends DurableObject {
@@ -1099,8 +1140,8 @@ export class MyDO extends DurableObject {
     const provider = new RDBProviderAdapter(new RDB(this.ctx.storage.sql))
     const { db } = DB(schema, { provider })
 
-    const author = await db.Author.create({ name: 'Alice' })
-    return db.Post.create({ title: 'Hello', author: author.$id })
+    await db.Author.create('alice', { name: 'Alice' })
+    return db.Post.create({ title: 'Hello', author: 'alice' })
   }
 }
 ```
@@ -1133,10 +1174,11 @@ Entity generation uses [ai-functions](https://github.com/ai-primitives/ai-primit
 
 | Provider | Models | Configuration |
 |----------|--------|---------------|
-| **Anthropic** | claude-3-5-sonnet, claude-3-opus, claude-3-haiku | `ANTHROPIC_API_KEY` |
-| **OpenAI** | gpt-4o, gpt-4-turbo, gpt-3.5-turbo | `OPENAI_API_KEY` |
-| **Google** | gemini-1.5-pro, gemini-1.5-flash | `GOOGLE_API_KEY` |
-| **Local Models** | Ollama, LM Studio, llama.cpp | `AI_BASE_URL` |
+| **OpenRouter** | `sonnet`, `gemini` and most others | `OPENROUTER_API_KEY` |
+| **Anthropic** | `opus`, `haiku` | `ANTHROPIC_API_KEY` |
+| **OpenAI** | `gpt-4o`, `gpt-4o-mini` | `OPENAI_API_KEY` |
+
+See [ai-providers](../ai-providers) for more.
 
 ```typescript
 import { DB, configureAIGeneration } from 'ai-database'
@@ -1163,25 +1205,28 @@ const { db } = DB({
 
 #### For Embeddings/Semantic Search
 
-Embedding generation for semantic search can use any provider that produces vector embeddings:
+By default, the memory provider makes its own vectors, which only compare words. They need no key and suit tests. For a search by meaning, set one of these options of `createMemoryProvider()`:
 
-| Provider | Models | Dimensions | Configuration |
-|----------|--------|------------|---------------|
-| **OpenAI** | text-embedding-3-small | 1536 | `OPENAI_API_KEY` |
-| **OpenAI** | text-embedding-3-large | 3072 | `OPENAI_API_KEY` |
-| **Cohere** | embed-english-v3.0 | 1024 | `COHERE_API_KEY` |
-| **Voyage AI** | voyage-large-2 | 1024-4096 | `VOYAGE_API_KEY` |
-| **Local** | sentence-transformers | 384 | Self-hosted |
+| Option | Embeddings from |
+|--------|-----------------|
+| `useAiFunctions: true` | `embedTexts()` of `ai-functions`: `@cf/baai/bge-m3` of Cloudflare |
+| `embeddingProvider` | your own function, with any model |
 
 ```typescript
 import { createMemoryProvider, setProvider } from 'ai-database'
+import { openai } from '@ai-sdk/openai'
+import { embedMany } from 'ai'
 
-// Configure embedding dimensions to match your provider
 const provider = createMemoryProvider({
-  embeddingDimensions: 1536,  // Match OpenAI text-embedding-3-small
+  embeddingProvider: {
+    embedTexts: (values) =>
+      embedMany({ model: openai.textEmbeddingModel('text-embedding-3-small'), values }),
+  },
 })
 setProvider(provider) // For the whole process. With several stores, use DB(schema, { provider })
 ```
+
+`embeddingDimensions` sets the length of the provider's own vectors only. It does not choose a model.
 
 `ClickHouseProvider` keeps vectors in the table `embeddings`, for `vectorSearch()`. Fill it with `upsertEmbedding(type, id, vector)`. If you insert rows yourself, `type` must be the type of the record and `thing_id` its id. A row with another type, or an empty one, is never found.
 
@@ -1198,7 +1243,7 @@ const { db } = DB({
   Article: {
     title: 'string',
     content: 'markdown',
-    authorId: 'string',    // Won't be embedded (not text content)
+    authorId: 'string',    // Not in `fields`, so not embedded
   },
   InternalNote: {
     text: 'string',
@@ -1224,9 +1269,10 @@ const { db } = DB({
 #### Auto-Detection
 
 If no `embeddings` config is provided, ai-database automatically embeds:
-- All `string` fields (except those ending in `Id`, `At`, or starting with `$`/`_`)
-- All `markdown` fields
+- All fields with text, also ids and URLs, except those whose name ends in `At` or `_at`, or starts with `$` or `_`
 - String arrays (concatenated)
+
+To leave out a field such as `authorId`, name the others in `fields`.
 
 ---
 
@@ -1245,14 +1291,14 @@ Understanding token usage is critical for production deployments. Here's what tr
 **Example: Cascade Cost Estimation**
 
 ```typescript
-const { db } = DB({
+const { db } = DB<DatabaseSchema>({
   Blog: {
     title: 'string',
-    topics: ['Generate 5 topics ->Topic'],     // Creates 5 Topic entities
+    topics: ['A topic of the blog ->Topic'],   // Creates a Topic
   },
   Topic: {
     name: 'string',
-    posts: ['Generate 3 posts ->Post'],        // Creates 3 Post entities per Topic
+    posts: ['A post on the topic ->Post'],     // Creates a Post
   },
   Post: {
     title: 'string',
@@ -1261,10 +1307,10 @@ const { db } = DB({
 })
 
 // This single call generates:
-// - 1 Blog (1 generation call)
-// - 5 Topics (5 generation calls)
-// - 15 Posts (15 generation calls, each ~500 words)
-// Total: 21 AI generation calls
+// - 1 Blog (no call, because it has no field with a prompt)
+// - 1 Topic (1 generation call)
+// - 1 Post (1 generation call, ~500 words)
+// Total: 2 AI generation calls
 const blog = await db.Blog.create(
   { title: 'My Tech Blog' },
   { cascade: true, maxDepth: 3 }
@@ -1274,6 +1320,10 @@ const blog = await db.Blog.create(
 **Cost Control Strategies:**
 
 ```typescript
+import { configureAIGeneration } from 'ai-database'
+
+const data = { title: 'My Tech Blog' }
+
 // 1. Limit cascade depth to control entity count
 await db.Blog.create(data, { cascade: true, maxDepth: 1 })  // Only creates immediate children
 
@@ -1298,13 +1348,16 @@ configureAIGeneration({
   }
 })
 
-// 4. Use draftOnly for preview without committing
+// 4. Preview a draft, which stores nothing
 const draft = await db.Blog.draft({ title: 'Test' })
-// Review draft before creating
-const entity = await draft.resolve()
+// Then create the topics of the draft, and the blog
+const { topics } = await db.Blog.resolve(draft)
+await db.Blog.create({ title: 'Test', topics })
 ```
 
 #### Embedding Costs
+
+These are calls to a model only with `useAiFunctions` or `embeddingProvider`.
 
 | Operation | Embedding Calls | Notes |
 |-----------|-----------------|-------|
@@ -1323,6 +1376,8 @@ ai-database provides built-in concurrency control to prevent API rate limit erro
 #### Using forEach with Concurrency
 
 ```typescript
+const { db } = DB({ Lead: { name: 'string', analysis: 'string' } } as const)
+
 // Process entities with controlled concurrency
 const result = await db.Lead.forEach(async (lead) => {
   const analysis = await generateAnalysis(lead)
@@ -1376,7 +1431,7 @@ const lead = new DurablePromise({
   method: 'lead.create',
   priority: 'batch',
   provider,
-  executor: () => db.Lead.create({ name: 'Important Lead' }),
+  executor: () => db.Lead.create({ name: 'Important Lead', analysis: '' }),
 })
 
 await queue.flush() // Or start it now. Returns when the work is done
@@ -1392,25 +1447,25 @@ console.log(await lead)
 |----------|-------------|------------------------|
 | **OpenAI** | 60-10000 RPM (varies by tier) | 5-50 |
 | **Anthropic** | 60-4000 RPM (varies by tier) | 5-40 |
-| **Cohere** | 100 RPM (trial), 10000 RPM (prod) | 5-100 |
-| **Local (Ollama)** | Limited by hardware | 1-4 |
 
 **Recommended Configuration by Use Case:**
 
 ```typescript
+const fn = async (lead: { name: string }) => console.log(lead.name)
+
 // Development/Testing - Low concurrency, fail fast
 configureAIGeneration({ model: 'sonnet', enabled: true })
-await db.Entity.forEach(fn, { concurrency: 2, maxRetries: 1 })
+await db.Lead.forEach(fn, { concurrency: 2, maxRetries: 1 })
 
 // Production - Moderate concurrency with retries
-await db.Entity.forEach(fn, {
+await db.Lead.forEach(fn, {
   concurrency: 10,
   maxRetries: 3,
   retryDelay: attempt => 1000 * Math.pow(2, attempt)
 })
 
 // Batch Processing - Low concurrency, high retry tolerance
-await db.Entity.forEach(fn, {
+await db.Lead.forEach(fn, {
   concurrency: 5,
   maxRetries: 5,
   retryDelay: attempt => 2000 * Math.pow(2, attempt),
@@ -1453,5 +1508,3 @@ rejects.
 - [ai-functions](https://github.com/ai-primitives/ai-primitives/tree/main/packages/ai-functions) - AI-powered functions
 - [ai-workflows](https://github.com/ai-primitives/ai-primitives/tree/main/packages/ai-workflows) - Event-driven workflows
 - [@mdxdb/fs](https://github.com/ai-primitives/mdx.org.ai/tree/main/packages/@mdxdb/fs) - Filesystem adapter
-- [@mdxdb/sqlite](https://github.com/ai-primitives/mdx.org.ai/tree/main/packages/@mdxdb/sqlite) - SQLite adapter
-- [@mdxdb/api](https://github.com/ai-primitives/mdx.org.ai/tree/main/packages/@mdxdb/api) - HTTP API client

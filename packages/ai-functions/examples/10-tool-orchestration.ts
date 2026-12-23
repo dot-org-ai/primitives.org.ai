@@ -10,12 +10,12 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/10-tool-orchestration.ts
+ * # Its models are mocks, so it needs no key
+ * npx tsx examples/10-tool-orchestration.ts
  * ```
  */
 
 import {
-  configure,
   AgenticLoop,
   ToolRouter,
   ToolValidator,
@@ -505,12 +505,6 @@ async function demonstrateStreaming(): Promise<void> {
 
 async function main() {
   console.log('\n=== Tool Orchestration Example ===\n')
-
-  // Configure (not used for mocked examples, but shown for reference)
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Run demos
   await runCalculationAgent()

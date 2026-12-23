@@ -3,21 +3,7 @@
  *
  * Provides instrumented wrappers and telemetry utilities for database operations.
  *
- * @example
- * ```ts
- * import { DB } from 'ai-database'
- * import { withDatabaseTelemetry, instrumentDB } from 'ai-database/telemetry'
- *
- * // Enable telemetry globally
- * withDatabaseTelemetry({ provider: createConsoleTelemetryProvider() }, async () => {
- *   const { db } = DB({ Lead: { name: 'string' } })
- *   const leads = await db.Lead.list()
- * })
- *
- * // Or instrument a DB instance
- * const { db } = DB({ Lead: { name: 'string' } })
- * const tracedDb = instrumentDB(db)
- * ```
+ * `ai-database` does not export this module, nothing uses it yet, and it has no tests.
  *
  * @packageDocumentation
  */

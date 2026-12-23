@@ -107,12 +107,6 @@ export interface WithAIPropsOptions {
  * Props for AIPropsProvider
  */
 export interface AIPropsProviderProps {
-  /** AI props configuration */
-  config: {
-    model?: string
-    cache?: boolean
-    system?: string
-  }
   /** Children to render */
   children: unknown
 }
@@ -658,13 +652,10 @@ export function withAIProps<P extends Record<string, unknown>>(
 }
 
 /**
- * Provider component for AI props configuration
+ * Gives its children as they are
  *
- * @param props - Provider props with config and children
- * @returns Rendered output with AI props context
+ * @deprecated Has no effect. Set the model, the system prompt and the cache with `configureAIProps()`.
  */
 export function AIPropsProvider(props: AIPropsProviderProps): unknown {
-  // Store configuration globally (in a real implementation, use React Context)
-  // For now, we just pass through children
   return props.children
 }

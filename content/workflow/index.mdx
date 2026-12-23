@@ -5,7 +5,64 @@ description: Orchestrate complex processes with durable execution or state machi
 
 Orchestrate complex processes that span multiple functions, systems, and time horizons with two complementary paradigms: **durable execution** for code-first workflows and **state machines** for explicit state management.
 
+> Not supported yet: `ai-workflows` has no `step()`, `stateMachine()`, `state()` or `transition()`, and its `workflow()` is another function. Apart from [Available Today](#available-today), this page describes the plan.
+
+## Available Today
+
+`ai-workflows/durable-execution` runs a function in named steps:
+
+```typescript
+import { createInProcessDurableExecution } from 'ai-workflows/durable-execution'
+
+const execution = createInProcessDurableExecution()
+
+const account = await execution.run(
+  'customer-onboarding',
+  async (ctx) => {
+    const account = await ctx.step('create-account', async () => ({ id: 'a1', ...ctx.input }))
+
+    // Up to 3 attempts
+    await ctx.step(
+      'send-welcome-email',
+      { retries: { limit: 3, delay: '1 second', backoff: 'exponential' } },
+      async () => console.log(`Welcome, ${account.name}`)
+    )
+
+    await ctx.sleep('1 second')
+    return account
+  },
+  { name: 'Alice' }
+)
+```
+
+This one runs in your process and loses its state when the process ends. `createCloudflareWorkflowsDurableExecution()` runs the same function in Cloudflare Workflows, which stores the result of each step. There, `limit: 3` allows up to 4 calls, because Workflows counts the retries. `ctx.waitForEvent()` waits for an event.
+
+`runMachine()` runs a state machine of [XState](https://xstate.js.org):
+
+```typescript
+import { createInMemoryStateMachineStorage, createStateMachine, runMachine } from 'ai-workflows'
+
+const order = createStateMachine({
+  id: 'order',
+  initial: 'pending',
+  states: {
+    pending: { on: { PAYMENT_RECEIVED: 'processing', CANCEL: 'cancelled' } },
+    processing: { on: { SHIPPED: 'completed' } },
+    completed: { type: 'final' },
+    cancelled: { type: 'final' },
+  },
+})
+
+const handle = await runMachine(order, createInMemoryStateMachineStorage(), { machineId: 'order-1' })
+handle.send('PAYMENT_RECEIVED')
+console.log(handle.getState()) // 'processing'
+```
+
+For events and schedules, see the [package](/packages/ai-workflows). Its README also describes cascades.
+
 ## Durable Execution
+
+> Not supported yet: this section describes the plan. See [Available Today](#available-today).
 
 Write workflows as regular code. The runtime handles persistence, retries, and recovery automatically:
 
@@ -84,6 +141,8 @@ const subscriptionWorkflow = workflow({
 
 ## State Machines
 
+> Not supported yet: this section describes the plan. See [Available Today](#available-today).
+
 For complex business logic with explicit states and transitions, use state machines:
 
 ```typescript
@@ -141,6 +200,8 @@ const orderMachine = stateMachine({
 
 ## Orchestrating AI and Human Work
 
+> Not supported yet: this section describes the plan. See [Available Today](#available-today).
+
 Workflows seamlessly coordinate all function types:
 
 ```typescript
@@ -179,6 +240,8 @@ const contentPipeline = workflow({
 
 ## Parallel Execution
 
+> Not supported yet: this section describes the plan. See [Available Today](#available-today).
+
 Run steps in parallel when they're independent:
 
 ```typescript
@@ -199,6 +262,8 @@ const enrichCustomer = workflow({
 
 ## Error Handling
 
+> Not supported yet: this section describes the plan. See [Available Today](#available-today).
+
 ```typescript
 const robustWorkflow = workflow({
   name: 'robust-process',
@@ -217,6 +282,8 @@ const robustWorkflow = workflow({
 ```
 
 ## Observability
+
+> Not supported yet: this section describes the plan. See [Available Today](#available-today).
 
 Every workflow execution is fully observable:
 

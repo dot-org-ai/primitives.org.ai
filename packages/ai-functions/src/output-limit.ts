@@ -6,6 +6,7 @@
 
 import { blockedError, sentEnd, type SentEnd } from './blocked-answer.js'
 import { NonRetryableError } from './retry.js'
+import { unreadAnswer, unreadUsage } from './unread-answer.js'
 
 /** The stop reason of Claude when the prompt and the answer fill its context window */
 export const CONTEXT_FULL = 'model_context_window_exceeded'
@@ -126,13 +127,11 @@ export function completeText(result: { text: string } & End, maxTokens?: number)
  * has only a refusal, or only the reason why the prompt was blocked.
  */
 export function requestErrorOf(error: unknown): unknown {
-  const { name, responseBody } = (error ?? {}) as { name?: unknown; responseBody?: unknown }
-  if (name !== 'AI_APICallError' || typeof responseBody !== 'string') return error
-  try {
-    return blockedError([], sentEnd(JSON.parse(responseBody)), { text: '', cause: error }) ?? error
-  } catch {
-    return error
-  }
+  const answer = unreadAnswer(error)
+  if (answer === undefined) return error
+  const used = unreadUsage(error)
+  const usage = used && { ...used, totalTokens: used.inputTokens + used.outputTokens }
+  return blockedError([], sentEnd(answer), { text: '', usage, cause: error }) ?? error
 }
 
 /**

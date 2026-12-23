@@ -9,4 +9,4 @@
 - **A refusal of OpenAI** counts too. It came as an empty text with a normal end.
 - **A guardrail of Bedrock that only masks values** gives its answer if the response has a trace that says so. Without a trace, such an answer fails, because it looks like a blocked one. A masked answer that was cut off as well passes, because Bedrock does not say that it was cut off.
 - **A malformed answer**, such as `malformed_model_output` of Bedrock, throws an error that is worth a new try, if the provider package tells of it.
-- `cacheMiddleware()` does not keep these answers. `withBudget()` counts them, because they are paid for. It cannot count a refusal of the OpenAI Responses API outside a stream, because the provider package fails on such a response before it gives the usage.
+- `cacheMiddleware()` does not keep these answers. `withBudget()` counts them, because they are paid for.

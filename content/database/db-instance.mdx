@@ -11,7 +11,7 @@ The main database instance for creating, reading, updating, deleting, and search
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Post: { title: 'string', content: 'markdown' },
+  Post: { title: 'string', content: 'markdown', published: 'boolean' },
 })
 ```
 
@@ -23,14 +23,17 @@ Create new entities:
 
 ```typescript
 // Auto-generated ID
-const post = await db.Post.create({
+await db.Post.create({
   title: 'Hello World',
   content: 'My first post...',
+  published: false,
 })
 
 // Custom ID
 const post = await db.Post.create('hello-world', {
   title: 'Hello World',
+  content: 'My first post...',
+  published: false,
 })
 ```
 
@@ -64,15 +67,11 @@ Find entities matching criteria:
 
 ```typescript
 const published = await db.Post.find({
-  status: 'published',
-})
-
-// With operators
-const recent = await db.Post.find({
-  createdAt: { $gte: lastWeek },
-  tags: { $contains: 'ai' },
+  published: true,
 })
 ```
+
+`find()` compares values. For ranges and other conditions, see [which provider supports what](/database/find#operators).
 
 ### update
 
@@ -100,36 +99,46 @@ Create or update:
 await db.Post.upsert('hello-world', {
   title: 'Hello World',
   content: 'Creates if new, updates if exists',
+  published: true,
 })
 ```
 
 ### search
 
-Semantic search across entities:
+Find entities that contain a text:
 
 ```typescript
-const results = await db.Post.search('AI tutorials for beginners')
+const results = await db.Post.search('AI tutorials')
 
 // With filters
-const results = await db.Post.search({
-  query: 'AI tutorials',
+const published = await db.Post.search('AI tutorials', {
   where: { published: true },
   limit: 10,
 })
 ```
+
+To search by meaning, use [`semanticSearch()`](/database/search#semantic-search).
 
 ### generate
 
 AI-powered entity creation:
 
 ```typescript
+const { db } = DB({
+  Post: {
+    $instructions: 'Write about {topic}.',
+    topic: 'string',
+    title: 'Engaging blog post title',
+  },
+})
+
 const post = await db.generate({
   type: 'Post',
   data: { topic: 'TypeScript best practices' },
 })
 
 // Batch generation
-await db.generate({
+const posts = await db.generate({
   type: 'Post',
   count: 10,
   data: { topic: 'AI trends' },
@@ -144,13 +153,37 @@ Every entity has these built-in fields:
 |-------|------|-------------|
 | `$id` | `string` | Unique identifier |
 | `$type` | `string` | Type name |
-| `createdAt` | `Date` | Creation timestamp |
-| `updatedAt` | `Date` | Last update timestamp |
+| `createdAt` | `string` | Creation time, such as `'2026-01-31T09:00:00.000Z'` |
+| `updatedAt` | `string` | Time of the last update |
 
 ## Natural Language
 
-Query with natural language:
+Query with natural language, for one type or for all:
 
 ```typescript
-const results = await db`what posts about AI are trending this week?`
+const posts = await db.Post`what posts about AI are trending this week?`
+const everything = await db.ask`what changed this week?`
+
+console.log(posts.results)
+```
+
+On its own, `ai-database` searches for the text of the question. To let a model read the question, give a function that turns it into a query:
+
+```typescript
+import { setNLQueryGenerator } from 'ai-database'
+import { generateObject } from 'ai-functions'
+
+setNLQueryGenerator(async (question, { types, targetType }) => {
+  const { object } = await generateObject({
+    model: 'sonnet',
+    schema: { search: 'One word that the records must contain' },
+    prompt: question,
+  })
+  return {
+    types: targetType ? [targetType] : types.map((type) => type.name),
+    search: object.search,
+    interpretation: `Records with "${object.search}"`,
+    confidence: 0.8,
+  }
+})
 ```

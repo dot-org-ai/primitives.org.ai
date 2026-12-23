@@ -20,7 +20,7 @@
  * const evaluated = await ideas.map(idea => ({
  *   idea,
  *   viable: is`${idea} is viable`,
- *   market: ai`market size for ${idea}`,
+ *   market: write`market size for ${idea}`,
  * }))
  *
  * // Only await at the end
@@ -410,7 +410,7 @@ export class AIPromise<T> implements PromiseLike<T> {
    * const evaluated = await ideas.map(idea => ({
    *   idea,
    *   viable: is`${idea} is viable`,
-   *   market: ai`market size for ${idea}`,
+   *   market: write`market size for ${idea}`,
    * }))
    * ```
    */
@@ -997,8 +997,11 @@ export function createPromptPromise<T>(
  * model what to write, so TypeScript cannot know the type of a value.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AIPromiseWithFields<T, TField = any> = AIPromise<T> & {
-  readonly [field: string]: AIPromiseWithFields<TField>
+export type AIPromiseWithFields<T, TField = any> = AIPromise<T> & PromisedFields<TField>
+
+// An interface, because a type that contains itself loses its fields on the second level
+export interface PromisedFields<TField> {
+  readonly [field: string]: AIPromise<TField> & PromisedFields<TField>
 }
 
 /** A template function whose promise has the fields that you read */

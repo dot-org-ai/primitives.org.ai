@@ -6,7 +6,7 @@
  * - Configure for edge runtime
  * - Handle request/response patterns
  * - Use Workers AI or external providers
- * - Implement rate limiting and caching
+ * - Implement rate limiting
  *
  * Note: This file demonstrates the patterns. To actually deploy, you would:
  * 1. npm create cloudflare@latest
@@ -23,7 +23,7 @@
  * ```
  */
 
-import { ai, write, configure } from '../src/index.js'
+import { AI, generateObject, write } from '../src/index.js'
 
 // ============================================================================
 // Types
@@ -31,9 +31,9 @@ import { ai, write, configure } from '../src/index.js'
 
 interface Env {
   AI_GATEWAY_URL?: string
+  OPENROUTER_API_KEY?: string // for sonnet
   ANTHROPIC_API_KEY?: string
   OPENAI_API_KEY?: string
-  KV_CACHE?: unknown // KVNamespace in actual Workers
   RATE_LIMIT_KV?: unknown
 }
 
@@ -50,7 +50,6 @@ interface APIResponse<T = unknown> {
   meta?: {
     requestId: string
     latencyMs: number
-    cached: boolean
   }
 }
 
@@ -65,26 +64,18 @@ interface APIResponse<T = unknown> {
  * ```toml
  * name = "ai-functions-worker"
  * main = "src/index.ts"
- * compatibility_date = "2024-01-01"
+ * compatibility_date = "2025-04-01"
+ * compatibility_flags = ["nodejs_compat"]
  *
  * [vars]
  * AI_GATEWAY_URL = "https://your-gateway.com"
  *
- * [[kv_namespaces]]
- * binding = "KV_CACHE"
- * id = "your-kv-namespace-id"
+ * # Secret for sonnet: wrangler secret put OPENROUTER_API_KEY
  * ```
  */
 async function handleRequest(request: Request, _env: Env): Promise<Response> {
   const startTime = Date.now()
   const requestId = crypto.randomUUID()
-
-  // Configure ai-functions
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-    // In production, use env variables
-  })
 
   // CORS headers for API
   const corsHeaders = {
@@ -104,7 +95,6 @@ async function handleRequest(request: Request, _env: Env): Promise<Response> {
 
     // Process based on action
     let result: unknown
-    const cached = false
 
     switch (body.action) {
       case 'generate':
@@ -129,7 +119,6 @@ async function handleRequest(request: Request, _env: Env): Promise<Response> {
       meta: {
         requestId,
         latencyMs: Date.now() - startTime,
-        cached,
       },
     }
 
@@ -146,7 +135,6 @@ async function handleRequest(request: Request, _env: Env): Promise<Response> {
       meta: {
         requestId,
         latencyMs: Date.now() - startTime,
-        cached: false,
       },
     }
 
@@ -164,60 +152,52 @@ async function handleRequest(request: Request, _env: Env): Promise<Response> {
 // Action Handlers
 // ============================================================================
 
+const extractors = AI({
+  entities: {
+    entities: ['Key entity'],
+    dates: ['Date'],
+    amounts: ['Monetary amount or quantity'],
+    names: ['Person/company name'],
+  },
+})
+
 async function handleGenerate(input: string, options?: Record<string, unknown>): Promise<unknown> {
-  const { type = 'text', schema } = options || {}
+  const schema = options?.schema as Record<string, string> | undefined
+  if (!schema) return write`${input}`
 
-  if (type === 'text') {
-    return write`${input}`
-  }
-
-  if (schema) {
-    return ai`${input}`
-  }
-
-  return ai`${input}`
+  const { object } = await generateObject({ model: 'sonnet', schema, prompt: input })
+  return object
 }
 
 async function handleClassify(input: string, options?: Record<string, unknown>): Promise<unknown> {
-  const { categories = ['positive', 'negative', 'neutral'] } = options || {}
+  const categories = (options?.categories as string[]) ?? ['positive', 'negative', 'neutral']
 
-  const { category, confidence, reasoning } =
-    await ai`Classify this text into one of these categories: ${(categories as string[]).join(', ')}
-
-Text: "${input}"
-
-Provide:
-- category: the best matching category
-- confidence: confidence score 0-1
-- reasoning: brief explanation`
-
-  return { category, confidence, reasoning }
+  const { object } = await generateObject({
+    model: 'sonnet',
+    schema: {
+      category: categories.join(' | '), // One of these words
+      confidence: 'Confidence score 0-1 (number)',
+      reasoning: 'Brief explanation',
+    },
+    prompt: `Classify this text: "${input}"`,
+  })
+  return object
 }
 
 async function handleExtract(input: string, options?: Record<string, unknown>): Promise<unknown> {
-  const { fields } = options || {}
+  const fields = options?.fields as string[] | undefined
 
-  if (fields && Array.isArray(fields)) {
-    const fieldDescriptions = (fields as string[]).map((f) => `- ${f}`).join('\n')
-
-    return ai`Extract the following fields from this text:
-${fieldDescriptions}
-
-Text: "${input}"`
+  if (fields) {
+    const { object } = await generateObject({
+      model: 'sonnet',
+      schema: Object.fromEntries(fields.map((field) => [field, `The ${field} in the text`])),
+      prompt: `Extract the fields from this text: "${input}"`,
+    })
+    return object
   }
 
   // Default entity extraction
-  const { entities, dates, amounts, names } = await ai`Extract key information from this text:
-
-"${input}"
-
-Provide:
-- entities: array of key entities mentioned
-- dates: array of dates found
-- amounts: array of monetary amounts or quantities
-- names: array of person/company names`
-
-  return { entities, dates, amounts, names }
+  return extractors.entities(`Extract key information from this text: "${input}"`)
 }
 
 async function handleSummarize(input: string, options?: Record<string, unknown>): Promise<unknown> {
@@ -270,12 +250,6 @@ class RateLimiter {
 
 export async function handleStreamingRequest(request: Request, _env: Env): Promise<Response> {
   const { input } = (await request.json()) as { input: string }
-
-  // Configure for streaming
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   const response = write`${input}`
   const stream = response.stream()
@@ -395,32 +369,27 @@ async function simulateWorkerExecution(): Promise<void> {
 async function main() {
   console.log('\n=== Cloudflare Worker Example ===\n')
 
-  // Configure the AI provider (for local simulation)
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
-
   // Show worker code structure
   console.log('Worker Code Structure:')
   console.log(`
 // wrangler.toml
 name = "ai-functions-api"
 main = "src/index.ts"
-compatibility_date = "2024-01-01"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
 
 [vars]
 AI_MODEL = "sonnet"
 
+# Secret for sonnet: wrangler secret put OPENROUTER_API_KEY
+
 // src/index.ts
-import { ai, write, configure } from 'ai-functions'
+import { write } from 'ai-functions'
 
 export default {
   async fetch(request, env, ctx) {
-    configure({ model: env.AI_MODEL })
-
     const { prompt } = await request.json()
-    const response = await write\`\${prompt}\`
+    const response = await write(prompt, { model: env.AI_MODEL })
 
     return new Response(JSON.stringify({ response }), {
       headers: { 'Content-Type': 'application/json' }

@@ -35,6 +35,7 @@ import {
   type BatchStatus,
   type BatchSubmitResult,
 } from './provider.js'
+import { claudeOutputTokens } from './output-tokens.js'
 
 // ============================================================================
 // Provider-specific types
@@ -197,7 +198,7 @@ const anthropicAdapter: BatchAdapter = {
 
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const model = options.model || DEFAULT_BATCH_MODELS.anthropic
-    const maxTokens = 4096
+    const maxTokens = claudeOutputTokens(model)
 
     const requests: AnthropicBatchRequest[] = items.map((item) => {
       const request: AnthropicBatchRequest = {

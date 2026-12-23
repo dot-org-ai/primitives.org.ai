@@ -305,19 +305,16 @@ describe('createAIGatewayConfig', () => {
   it('should create gateway configuration', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'my-gateway',
-      accountId: 'account-123',
       cacheTtl: 3600,
     })
 
     expect(config.config.gatewayId).toBe('my-gateway')
-    expect(config.config.accountId).toBe('account-123')
     expect(config.config.cacheTtl).toBe(3600)
   })
 
   it('should generate request options', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'my-gateway',
-      accountId: 'account-123',
       cacheTtl: 3600,
       skipCache: false,
       metadata: { key: 'value' },
@@ -338,7 +335,6 @@ describe('createAIGatewayConfig', () => {
   it('should generate cache key', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'my-gateway',
-      accountId: 'account-123',
     })
 
     const key = config.getCacheKey({ prompt: 'test' })
@@ -353,7 +349,6 @@ describe('createAIGatewayConfig', () => {
   it('should use default values', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'gateway',
-      accountId: 'account',
     })
 
     const options = config.toRequestOptions()

@@ -34,7 +34,8 @@ export interface Tool<TParams extends ZodTypeAny = ZodTypeAny, TResult = unknown
   /** Zod schema for parameters */
   parameters: TParams
   /** Execute the tool with validated parameters */
-  execute: (params: z.infer<TParams>) => Promise<TResult>
+  // A method, so that a tool with typed parameters is a `Tool` too
+  execute(params: z.infer<TParams>): Promise<TResult>
 }
 
 /**

@@ -18,8 +18,7 @@ const { db } = DB({
 ## Syntax
 
 ```typescript
-db.Type.upsert(id, data)
-db.Type.upsert(id, data, options)
+db.Post.upsert('hello-world', { title: 'Hello World', content: '...' })
 ```
 
 ## Examples
@@ -45,47 +44,51 @@ Returns the created or updated entity:
 ```typescript
 const post = await db.Post.upsert('hello-world', {
   title: 'Hello World',
+  content: 'My post content...',
 })
 
 console.log(post.$id)       // 'hello-world'
 console.log(post.title)     // 'Hello World'
-console.log(post.createdAt) // Date
 ```
 
 ## Partial Upsert
 
-On update, only specified fields change:
+On update, only specified fields change. TypeScript asks for all fields in `upsert()`. [`db.set()`](/database/set) does the same without that check:
 
 ```typescript
 // First call - creates with all fields
-await db.Post.upsert('hello', {
+await db.set('Post', 'hello', {
   title: 'Hello',
   content: 'Initial content',
-  views: 0,
 })
 
 // Second call - only updates title
-await db.Post.upsert('hello', {
+await db.set('Post', 'hello', {
   title: 'Updated Title',
 })
-// content and views unchanged
+// content unchanged
 ```
 
 ## Events
 
-Emits appropriate event based on operation:
+With the memory provider, upsert emits the event of what it did:
 
 ```typescript
-await db.Post.upsert('new-post', { title: 'New' })
+await db.Post.upsert('new-post', { title: 'New', content: '...' })
 // Emits: Post.created (if new)
 
-await db.Post.upsert('existing', { title: 'Updated' })
+await db.Post.upsert('existing', { title: 'Updated', content: '...' })
 // Emits: Post.updated (if exists)
 ```
 
 ## Use Cases
 
 ```typescript
+const { db } = DB({
+  Product: { name: 'string', price: 'number' },
+  Config: { theme: 'string', language: 'string' },
+})
+
 // Sync external data
 for (const item of externalData) {
   await db.Product.upsert(item.id, {
@@ -101,16 +104,19 @@ await db.Config.upsert('app-settings', {
 })
 ```
 
-## With Options
+## On Conflict
+
+`upsert()` has no options: it always merges the fields that you give into the record. For another result, combine other methods:
 
 ```typescript
-await db.Post.upsert('hello', data, {
-  onConflict: 'replace',  // 'replace' | 'merge' | 'skip'
-})
+// Skip if exists
+if (!(await db.Product.get('mug'))) {
+  await db.Product.create('mug', { name: 'Mug', price: 12 })
+}
+
+// Replace the entire entity
+await db.Product.delete('mug')
+await db.Product.create('mug', { name: 'Mug', price: 12 })
 ```
 
-| Option | Description |
-|--------|-------------|
-| `onConflict: 'replace'` | Replace entire entity (default) |
-| `onConflict: 'merge'` | Deep merge with existing |
-| `onConflict: 'skip'` | Skip if exists |
+> Not supported yet: the option `onConflict`. The plan is `db.Post.upsert('hello', data, { onConflict: 'replace' })`, with `'replace'` for the whole record, `'merge'` for a deep merge and `'skip'` to keep the existing one.

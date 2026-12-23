@@ -23,6 +23,11 @@ export interface AIPropsConfig {
 }
 
 /**
+ * What a component or another wrapper can set for itself. `configureAIProps()` sets the rest, for all of them.
+ */
+export type AIComponentConfig = Pick<AIPropsConfig, 'model' | 'system'>
+
+/**
  * Schema definition for component props
  * Can be a SimpleSchema or a named type string
  */
@@ -92,8 +97,8 @@ export interface AIComponentOptions<P> {
   required?: (keyof P)[]
   /** Props to exclude from generation */
   exclude?: (keyof P)[]
-  /** AI generation config */
-  config?: AIPropsConfig
+  /** The model and the system prompt */
+  config?: AIComponentConfig
 }
 
 /**
@@ -106,7 +111,7 @@ export interface AIComponent<P> {
   /** Generate props without rendering */
   generateProps: (context?: Partial<P>) => Promise<P>
   /** Configuration */
-  config: AIPropsConfig
+  config: AIComponentConfig
 }
 
 /**

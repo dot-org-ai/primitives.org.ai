@@ -208,8 +208,6 @@ export interface DurableCascadeConfig<TInput = unknown, TOutput = unknown> {
 export interface AIGatewayConfig {
   /** Gateway ID */
   gatewayId: string
-  /** Account ID */
-  accountId: string
   /** Cache TTL in seconds (0 to disable) */
   cacheTtl?: number
   /** Skip cache for this request */
@@ -225,7 +223,6 @@ export interface AIGatewayConfig {
  * ```typescript
  * const gatewayConfig = createAIGatewayConfig({
  *   gatewayId: 'my-gateway',
- *   accountId: env.CF_ACCOUNT_ID,
  *   cacheTtl: 3600, // 1 hour
  * })
  *

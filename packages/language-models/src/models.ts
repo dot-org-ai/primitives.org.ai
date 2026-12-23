@@ -39,6 +39,13 @@ export interface ModelInfo {
     /** Other prices for some requests, such as those with a prompt of at least `min_prompt_tokens` */
     overrides?: PriceOverride[]
   }
+  /** What the main host of the model on OpenRouter allows. `null` if it does not say. */
+  top_provider?: {
+    context_length?: number | null
+    /** The most tokens of one answer */
+    max_completion_tokens?: number | null
+    is_moderated?: boolean
+  }
   architecture?: {
     modality: string
     input_modalities: string[]

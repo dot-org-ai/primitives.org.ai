@@ -19,24 +19,18 @@ npm install ai-functions
 **2. Import**
 
 ```typescript
-import { ai } from 'ai-functions'
+import { is, list, summarize } from 'ai-functions'
 ```
 
 **3. Ship**
 
 ```typescript
-const sentiment = await ai.is('This product is amazing!', {
-  positive: 'Expresses satisfaction or enthusiasm',
-  negative: 'Expresses disappointment or frustration',
-  neutral: 'Neither positive nor negative',
-})
-// => 'positive'
+const isPositive = await is`${'This product is amazing!'} is a positive review`
+// => true
 
-const summary = await ai.do('Summarize this article in 3 bullet points', {
-  article: longArticleText,
-})
+const summary = await summarize`${longArticleText} in 3 bullet points`
 
-const users = await ai.list('Generate 5 realistic user personas for a fitness app')
+const users = await list`5 realistic user personas for a fitness app`
 ```
 
 ## Packages
@@ -51,7 +45,7 @@ Every package under `packages/` has an [executable contract](./verification/READ
 | [`ai-primitives`](./packages/ai-primitives)                          | Umbrella package that re-exports most of the packages below                        |
 | [`ai-primitives/assembly`](./packages/ai-primitives/src/assembly.ts) | Bind versioned operations and check current grants at discovery and invocation     |
 | [`digital-objects`](./packages/digital-objects)                      | SQLite Durable Object owner, command receipts, private journal delivery and replay |
-| [`ai-functions`](./packages/ai-functions)                            | Type-safe AI function calls with `ai.do()`, `ai.is()`, `ai.list()`, and more       |
+| [`ai-functions`](./packages/ai-functions)                            | Type-safe AI function calls with `write`, `is`, `list`, and more                   |
 | [`ai-database`](./packages/ai-database)                              | AI-powered database operations with semantic search and CRUD                       |
 | [`ai-workflows`](./packages/ai-workflows)                            | Event-driven workflows and state machine orchestration                             |
 | [`digital-specs`](./packages/digital-specs)                          | Compile readable specifications and replay evidence locally. Workspace preview.    |

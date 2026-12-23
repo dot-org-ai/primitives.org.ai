@@ -10,7 +10,7 @@ Remove entities by ID.
 ```typescript
 import { DB } from 'ai-database'
 
-const { db, events } = DB({
+const { db, events, artifacts } = DB({
   Post: { title: 'string', status: 'string', author: 'Author.posts?', deletedAt: 'date?' },
   Author: { name: 'string' },
 })
@@ -19,7 +19,7 @@ const { db, events } = DB({
 ## Syntax
 
 ```typescript
-db.Type.delete(id)
+db.Post.delete('hello-world')
 ```
 
 ## Examples
@@ -106,5 +106,3 @@ The memory provider removes the embedding and other artifacts of a record with i
 await db.Post.delete('hello-world')
 await artifacts.get('Post/hello-world', 'embedding') // null
 ```
-
-`artifacts` is what `DB()` returns next to `db`.

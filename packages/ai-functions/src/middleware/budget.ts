@@ -39,6 +39,7 @@ import type {
 import type { BudgetTracker, ModelPricing } from '../budget.js'
 import { currentCall, recordAnswer, type BudgetCall } from '../budget-context.js'
 import { reportedCost } from '../reported-cost.js'
+import { unreadUsage } from '../unread-answer.js'
 
 // ============================================================================
 // Types
@@ -58,14 +59,15 @@ export interface BudgetMiddlewareOptions {
   /**
    * The {@link BudgetTracker} to record usage into. Required — the
    * middleware never constructs its own tracker (the tracker holds budget
-   * limits + alert callbacks, which the caller owns).
+   * limits + alert callbacks, which the caller owns). Use one middleware for each
+   * tracker: two with the same tracker count each answer twice.
    */
   tracker: BudgetTracker
   /**
    * Pricing overlay (per-model rates). When supplied, takes precedence over
-   * the BudgetTracker's own default pricing for any matching model id. Pass
-   * the language-models catalog overlay here to extend pricing without
-   * mutating the tracker.
+   * the BudgetTracker's `customPricing` and the known prices for any matching
+   * model id. Extends pricing without mutating the tracker. While a stream runs,
+   * `withBudget()` counts it with its own prices, and with these from its end on.
    */
   pricing?: PricingOverlay
   /**
@@ -91,6 +93,9 @@ function coerceUsage(usage: LanguageModelV3Usage | undefined): {
   }
 }
 
+const priceIn = (pricing: PricingOverlay | undefined, model: string): ModelPricing | undefined =>
+  pricing && Object.hasOwn(pricing, model) ? pricing[model] : undefined
+
 function record(
   tracker: BudgetTracker,
   pricing: PricingOverlay | undefined,
@@ -102,14 +107,13 @@ function record(
   const { inputTokens, outputTokens } = coerceUsage(usage)
   const charged = reportedCost(providerMetadata)
   if (inputTokens === 0 && outputTokens === 0 && charged === undefined) return
-  // The pricing overlay is wired in via the tracker's `customPricing`
-  // already (set at BudgetTracker construction time by the caller). When
-  // the caller wants per-call pricing override, they install
-  // `pricing[modelId]` ahead of time. We expose `pricing` here as a
-  // forward-looking hook so we can later add per-call pricing without a
-  // breaking change.
-  void pricing
-  const recorded = { inputTokens, outputTokens, model: modelId, reportedCost: charged }
+  const recorded = {
+    inputTokens,
+    outputTokens,
+    model: modelId,
+    reportedCost: charged,
+    pricing: priceIn(pricing, modelId),
+  }
   recordAnswer({ around, answer: usage }, () => tracker.recordUsage(recorded))
 }
 
@@ -121,8 +125,8 @@ function record(
  * Build a budget middleware for `wrapLanguageModel`. Records
  * {@link LanguageModelV3Usage} into the supplied {@link BudgetTracker} on
  * every successful `doGenerate` / `doStream` completion. Errors from the
- * downstream model propagate unchanged — the tracker is only updated on
- * success.
+ * downstream model propagate unchanged. An error counts only if it has an
+ * answer with its usage, such as a refusal of OpenAI.
  *
  * For streaming calls, we accumulate the final `usage` from the `'finish'`
  * stream part (per the V3 spec, the final `'finish'` event carries the
@@ -146,8 +150,18 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
     specificationVersion: 'v3',
     async wrapGenerate({ doGenerate, model }) {
       const around = currentCall()
-      const result = await doGenerate()
       const modelId = modelIdOverride ?? model.modelId
+      let result: LanguageModelV3GenerateResult
+      try {
+        result = await doGenerate()
+      } catch (error) {
+        const usage = unreadUsage(error)
+        if (usage) {
+          const recorded = { ...usage, model: modelId, pricing: priceIn(pricing, modelId) }
+          recordAnswer({ around, answer: error }, () => tracker.recordUsage(recorded))
+        }
+        throw error
+      }
       record(tracker, pricing, modelId, result.usage, result.providerMetadata, around)
       return result
     },
