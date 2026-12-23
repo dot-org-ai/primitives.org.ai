@@ -111,12 +111,12 @@ export function estimateCostFromUsage(usage: unknown, model?: string): number {
 }
 
 /**
- * Estimate the USD cost of a result of `generateText`, which can have several requests: the sum of
- * {@link estimateCostFromUsage} of each step. Its `usage` is only that of the last step, and a sum of
- * tokens would get the price for long prompts too early.
+ * Estimate the USD cost of the model calls of a tool loop: the sum of {@link estimateCostFromUsage} of
+ * each. A sum of their tokens would get the price for long prompts too early.
  */
-export function estimateCostFromSteps(result: unknown, model?: string): number {
-  const { steps, usage } = (result ?? {}) as { steps?: Array<{ usage?: unknown }>; usage?: unknown }
-  if (!Array.isArray(steps) || steps.length === 0) return estimateCostFromUsage(usage, model)
-  return steps.reduce((sum, step) => sum + estimateCostFromUsage(step.usage, model), 0)
+export function estimateCostFromSteps(
+  steps: ReadonlyArray<{ usage?: unknown }>,
+  model?: string
+): number {
+  return steps.reduce((sum, { usage }) => sum + estimateCostFromUsage(usage, model), 0)
 }

@@ -147,7 +147,7 @@ describe('handle.cancel()', () => {
     }) => {
       running.open()
       await useTool.opened
-      toolCall = options.tools['cancel.tool']!.execute({})
+      toolCall = options.tools['cancel_tool']!.execute({})
       await toolCall
     }) as never)
     const handle = invoke(

@@ -713,6 +713,12 @@ describe('Integration with generateText', () => {
     expect(sdkTools.calculator).toBeDefined()
     expect(sdkTools.calculator.description).toBe('Performs basic math operations')
     expect(sdkTools.calculator.parameters).toBeDefined()
+
+    // AI SDK 6 reads `inputSchema`, and tells the model of no parameters without it
+    const { asSchema } = await import('ai')
+    expect(await asSchema(sdkTools.calculator.inputSchema as never).jsonSchema).toMatchObject({
+      properties: { a: {}, b: {} },
+    })
   })
 
   it('should expose tool results through experimental_toolResultContent', async () => {

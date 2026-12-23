@@ -15,15 +15,8 @@ describe('estimateCostFromSteps', () => {
   const step = (inputTokens: number) => ({ usage: { inputTokens, outputTokens: 0 } })
 
   it('adds up every request, each at the price for the length of its own prompt', () => {
-    const steps = [step(60_000), step(60_000), step(200_000)]
-    const result = { steps, usage: steps[2]!.usage }
-    expect(estimateCostFromSteps(result, 'claude-haiku-5-5')).toBeCloseTo(0.006 + 0.006 + 0.1)
-  })
-
-  it('takes the usage of a result without steps', () => {
-    expect(estimateCostFromSteps({ usage: million }, 'opus')).toBeCloseTo(30)
-    expect(estimateCostFromSteps({ steps: [], usage: million }, 'opus')).toBeCloseTo(30)
-    expect(estimateCostFromSteps(undefined, 'opus')).toBe(0.001)
+    const steps = [step(60_000), step(200_000), step(60_000)]
+    expect(estimateCostFromSteps(steps, 'claude-haiku-5-5')).toBeCloseTo(0.006 + 0.1 + 0.006)
   })
 })
 

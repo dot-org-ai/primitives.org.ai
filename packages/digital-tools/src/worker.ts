@@ -7,6 +7,7 @@
  * Uses Cloudflare Workers RPC (WorkerEntrypoint, RpcTarget) for communication.
  */
 
+import { toolInputSchema } from './json-schema.js'
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import type { AnyTool, ToolCategory, ToolQuery, MCPTool, ToolSubcategory } from './types.js'
 
@@ -271,18 +272,7 @@ export class ToolServiceCore extends RpcTarget {
     return {
       name: tool.id,
       description: tool.description,
-      inputSchema: {
-        type: 'object',
-        properties: Object.fromEntries(
-          tool.parameters.map((p) => [
-            p.name,
-            typeof p.schema === 'object' && 'type' in p.schema
-              ? { ...p.schema, description: p.description }
-              : { description: p.description },
-          ])
-        ),
-        required: tool.parameters.filter((p) => p.required).map((p) => p.name),
-      },
+      inputSchema: toolInputSchema(tool),
     }
   }
 
