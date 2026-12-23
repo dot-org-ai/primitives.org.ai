@@ -21,6 +21,8 @@ import {
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
+  joinedText,
+  type AnswerPart,
   textOf,
   tryParseJson,
   usageOf,
@@ -456,7 +458,7 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
 /** Parse a Bedrock invoke response across model families. */
 function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): BatchResult {
   const data = raw as {
-    content?: Array<{ type: string; text?: string }>
+    content?: AnswerPart[]
     usage?: {
       input_tokens: number
       output_tokens: number
@@ -464,13 +466,13 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
       outputTokens?: number
     }
     /** Nova and Converse */
-    output?: { message?: { content?: Array<{ text?: string }> } }
+    output?: { message?: { content?: AnswerPart[] } }
     stopReason?: string
     results?: Array<{ outputText: string; tokenCount: number; completionReason?: string }>
     stop_reason?: string
     outputs?: Array<{ text: string; stop_reason?: string }>
     choices?: Array<{
-      message?: { content?: string | null }
+      message?: { content?: string | AnswerPart[] | null }
       stop_reason?: string
       finish_reason?: string
     }>
@@ -485,11 +487,10 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
   let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
 
   if (data.content) {
-    content = data.content.find((c) => c.type === 'text')?.text
+    content = joinedText(data.content)
     usage = usageOf(data.usage?.input_tokens, data.usage?.output_tokens).usage
   } else if (data.output) {
-    // The reasoning, if any, is in a part without a text
-    content = data.output.message?.content?.find((part) => part.text !== undefined)?.text
+    content = joinedText(data.output.message?.content)
     usage = usageOf(data.usage?.inputTokens, data.usage?.outputTokens).usage
   } else if (data.results?.[0]) {
     content = data.results[0].outputText
@@ -503,7 +504,7 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     content = data.outputs[0].text
   } else if (data.choices?.[0]) {
     // Newer models of Mistral
-    content = data.choices[0].message?.content
+    content = joinedText(data.choices[0].message?.content)
   } else if (data.generation !== undefined) {
     content = data.generation
     if (data.generation_token_count !== undefined) {

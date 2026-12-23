@@ -192,6 +192,24 @@ const BLOCKED =
 /** Where a model wrote something that the provider cannot read, such as `malformed_model_output` */
 const MALFORMED = /^malformed_/i
 
+/** A part of an answer. Thinking has another `type`, the mark `thought`, or no `text`. */
+export interface AnswerPart {
+  type?: string
+  text?: string
+  thought?: boolean
+}
+
+/** The text in all parts of an answer, without the thinking. Undefined if no part has a text. */
+export function joinedText(
+  content: string | AnswerPart[] | null | undefined
+): string | null | undefined {
+  if (!Array.isArray(content)) return content
+  const texts = content
+    .filter(({ type = 'text', thought }) => type === 'text' && !thought)
+    .flatMap(({ text }) => text ?? [])
+  return texts.length > 0 ? texts.join('') : undefined
+}
+
 /**
  * The text of an answer. Models can answer with nothing, for example when there is no problem to report:
  * then the answer has its place in the response (`isThere`) and a normal end, but no text.

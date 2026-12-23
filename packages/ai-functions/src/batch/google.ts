@@ -20,6 +20,8 @@ import {
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
+  joinedText,
+  type AnswerPart,
   textOf,
   tryParseJson,
   usageOf,
@@ -44,7 +46,7 @@ interface GeminiMessage {
 interface GeminiResponse {
   candidates: Array<{
     content?: {
-      parts?: Array<{ text: string }>
+      parts?: AnswerPart[]
       role: string
     }
     finishReason: string
@@ -275,7 +277,7 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
   const candidate = data.candidates?.[0]
   const stopReason = candidate?.finishReason ?? data.promptFeedback?.blockReason
-  const content = textOf(candidate?.content?.parts?.[0]?.text, !!candidate, stopReason)
+  const content = textOf(joinedText(candidate?.content?.parts), !!candidate, stopReason)
 
   return checkAnswer(
     {

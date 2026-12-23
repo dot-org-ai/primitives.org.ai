@@ -162,6 +162,46 @@ it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
   ])
 })
 
+/** The text in parts, as each API has them, with the thinking of the model between them */
+const [start, end] = ['Once ', 'upon']
+const typed = [
+  { type: 'thinking', thinking: 'Hm' },
+  { type: 'text', text: start },
+  { type: 'redacted_thinking', data: 'x' },
+  { type: 'text', text: end },
+]
+const nova = [
+  { reasoningContent: { reasoningText: { text: 'Hm' } } },
+  { text: start },
+  { text: end },
+]
+const inParts: Record<string, unknown[]> = {
+  'OpenAI batch': typed,
+  'OpenAI flex': typed,
+  'Anthropic batch': typed,
+  Google: [{ text: 'Hm', thought: true }, { text: start }, { text: end }],
+  'Cloudflare to OpenAI': typed,
+  'Cloudflare to Anthropic': typed,
+  'Bedrock Claude': typed,
+  'Bedrock Nova': nova,
+  'Bedrock Mistral with choices': typed,
+}
+it.each(cases.filter(([name]) => inParts[name]))(
+  '%s joins the parts of the text, without the thinking',
+  async (name, _cut, whole, bodies, results) => {
+    const withParts = JSON.parse(JSON.stringify(bodies(whole)), (key, value) =>
+      (key === 'content' && !value.parts) || key === 'parts' ? inParts[name] : value
+    )
+    answers(...withParts)
+    expect(await results()).toMatchObject([{ status: 'completed', result: text }])
+  }
+)
+
+it('joins the parts of an answer from Converse', async () => {
+  answers({ output: { message: { content: nova } }, stopReason: 'end_turn' })
+  expect(await bedrock('openai.gpt-oss-120b-1:0')()).toMatchObject([{ result: text }])
+})
+
 /** How each provider says that the text is no answer of the model, or not all of it */
 const blocks: Record<string, string[]> = {
   'OpenAI batch': ['content_filter'],
