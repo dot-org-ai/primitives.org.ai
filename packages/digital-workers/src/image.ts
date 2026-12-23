@@ -248,18 +248,25 @@ function getImageEndpoint(model: string, gatewayUrl?: string): string {
 }
 
 /**
- * Get authorization headers
+ * Get the authorization headers for a request to `endpoint`.
+ *
+ * The OpenAI key goes only to OpenAI: on its path of the gateway, or at its own host. No key of
+ * another image provider is known here, so on the other paths the gateway must supply it.
  */
-function getAuthHeaders(): Record<string, string> {
+function getAuthHeaders(endpoint: string): Record<string, string> {
   const headers: Record<string, string> = {}
+  const { origin, hostname, pathname } = new URL(endpoint)
+  const isOpenAI = hostname === 'api.openai.com'
 
   const openaiKey = getEnv('OPENAI_API_KEY')
-  if (openaiKey) {
+  if (openaiKey && (isOpenAI || /\/openai\/images\/[a-z]+$/.test(pathname))) {
     headers['Authorization'] = `Bearer ${openaiKey}`
   }
 
+  // The token belongs to AI_GATEWAY_URL, if that is set
   const gatewayToken = getEnv('AI_GATEWAY_TOKEN')
-  if (gatewayToken) {
+  const gateway = getEnv('AI_GATEWAY_URL')
+  if (gatewayToken && !isOpenAI && (!gateway || new URL(gateway).origin === origin)) {
     headers['X-Gateway-Token'] = gatewayToken
   }
 
@@ -379,7 +386,7 @@ export async function image(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...getAuthHeaders(),
+      ...getAuthHeaders(endpoint),
     },
     body: JSON.stringify(payload),
   })
@@ -502,7 +509,7 @@ image.variations = async function variations(
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    headers: getAuthHeaders(endpoint),
     body: formData,
   })
 
@@ -612,7 +619,7 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    headers: getAuthHeaders(endpoint),
     body: formData,
   })
 
@@ -698,7 +705,7 @@ image.upscale = async function upscale(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...getAuthHeaders(),
+      ...getAuthHeaders(endpoint),
     },
     body: JSON.stringify(payload),
   })

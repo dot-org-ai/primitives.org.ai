@@ -472,9 +472,9 @@ async function sendToChannel(
   }
 
   if (address) {
-    // Shows in development what would be sent
+    // Shows in development what would be sent. A contact can hold a secret or a bot token.
     console.log(`[digital-workers] Notification not sent (${channel}):`, {
-      to: typeof contact === 'string' ? contact : JSON.stringify(contact),
+      to: address.value,
       message,
       priority: options.priority || 'normal',
       metadata: options.metadata,
