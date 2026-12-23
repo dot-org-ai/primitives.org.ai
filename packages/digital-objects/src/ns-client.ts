@@ -19,7 +19,13 @@ import type {
   ExportFilter,
 } from './types.js'
 import { validateExportKind } from './types.js'
-import { NotFoundError, ServerError, NetworkError, UnsupportedError } from './errors.js'
+import {
+  NotFoundError,
+  ServerError,
+  NetworkError,
+  UnsupportedError,
+  ValidationError,
+} from './errors.js'
 import { toJSON } from './record-json.js'
 import { encodeUpdate } from './removed-fields.js'
 
@@ -43,6 +49,20 @@ export interface NSClientOptions {
   namespace?: string
   /** Custom fetch function, for Workers Service Bindings or to send the caller's credentials */
   fetch?: typeof fetch
+}
+
+/** An address drops `.` and `..`, also if they are encoded, so a request would go to another route */
+function requireAddressable(id: string): void {
+  if (id === '.' || id === '..')
+    throw new ValidationError(`An address cannot have "${id}" as an id or name`, [
+      { field: 'id', message: 'Must not be "." or ".."' },
+    ])
+}
+
+/** An id or a name as a part of the path */
+function segment(id: string): string {
+  requireAddressable(id)
+  return encodeURIComponent(id)
 }
 
 /** Older namespaces ignore some filters. Keep unrelated rows out of their responses. */
@@ -176,7 +196,7 @@ export class NSClient implements DigitalObjectsProvider {
 
   async getNoun(name: string): Promise<Noun | null> {
     try {
-      return await this.request(`/nouns/${encodeURIComponent(name)}`)
+      return await this.request(`/nouns/${segment(name)}`)
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -200,7 +220,7 @@ export class NSClient implements DigitalObjectsProvider {
 
   async getVerb(name: string): Promise<Verb | null> {
     try {
-      return await this.request(`/verbs/${encodeURIComponent(name)}`)
+      return await this.request(`/verbs/${segment(name)}`)
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -216,6 +236,7 @@ export class NSClient implements DigitalObjectsProvider {
   // ==================== Things ====================
 
   async create<T>(noun: string, data: T, id?: string): Promise<Thing<T>> {
+    if (id !== undefined) requireAddressable(id)
     return this.request('/things', {
       method: 'POST',
       body: toJSON({ noun, data, id }),
@@ -224,7 +245,7 @@ export class NSClient implements DigitalObjectsProvider {
 
   async get<T>(id: string): Promise<Thing<T> | null> {
     try {
-      return await this.request(`/things/${encodeURIComponent(id)}`)
+      return await this.request(`/things/${segment(id)}`)
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -268,7 +289,7 @@ export class NSClient implements DigitalObjectsProvider {
 
   async update<T>(id: string, data: Partial<T>): Promise<Thing<T>> {
     const update = encodeUpdate(data)
-    const thing = await this.request<Thing<T>>(`/things/${encodeURIComponent(id)}`, {
+    const thing = await this.request<Thing<T>>(`/things/${segment(id)}`, {
       method: 'PATCH',
       body: toJSON(update),
     })
@@ -282,14 +303,14 @@ export class NSClient implements DigitalObjectsProvider {
    * @throws UnsupportedError if the NS Worker is too old for this. It has changed nothing then.
    */
   async put<T>(noun: string, data: T, id: string): Promise<Thing<T>> {
-    return this.request(`/things/${encodeURIComponent(id)}`, {
+    return this.request(`/things/${segment(id)}`, {
       method: 'PUT',
       body: toJSON({ noun, data }),
     })
   }
 
   async delete(id: string): Promise<boolean> {
-    const result = await this.request<{ deleted: boolean }>(`/things/${encodeURIComponent(id)}`, {
+    const result = await this.request<{ deleted: boolean }>(`/things/${segment(id)}`, {
       method: 'DELETE',
     })
     return result.deleted
@@ -311,7 +332,7 @@ export class NSClient implements DigitalObjectsProvider {
 
   async getAction<T>(id: string): Promise<Action<T> | null> {
     try {
-      return decodeAction(await this.request<ActionJSON<T>>(`/actions/${encodeURIComponent(id)}`))
+      return decodeAction(await this.request<ActionJSON<T>>(`/actions/${segment(id)}`))
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -336,7 +357,7 @@ export class NSClient implements DigitalObjectsProvider {
   }
 
   async deleteAction(id: string): Promise<boolean> {
-    const result = await this.request<{ deleted: boolean }>(`/actions/${encodeURIComponent(id)}`, {
+    const result = await this.request<{ deleted: boolean }>(`/actions/${segment(id)}`, {
       method: 'DELETE',
     })
     return result.deleted
@@ -355,7 +376,7 @@ export class NSClient implements DigitalObjectsProvider {
     if (direction) params.set('direction', direction)
     if (options?.limit !== undefined) params.set('limit', String(options.limit))
     if (options?.offset) params.set('offset', String(options.offset))
-    return this.request(`/related/${encodeURIComponent(id)}`, undefined, params)
+    return this.request(`/related/${segment(id)}`, undefined, params)
   }
 
   async edges<T>(
@@ -369,11 +390,7 @@ export class NSClient implements DigitalObjectsProvider {
     if (direction) params.set('direction', direction)
     if (options?.limit !== undefined) params.set('limit', String(options.limit))
     if (options?.offset) params.set('offset', String(options.offset))
-    const edges = await this.request<ActionJSON<T>[]>(
-      `/edges/${encodeURIComponent(id)}`,
-      undefined,
-      params
-    )
+    const edges = await this.request<ActionJSON<T>[]>(`/edges/${segment(id)}`, undefined, params)
     return edges.map(decodeAction)
   }
 
