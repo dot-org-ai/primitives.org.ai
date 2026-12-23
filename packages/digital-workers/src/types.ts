@@ -340,6 +340,11 @@ export interface WorkerAskInput {
   context?: Record<string, unknown>
   /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -371,6 +376,11 @@ export interface WorkerApproveInput {
   timeout?: number
   /** Whether rejection or timeout should escalate to the next tier. */
   escalate?: boolean
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -402,6 +412,11 @@ export interface WorkerNotifyInput {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
   /** Free-form metadata forwarded to the channel adapter. */
   metadata?: Record<string, unknown>
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -957,6 +972,7 @@ export interface WorkerContext {
  * Base options for worker actions
  */
 export interface ActionOptions {
+  /** The channels to use. A worker with its own dispatcher receives them, but may use others. */
   via?: ContactChannel | ContactChannel[]
   /** Milliseconds until an answer comes too late. 0 or `Infinity` means no limit. */
   timeout?: number

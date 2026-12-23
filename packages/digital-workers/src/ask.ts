@@ -118,6 +118,7 @@ async function askWith<T>(
     const recipient = workerToRef(resolved as Worker)
     const out = await dispatcher.ask<T>({
       question,
+      ...(via !== undefined && { via }),
       ...(schema !== undefined && { schema }),
       ...(context !== undefined && { context }),
       ...(timeout !== undefined && { timeout }),

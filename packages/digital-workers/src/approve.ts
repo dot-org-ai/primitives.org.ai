@@ -119,6 +119,7 @@ async function requestApproval(
     const timeout = timeLeft()
     const out = await dispatcher.approve({
       request,
+      ...(via !== undefined && { via }),
       ...(context !== undefined && { context }),
       ...(timeout !== undefined && { timeout }),
       escalate,

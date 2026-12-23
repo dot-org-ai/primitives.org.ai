@@ -105,6 +105,7 @@ export async function notify(
       dispatcher.notify({
         message,
         priority,
+        ...(via !== undefined && { via }),
         ...(metadata !== undefined && { metadata }),
       }),
       timeout,
