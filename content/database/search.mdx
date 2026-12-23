@@ -1,9 +1,9 @@
 ---
 title: search
-description: Hybrid vector + full-text search
+description: Text, semantic and hybrid search
 ---
 
-Semantic search across all entities using embeddings and full-text indexing.
+`search()` finds text. `semanticSearch()` compares meaning with embeddings. `hybridSearch()` combines both.
 
 ## Import
 
@@ -11,112 +11,118 @@ Semantic search across all entities using embeddings and full-text indexing.
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Post: { title: 'string', content: 'markdown' },
+  Post: { title: 'string', content: 'markdown', published: 'boolean' },
+  Comment: { text: 'string' },
 })
 ```
 
-## Basic Search
+## Text Search
+
+Returns the posts that contain the query, in upper or lower case. The earlier the match, the higher the post is in the list:
 
 ```typescript
-const results = await db.Post.search('AI tutorials for beginners')
+const results = await db.Post.search('machine learning')
 ```
 
-## With Filters
+The query has to occur as written. A post about "learning machines" does not match.
+
+### Options
 
 ```typescript
-const results = await db.Post.search({
-  query: 'machine learning basics',
+const results = await db.Post.search('machine learning', {
+  fields: ['title'],
   where: { published: true },
   limit: 10,
 })
 ```
-
-## Global Search
-
-Search across all types:
-
-```typescript
-const results = await db.search('TypeScript best practices')
-// Returns matches from Post, Author, Comment, etc.
-```
-
-## Search Options
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `query` | string | Search query |
-| `where` | object | Filter criteria |
+| `fields` | string[] | Fields to search. All by default |
+| `where` | object | Filter criteria, as in [find](/database/find) |
 | `limit` | number | Max results |
 | `offset` | number | Skip results |
-| `types` | string[] | Types to search |
-| `threshold` | number | Similarity threshold (0-1) |
+| `minScore` | number | Leave out weaker matches (0-1). Not every provider supports it |
 
-## Search Results
+### All Types
 
 ```typescript
-interface SearchResult {
-  $id: string
-  $type: string
-  score: number     // relevance score
-  highlights: {     // matched snippets
-    field: string
-    snippet: string
-  }[]
-  data: unknown     // full entity data
+const results = await db.search('machine learning')
+// Matches from Post and Comment
+```
+
+The results come type by type. `limit` and `offset` apply to each type.
+
+## Semantic Search
+
+Finds posts that are close in meaning, best first, with a `$score`:
+
+```typescript
+const results = await db.Post.semanticSearch('getting started with AI', {
+  minScore: 0.5,
+  limit: 5,
+})
+
+for (const post of results) {
+  console.log(post.$score, post.title)
 }
 ```
 
+`limit` is 10 by default. `db.semanticSearch(query, options)` searches all types, best first.
+
 ## Hybrid Search
 
-Combines vector similarity and full-text matching:
+Ranks by text match and by meaning together:
 
 ```typescript
-const results = await db.Post.search({
-  query: 'getting started with AI',
-  mode: 'hybrid',  // 'semantic' | 'fulltext' | 'hybrid'
-})
-```
-
-## Embedding Configuration
-
-```typescript
-const { db } = DB(schema, {
-  embeddings: {
-    model: 'text-embedding-3-large',
-    dimensions: 3072,
-  },
-})
-```
-
-## Re-embedding
-
-When content changes, embeddings regenerate automatically:
-
-```typescript
-await db.Post.update(id, { content: 'New content...' })
-// Embedding recalculated in background
-```
-
-## Similarity Search
-
-Find similar entities:
-
-```typescript
-const similar = await db.Post.similar(post.$id, { limit: 5 })
-```
-
-## Use Cases
-
-```typescript
-// Content discovery
-const related = await db.Post.search(currentPost.title).filter(
-  (post) => post.$id !== currentPost.$id
-)
-
-// Recommendations
-const forUser = await db.Post.search({
-  query: user.interests.join(' '),
-  where: { published: true },
+const results = await db.Post.hybridSearch('getting started with AI', {
+  ftsWeight: 0.7,
+  semanticWeight: 0.3,
   limit: 10,
 })
+```
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `minScore` | number | Leave out matches that are weaker in meaning (0-1) |
+| `limit` | number | Max results |
+| `offset` | number | Skip results |
+| `ftsWeight` | number | Weight of the text match. 0.5 by default |
+| `semanticWeight` | number | Weight of the meaning. 0.5 by default |
+| `rrfK` | number | The k of reciprocal rank fusion. 60 by default |
+
+Each result has `$rrfScore`, by which the list is sorted, and `$ftsRank`, `$semanticRank` and `$score`.
+
+Semantic and hybrid search need a provider that supports them. With another one, they throw an error that names the missing capability.
+
+## Embeddings
+
+The memory provider embeds the text fields of every record, and embeds them again when you update the record. Choose the fields per type, or turn it off:
+
+```typescript
+const { db } = DB(
+  {
+    Post: { title: 'string', content: 'markdown' },
+    Comment: { text: 'string' },
+  },
+  {
+    embeddings: {
+      Post: { fields: ['title', 'content'] },
+      Comment: false,
+    },
+  }
+)
+```
+
+Its default embeddings come from a small word list and are only fit for tests. For real ones, pass an `embeddingProvider` to `createMemoryProvider()`.
+
+## Related Posts
+
+```typescript
+const post = await db.Post.get('hello-world')
+if (!post) throw new Error('No such post')
+
+// The fields of a record are typed as unknown
+const found = await db.Post.semanticSearch(String(post.title), { limit: 6 })
+const related = found.filter(({ $id }) => $id !== post.$id)
 ```

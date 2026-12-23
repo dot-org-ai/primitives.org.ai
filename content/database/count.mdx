@@ -18,63 +18,69 @@ const { db } = DB({
 ## Syntax
 
 ```typescript
-db.Type.count()
-db.Type.count(where)
+db.count(type)
+db.count(type, where)
 ```
+
+`count()` belongs to `db` and takes the name of the type. There is no `db.Post.count()`.
 
 ## Examples
 
 ```typescript
 // Count all
-const total = await db.Post.count()
+const total = await db.count('Post')
 // 42
 
 // Count with filter
-const published = await db.Post.count({
-  published: true,
-})
+const published = await db.count('Post', { published: true })
 // 28
 ```
+
+`count()` reads every matching record, so on a large type it takes as long as [list](/database/list).
 
 ## With Operators
 
 ```typescript
 // Count recent posts
 const recent = await db.count('Post', {
-  createdAt: { $gte: lastWeek },
-})
-
-// Count by author
-const byAuthor = await db.count('Post', {
-  author: authorId,
+  createdAt: { $gte: lastWeek.toISOString() },
 })
 ```
 
 Operators such as `$gte` need `createDOSqliteAdapter`. See [which provider supports what](/database/find#operators).
 
+`$gt`, `$gte`, `$lt` and `$lte` compare as [sorting](/database/list#sorting) does: all text is greater than any number. In a field that mixes types, `{ $gt: 5 }` also matches text.
+
 ## Use Cases
 
 ```typescript
 // Pagination
-const total = await db.Post.count({ published: true })
-const pages = Math.ceil(total / 10)
+const matching = await db.count('Post', { published: true })
+const pages = Math.ceil(matching / 10)
 
 // Analytics
 const stats = {
-  total: await db.Post.count(),
-  published: await db.Post.count({ published: true }),
-  draft: await db.Post.count({ published: false }),
+  total: await db.count('Post'),
+  published: await db.count('Post', { published: true }),
+  draft: await db.count('Post', { published: false }),
 }
 
 // Progress tracking
-const total = await db.Post.count()
+const total = await db.count('Post')
 let processed = 0
 
 await db.forEach({ type: 'Post' }, async (post) => {
-  await process(post)
+  await handle(post)
   processed++
   console.log(`${processed}/${total}`)
 })
+```
+
+If you have the list already, count that:
+
+```typescript
+const posts = await db.Post.list()
+console.log(posts.length)
 ```
 
 ## Return Type
@@ -82,5 +88,5 @@ await db.forEach({ type: 'Post' }, async (post) => {
 Returns a number:
 
 ```typescript
-const count: number = await db.Post.count()
+const count: number = await db.count('Post')
 ```

@@ -49,6 +49,7 @@ import {
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
 import { updateEntity } from './merge-entity.js'
+import { sortByField } from './sort-order.js'
 
 // =============================================================================
 // Semaphore for Concurrency Control
@@ -661,6 +662,8 @@ export class MemoryProvider implements DBProvider {
   // Concurrency control
   private readonly concurrency: number
   private semaphore: Semaphore
+  /** The handlers that emit() calls run or wait for */
+  private readonly handlers = { active: 0, pending: 0 }
   private readonly selfLimiting = new WeakSet<(event: Event) => void | Promise<void>>()
 
   // Embedding configuration
@@ -901,18 +904,7 @@ export class MemoryProvider implements DBProvider {
 
     // Sort
     if (options?.orderBy) {
-      const field = options.orderBy
-      const dir = options.order === 'desc' ? -1 : 1
-      results.sort((a, b) => {
-        const aVal = a[field]
-        const bVal = b[field]
-        if (aVal === undefined && bVal === undefined) return 0
-        if (aVal === undefined) return dir
-        if (bVal === undefined) return -dir
-        if ((aVal as string | number) < (bVal as string | number)) return -dir
-        if ((aVal as string | number) > (bVal as string | number)) return dir
-        return 0
-      })
+      results = sortByField(results, options.orderBy, options.order)
     }
 
     // Paginate
@@ -1526,7 +1518,16 @@ export class MemoryProvider implements DBProvider {
     const slots = new Semaphore(this.concurrency)
     await Promise.all(
       this.getEventHandlers(event.event).map((handler) => {
-        const handle = async () => handler(event)
+        const handle = async () => {
+          this.handlers.pending--
+          this.handlers.active++
+          try {
+            await handler(event)
+          } finally {
+            this.handlers.active--
+          }
+        }
+        this.handlers.pending++
         return this.selfLimiting.has(handler) ? handle() : slots.run(handle)
       })
     )
@@ -2050,7 +2051,8 @@ export class MemoryProvider implements DBProvider {
   }
 
   /**
-   * Get stats
+   * Get stats. `concurrency` counts the event handlers that run or wait for a slot, also those that
+   * replayEvents() calls. A handler whose request ended before it did stays counted.
    */
   stats(): {
     entities: number
@@ -2089,8 +2091,8 @@ export class MemoryProvider implements DBProvider {
       actions: actionStats,
       artifacts: this.artifacts.size,
       concurrency: {
-        active: this.semaphore.active,
-        pending: this.semaphore.pending,
+        active: this.semaphore.active + this.handlers.active,
+        pending: this.semaphore.pending + this.handlers.pending,
       },
     }
   }

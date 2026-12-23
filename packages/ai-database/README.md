@@ -246,6 +246,16 @@ Startup: {
 - Optional fields (`->Type?`) skip generation when not provided
 - Nested forward fields cascade automatically
 
+Required references must not lead back to where they started. With `A: { b: '->B' }` and
+`B: { a: '->A' }`, `db.A.create({})` would need another record without end, so it throws a
+`ValidationError` that names the cycle. Pass an existing record, or make one of the
+references optional (`'->A?'`) or a list (`['->A']`).
+
+There is no limit on how many records required references create. If each type requires two of
+the next, the number doubles with every level: ten levels below the record you create are 2,046
+more. With generation on, each can cost a model call. Make such references optional, or pass
+existing records.
+
 ### Backward Exact (`<-`)
 
 Creates inverse relationships for aggregation:
@@ -737,9 +747,11 @@ the connection is lost, or the client no longer answers after an error, the writ
 fail and the subscription ends.
 
 An event waits at most 10 seconds for all handlers over RPC together. A handler that takes
-longer, including its `authorize` check, loses its subscription. A write can cause more
-than one event, such as `Post.created` and `entity:created`. There is no such limit for a
-handler that the host itself passes to `on()`.
+longer, including its `authorize` check, loses its subscription. The limit is per event, and
+a write can cause more than one, each after the other. A `create()` emits `Post.created` and
+`entity:created`, so handlers that take almost 10 seconds each can delay it by about 20.
+There is no such limit for a handler that the host itself passes to `on()`, nor for the
+number of subscriptions.
 
 A Durable Object does not hibernate while a handler over RPC is subscribed, because each
 one has a timer that shows it is alive. The timer stops when the subscription ends.

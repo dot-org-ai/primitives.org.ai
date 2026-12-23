@@ -31,6 +31,7 @@ import type { DBProvider } from '../src/schema/provider.js'
 import { recordWrites } from '../src/schema/recorded-writes.js'
 import { filtersActions } from './action-filters.js'
 import { createProviderComplianceSuite } from './provider-compliance-suite.js'
+import { sortsRecords } from './sort-order.js'
 
 const NAME = 'ai_database_test'
 const pgUrl = process.env['PG_TEST_URL']
@@ -150,14 +151,12 @@ function createQueryParitySuite(
       title: `${'x'.repeat(n % 5)} find ${n}`,
     },
   }))
-  const numbers = things.filter(({ data }) => typeof data.value === 'number')
-  const strings = things.filter(({ data }) => typeof data.value === 'string')
 
-  async function load(rows: typeof things, name = 'Thing') {
+  async function load(rows: typeof things) {
     const memory = createMemoryProvider()
     const provider = open()
-    for (const { id, data } of rows) await memory.create(name, id, data)
-    await provider.commitBatch({ things: rows.map((row) => ({ ...row, type: name })) })
+    for (const { id, data } of rows) await memory.create('Thing', id, data)
+    await provider.commitBatch({ things: rows })
     const same = async (read: (from: DBProvider) => Promise<Record<string, unknown>[]>) => {
       const ids = (found: Record<string, unknown>[]) => found.map((row) => row['$id'])
       const expected = ids(await read(memory))
@@ -183,13 +182,11 @@ function createQueryParitySuite(
   })
 
   it('sorts as the memory provider does', async () => {
-    for (const [name, rows] of Object.entries({ Numbers: numbers, Strings: strings })) {
-      const { same } = await load(rows, name)
-      for (const order of ['asc', 'desc'] as const) {
-        for (const orderBy of ['value', '$id', 'missing', 'title']) {
-          await same((from) => from.list(name, { orderBy, order }))
-          await same((from) => from.list(name, { orderBy, order, offset: 2, limit: 3 }))
-        }
+    const { same } = await load(things)
+    for (const order of ['asc', 'desc'] as const) {
+      for (const orderBy of ['value', '$id', 'missing', 'title', 'even']) {
+        await same((from) => from.list('Thing', { orderBy, order }))
+        await same((from) => from.list('Thing', { orderBy, order, offset: 2, limit: 3 }))
       }
     }
   })
@@ -276,6 +273,8 @@ function createQueryParitySuite(
       }
     }
   })
+
+  it('sorts as every provider does', () => sortsRecords(open()))
 
   it('filters actions by status and role as every provider does', async () => {
     const provider = open()

@@ -11,6 +11,7 @@ import type { ParsedEntity, ParsedSchema } from '../types.js'
 import { AIGenerationError } from '../errors.js'
 
 import type { DBProvider } from './provider.js'
+import { refuseRequiredCycle } from './required-cycle.js'
 import type { AIGenerationConfig } from './types.js'
 import {
   resolveNestedPending,
@@ -25,7 +26,7 @@ import type { ValueGenerator } from './value-generators/types.js'
 export type { AIGenerationConfig, GenerationDetails } from './types.js'
 
 /**
- * Hard safety limit for cascade/entity generation recursion depth.
+ * Hard safety limit for the depth of a cascade.
  * Applied even when maxDepth is not explicitly configured to prevent
  * infinite recursion with circular schemas.
  */
@@ -740,10 +741,8 @@ export async function generateEntity(
   _depth: number = 0,
   injectedConfig?: AIGenerationConfig
 ): Promise<Record<string, unknown>> {
-  // Hard recursion guard to prevent infinite recursion with circular schemas
-  if (_depth >= DEFAULT_MAX_DEPTH) {
-    return {}
-  }
+  // The records that this one requires were checked with the first
+  if (_depth === 0) refuseRequiredCycle(type, schema)
 
   const entity = schema.entities.get(type)
   if (!entity) throw new Error(`Unknown type: ${type}`)

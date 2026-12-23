@@ -253,10 +253,7 @@ export function createWorkerProvider(
 
     async get(type: string, id: string): Promise<Record<string, unknown> | null> {
       const result = await worker.get(type, id)
-      if (!result) return null
-      // Worker returns EntityResult with $id/$type, extract data
-      const { $id, $type: _type, ...data } = result as { $id?: string; $type?: string }
-      return { $id: $id ?? id, ...data }
+      return result && { $id: id, $type: type, ...result }
     },
 
     async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
