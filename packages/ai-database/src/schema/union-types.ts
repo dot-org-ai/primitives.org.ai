@@ -73,6 +73,30 @@ export async function withUnionTypes(
   return typed
 }
 
+function wrongId(id: unknown, fieldName: string, field: ParsedField, value: unknown) {
+  const advice = field.isArray ? 'Leave it out of the list' : 'Leave the field out'
+  return new ValidationError(
+    `An id must be a string and not empty, but this is ${JSON.stringify(
+      id
+    )}. ${advice} if there is no record`,
+    ...(['Input', fieldName, value] as const)
+  )
+}
+
+/**
+ * An update takes no empty id, as create() does not. One that is stored already can stay, so that a
+ * copy of the record can be saved.
+ *
+ * @throws ValidationError
+ */
+export function refuseEmptyIds(entity: ParsedEntity | undefined, data: Row, before: Row): void {
+  for (const [name, field] of entity?.fields ?? []) {
+    if (field.operator !== '->' && field.operator !== '~>') continue
+    const hasEmpty = (row: Row) => [row[name]].flat().includes('')
+    if (hasEmpty(data) && !hasEmpty(before)) throw wrongId('', name, field, data[name])
+  }
+}
+
 /**
  * The relations of the ids that a new record was given for a `->` or `~>` field. For a union this also
  * sets the type of each id in `row`, which can name them already.
@@ -93,14 +117,7 @@ export async function relationsOfGivenIds(
   if (field.isArray ? !Array.isArray(value) : typeof value !== 'string') return []
   const ids = [value].flat() as string[]
   const wrong = ids.findIndex((id) => typeof id !== 'string' || id === '')
-  if (wrong >= 0) {
-    const given = JSON.stringify(ids[wrong])
-    const advice = field.isArray ? 'Leave it out of the list' : 'Leave the field out'
-    throw new ValidationError(
-      `An id must be a string and not empty, but this is ${given}. ${advice} if there is no record`,
-      ...(['Input', fieldName, value] as const)
-    )
-  }
+  if (wrong >= 0) throw wrongId(ids[wrong], fieldName, field, value)
   const types = await typesOfGivenIds(field, ids, get, {
     known: (index) =>
       matchedType(row, fieldName, field.unionTypes!, field.isArray ? index : undefined),

@@ -120,6 +120,17 @@ const post = await db.Post.create({
 })
 ```
 
+## Changing Relationships
+
+```typescript
+await db.Post.update(post.$id, { author: 'bob' })
+await db.Post.update(post.$id, { author: null })  // no author
+```
+
+A list replaces the one before, so pass every id. For `->` and `~>` fields, the relations of the store and the `Edge` records follow the ids. An id without a record is stored, but gets no relation.
+
+If two updates change the same field at the same time, the record has the ids of the later one, but the relation that the other one added can stay in the store. Reads such as `await post.author` use the ids, so they stay correct.
+
 ## Querying Relationships
 
 ```typescript

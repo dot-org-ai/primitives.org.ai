@@ -2,7 +2,7 @@ import { isEntityExistsError } from '../errors.js'
 import type { ParsedEntity } from '../types.js'
 import { rememberReads, writeFollowed } from './follow-ids.js'
 import type { DBProvider } from './provider.js'
-import { withUnionTypes } from './union-types.js'
+import { refuseEmptyIds, withUnionTypes } from './union-types.js'
 
 type Row = Record<string, unknown>
 /** `startSingle`: see writeFollowed() */
@@ -28,6 +28,7 @@ export async function updateEntity(
   )
   // Without a record, the provider rejects the update
   if (!hasReference || !(await read())) return provider.update(type, id, typed)
+  refuseEmptyIds(entity, data, before!)
   return writeFollowed(provider, type, id, typed, entity, before!, { ...options, reader })
 }
 
@@ -45,6 +46,7 @@ export async function upsertEntity(
   options?: Options
 ): Promise<Row> {
   const write = async (row: Row | null) => {
+    refuseEmptyIds(entity, data, row ?? {})
     const reader = rememberReads(provider)
     const typed = await withUnionTypes(reader, entity, data, async () => row)
     return writeFollowed(provider, type, id, typed, entity, row, { ...options, reader })

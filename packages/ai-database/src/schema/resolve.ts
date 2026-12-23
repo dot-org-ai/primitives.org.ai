@@ -600,7 +600,7 @@ export function hydrateEntity(
             const targets = forward.unionTypes ?? [entity.name]
             // Providers cannot look up a link from its target, so try each record
             for await (const candidate of eachRecord(provider, type)) {
-              // The stored ids count. An update changes them, but not the relations.
+              // The stored ids count. Relations of an earlier version can be out of date.
               let matches = listHolds(candidate, link, forward.unionTypes, entity.name, id)
               if (matches === undefined) {
                 const from = (candidate['$id'] || candidate['id']) as string
