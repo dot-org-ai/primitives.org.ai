@@ -169,6 +169,8 @@ export interface Goal {
   priority?: Priority
   /** Goal status (agent workflow states) */
   status?: 'active' | 'completed' | 'blocked' | 'cancelled'
+  /** Why the goal is blocked, if `markBlocked()` got a reason */
+  blockedReason?: string
   /** Sub-goals */
   subgoals?: Goal[]
   /** Success criteria */

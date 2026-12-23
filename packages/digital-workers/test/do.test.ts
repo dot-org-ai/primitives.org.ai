@@ -135,7 +135,7 @@ describe('do() - Task Execution Primitive', () => {
       expect(result.success).toBeDefined()
     })
 
-    it('should support background execution option', async () => {
+    it('waits for the result with the deprecated background option', async () => {
       const result = await doTask('Generate a random number', {
         background: true,
         timeout: 30000,

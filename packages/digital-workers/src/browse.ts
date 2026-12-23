@@ -43,7 +43,7 @@ export interface BrowseOptions {
   task: string
   /** Maximum time to wait for task completion (ms) */
   timeout?: number
-  /** Run browser in headless mode */
+  /** @deprecated Has no effect: `browse()` starts no browser itself. */
   headless?: boolean
   /** Browser viewport dimensions */
   viewport?: Viewport
@@ -51,13 +51,13 @@ export interface BrowseOptions {
   context?: Record<string, unknown>
   /** Wait for specific selector before starting */
   waitFor?: string
-  /** Cookies to set before navigation */
+  /** @deprecated Has no effect: `browse()` starts no browser itself. */
   cookies?: Array<{ name: string; value: string; domain?: string }>
-  /** User agent string */
+  /** @deprecated Has no effect: `browse()` starts no browser itself. */
   userAgent?: string
   /** Enable human fallback for complex interactions */
   humanFallback?: boolean
-  /** Worker to route to (defaults to automatic selection) */
+  /** @deprecated Has no effect: `browse()` always uses the AI. */
   worker?: string
 }
 

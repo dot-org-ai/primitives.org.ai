@@ -5,7 +5,7 @@
  * and approval workflows using the Slack Web API and Block Kit.
  *
  * Features:
- * - Send notifications to channels (#channel) and DMs (@user)
+ * - Send notifications to channels (#channel) and DMs (user ID)
  * - Rich message formatting with Block Kit
  * - Interactive button components for approvals
  * - Webhook handling for button interactions
@@ -423,7 +423,7 @@ export const MAX_CHOICE_LENGTH = 75
  * await slack.sendNotification('#engineering', 'Deployment complete!')
  *
  * // Send approval request
- * const result = await slack.sendApprovalRequest('@alice', 'Approve deployment?', {
+ * const result = await slack.sendApprovalRequest('U0123ABCD', 'Approve deployment?', {
  *   context: { version: '2.1.0' },
  * })
  *
@@ -455,7 +455,7 @@ export class SlackTransport {
   /**
    * Send a notification message
    *
-   * @param target - Channel (#channel) or user (@user or user ID)
+   * @param target - Channel (#channel) or user ID
    * @param message - Message text
    * @param options - Additional message options
    */
@@ -509,7 +509,7 @@ export class SlackTransport {
   /**
    * Send an approval request with interactive buttons
    *
-   * @param target - Channel (#channel) or user (@user or user ID)
+   * @param target - Channel (#channel) or user ID
    * @param request - Approval request text
    * @param options - Additional options
    */
@@ -568,7 +568,7 @@ export class SlackTransport {
   /**
    * Send a question with optional response options
    *
-   * @param target - Channel (#channel) or user (@user or user ID)
+   * @param target - Channel (#channel) or user ID
    * @param question - Question text
    * @param options - Additional options. Only the first 5 choices become buttons.
    */
@@ -814,7 +814,7 @@ export class SlackTransport {
   /**
    * Resolve target to channel ID
    * - #channel -> channel name lookup
-   * - @user -> DM with user
+   * - @user -> refused, because several people can have the same name
    * - C/U/D ID -> direct use
    */
   private async resolveTarget(target: string): Promise<string> {
@@ -831,27 +831,15 @@ export class SlackTransport {
 
     // User reference (@user)
     if (target.startsWith('@')) {
-      const username = target.slice(1)
-      // Try to find user and open DM
-      const userId = await this.findUserByName(username)
-      if (userId) {
-        return this.openDM(userId)
-      }
-      throw new Error(`User not found: ${username}`)
+      throw new Error(
+        `User not found: ${target.slice(
+          1
+        )}. A Slack user name is not supported. Use the user ID, such as U0123ABCD, which lookupUserByEmail() finds.`
+      )
     }
 
     // Assume it's a channel name or ID
     return target
-  }
-
-  /**
-   * Find user by display name (limited functionality)
-   */
-  private async findUserByName(_name: string): Promise<string | null> {
-    // Note: This would require users:read scope and iterating through users
-    // For production, you'd want to implement proper user lookup
-    // or use users.lookupByEmail if you have the email
-    return null
   }
 
   /**
