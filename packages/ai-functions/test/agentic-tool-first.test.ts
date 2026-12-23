@@ -43,7 +43,7 @@ it('tells the model that a tool does not exist, or that its arguments are no JSO
   answers(step('guess'), step('look', undefined, '{"city'), step('done', { degrees: 1 }))
   expect(await agent().call({})).toEqual({ degrees: 1 })
   expect(handler).not.toHaveBeenCalled()
-  expect(prompts()[1]).toContain('Tool not found: guess')
+  expect(prompts()[1]).toContain('Tool not found: guess. Call \\"done\\" to finish.')
   expect(prompts()[2]).toContain('Invalid tool arguments')
 })
 
@@ -106,4 +106,20 @@ it('runs a tool that is called none', async () => {
   })
   expect(await fn.call({})).toBe('ok')
   expect(run).toHaveBeenCalledTimes(1)
+})
+
+describe('without tools', () => {
+  const alone = (maxIterations = 3) =>
+    defineFunction({ type: 'agentic', name: 'f', args: {}, instructions: 'x', maxIterations })
+
+  it.each(['N/A', 'finish', 'look'])('takes the result with the tool name %s', async (name) => {
+    answers(step(name, 'sunny'))
+    expect(await alone().call({})).toBe('sunny')
+  })
+
+  it('goes on without a result', async () => {
+    answers(step('finish', null), step('finish', 'sunny'))
+    expect(await alone().call({})).toBe('sunny')
+    expect(prompts()[1]).toContain('Tool not found: finish. Call')
+  })
 })

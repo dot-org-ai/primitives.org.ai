@@ -591,6 +591,8 @@ ${
     const toolName = (toolCall?.name ?? '').trim()
 
     // A model fills in a result with a tool call too. It made that one up, because the tool did not run.
+    // Without tools, there is nothing that it should have waited for, whatever name it gives.
+    if (tools.length === 0 && finalResult != null) return finalResult as TOutput
     if (asksForNone(toolName)) {
       if (/^done$/i.test(toolName) || finalResult != null) return finalResult as TOutput
       toolResults.push({ error: 'There was neither a tool call nor a final result' })
@@ -615,7 +617,7 @@ ${
       const toolResult = await tool.handler(toolArgs)
       toolResults.push({ tool: toolName, result: toolResult })
     } else {
-      toolResults.push({ error: `Tool not found: ${toolName}` })
+      toolResults.push({ error: `Tool not found: ${toolName}. Call "done" to finish.` })
     }
   }
 
