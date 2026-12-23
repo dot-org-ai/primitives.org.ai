@@ -101,7 +101,7 @@ const coverage = auditJournal(pin, privateStreamFiles, prior)
   page before delivery. An independent head is still needed to detect a
   missing tail or a rolled-back owner.
 
-The [v1 fixture](test/fixtures/cdc-v1.json) was generated once with the original
+The [v1 fixture](https://github.com/dot-org-ai/primitives.org.ai/blob/main/packages/digital-objects/test/fixtures/cdc-v1.json) was generated once with the original
 writer from `264d0cf`, also preserved in [`55fa1ae`](https://github.com/dot-org-ai/primitives.org.ai/blob/55fa1ae1d901bc6857460a9d2c7270d97883dd6f/packages/digital-objects/src/durable-contract.ts).
 Its four linked rows cover creation, reservation,
 unlinking and deletion. The UInt64 maximum is a separate sample. The file

@@ -26,8 +26,8 @@ graph TD
         org-ai["org.ai<br/><i>Re-exports types (not published)</i>"]
         authority["@org.ai/authority<br/><i>Authority kernel (types)</i>"]
         worklists["worklists<br/><i>Ordered views of work</i>"]
-        digital-sites["digital-sites<br/><i>Site as code (types only)</i>"]
-        hypothesis-evidence["hypothesis-evidence<br/><i>Hypotheses and gates (types only)</i>"]
+        digital-sites["digital-sites<br/><i>Site as code (types only, not published)</i>"]
+        hypothesis-evidence["hypothesis-evidence<br/><i>Hypotheses and gates (types only, not published)</i>"]
     end
 
     subgraph "Provider Layer"
@@ -440,8 +440,8 @@ These packages have no workspace dependencies, or depend only on others in this 
 | `@graphdl/core` (`graphdl`) | None                           | None                          | Pure TypeScript DSL for entity graphs with noun/verb semantics and relationship operators. The ratified graph-substrate binding per org.ai ADR 0006.                                                          |
 | `@org.ai/authority`         | None                           | None                          | Authority kernel (types)                                                                                                                                                                                      |
 | `worklists`                 | None                           | None                          | Ordered views of work                                                                                                                                                                                         |
-| `digital-sites`             | None                           | None                          | Site as code (types only)                                                                                                                                                                                     |
-| `hypothesis-evidence`       | None                           | None                          | Hypotheses and stage gates (types only)                                                                                                                                                                       |
+| `digital-sites`             | None                           | None                          | Site as code (types only, not published)                                                                                                                                                                      |
+| `hypothesis-evidence`       | None                           | None                          | Hypotheses and stage gates (types only, not published)                                                                                                                                                        |
 | `digital-objects`           | @org.ai/types                  | rpc.do, zod                   | SVO storage ontology — Nouns, Verbs (with Frames), Things, Actions. Substrate for the runtime triangle (`digital-workers` / `digital-tools` / `digital-tasks`); see `docs/plans/2026-05-05-svo-co-design.md`. |
 | `org.ai`                    | @org.ai/types                  | id.org.ai, schema.org.ai, zod | Re-exports `@org.ai/types` and the identity facade                                                                                                                                                            |
 | `ai-workflows`              | @org.ai/types, digital-objects | xstate                        | Event-driven workflow primitives                                                                                                                                                                              |

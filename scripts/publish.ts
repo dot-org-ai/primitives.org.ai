@@ -4,7 +4,7 @@
  * 1. Deletes every dist and builds again, so that an old one cannot be published
  * 2. Replaces workspace:* with actual versions
  * 3. Auto-logs in to npm if the existing token is missing or expired
- * 4. Uses npm publish with web auth (TouchID / WebAuthn)
+ * 4. Uses npm publish with web auth (TouchID / WebAuthn), each package after the ones it needs
  * 5. Works both interactively AND from a non-TTY caller (an agent, a CI runner) —
  *    when stdin isn't a TTY, npm refuses to prompt; we wrap the call in `expect`
  *    so npm sees a PTY and we auto-press Enter on its "Press ENTER to open in
@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import {
   EXCLUDED_PACKAGES,
   getPackageDirs,
+  inDependencyOrder,
   isPublishable,
   readPackageJson,
   rootDir,
@@ -166,7 +167,7 @@ function buildFromNothing(dirs: string[]): void {
 }
 
 async function main() {
-  const dirs = getPackageDirs()
+  const dirs = inDependencyOrder(getPackageDirs())
   const versionMap = new Map<string, string>()
   const originalContents = new Map<string, string>()
   const toPublish: { dir: string; name: string; version: string }[] = []

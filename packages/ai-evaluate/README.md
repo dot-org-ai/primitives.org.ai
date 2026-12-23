@@ -85,17 +85,27 @@ curl -X POST https://eval.workers.do \
 This API does not identify its callers, so scripts there have no network access,
 and options such as `isolation`, `facet` and `fetch` are refused. They work in a
 Worker of your own; read the notes at the top of
-[`example/src/index.ts`](./example/src/index.ts) before you offer them to others.
+[`example/src/index.ts`](https://github.com/dot-org-ai/primitives.org.ai/blob/main/packages/ai-evaluate/example/src/index.ts) before you offer them to others.
 
 ### Deploy Your Own
 
+The example is in the repository, not in the npm package:
+
 ```bash
-cd example
+git clone https://github.com/dot-org-ai/primitives.org.ai.git
+cd primitives.org.ai
 pnpm install
-pnpm deploy
+pnpm --filter ai-evaluate build
+cd packages/ai-evaluate/example
 ```
 
-See [`example/`](./example) for a complete working Worker.
+In `wrangler.jsonc`, set `account_id` to your account and remove `routes`. Then deploy:
+
+```bash
+npx wrangler@4 deploy
+```
+
+See [`example/`](https://github.com/dot-org-ai/primitives.org.ai/tree/main/packages/ai-evaluate/example) for a complete working Worker.
 
 ### Cloudflare Workers (Production)
 
