@@ -6717,3 +6717,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact declared typeof R `be3f3b83ec17dd26b5e9ad5156d340646fc16903` / P `385437e084bbf31776a9becc6be670ba65050913` scoped broad **1610/1611** across 650 files (325.33s), sole historical authored-mock provenance classifier failure. No duplicate.
 - Native-only instanceof R `d199b5bc1089d6544155f5ec8999108e38b7629d`; all four peer files exact versus `612824b2d7e1b075a8c639057b9afa0584120063`. Independent archive Node/Bun **2/2** each one file, no skips/broad. Ordinary Derived and Base membership returns true/true from allocated receiver, false/false for ordinary replacement, same raw4/extra5/latest5. Receiver/prototype walk modeled independently, not native heap instrumentation. No old /6 or portable class/prototype admission claim.
+
+### Exact linked owned nullish assignment
+
+- R `c190e40347060a32e1de1262e95edfc8a0cb3fa1` / P `244e33206c0f08e9c4364135ba8cdf7f3189cae8`; all 23 peer files exact vs `2dcc576b877e06c76d80dabd5cb8e0ecdbb1253d`. Independent archive Node/Bun **14/14** each six scoped files, zero skips/broad.
+- Typed/true erased/YAML exact per lane; full neutral/socketless snapshots match, independent held phases confirm one captured Ref and one semantic Get. Own zero skips RHS and Put even when RHS would throw; own undefined normal puts4 through the original property, current descriptor value evidence not a second semantic Get; abrupt preserves own undefined and RHS calls1, no Put/final Get/pub. Both normal return literal4 and [4], native confirms public scalar/calls only. Undefined marker diagnostic, no generic binding/transport surface. Existing ||= and owned-default old scopes separately green.
