@@ -594,6 +594,14 @@ await appendWAL(r2, 'my-namespace', {
   timestamp: Date.now(),
 })
 
+// A field that is undefined in an update is removed, also when the entry is replayed
+await appendWAL(r2, 'my-namespace', {
+  type: 'update',
+  id: post.id,
+  data: { subtitle: undefined },
+  timestamp: Date.now(),
+})
+
 // Replay the WAL entries that the snapshot does not cover
 const replayed = await replayWAL(provider, r2, 'my-namespace', snapshot)
 

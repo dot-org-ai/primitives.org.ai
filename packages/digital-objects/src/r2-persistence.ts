@@ -8,6 +8,7 @@
 import { ActionFinder, listed, removeRelation, sameRelation } from './every-page.js'
 import type { Relation } from './every-page.js'
 import { putThing } from './put-thing.js'
+import { decodeUpdate, encodeUpdate, type JSONUpdate } from './removed-fields.js'
 import { DigitalObjectsError, ReplayGapError, ValidationError } from './errors.js'
 import type {
   Action,
@@ -59,7 +60,14 @@ export type WALEntry =
   | { type: 'defineNoun'; data: Noun; timestamp: number }
   | { type: 'defineVerb'; data: Verb; timestamp: number }
   | { type: 'create'; noun: string; id: string; data: unknown; timestamp: number }
-  | { type: 'update'; id: string; data: unknown; timestamp: number }
+  | {
+      type: 'update'
+      id: string
+      data: unknown
+      /** The fields that the update removes. appendWAL() adds those that are `undefined` in `data`. */
+      remove?: string[] | undefined
+      timestamp: number
+    }
   | { type: 'delete'; id: string; timestamp: number }
   | {
       type: 'perform'
@@ -427,7 +435,11 @@ export async function appendWAL(
   current.position = position
   await r2.put(
     `wal/${namespace}/${formatPosition(position)}${own}${call}.json`,
-    JSON.stringify(entry)
+    JSON.stringify(
+      entry.type === 'update'
+        ? { ...entry, ...encodeUpdate(decodeUpdate(entry as JSONUpdate)) }
+        : entry
+    )
   )
 }
 
@@ -527,7 +539,7 @@ export async function replayWAL(
         break
       case 'update':
         try {
-          await provider.update(entry.id, entry.data as Record<string, unknown>)
+          await provider.update(entry.id, decodeUpdate(entry as JSONUpdate))
         } catch (error) {
           // An error that comes over RPC has lost its class
           if (await provider.get(entry.id)) throw error

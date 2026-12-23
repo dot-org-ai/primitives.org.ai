@@ -20,6 +20,7 @@ import type {
 } from './types.js'
 import { validateExportKind } from './types.js'
 import { NotFoundError, ServerError, NetworkError } from './errors.js'
+import { encodeUpdate } from './removed-fields.js'
 
 type ActionJSON<T> = Omit<Action<T>, 'createdAt' | 'completedAt'> & {
   createdAt: string
@@ -51,6 +52,18 @@ function meets({ noun, data }: Thing<unknown>, filter: ExportFilter = {}): boole
       ([key, value]) => (data as Record<string, unknown>)[key] === value
     )
   )
+}
+
+/** Older namespaces ignore the names of removed fields, and answer with the thing as it is now */
+function requireRemoved({ id, data }: Thing<unknown>, remove: string[] = []): void {
+  const kept = remove.filter((name) => Object.hasOwn(data as object, name))
+  if (kept.length > 0)
+    throw new ServerError(
+      `${id} still has ${kept.join(
+        ', '
+      )}, because this NS cannot remove a field. It stored the rest of the update. Update the NS Worker.`,
+      501
+    )
 }
 
 function setWhere(params: URLSearchParams, where: Record<string, unknown> = {}): void {
@@ -253,10 +266,13 @@ export class NSClient implements DigitalObjectsProvider {
   }
 
   async update<T>(id: string, data: Partial<T>): Promise<Thing<T>> {
-    return this.request(`/things/${encodeURIComponent(id)}`, {
+    const update = encodeUpdate(data)
+    const thing = await this.request<Thing<T>>(`/things/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ data }),
+      body: JSON.stringify(update),
     })
+    requireRemoved(thing, update.remove)
+    return thing
   }
 
   async put<T>(noun: string, data: T, id: string): Promise<Thing<T>> {
@@ -405,10 +421,13 @@ export class NSClient implements DigitalObjectsProvider {
   }
 
   async updateMany<T>(updates: Array<{ id: string; data: Partial<T> }>): Promise<Thing<T>[]> {
-    return this.request('/batch/things', {
+    const encoded = updates.map(({ id, data }) => ({ id, ...encodeUpdate(data) }))
+    const things = await this.request<Thing<T>[]>('/batch/things', {
       method: 'PATCH',
-      body: JSON.stringify({ updates }),
+      body: JSON.stringify({ updates: encoded }),
     })
+    things.forEach((thing, i) => requireRemoved(thing, encoded[i]?.remove))
+    return things
   }
 
   async deleteMany(ids: string[]): Promise<boolean[]> {
