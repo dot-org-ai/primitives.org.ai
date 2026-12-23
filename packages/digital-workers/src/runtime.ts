@@ -13,6 +13,7 @@
  * @packageDocumentation
  */
 
+import { noopLogger, type Logger } from './logger.js'
 import { checkDelay, dateAfter, startInterval, startTimer } from './delay.js'
 import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
@@ -420,6 +421,12 @@ export interface ProcessorConfig {
    * `Infinity` or 0 means no limit. The longest limit is 2^31 - 1, almost 25 days.
    */
   storeTimeoutMs?: number
+  /**
+   * Hears when the check for expired requests fails, for one request or altogether. The check
+   * goes on with the others and tries again at the next interval. Without a logger, nothing
+   * reports such a failure.
+   */
+  logger?: Logger
 }
 
 // =============================================================================
@@ -471,7 +478,10 @@ export class HumanRequestProcessor {
   private closing = new Map<string, Promise<void>>()
   /** Requests with a write that the store has not answered in time */
   private openWrites = new Set<string>()
+  /** Requests that the timeout checker is expiring */
+  private expiring = new Set<string>()
   private storeTimeoutMs: number
+  private logger: Logger
 
   constructor(config: ProcessorConfig) {
     this.store = config.store
@@ -479,6 +489,7 @@ export class HumanRequestProcessor {
     this.onCompleteCallback = config.onComplete ?? null
     this.onTimeoutCallback = config.onTimeout ?? null
     this.notifyRequestor = config.notifyRequestor ?? false
+    this.logger = config.logger ?? noopLogger
     this.checkIntervalMs = config.checkIntervalMs ?? 30000
     this.storeTimeoutMs = config.storeTimeoutMs ?? 30000
     checkDelay('checkIntervalMs', this.checkIntervalMs)
@@ -746,10 +757,10 @@ export class HumanRequestProcessor {
 
     let noticeError: string | undefined
     const completion: Completion = { status: 'completed', result, completedAt: new Date() }
-    const error = await this.close(requestId, completion, async () => {
+    const refusal = await this.close(requestId, completion, async () => {
       noticeError = await this.announce(request, completion)
     })
-    if (error !== undefined) return { success: false, requestId, error }
+    if (refusal) return { success: false, requestId, error: refusal.error }
     return { success: true, requestId, ...(noticeError !== undefined && { noticeError }) }
   }
 
@@ -817,8 +828,8 @@ export class HumanRequestProcessor {
       }
     }
 
-    const error = await this.close(requestId, { status: 'cancelled', completedAt: new Date() })
-    return error === undefined ? { success: true } : { success: false, error }
+    const refusal = await this.close(requestId, { status: 'cancelled', completedAt: new Date() })
+    return refusal ? { success: false, error: refusal.error } : { success: true }
   }
 
   /**
@@ -846,9 +857,11 @@ export class HumanRequestProcessor {
     id: string,
     data: UpdateRequestData,
     onClosed?: () => Promise<void>
-  ): Promise<string | undefined> {
-    const alreadyClosed = (request?: HumanRequest) =>
-      `Request '${id}' already completed with status '${request?.status}'`
+  ): Promise<NotClosed | undefined> {
+    const alreadyClosed = (request?: HumanRequest): NotClosed => ({
+      error: `Request '${id}' already completed with status '${request?.status}'`,
+      isDecided: true,
+    })
 
     if (this.store.updatePending) {
       // A store from the host may return null, as databases do
@@ -858,8 +871,9 @@ export class HumanRequestProcessor {
       return undefined
     }
 
-    const stillOpen = () =>
-      `This was not recorded, because an earlier change to request '${id}' is still open: the store has not answered. Do not try again before the store answers, and check the status of the request then.`
+    const stillOpen = (): NotClosed => ({
+      error: `This was not recorded, because an earlier change to request '${id}' is still open: the store has not answered. Do not try again before the store answers, and check the status of the request then.`,
+    })
     if (this.openWrites.has(id)) return stillOpen()
 
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -872,11 +886,13 @@ export class HumanRequestProcessor {
         resolve(undefined)
       }, this.storeTimeoutMs)
     })
-    const notRecorded = `The store did not answer in time, so this was not recorded for request '${id}'. Try again.`
+    const notRecorded: NotClosed = {
+      error: `The store did not answer in time, so this was not recorded for request '${id}'. Try again.`,
+    }
 
     // One at a time, so that each sees what the previous one wrote
     const previous = this.closing.get(id)
-    const attempt = (async () => {
+    const attempt = (async (): Promise<NotClosed | undefined> => {
       await previous
       if (this.openWrites.has(id)) return stillOpen()
       if (hasTimedOut) return notRecorded
@@ -901,19 +917,21 @@ export class HumanRequestProcessor {
       if (this.closing.get(id) === turn) this.closing.delete(id)
     })
 
-    let done: { error: string | undefined } | undefined
+    let done: { refusal: NotClosed | undefined } | undefined
     try {
-      done = await Promise.race([attempt.then((error) => ({ error })), timeout])
+      done = await Promise.race([attempt.then((refusal) => ({ refusal })), timeout])
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
     if (done) {
-      if (done.error === undefined) await onClosed?.()
-      return done.error
+      if (!done.refusal) await onClosed?.()
+      return done.refusal
     }
     if (!isWriting) return notRecorded
-    attempt.then((error) => (error === undefined ? onClosed?.() : undefined)).catch(() => {})
-    return `The store did not answer in time. The change to request '${id}' may still be recorded, so check its status.`
+    attempt.then((refusal) => (refusal ? undefined : onClosed?.())).catch(() => {})
+    return {
+      error: `The store did not answer in time. The change to request '${id}' may still be recorded, so check its status.`,
+    }
   }
 
   private getTransport(transport: Transport): SlackTransport | EmailTransport | undefined {
@@ -1050,8 +1068,9 @@ export class HumanRequestProcessor {
     }
   }
 
-  private async expire(request: HumanRequest): Promise<void> {
-    await this.close(request.id, { status: 'expired', completedAt: new Date() }, async () => {
+  /** @returns Why this call did not expire the request, or undefined if it did */
+  private async expire(request: HumanRequest): Promise<NotClosed | undefined> {
+    return this.close(request.id, { status: 'expired', completedAt: new Date() }, async () => {
       try {
         await this.onTimeoutCallback?.({ requestId: request.id, request })
       } catch {
@@ -1060,26 +1079,56 @@ export class HumanRequestProcessor {
     })
   }
 
+  /** Log an error that no caller can receive. A logger that fails changes nothing. */
+  private report(message: string, error: unknown, meta?: object): void {
+    try {
+      const cause = error instanceof Error ? error : new Error(String(error))
+      this.logger.error(message, cause, ...(meta ? [meta] : []))
+    } catch {
+      // There is nowhere else to report it
+    }
+  }
+
   private startTimeoutChecker(): void {
     const checker = startInterval(async () => {
       if (this.destroyed) {
         return
       }
 
+      let overdue: HumanRequest[]
       try {
-        const expiredRequests = await this.store.listExpired()
+        overdue = await this.store.listExpired()
+      } catch (error) {
+        this.report('Could not look for expired requests', error)
+        return
+      }
 
-        for (const request of expiredRequests) {
-          // Another attempt would only wait for the one that is under way
-          if (this.closing.has(request.id) || this.openWrites.has(request.id)) continue
-          await this.expire(request)
+      // First those that no earlier run still waits for, so that one that hangs holds up no other
+      const isWaiting = ({ id }: HumanRequest) => this.expiring.has(id)
+      const inOrder = [...overdue.filter((r) => !isWaiting(r)), ...overdue.filter(isWaiting)]
+      for (const request of inOrder) {
+        const { id: requestId } = request
+        // Another attempt would only wait for the one that is under way
+        if (this.closing.has(requestId) || this.openWrites.has(requestId)) continue
+        this.expiring.add(requestId)
+        try {
+          const refusal = await this.expire(request)
+          if (refusal && !refusal.isDecided) throw new Error(refusal.error)
+        } catch (error) {
+          this.report('Could not expire a request', error, { requestId })
+        } finally {
+          this.expiring.delete(requestId)
         }
-      } catch {
-        // Swallow errors in timeout checker
       }
     }, this.checkIntervalMs)
     this.timeoutChecker = checker ?? null
   }
+}
+
+/** Why a request was not closed. If `isDecided`, something else had closed it. */
+interface NotClosed {
+  error: string
+  isDecided?: true
 }
 
 /** What the store records about a decision */

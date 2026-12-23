@@ -261,6 +261,8 @@ The first decision counts, and later ones return `success: false`. If several pr
 
 Without `updatePending()`, the processor waits at most 30 seconds (`storeTimeoutMs`) for the store to record a decision, and then returns `success: false`. If a write had started, it refuses every other decision for that request at once until the store answers, because two could then count.
 
+With `onTimeout`, the processor also looks for expired requests every 30 seconds (`checkIntervalMs`). If the store fails for one of them, it goes on with the others and tries that one again the next time. **Pass a `logger` to hear of such failures**, for example `createConsoleLogger()`.
+
 ### Timeouts
 
 Timeouts are in milliseconds, in this package and in human-in-the-loop:
