@@ -10,6 +10,7 @@ import { isTooLarge, tooLarge } from 'digital-objects/scope'
 import { getNextCronDate, getNextCronDateInZone, parseCron } from '../cron-parser.js'
 import { assertConvertible, intervalToMs, toCron } from '../every.js'
 import { getLogger } from '../logger.js'
+import { thrownError } from '@org.ai/types'
 import type { HandlerFailure } from '../runtime.js'
 import type { ScheduleInterval, WorkflowHistoryEntry } from '../types.js'
 import { parseEvent, scheduleName } from '../workflow.js'
@@ -558,7 +559,10 @@ export class WorkflowStore implements WorkflowRegistry {
         return entry && operation(entry)
       })
     } catch (error) {
-      getLogger().error(`[workflow] Due events of ${id} could not be stored:`, error)
+      getLogger().error(
+        `[workflow] Due events of ${id} could not be stored:`,
+        thrownError(error, 'The storage')
+      )
       this.#storage.transactionSync(() => this.#setDue(id, now + RETRY_MS))()
       return undefined
     }

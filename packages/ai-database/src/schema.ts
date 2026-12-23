@@ -44,6 +44,7 @@ export type { EventBridgeAPI } from './eventbridge.js'
 
 import { matchedType, typesOfGivenIds } from './dataloader.js'
 import { logWarn } from './logger.js'
+import { printableError, thrownError } from '@org.ai/types'
 
 // =============================================================================
 // Re-exports from modular files
@@ -1276,7 +1277,10 @@ export function DB<TSchema extends DatabaseSchema>(
         }
       })
       .catch((error) => {
-        console.error('Failed to configure embeddings on provider:', error)
+        console.error(
+          'Failed to configure embeddings on provider:',
+          printableError(thrownError(error, 'The provider'))
+        )
       })
   }
 
@@ -1316,7 +1320,10 @@ export function DB<TSchema extends DatabaseSchema>(
         try {
           handler(data)
         } catch (e) {
-          console.error(`Error in event handler for ${eventType}:`, e)
+          console.error(
+            `Error in event handler for ${eventType}:`,
+            printableError(thrownError(e, 'The handler'))
+          )
         }
       }
     }

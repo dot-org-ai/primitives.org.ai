@@ -48,6 +48,7 @@ import {
 } from './validation.js'
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
+import { thrownError } from '@org.ai/types'
 import { updateEntity } from './merge-entity.js'
 import { sortByField } from './sort-order.js'
 
@@ -826,7 +827,7 @@ export class MemoryProvider implements DBProvider {
       embedded = await this.embed(text)
     } catch (err) {
       // Without an embedding, a semantic search leaves the record out. An old one is of the old text.
-      logWarn(`No embedding stored for ${url}:`, err)
+      logWarn(`No embedding stored for ${url}:`, thrownError(err, 'The provider'))
       await this.deleteArtifact(url, 'embedding')
       return
     }
@@ -999,7 +1000,10 @@ export class MemoryProvider implements DBProvider {
         const { cosineSimilarity: aiCosineSimilarity } = await import('ai-functions')
         similarityFn = aiCosineSimilarity
       } catch (err) {
-        logWarn('ai-functions cosineSimilarity not available, using local:', err)
+        logWarn(
+          'ai-functions cosineSimilarity not available, using local:',
+          thrownError(err, 'The provider')
+        )
         similarityFn = cosineSimilarity
       }
     } else {
@@ -1036,7 +1040,7 @@ export class MemoryProvider implements DBProvider {
       } catch (err) {
         logWarn(
           'Custom embedding provider findSimilar failed, falling back to manual scoring:',
-          err
+          thrownError(err, 'The provider')
         )
       }
     }
@@ -1052,7 +1056,10 @@ export class MemoryProvider implements DBProvider {
         }))
       } catch (err) {
         // Fall through to manual scoring if findSimilar fails
-        logWarn('ai-functions findSimilar failed, falling back to manual scoring:', err)
+        logWarn(
+          'ai-functions findSimilar failed, falling back to manual scoring:',
+          thrownError(err, 'The provider')
+        )
       }
     }
 

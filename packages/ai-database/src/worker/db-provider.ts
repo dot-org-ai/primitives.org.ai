@@ -36,6 +36,7 @@
  * @packageDocumentation
  */
 
+import { printableError, thrownError } from '@org.ai/types'
 import type {
   DBProvider,
   DBProviderExtended,
@@ -226,7 +227,10 @@ export function createWorkerProvider(
   }
 
   const logError: NonNullable<WorkerProviderOptions['onError']> = (error, method) =>
-    console.error(`[ai-database] ${method}() failed on the worker`, error)
+    console.error(
+      `[ai-database] ${method}() failed on the worker`,
+      printableError(thrownError(error, 'The worker'))
+    )
 
   const report = async (...[error, method]: Parameters<typeof logError>): Promise<void> => {
     try {

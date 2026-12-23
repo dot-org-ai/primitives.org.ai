@@ -29,6 +29,8 @@
  * ```
  */
 
+import { printableError } from '@org.ai/types'
+
 /**
  * Logger interface for ai-workflows
  *
@@ -58,15 +60,19 @@ export interface Logger {
   error(msg: string, error?: unknown): void
 }
 
+/** The console prints every field of an error, and those of an HTTP client can hold secrets */
+const printable = (data: unknown) => (data instanceof Error ? printableError(data) : data)
+
 /**
  * Default console logger implementation
  *
- * Uses console.log, console.warn, and console.error.
+ * Uses console.log, console.warn, and console.error. It prints only the name, message, stack, code,
+ * status, cause and inner errors of an error. A logger of the host gets the whole error.
  */
 export const consoleLogger: Logger = {
   log(msg: string, data?: unknown): void {
     if (data !== undefined) {
-      console.log(msg, data)
+      console.log(msg, printable(data))
     } else {
       console.log(msg)
     }
@@ -74,7 +80,7 @@ export const consoleLogger: Logger = {
 
   warn(msg: string, data?: unknown): void {
     if (data !== undefined) {
-      console.warn(msg, data)
+      console.warn(msg, printable(data))
     } else {
       console.warn(msg)
     }
@@ -82,7 +88,7 @@ export const consoleLogger: Logger = {
 
   error(msg: string, error?: unknown): void {
     if (error !== undefined) {
-      console.error(msg, error)
+      console.error(msg, printable(error))
     } else {
       console.error(msg)
     }
