@@ -38,7 +38,7 @@ import {
 } from './dispute.js'
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
-import type { InvokeOpts } from './invoke-opts.js'
+import { refuseUnsupported, type InvokeOpts } from './invoke-opts.js'
 import { asksApproval, hasSkippedReview } from './sign-off.js'
 import { canTransition, type InvocationState } from './invocation-state.js'
 
@@ -68,13 +68,15 @@ function mintInvocationId(): string {
  * Generative cascade steps trigger real LLM calls via `ai-functions`; Code
  * steps invoke their inline handlers; Human steps wait for `handle.clarify()`.
  *
- * @throws If `clarificationTimeout` is negative or NaN
+ * @throws If `clarificationTimeout` is negative or NaN, or for an `idempotencyKey`, `budget` or
+ *   `priority`, which nothing implements
  */
 export function createInvocationHandle<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   input: TIn,
   opts?: InvokeOpts
 ): InvocationHandle<TOut> {
+  refuseUnsupported(opts)
   checkDelay('clarificationTimeout', opts?.clarificationTimeout)
   const handle = new InvocationHandleImpl<TOut>(mintInvocationId())
   const terms = captureDisputeTerms(svc, opts)

@@ -8,6 +8,7 @@
  * - Decision analytics and pattern detection
  */
 
+import { printableCause } from './printable-cause.js'
 import { checkDelay, withinTime } from 'digital-workers/delay'
 import type { HumanStore } from './types.js'
 
@@ -76,7 +77,6 @@ export interface LogDecisionInput {
  * Compliance report filters
  */
 export interface ComplianceReportFilters {
-  overridesOnly?: boolean
   decisionMaker?: string
   startDate?: Date
   endDate?: Date
@@ -89,6 +89,7 @@ export interface ComplianceReport {
   totalDecisions: number
   overrides: number
   overrideRate: number
+  /** The decisions against the AI. `getAllDecisions()` gives the others too. */
   overrideDecisions: DecisionLog[]
 }
 
@@ -585,7 +586,7 @@ export class FallbackChain {
       } catch (error) {
         cause = error
         const what = `canHandle of ${handler.id} failed for request ${requestId}`
-        console.error(`[human-in-the-loop] ${what}:`, error)
+        console.error(`[human-in-the-loop] ${what}:`, printableCause(error))
         continue
       }
       if (failure) {

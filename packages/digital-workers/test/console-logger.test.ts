@@ -48,3 +48,24 @@ it('prints no error when there is none', () => {
   createConsoleLogger().error('Send failed')
   expect(print).toHaveBeenCalledWith('[ERROR] Send failed', '', '')
 })
+
+it('prints no request of an error inside the data, or of one that cannot be read', () => {
+  const error = Object.assign(new Error('refused'), { headers })
+  const unreadable = new Proxy(error, {
+    getPrototypeOf: () => {
+      throw new Error('trap')
+    },
+  })
+  const logger = createConsoleLogger()
+  for (const level of ['debug', 'info', 'warn', 'error'] as const) {
+    const print = vi.spyOn(console, level).mockImplementation(() => {})
+    for (const data of [{ error }, unreadable, { error: unreadable }]) {
+      if (level === 'error') logger.error('Note', unreadable, data)
+      else logger[level]('Note', data)
+    }
+    expect(print).toHaveBeenCalledTimes(3)
+    const text = inspect(print.mock.calls, { depth: 9 })
+    expect(text).toContain('refused')
+    expect(text).not.toContain('hidden')
+  }
+})

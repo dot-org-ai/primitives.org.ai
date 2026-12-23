@@ -82,6 +82,13 @@ it.each<[string, unknown, string]>([
   ['a subclass of a typed array', new (class Bytes extends Uint8Array {})(2), 'instance of Bytes'],
   ['the result of match()', ['abc'.match(/b/)], 'output[0] has other fields than its items'],
   ['a map with a field', Object.assign(new Map(), { a: 1 }), 'output has fields of its own'],
+  [
+    'a typed array with a field',
+    { file: Object.assign(new Uint8Array(2), { note: 'n' }) },
+    'output.file has other fields than its items',
+  ],
+  ['a Buffer with a field', Object.assign(Buffer.from('ab'), { note: 'n' }), 'has other fields'],
+  ['a long array with a field', Object.assign(Array(200_000).fill(0), { a: 1 }), 'other fields'],
   ['a key that is a symbol', { a: { [Symbol('s')]: 1 } }, 'output.a has a symbol as a key'],
   [
     'a hidden field',
@@ -95,6 +102,15 @@ it.each<[string, unknown, string]>([
 
 it('copies an array of a sandbox', () => {
   expect(copyOutput({ list: runInNewContext('[1, [2]]') })).toEqual({ list: [1, [2]] })
+})
+
+it('copies long arrays with holes and long typed arrays', () => {
+  const list = Array.from({ length: 200_000 }, (_, i) => i)
+  delete list[199_999]
+  expect(copyOutput({ list, bytes: new Uint8Array(200_000) })).toStrictEqual({
+    list,
+    bytes: new Uint8Array(200_000),
+  })
 })
 
 it('refuses very deep data with a clear error', () => {

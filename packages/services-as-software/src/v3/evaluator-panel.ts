@@ -194,13 +194,8 @@ export interface PanelVerdict {
  */
 export interface PanelRunContext {
   /**
-   * Optional kill-threshold predicate / score the panel may use to short-
-   * circuit. Opaque pending integration with `ProofPredicate` (v3 §8).
-   */
-  killThreshold?: unknown
-  /**
    * Tenant scope for persisted artefacts emitted by the panel run (verdict,
-   * per-persona transcript). Per ADR-0007.
+   * per-persona transcript). Per ADR-0007. The panel persists nothing yet, so it does not read this.
    */
   tenantRef?: string
   /**
@@ -712,6 +707,9 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
     ...(panelModel !== undefined && { model: panelModel }),
     ...(modelHint !== undefined && { modelHint }),
     async run(target: unknown, ctx?: PanelRunContext): Promise<PanelVerdict> {
+      if ((ctx as { killThreshold?: unknown } | undefined)?.killThreshold != null) {
+        throw new Error('A panel has no `killThreshold`: it always asks every persona.')
+      }
       // Defensive no-personas case — return an empty all-approved verdict.
       if (spec.personas.length === 0) {
         return {

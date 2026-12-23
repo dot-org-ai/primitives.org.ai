@@ -8,7 +8,7 @@
  * @packageDocumentation
  */
 
-import { printableError, thrownError } from '@org.ai/types'
+import { printableValue, thrownError } from '@org.ai/types'
 
 /**
  * Logger interface for structured logging
@@ -75,7 +75,7 @@ export const noopLogger: Logger = {
 }
 
 /** The console prints every field of an error, and those of an HTTP client can hold secrets */
-const printable = (value: unknown) => (value instanceof Error ? printableError(value) : value ?? '')
+const printable = (value: unknown) => printableValue(value ?? '')
 
 /**
  * Creates a console-based logger for debugging purposes. It prints only the name, message, stack, code,
