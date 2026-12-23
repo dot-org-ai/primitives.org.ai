@@ -353,6 +353,32 @@ describe('Team', () => {
     })
   })
 
+  describe('sendTo()', () => {
+    it.each<[string | undefined, string[]]>([
+      [undefined, ['[Team: Ops] To Ann: Hi']],
+      ['slack', ['[Team: Ops] [slack:ops] To Ann: Hi', '[Team: Ops] [slack:oncall] To Ann: Hi']],
+      ['sms', ['[Team: Ops] To Ann: Hi']],
+    ])('writes a line for each channel of the type %s', async (type, lines) => {
+      const role = Role({ name: 'Engineer', description: 'Runs it', skills: [] })
+      const team = Team({
+        name: 'Ops',
+        members: [{ id: 'ann', name: 'Ann', type: 'human', role }],
+        channels: [
+          { id: 'ops', type: 'slack', config: {} },
+          { id: 'oncall', type: 'slack', config: {} },
+          { id: 'list', type: 'email', config: {} },
+        ],
+      })
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      try {
+        await team.sendTo(['ann'], 'Hi', type)
+        expect(log.mock.calls.flat()).toEqual(lines)
+      } finally {
+        log.mockRestore()
+      }
+    })
+  })
+
   describe('Team context', () => {
     it('updates context', () => {
       const team = Team({ name: 'Engineering' })

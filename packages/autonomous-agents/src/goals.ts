@@ -152,6 +152,7 @@ export function Goals(config: GoalsConfig): GoalsInstance {
       throw new Error(`Goal with id ${goalId} not found`)
     }
     Object.assign(goal, updates)
+    if (updates.status && updates.status !== 'blocked') delete goal.blockedReason
   }
 
   /**
@@ -167,6 +168,7 @@ export function Goals(config: GoalsConfig): GoalsInstance {
     // Auto-complete if progress reaches target
     if (isGoalComplete(goal)) {
       goal.status = 'completed'
+      delete goal.blockedReason
     }
   }
 
@@ -180,17 +182,20 @@ export function Goals(config: GoalsConfig): GoalsInstance {
     }
     goal.status = 'completed'
     goal.progress = goal.target
+    delete goal.blockedReason
   }
 
   /**
    * Mark goal as blocked
    */
-  function markBlocked(goalId: string, _reason?: string): void {
+  function markBlocked(goalId: string, reason?: string): void {
     const goal = findGoalRecursive(state.goals, goalId)
     if (!goal) {
       throw new Error(`Goal with id ${goalId} not found`)
     }
     goal.status = 'blocked'
+    if (reason === undefined) delete goal.blockedReason
+    else goal.blockedReason = reason
   }
 
   /**

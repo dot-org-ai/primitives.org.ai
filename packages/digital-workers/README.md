@@ -261,7 +261,7 @@ The first decision counts, and later ones return `success: false`. If several pr
 
 Without `updatePending()`, the processor waits at most 30 seconds (`storeTimeoutMs`) for the store to record a decision, and then returns `success: false`. If a write had started, it refuses every other decision for that request at once until the store answers, because two could then count.
 
-With `onTimeout`, the processor also looks for expired requests every 30 seconds (`checkIntervalMs`). If the store fails for one of them, it goes on with the others and tries that one again the next time. **Pass a `logger` to hear of such failures**, for example `createConsoleLogger()`.
+With `onTimeout`, the processor also looks for expired requests every 30 seconds (`checkIntervalMs`). If the store fails for one of them, it goes on with the others and tries that one again the next time. If your `onComplete` or `onTimeout` throws, the decision or the expiry still counts, and the callback does not run again. **Pass a `logger` to hear of such failures**, for example `createConsoleLogger()`.
 
 ### Timeouts
 
@@ -274,7 +274,7 @@ Timeouts are in milliseconds, in this package and in human-in-the-loop:
 | `0` | No limit. `submitRequest()` refuses it, because the time left until a deadline is 0 when it has passed |
 | `NaN` or negative | Refused with an error |
 
-If you have a date, use `approve.withDeadline(request, target, date)`. It throws a `TimeoutError` when the date has passed, and asks nobody then. For a delay, an interval, a grace period or a target such as `slaMs`, `0` means at once.
+If you have a date, use `approve.withDeadline(request, target, date)`. It waits no longer than that date, throws a `TimeoutError` when the date has passed, and asks nobody then. If the worker failed after the date, `cause` is its error. For a delay, an interval, a grace period or a target such as `slaMs`, `0` means at once.
 
 ### Email senders
 

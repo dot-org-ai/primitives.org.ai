@@ -247,14 +247,22 @@ describe('quoted text', () => {
 })
 
 it('stays fast on hostile input', () => {
-  const started = Date.now()
-  for (const part of ['\n', ' ', 'On 1 a\n', 'From: a\n', '_', 'no ', ', ', ' thanks']) {
-    parse(`APPROVED\n${part.repeat(50_000)}x`)
-    parse(`APPROVED${part.repeat(50_000)}x`)
-    parse(`Hi ${part.repeat(50_000)}x`)
-    parseHtml(`<s>${part.repeat(50_000)}`)
+  // One parse takes about 0.1 s, and ten times that on a busy CI machine. A pattern whose time
+  // grows with the square of the length takes far longer than this limit.
+  const inTime = <T>(read: () => T): T => {
+    const started = Date.now()
+    const result = read()
+    expect(Date.now() - started).toBeLessThan(10_000)
+    return result
   }
-  expect(Date.now() - started).toBeLessThan(10_000)
+  for (const part of ['\n', ' ', 'On 1 a\n', 'From: a\n', '_', 'no ', ', ', ' thanks']) {
+    // Almost the longest body that is read. A longer one is refused unread, which proves nothing.
+    const many = part.repeat(Math.floor(199_000 / part.length))
+    for (const text of [`APPROVED\n${many}x`, `APPROVED${many}x`, `Hi ${many}x`]) {
+      expect(inTime(() => parse(text)).rawContent).toHaveLength(text.length)
+    }
+    inTime(() => parseHtml(`<s>${many}`))
+  }
 })
 
 describe('request ID', () => {

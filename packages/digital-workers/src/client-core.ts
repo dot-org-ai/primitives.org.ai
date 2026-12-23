@@ -76,10 +76,16 @@ interface CoordinationTask<T = unknown> {
   status: 'pending' | 'running' | 'completed' | 'failed'
   result?: T | undefined
   errors?: Error[] | undefined
+  /** How many workers must agree, if `consensus()` got a quorum. Without one, all must. */
+  quorum?: number
 }
 
 /** Consensus options */
 interface ConsensusOptions {
+  /**
+   * How many workers must agree, from 1 to all of them. The task records it for whoever
+   * counts the votes, because the service does not count them.
+   */
   quorum?: number
 }
 
