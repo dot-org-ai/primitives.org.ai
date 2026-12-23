@@ -401,6 +401,18 @@ const company = await db.Company.create(
 | `onProgress` | `function` | - | Progress callback |
 | `onError` | `function` | - | Called with each error. It does not change what happens next |
 | `stopOnError` | `boolean` | `true` | Reject on the first error and remove everything stored |
+| `maxGenerated` | `number` | - | The most records to generate, also without `cascade` |
+
+### Limit What Is Generated
+
+References can multiply: two required ones per type over ten levels need 2,046 more records, each with a model call. Set the most that one `create()` may generate, not counting the record itself:
+
+```typescript
+const { db } = DB(schema, { maxGenerated: 100 })
+await db.Company.create({ name: 'TechCorp' }, { cascade: true, maxGenerated: 500 }) // For this call
+```
+
+There is no limit unless you set one. If the required `->` references alone need more, `create()` rejects before the first model call. Otherwise it counts as it goes, rejects before the call that would go over, and undoes what it stored. The calls until then are paid for. With `stopOnError: false`, the cascade keeps what is within the limit and lists the rest in `$errors`. `createEntityOperations()` does not have this option.
 
 ### When a Model Call Fails
 

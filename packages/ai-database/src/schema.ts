@@ -185,7 +185,13 @@ import {
   dropFields,
   markPlaceholders,
 } from './schema/cascade.js'
-import { generateId, recordWrites } from './schema/recorded-writes.js'
+import {
+  checkMaxGenerated,
+  countGenerated,
+  generateId,
+  recordWrites,
+  refuseTooMany,
+} from './schema/recorded-writes.js'
 import { withReferenceIds } from './schema/reference-ids.js'
 import { upsertEntity } from './schema/upsert.js'
 
@@ -214,7 +220,7 @@ import {
   isPromptField,
   resolveNestedPending,
 } from './schema/resolve.js'
-import { refuseRequiredCycle } from './schema/required-cycle.js'
+import { countRequired, refuseRequiredCycle } from './schema/required-cycle.js'
 import { readHint } from './schema/exact-match.js'
 import { createNLQueryFn } from './schema/nl-query.js'
 import {
@@ -700,6 +706,13 @@ export interface CascadeError {
 export interface CreateEntityOptions extends CascadeOptions {
   /** Only create a draft, don't resolve references */
   draftOnly?: boolean
+  /**
+   * The most records that this create() may generate for references, not counting the record itself.
+   * No limit unless it is set. With more, it rejects and undoes what it stored. If required `->`
+   * references alone need more, that is before the first model call. Otherwise the calls made until
+   * then are paid for. Replaces the `maxGenerated` of `DB()`.
+   */
+  maxGenerated?: number
 }
 
 // =============================================================================
@@ -1028,6 +1041,13 @@ export interface DBOptions {
    * ```
    */
   aiGeneration?: Partial<AIGenerationConfig>
+  /**
+   * The most records that one create() may generate for references, not counting the record itself.
+   * No limit unless it is set. With more, it rejects and undoes what it stored. If required `->`
+   * references alone need more, that is before the first model call. Otherwise the calls made until
+   * then are paid for. With `stopOnError: false`, the cascade keeps what is within the limit.
+   */
+  maxGenerated?: number
 }
 
 // =============================================================================
@@ -1221,6 +1241,7 @@ export function DB<TSchema extends DatabaseSchema>(
   schema: TSchema,
   options?: DBOptions
 ): DBResult<TSchema> {
+  checkMaxGenerated(options?.maxGenerated)
   const parsedSchema = parseSchema(schema)
 
   // Validate union types - ensure all union type references point to existing types
@@ -1395,7 +1416,8 @@ export function DB<TSchema extends DatabaseSchema>(
         entity,
         parsedSchema,
         emitInternalEventForOps,
-        generation
+        generation,
+        options?.maxGenerated
       )
       const wrappedOps = wrapEntityOperations(entityName, ops, forEachActionsAPI, readContext)
       wrappedOps.draft = ops.draft
@@ -1756,6 +1778,7 @@ async function cascadeGenerate(
 
       // Generate new related entities
       if (field.isArray) {
+        countGenerated(provider, field.relatedType!, schema)
         // Generate array of related entities using AI-enabled generation
         const generated = await generateEntity(
           field.relatedType!,
@@ -1805,6 +1828,7 @@ async function cascadeGenerate(
           generation
         )
       } else {
+        countGenerated(provider, field.relatedType!, schema)
         // Generate single related entity using AI-enabled generation
         const generated = await generateEntity(
           field.relatedType!,
@@ -1865,7 +1889,8 @@ function createSchemaOperations(
   entity: ParsedEntity,
   schema: ParsedSchema,
   emit: (phase: 'draft' | 'resolve', data: unknown) => void,
-  generation?: AIGenerationConfig
+  generation?: AIGenerationConfig,
+  maxGenerated?: number
 ) {
   type Row = Record<string, unknown>
   const resolveProvider = providerFor(schema)
@@ -1881,7 +1906,9 @@ function createSchemaOperations(
       provider?: DBProvider
     ): Promise<Row> {
       if (!provider) {
-        const recorded = recordWrites(await resolveProvider())
+        const own: unknown = typeof first === 'string' ? third : second
+        const max = (isPlainObject(own) ? (own as CreateEntityOptions) : undefined)?.maxGenerated
+        const recorded = recordWrites(await resolveProvider(), max ?? maxGenerated)
         try {
           return await ops.create(first, second, third, recorded.provider)
         } catch (error) {
@@ -1894,7 +1921,10 @@ function createSchemaOperations(
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
       const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
       const supplied = withReferenceIds(entity, isPlainObject(input) ? input : {})
-      if (!options?.draftOnly) refuseRequiredCycle(typeName, schema, supplied)
+      if (!options?.draftOnly) {
+        refuseRequiredCycle(typeName, schema, supplied)
+        refuseTooMany(provider, typeName, countRequired(typeName, schema, supplied) - 1)
+      }
       const draft = await ops.draft(supplied)
       if (options?.draftOnly) return draft
 
@@ -2173,7 +2203,10 @@ function createSchemaOperations(
         throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
       }
 
-      const { provider: recorded, undo } = recordWrites(store ?? (await resolveProvider()))
+      const { provider: recorded, undo } = recordWrites(
+        store ?? (await resolveProvider()),
+        maxGenerated
+      )
       const resolved: Resolved<Row> = { ...draft, $phase: 'resolved' }
       const errors: Array<{ field: string; error: string }> = []
 
