@@ -1164,9 +1164,16 @@ const agent = createToolExecutor({ executor: { type: 'agent', id: 'a1', name: 'A
 The communication tools send with the providers that you give, and the file, git and shell tools do what your handlers do. This package runs no commands itself. **Without a provider or handler, a tool throws a `ToolNotConfiguredError`**, and `createToolExecutor` returns the error code `TOOL_NOT_CONFIGURED`.
 
 ```typescript
-import { createCommunicationTools, createProvider, createSystemTools, tools } from 'digital-tools'
+import {
+  createCommunicationTools,
+  createProvider,
+  createSystemTools,
+  registerAllProviders,
+  tools,
+} from 'digital-tools'
 import type { EmailProvider } from 'digital-tools'
 
+registerAllProviders()
 const email = await createProvider<EmailProvider>('email.resend', { apiKey, defaultFrom })
 
 const support = $.extend(
