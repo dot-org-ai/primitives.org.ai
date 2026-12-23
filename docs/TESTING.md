@@ -116,6 +116,17 @@ The ai-database run binds no Workers AI, so `DatabaseDO` uses its deterministic 
 it refuses outbound requests. With `AI_LIVE_TESTS=true` it reads `wrangler.jsonc` and binds the
 hosted Workers AI, which needs a Cloudflare login.
 
+#### Leftover workerd processes
+
+A Workers suite on Vitest 3.0 calls `endWorkerdOnExit()` of `packages/config/testing/end-workerd.ts`
+in its Vitest config. Without it, a run that ends early, with Ctrl+C or with EADDRNOTAVAIL when the
+machine has no free port, leaves one workerd for each test file. `packages/config/test` checks
+that each such suite does this. After `kill -9` of a run, look for processes with parent 1:
+
+```bash
+ps -Ao pid,ppid,command | grep '[w]orkerd serve' | awk '$2 == 1'
+```
+
 ### RDB Tests
 
 `test/rdb-integration.test.ts` and `test/compliance/rdb-adapter.compliance.test.ts` in ai-database
