@@ -126,7 +126,7 @@ describe('DurableCascadeExecutor', () => {
 
       const executor = new DurableCascadeExecutor<{ prompt: string }, { content: string }>('test', {
         generative: async (input, ctx) => {
-          const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
             messages: [{ role: 'user', content: input.prompt }],
           })
           return { content: result.response ?? '' }
@@ -147,7 +147,7 @@ describe('DurableCascadeExecutor', () => {
 
       const executor = new DurableCascadeExecutor<{ prompt: string }, { content: string }>('test', {
         generative: async (input, ctx) => {
-          const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
             messages: [{ role: 'user', content: input.prompt }],
           })
           return { content: result.response ?? '' }

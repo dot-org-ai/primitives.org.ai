@@ -459,6 +459,9 @@ scope.
 }
 ```
 
+The service asks `@cf/meta/llama-3.3-70b-instruct-fp8-fast` on Workers AI. Set the variable `WORKERS_AI_MODEL` for
+another model. It must give its answer in `response` and have a context window of at least 24,000 tokens.
+
 A host with several tenants authenticates each caller and constructs the service with that
 caller's grant. The scope is fixed for the connection. `authorize` runs before every
 operation, so revoking access also stops connections that are already open.

@@ -1,12 +1,19 @@
 /**
- * Limits for `@cf/meta/llama-3.1-8b-instruct` on Workers AI. Without `max_tokens` it stops after 256
+ * The model that the services run on Workers AI, and its limits. Without `max_tokens` it stops after 256
  * tokens, and it does not say why an answer ended.
  *
+ * @see https://developers.cloudflare.com/workers-ai/models/llama-3.3-70b-instruct-fp8-fast/
  * @packageDocumentation
  */
 
+/**
+ * The default model. Another one must be in the catalog of Workers AI, give its answer in `response`, and
+ * have a context window of at least 24,000 tokens.
+ */
+export const WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+
 /** The prompt and the answer together, as the model page of Cloudflare says */
-const CONTEXT_WINDOW = 7968
+const CONTEXT_WINDOW = 24_000
 const DEFAULT_LIMIT = 256
 const LONGEST_ANSWER = 2048
 
@@ -36,4 +43,14 @@ export function isCutOff(response: unknown, limit: number): boolean {
   }
   if (typeof answer !== 'string') return false
   return bytes(answer) >= limit * 3 && !/[.!?…。！？:;)\]}>"'”’»`*|]\s*$/.test(answer)
+}
+
+/** The text of an answer, or `''` if there is none. An answer that is already parsed becomes JSON again. */
+export function answerText(response: unknown): string {
+  const answer =
+    typeof response === 'string'
+      ? response
+      : (response as { response?: unknown } | null | undefined)?.response
+  if (typeof answer === 'string') return answer
+  return typeof answer === 'object' && answer !== null ? JSON.stringify(answer) : ''
 }

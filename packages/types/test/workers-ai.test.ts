@@ -1,13 +1,15 @@
 import { expect, it } from 'vitest'
-import { isCutOff, outputLimit } from '../src/workers-ai.js'
+import { answerText, isCutOff, outputLimit } from '../src/workers-ai.js'
 
 it.each([
   ['Say hello', 2048],
-  // About 4,000 tokens as hex
-  ['c0de'.repeat(3_000), 7968 - 6_000],
-  // About 7,700 tokens: no more than Workers AI allows by itself
-  ['word '.repeat(6_160), 256],
-  ['日本語'.repeat(1_500), 7968 - 6_750],
+  // About 8,000 tokens, more than the model before had room for
+  ['word '.repeat(8_000), 2048],
+  // About 15,000 tokens as hex
+  ['c0de'.repeat(11_500), 24_000 - 23_000],
+  // About 23,000 tokens: no more than Workers AI allows by itself
+  ['word '.repeat(18_400), 256],
+  ['日本語'.repeat(5_000), 24_000 - 22_500],
 ])('leaves room for the prompt %#', (prompt, limit) => {
   expect(outputLimit(prompt)).toBe(limit)
 })
@@ -18,7 +20,7 @@ it.each([
   ['usage below the limit', { response: long, usage: { completion_tokens: 2047 } }, false],
   [
     'a full context window',
-    { response: 'Hi', usage: { completion_tokens: 9, total_tokens: 7968 } },
+    { response: 'Hi', usage: { completion_tokens: 9, total_tokens: 24_000 } },
     true,
   ],
   ['a long text without an end', { response: long }, true],
@@ -30,4 +32,16 @@ it.each([
   ['nothing', undefined, false],
 ])('sees whether an answer was cut off: %s', (_what, response, expected) => {
   expect(isCutOff(response, 2048)).toBe(expected)
+})
+
+it.each([
+  ['a text', { response: 'Hi' }, 'Hi'],
+  ['the whole response', 'Hi', 'Hi'],
+  // Workers AI gives a JSON answer as a value in its JSON mode
+  ['a value', { response: { steps: [1] } }, '{"steps":[1]}'],
+  ['no response', {}, ''],
+  ['null', { response: null }, ''],
+  ['nothing', undefined, ''],
+])('reads the answer from %s', (_what, response, expected) => {
+  expect(answerText(response)).toBe(expected)
 })

@@ -52,7 +52,7 @@
  *     throw new Error('No template available')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: `Generate content about: ${input.topic}` }]
  *     })
  *     return { content: result.response }

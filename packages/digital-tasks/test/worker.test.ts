@@ -1367,9 +1367,9 @@ describe('Persistence and Durability', () => {
 
 describe('AI-Powered Task Execution', () => {
   // Use real task storage, with only an explicitly supplied local provider.
-  function localService(run?: (model: string, input: unknown) => Promise<unknown>) {
+  function localService(run?: (model: string, input: unknown) => Promise<unknown>, vars = {}) {
     return new TaskServiceCore(
-      { TASK_STATE: env.TASK_STATE, ...(run && { AI: { run } }) },
+      { TASK_STATE: env.TASK_STATE, ...vars, ...(run && { AI: { run } }) },
       { scope }
     )
   }
@@ -1388,6 +1388,17 @@ describe('AI-Powered Task Execution', () => {
     })
     return { task, review }
   }
+
+  it.each([
+    [{}, '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
+    [{ WORKERS_AI_MODEL: '@cf/own/model' }, '@cf/own/model'],
+  ])('executeWithAI with the variables %j asks %s', async (vars, model) => {
+    const run = vi.fn(async () => ({ response: 'Hello' }))
+    const service = localService(run, vars)
+    const { task } = await workflow(service, { prompt: 'Say hello' })
+    await service.executeWithAI(task.id)
+    expect(run).toHaveBeenCalledWith(model, expect.anything())
+  })
 
   it.each([
     { input: { text: 'Summarize the report' }, prompt: 'Summarize the report', output: 'Summary' },

@@ -10,7 +10,7 @@
  * These tests should FAIL initially because src/worker.ts doesn't exist yet.
  */
 
-import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
+import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest'
 import { createExecutionContext, env } from 'cloudflare:test'
 import { model, planSteps } from './fixtures/host.js'
 
@@ -628,6 +628,20 @@ describe('AgentServiceCore via connect()', () => {
         expect(team).toMatchObject({ status: 'failed', results: {} })
         expect(team.errors?.[ids[1]!]).toMatch(error)
         expect(team.consensus).toBeUndefined()
+      })
+
+      it.each([
+        [{}, '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
+        [{ WORKERS_AI_MODEL: '@cf/own/model' }, '@cf/own/model'],
+      ])('with the variables %j asks %s', async (vars, model) => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const run = vi.fn(async () => ({ response: 'Hello' }))
+        const host = { ...env, ...vars, AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        expect((await core.execute(id, 'think', {})).status).toBe('success')
+        expect(run).toHaveBeenCalledWith(model, expect.anything())
       })
 
       it('should handle action failure gracefully', async () => {

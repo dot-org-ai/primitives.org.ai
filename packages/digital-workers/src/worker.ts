@@ -28,7 +28,7 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
-import { isCutOff, outputLimit } from '@org.ai/types/workers-ai'
+import { answerText, isCutOff, outputLimit, WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import { ascendingDates } from 'digital-objects/creation-times'
 import {
@@ -238,7 +238,7 @@ interface AIBinding {
       messages?: { role: string; content: string }[]
       max_tokens?: number
     }
-  ): Promise<{ response?: string }>
+  ): Promise<unknown>
 }
 
 // Cloudflare's generated RPC type narrows unknown payloads to never.
@@ -249,6 +249,8 @@ type WorkerStateStub = Pick<WorkerStateDO, Exclude<keyof WorkerStateDO, keyof Du
  */
 export interface Env {
   AI?: AIBinding | undefined
+  /** The text model for `AI`, by default `WORKERS_AI_MODEL` of `@org.ai/types/workers-ai` */
+  WORKERS_AI_MODEL?: string
   WORKER_STATE: ScopeOwners<WorkerStateStub>
   /** The scope that DigitalWorkersService serves. It refuses connections when this is absent. */
   WORKER_SCOPE?: Scope
@@ -756,13 +758,13 @@ Respond only with valid JSON.`
 
   /** The text that the AI binding answers. Throws if there is none, never a made-up one. */
   async #askModel(method: string, prompt: string): Promise<string> {
-    const { AI } = this.#env
+    const { AI, WORKERS_AI_MODEL: model = WORKERS_AI_MODEL } = this.#env
     if (!AI) throw new Error(`${method} failed: the worker has no AI binding named AI`)
     const max_tokens = outputLimit(prompt)
-    let answer: { response?: unknown }
+    let answer: unknown
     try {
       const messages = [{ role: 'user', content: prompt }]
-      answer = await AI.run('@cf/meta/llama-3.1-8b-instruct', { messages, max_tokens })
+      answer = await AI.run(model, { messages, max_tokens })
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       throw new Error(`${method} failed: the AI failed: ${reason}`, { cause: error })
@@ -770,7 +772,7 @@ Respond only with valid JSON.`
     if (isCutOff(answer, max_tokens)) {
       throw new Error(`${method} failed: the answer of the AI was too long and was cut off`)
     }
-    const text = typeof answer?.response === 'string' ? answer.response.trim() : ''
+    const text = answerText(answer).trim()
     if (!text) throw new Error(`${method} failed: the AI gave no answer`)
     return text
   }

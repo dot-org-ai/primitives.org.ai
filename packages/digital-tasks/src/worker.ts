@@ -12,7 +12,7 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
-import { isCutOff, outputLimit } from '@org.ai/types/workers-ai'
+import { answerText, isCutOff, outputLimit, WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import {
   blockers,
   isBlocking,
@@ -79,6 +79,8 @@ export interface Env {
   TASK_GLOBAL_SCOPE?: Scope
   TASK_QUEUE?: Queue
   AI?: { run(model: string, inputs: unknown): Promise<unknown> }
+  /** The text model for `AI`, by default `WORKERS_AI_MODEL` of `@org.ai/types/workers-ai` */
+  WORKERS_AI_MODEL?: string
 }
 
 type TaskPlan =
@@ -729,7 +731,7 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
     const limit = outputLimit(prompt)
     let response: unknown
     try {
-      response = await this.#env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+      response = await this.#env.AI.run(this.#env.WORKERS_AI_MODEL ?? WORKERS_AI_MODEL, {
         prompt,
         max_tokens: limit,
       })
@@ -737,14 +739,10 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
       // The provider error may include the prompt or private account details.
       return { status: 'failed', error: 'AI request failed' }
     }
-    const output =
-      typeof response === 'string'
-        ? response
-        : (response as { response?: unknown } | null)?.response
+    const output = answerText(response)
     if (isCutOff(response, limit))
       return { status: 'failed', error: 'The answer of the AI was too long and was cut off' }
-    if (typeof output !== 'string' || !output.trim())
-      return { status: 'failed', error: 'AI returned no text' }
+    if (!output.trim()) return { status: 'failed', error: 'AI returned no text' }
     return { status: 'completed', output }
   }
 }
