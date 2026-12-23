@@ -1,32 +1,35 @@
-import { expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { expectFast } from './support/speed.js'
 
+const LENGTH = 160_000
 const fill = (length: number) => 'a'.repeat(length)
 
-/** How often the innermost line of a loop runs in 25 ms on this machine */
-function pace(): number {
-  let sum = 0
-  let rounds = 0
-  for (const end = performance.now() + 100; performance.now() < end; rounds++)
-    for (let i = 0; i < 1000; i++) sum += i ^ rounds
-  return (rounds * 1000) / 4 + (sum & 0)
-}
+/** Processor time in microseconds. Only `work()` takes some, so a busy machine changes nothing. */
+let used: number
+const work = (ms: number) => void (used += ms * 1000)
 
-const work = (steps: number) => {
-  let sum = 0
-  for (let i = 0; i < steps; i++) sum += i ^ (i >> 1)
-  return sum
-}
+beforeEach(() => {
+  used = 0
+  vi.spyOn(process, 'cpuUsage').mockImplementation((start) => ({
+    user: used - (start?.user ?? 0),
+    system: 0,
+  }))
+})
+afterEach(() => vi.restoreAllMocks())
 
 it('notices time that grows with the square of the length, also under the limit', async () => {
-  // 0.4 seconds for the whole text
-  const length = 160_000
-  const each = (pace() * 16) / length ** 2
-  const quadratic = (text: string) => work(text.length ** 2 * each)
-  await expect(expectFast('square', length, fill, quadratic)).rejects.toThrow(/square: [\d.]+ ms/)
+  const quadratic = (text: string) => work(400 * (text.length / LENGTH) ** 2)
+  await expect(expectFast('square', LENGTH, fill, quadratic)).rejects.toThrow(/square: 400 ms/)
 })
 
-it('accepts time that grows with the length', async () => {
-  const each = (pace() * 16) / 160_000
-  await expectFast('line', 160_000, fill, (text) => work(text.length * each))
+it('accepts time that grows with the length, also if a long text takes twice as long', async () => {
+  await expectFast('line', LENGTH, fill, (text) => work(400 * (text.length / LENGTH)))
+  await expectFast('cache', LENGTH, fill, ({ length }) =>
+    work((length === LENGTH ? 800 : 400) * (length / LENGTH))
+  )
+})
+
+it('refuses any time over the limit', async () => {
+  const slow = (text: string) => work(11_000 * (text.length / LENGTH))
+  await expect(expectFast('slow', LENGTH, fill, slow)).rejects.toThrow('slow')
 })
