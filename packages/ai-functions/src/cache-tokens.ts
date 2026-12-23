@@ -101,7 +101,7 @@ export function sentInput(usage: object | null | undefined): SentInput {
   const read = sent['cache_read_input_tokens'] ?? sent['cacheReadInputTokens']
   const written = sent['cache_creation_input_tokens'] ?? sent['cacheWriteInputTokens']
   const details = (sent['input_tokens_details'] ?? sent['prompt_tokens_details']) as
-    | { cached_tokens?: unknown }
+    | { cached_tokens?: unknown; cache_write_tokens?: unknown }
     | null
     | undefined
   const inside = details?.cached_tokens ?? sent['cachedContentTokenCount']
@@ -109,7 +109,7 @@ export function sentInput(usage: object | null | undefined): SentInput {
   const apart = [read, written].filter(isCount)
   if (whole === undefined && input === undefined && apart.length === 0) return {}
   const cached = [read, inside].find(isCount) ?? 0
-  const cacheWrite = isCount(written) ? written : 0
+  const cacheWrite = [written, details?.cache_write_tokens].find(isCount) ?? 0
   return {
     // LiteLLM sends `prompt_tokens` for Claude with the fields of Anthropic, and it has the cache in it
     inputTokens: whole || apart.reduce((sum, count) => sum + count, input ?? 0),

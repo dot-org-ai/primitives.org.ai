@@ -8,7 +8,7 @@
  */
 
 import type { LanguageModel } from 'ai'
-import { TokenCounter, type BudgetTracker, type TokenUsage } from './budget.js'
+import { TokenCounter, type BudgetTracker, type ModelPricing, type TokenUsage } from './budget.js'
 import {
   currentBudget,
   cover,
@@ -57,7 +57,12 @@ function endRequest(
  * Counts what code of others says that it used, without what calls inside it have counted already. The sum
  * of these usages must have those calls in it.
  */
-function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage[]): void {
+function recordRest(
+  tracker: BudgetTracker,
+  group: CallGroup,
+  usages: TokenUsage[],
+  pricing?: ModelPricing
+): void {
   const trackers = tracker.withParents()
   for (const each of trackers) {
     const rest = { inputTokens: 0, outputTokens: 0, ...group.covered.get(each) }
@@ -76,7 +81,7 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
         missing.cacheWrite1hInputTokens = Math.min(usage.cacheWrite1hInputTokens ?? 0, inputTokens)
       }
       cover(group, each, missing)
-      each.addCall(missing)
+      each.addCall(missing, undefined, pricing)
       if (each === tracker) addStep(group, missing)
     }
   }
@@ -124,8 +129,10 @@ interface BatchAnswer {
 /**
  * Several requests that code of others can make, such as those of a batch. Throws if the budget has
  * nothing left.
+ *
+ * @param batchPrice - Gives the price of the model in `record()`, if it is not the list price
  */
-export function countGroup(model?: string) {
+export function countGroup(model?: string, batchPrice?: () => ModelPricing | undefined) {
   const tracker = currentBudget()
   tracker?.assertSomethingLeft()
   const group = openGroup()
@@ -171,7 +178,7 @@ export function countGroup(model?: string) {
         const inputTokens = estimateText(prompt) + estimateText(options?.system ?? '')
         return [named({ inputTokens, outputTokens: estimateText(result ?? '') })]
       })
-      recordRest(tracker, group, usages)
+      recordRest(tracker, group, usages, batchPrice?.())
     },
   }
 }

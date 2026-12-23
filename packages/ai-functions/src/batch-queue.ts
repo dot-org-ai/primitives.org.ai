@@ -27,6 +27,7 @@
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled } from './prompt.js'
+import type { ModelPricing } from './budget.js'
 import { countGroup } from './budget-calls.js'
 import { getLogger } from './logger.js'
 import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
@@ -519,7 +520,7 @@ export class BatchQueue {
 
     // Throws if the budget has nothing left
     const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
-    const budget = countGroup(model)
+    const budget = countGroup(model, () => getBatchAdapter(provider).pricing?.(model))
     this.budget = budget
     this.submitted = true
 
@@ -666,6 +667,11 @@ export interface BatchAdapter {
    * the flag `g` or `y`, with which a regular expression gives changing answers for the same text.
    */
   acceptedId?: RegExp
+  /**
+   * The price of a model in a batch of this provider, for the budget. Without it, or if it gives nothing, the
+   * list price counts, so leave it out if there is no discount.
+   */
+  pricing?(model: string): ModelPricing | undefined
   /** Submit a batch to the provider */
   submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>
   /** Get the status of a batch */

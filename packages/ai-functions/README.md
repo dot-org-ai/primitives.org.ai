@@ -135,11 +135,11 @@ To let a model do something, give it [tools](#tool-orchestration).
 
 ### Batch Processing (50% Cost Savings)
 
-Process large workloads at half the cost using provider batch APIs:
+Process large workloads at half the cost using the batch APIs of OpenAI and Anthropic:
 
 ```typescript
 import { createBatch } from 'ai-functions'
-import 'ai-functions/batch/openai' // Or /anthropic, /google, /bedrock
+import 'ai-functions/batch/openai' // Or /anthropic
 
 // Create a batch queue
 const batch = createBatch({ provider: 'openai' })
@@ -160,6 +160,8 @@ const results = await batch.wait()
 A batch can fail after it was sent. Catch the error of `batch.wait()`, or listen to it with `batch.on('error', handler)`.
 
 Call `wait()` right after `submit()`, or add an `error` handler first: a batch that fails before anybody listens is an unhandled rejection.
+
+`ai-functions/batch/google`, `/bedrock` and `/cloudflare` have the same interface, but they send one ordinary request for each item, at the full price. So does the mode `flex` for every provider. For a real batch on Bedrock, `createBedrockBatchJob()` starts a job with files on S3. It returns before the job has results, so no budget counts it.
 
 Or use the `withBatchQueue` helper, which returns the results of the items you return:
 
@@ -301,7 +303,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 - **Calls inside a model or a middleware** count as calls of their own, such as a guardrail that asks another model first. So a model of your own whose `doGenerate` only passes on to `generateText()` counts twice.
 - **`AgenticLoop`:** the `usage` that `generate` returns is for the whole step. What calls inside `generate` have counted already does not count again, so include their usage. Set `modelId` next to `generate`, or the price of an unknown model counts.
 - **A batch provider of your own** that calls this package should give the `usage` of those calls in its results. Without it, an estimate counts where it is higher than what the calls have counted.
-- **Prices:** a batch counts at the full price, without the discount of the provider.
+- **Prices of batches:** a batch at OpenAI or Anthropic counts at half of the list price, as they document it, with the tokens of the cache. Cached tokens cost as much as other input in batches of OpenAI models for which it lists no other price, such as `gpt-4o`. The full price counts at another base URL, for a model whose price is unknown, and with all other providers. A price in `customPricing` counts as it is, without the discount. An adapter of your own can have a `pricing(model)`.
 - **Tokens from a cache** and tokens written to it have their own prices, if the price list has them and the answer tells them apart. What Claude keeps for an hour costs twice the price of the input, or `cacheWrite1hInputPricePerMillion` of your own.
 - **Where a cost budget can stop too late:** the package of the AI SDK for Bedrock does not say which tokens are kept for an hour, so they count at the price for 5 minutes, which is 37.5% lower. Set a lower `maxCost` if you use `ttl: '1h'` there.
 - **In a Cloudflare Worker**, this package needs the compatibility flag `nodejs_compat`. In another runtime without `AsyncLocalStorage`, `withBudget()` warns once and counts only what you record.

@@ -41,6 +41,7 @@ import {
   type BatchSubmitResult,
   type FlexAdapter,
 } from './provider.js'
+import { batchPricing } from '../model-pricing.js'
 
 // ============================================================================
 // Provider-specific types
@@ -257,6 +258,12 @@ function batchFailure(batch: OpenAIBatch): string {
 }
 
 const openaiAdapter: BatchAdapter = {
+  // Another address can be another host, or a region, which costs more
+  pricing: (model) =>
+    new URL(openaiBaseUrl).origin === 'https://api.openai.com'
+      ? batchPricing('openai', model)
+      : undefined,
+
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const model = options.model || DEFAULT_BATCH_MODELS.openai
 

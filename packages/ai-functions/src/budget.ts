@@ -411,9 +411,13 @@ export class BudgetTracker {
     }
   }
 
-  /** @internal Counts a call here only, without a check. `alias` is the name that the caller gave the model. */
-  addCall(usage: TokenUsage, alias?: string): void {
-    this.add({ ...usage, model: this.nameWithPrice(usage.model, alias) })
+  /**
+   * @internal Counts a call here only, without a check. `alias` is the name that the caller gave the model, and
+   * `pricing` a price instead of the list price. That of `customPricing` comes before it.
+   */
+  addCall(usage: TokenUsage, alias?: string, pricing?: ModelPricing): void {
+    const model = this.nameWithPrice(usage.model, alias)
+    this.add({ ...usage, model, ...(!this.customPrice(model) && pricing && { pricing }) })
   }
 
   /** @internal Counts the usage of a stream as it is at each moment, until the returned function is called */
