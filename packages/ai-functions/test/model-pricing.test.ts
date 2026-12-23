@@ -103,6 +103,18 @@ describe('findModelPricing', () => {
     expect(findModelPricing(id)).toEqual(catalog(id))
   })
 
+  // https://developers.cloudflare.com/workers-ai/platform/pricing/, 2026-12-23
+  it('counts the price of Cloudflare for gpt-oss-120b on Workers AI only', () => {
+    const cloudflare = { inputPricePerMillion: 0.35, outputPricePerMillion: 0.75 }
+    const id = '@cf/openai/gpt-oss-120b'
+    for (const name of [id, `cloudflare:${id}`, `cloudflare/${id}`, `workers-ai/${id}`]) {
+      expect(findModelPricing(name), name).toEqual(cloudflare)
+    }
+    const other = 'openai/gpt-oss-120b'
+    expect(findModelPricing(other)).toEqual(catalog(other))
+    expect(findModelPricing(other)).not.toEqual(cloudflare)
+  })
+
   it.each([
     'llama-3.3-70b',
     'llama-3.2-3b',

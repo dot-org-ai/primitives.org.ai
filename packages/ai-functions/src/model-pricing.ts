@@ -40,12 +40,14 @@ export const OTHER_PRICING: Record<string, ModelPricing> = {
 }
 
 /**
- * Names that only the API of the maker has, and whose price in the catalog is that of a cheaper host. They
- * come before the catalog.
+ * Names that only one API has, that of the maker or of a host, and whose price in the catalog is that of a
+ * cheaper host. They come before the catalog.
  */
 const MAKER_PRICING = new Map<string, ModelPricing>([
   // The price at peak hours, twice the other: https://api-docs.deepseek.com/quick_start/pricing
   ['deepseek-flash', { inputPricePerMillion: 0.3, outputPricePerMillion: 1.2 }],
+  // Workers AI: https://developers.cloudflare.com/workers-ai/platform/pricing/
+  ['-cf/openai/gpt-oss-120b', { inputPricePerMillion: 0.35, outputPricePerMillion: 0.75 }],
 ])
 
 /** `Claude-Opus-4.5` -> `claude-opus-4-5` */
@@ -226,7 +228,9 @@ function listPrice(model: string): ModelPricing | undefined {
 
 function namedPrice(model: string): ModelPricing | undefined {
   const name = normalize(model)
-  const ofMaker = MAKER_PRICING.get(name.replace(/^(openrouter\/)?deepseek\//, ''))
+  const ofMaker = MAKER_PRICING.get(
+    name.replace(/^(openrouter\/)?deepseek\/|^[a-z-]+\/(?=-cf\/)/, '')
+  )
   if (ofMaker) return ofMaker
 
   // A colon can also start a variant without a provider, such as `gpt-4o:extended`
