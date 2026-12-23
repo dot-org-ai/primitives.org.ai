@@ -73,6 +73,64 @@ describe('batch promises in an ExecutionQueue', () => {
     expect(work).toHaveBeenCalledOnce()
   })
 
+  it('includes a promise that the store still saves in flush(), and not in a full batch', async () => {
+    queue = open()
+    const provider = createMemoryProvider()
+    const create = provider.createAction.bind(provider)
+    let delay = 10
+    provider.createAction = async (data, id) => {
+      await later(delay)
+      return create(data, id)
+    }
+    const promise = make(provider, async () => 1)
+    await queue.flush()
+    expect(promise.status).toBe('completed')
+    expect(await promise).toBe(1)
+
+    // One that the store does not save does not hold the flush
+    provider.createAction = async () => {
+      await later(5)
+      throw new Error('store is away')
+    }
+    const failed = expect(make(provider).then()).rejects.toThrow('store is away')
+    await queue.flush()
+    await failed
+
+    provider.createAction = async (data, id) => {
+      await later(delay)
+      return create(data, id)
+    }
+    queue.setMaxBatchSize(1)
+    const first = make(provider)
+    delay = 50
+    const second = make(provider)
+    await first
+    expect(second.status).toBe('pending')
+    await second
+  })
+
+  it('ends the process after the work, or at once at the second signal', async () => {
+    const on = vi.spyOn(process, 'on').mockReturnValue(process)
+    const exit = vi.spyOn(process, 'exit').mockReturnValue(undefined as never)
+    try {
+      queue = createExecutionQueue()
+      const handlers = new Map(on.mock.calls as unknown as [string, () => void][])
+      let end = () => {}
+      const promise = make(undefined, () => new Promise<void>((resolve) => (end = resolve)))
+      handlers.get('SIGTERM')!()
+      await later(10)
+      expect(exit).not.toHaveBeenCalled()
+      handlers.get('SIGINT')!()
+      expect(exit).toHaveBeenCalledOnce()
+      end()
+      await promise
+      await later(5)
+      expect(exit).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('waits for dependencies without taking the place of the work they need', async () => {
     queue = open()
     const provider = createMemoryProvider()
@@ -140,11 +198,14 @@ describe('batch promises in ClickHouseDurableProvider', () => {
   function open(namespace: string) {
     const rows = new Map<string, Row>()
     let isAway = false
+    let delays: number[] = []
     const provider = new ClickHouseDurableProvider({
       executor: {
         async query<T>(sql: string) {
           const id = / id = '([^']*)'/.exec(sql)?.[1]
-          return [...rows.values()].filter((row) => row['id'] === id) as T[]
+          const found = [...rows.values()].filter((row) => row['id'] === id)
+          await later(delays.shift() ?? 0)
+          return found as T[]
         },
         async insert<T>(_table: string, values: T[]) {
           if (isAway && (values as Row[]).some((row) => row['batch'])) throw new Error('away')
@@ -156,7 +217,10 @@ describe('batch promises in ClickHouseDurableProvider', () => {
       namespace,
       autoRecover: false,
     })
-    return { provider, rows, goAway: () => (isAway = true) }
+    return {
+      ...{ provider, rows, goAway: () => (isAway = true) },
+      delayQueries: (given: number[]) => (delays = given),
+    }
   }
 
   it('runs the promises of its own store, and keeps their row whole', async () => {
@@ -183,6 +247,38 @@ describe('batch promises in ClickHouseDurableProvider', () => {
     })
     expect(b.rows.size).toBe(0)
     await Promise.all([a.provider.close(), b.provider.close()])
+  })
+
+  it('includes a promise made just before close()', async () => {
+    const { provider, rows } = open('a')
+    const promise = provider.createPromise({
+      method: 'test.work',
+      priority: 'batch',
+      executor: async () => 1,
+    })
+    await provider.close()
+    expect(rows.get(promise.actionId)).toMatchObject({ status: 'completed', batchTotal: 1 })
+  })
+
+  it('does not write back an old row over a cancel()', async () => {
+    const { provider, rows, delayQueries } = open('a')
+    const work = vi.fn(async () => 1)
+    const promise = provider.createPromise({
+      method: 'test.work',
+      priority: 'batch',
+      executor: work,
+    })
+    const outcome = expect(promise.then()).rejects.toThrow('cancelled')
+    await later(5)
+    // The flush reads the row first, and gets it last
+    delayQueries([30, 0, 0, 0])
+    const flushed = provider.flush()
+    await later(5)
+    await promise.cancel()
+    await Promise.all([flushed, outcome])
+    expect(rows.get(promise.actionId)).toMatchObject({ status: 'cancelled' })
+    expect(work).not.toHaveBeenCalled()
+    await provider.close()
   })
 
   it('does the work also if it cannot record the batch, or the action is in another store', async () => {

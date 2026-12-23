@@ -235,15 +235,21 @@ export class DurablePromise<T> implements PromiseLike<T> {
       // The store saves it under the ID that `actionId` has shown since the constructor. One that
       // gives its own ID gets that ID back below.
       this.creating = this.provider.createAction(actionOptions, this.actionId)
-      this.action = (await this.creating) as Action
+      const { creating } = this
 
       // Check if we should defer execution
       if (scheduler) {
-        // It calls run() when the batch is due
-        scheduler.enqueue(this as DurablePromise<unknown>)
+        const joining = (async () => {
+          this.action = (await creating) as Action
+          // It calls run() when the batch is due
+          scheduler.enqueue(this as DurablePromise<unknown>)
+        })()
+        scheduler.willEnqueue?.(joining)
+        await joining
         return
       }
 
+      this.action = (await creating) as Action
       await this.run()
     } catch (error) {
       this.reject(error as Error)
@@ -630,6 +636,12 @@ function isScheduler(store: object): store is BatchScheduler {
 export interface BatchScheduler {
   /** Add a promise to the batch queue. The scheduler must call `promise.run()` when it is due. */
   enqueue(promise: DurablePromise<unknown>): void
+
+  /**
+   * A promise was made, and calls `enqueue()` when its store has saved it. `joining` ends then, or
+   * rejects if the store fails. A `flush()` that waits for it includes the promise.
+   */
+  willEnqueue?(joining: Promise<void>): void
 
   /** Flush all pending batches */
   flush(): Promise<void>

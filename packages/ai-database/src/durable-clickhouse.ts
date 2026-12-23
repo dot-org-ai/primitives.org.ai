@@ -192,6 +192,10 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
   // Batch queue
   private readonly batchQueue: Map<string, DurablePromise<unknown>> = new Map()
   private batchTimer: ReturnType<typeof setTimeout> | null = null
+  /** Promises that are not in the batch yet, because their row is still being saved */
+  private readonly joining = new Set<Promise<void>>()
+  /** The last change of each action that has not ended */
+  private readonly changes = new Map<string, Promise<unknown>>()
 
   // Tracking
   private pendingCount = 0
@@ -291,6 +295,24 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
   }
 
   /**
+   * A change reads the row and writes a whole new one. Those of one action wait for each other here,
+   * so that none writes back what another has changed.
+   */
+  private async inTurn<T>(id: string, change: () => Promise<T>): Promise<T> {
+    const before = this.changes.get(id)
+    const turn = (async () => {
+      await before?.catch(() => {})
+      return change()
+    })()
+    this.changes.set(id, turn)
+    try {
+      return await turn
+    } finally {
+      if (this.changes.get(id) === turn) this.changes.delete(id)
+    }
+  }
+
+  /**
    * Update action status
    */
   async updateAction(
@@ -298,6 +320,13 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
     updates: Partial<
       Pick<ActionRow, 'status' | 'progress' | 'result' | 'error' | 'startedAt' | 'completedAt'>
     >
+  ): Promise<void> {
+    return this.inTurn(id, () => this.writeUpdate(id, updates))
+  }
+
+  private async writeUpdate(
+    id: string,
+    updates: Parameters<ClickHouseDurableProvider['updateAction']>[1]
   ): Promise<void> {
     rejectPrototypeKeys(updates, 'action')
     const now = new Date().toISOString()
@@ -340,26 +369,30 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
    * Cancel an action that has not finished
    */
   async cancelAction(id: string): Promise<void> {
-    const action = await this.getAction(id)
-    if (!action) throw new EntityNotFoundError('Action', id, 'cancelAction')
-    if (isTerminalActionStatus(action.status)) {
-      throw new Error(`Cannot cancel finished action: ${id}`)
-    }
-    await this.updateAction(id, { status: 'cancelled' })
+    await this.inTurn(id, async () => {
+      const action = await this.getAction(id)
+      if (!action) throw new EntityNotFoundError('Action', id, 'cancelAction')
+      if (isTerminalActionStatus(action.status)) {
+        throw new Error(`Cannot cancel finished action: ${id}`)
+      }
+      await this.writeUpdate(id, { status: 'cancelled' })
+    })
   }
 
   /**
    * Set a failed action back to pending. This does not run its work.
    */
   async retryAction(id: string): Promise<void> {
-    const action = await this.getAction(id)
-    if (!action) throw new EntityNotFoundError('Action', id, 'retryAction')
-    if (action.status !== 'failed') throw new Error(`Can only retry failed actions: ${id}`)
-    await this.updateAction(id, {
-      status: 'pending',
-      error: '',
-      startedAt: null,
-      completedAt: null,
+    await this.inTurn(id, async () => {
+      const action = await this.getAction(id)
+      if (!action) throw new EntityNotFoundError('Action', id, 'retryAction')
+      if (action.status !== 'failed') throw new Error(`Can only retry failed actions: ${id}`)
+      await this.writeUpdate(id, {
+        status: 'pending',
+        error: '',
+        startedAt: null,
+        completedAt: null,
+      })
     })
   }
 
@@ -427,8 +460,14 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
     this.startBatchTimer()
 
     if (this.batchQueue.size >= this.config.maxBatchSize) {
-      outsideContext(() => this.flush())
+      outsideContext(() => this.runBatch())
     }
+  }
+
+  willEnqueue(joining: Promise<void>): void {
+    this.joining.add(joining)
+    const end = () => this.joining.delete(joining)
+    joining.then(end, end)
   }
 
   /**
@@ -439,9 +478,18 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
   }
 
   /**
-   * Flush all pending batch operations
+   * Do the work of all batch promises made before. Returns when the work is done.
+   *
+   * At most `concurrency.batch` of them work at the same time. Work that waits for another batch
+   * promise keeps its place, so if such work takes all places, it can wait forever. Name the other
+   * promise in `dependsOn` instead: that wait takes no place.
    */
   async flush(): Promise<void> {
+    await Promise.allSettled(this.joining)
+    await this.runBatch()
+  }
+
+  private async runBatch(): Promise<void> {
     if (this.batchTimer) {
       clearTimeout(this.batchTimer)
       this.batchTimer = null
@@ -467,19 +515,22 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
 
       try {
         for (let i = 0; i < batch.length; i++) {
-          // The new row replaces the old one, so it needs every column
-          const action = await this.getAction(batch[i]!.actionId)
-          // Its promise can have another store
-          if (!action) continue
-          await this.executor.insert('Actions', [
-            {
-              ...action,
-              batch: batchId,
-              batchIndex: i,
-              batchTotal: batch.length,
-              updatedAt: new Date().toISOString(),
-            },
-          ])
+          const { actionId } = batch[i]!
+          await this.inTurn(actionId, async () => {
+            // The new row replaces the old one, so it needs every column
+            const action = await this.getAction(actionId)
+            // Its promise can have another store
+            if (!action) return
+            await this.executor.insert('Actions', [
+              {
+                ...action,
+                batch: batchId,
+                batchIndex: i,
+                batchTotal: batch.length,
+                updatedAt: new Date().toISOString(),
+              },
+            ])
+          })
         }
         logInfo(`Batch ${batchId}: ${batch.length} ${provider} operations queued`)
       } catch (error) {
