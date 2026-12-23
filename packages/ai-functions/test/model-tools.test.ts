@@ -80,4 +80,20 @@ describe('toolInputForModel', () => {
       expect(await validate!(value)).toMatchObject({ success: false })
     }
   })
+
+  it.each([
+    [true, true],
+    [{ type: 'string' }, true],
+    [{}, true],
+    [false, false],
+    [undefined, false],
+  ])('keeps arguments without a name with additionalProperties %j: %s', async (given, keeps) => {
+    const open = { ...schema, ...(given !== undefined && { additionalProperties: given }) }
+    const { validate } = toolInputForModel(open as typeof schema)
+    const value = { to: ['a'], other: 'b', none: undefined }
+    expect(await validate!(value)).toStrictEqual({
+      success: true,
+      value: keeps ? { to: ['a'], other: 'b' } : { to: ['a'] },
+    })
+  })
 })

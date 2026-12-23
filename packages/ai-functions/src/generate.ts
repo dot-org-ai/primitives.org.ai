@@ -18,6 +18,7 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
+import { withToolNames } from './model-tools.js'
 import { BrokenStreamError, requireFinish, textOrError } from './broken-stream.js'
 import { BudgetExceededError } from './budget.js'
 import { countRequests } from './budget-calls.js'
@@ -96,6 +97,7 @@ interface GenerateObjectOptions<T> extends GenerateOptions {
 interface GenerateTextOptions
   extends GenerateOptions,
     Pick<SdkOptions, 'stopWhen' | 'onStepFinish'> {
+  /** A name that providers refuse, such as `email.send`, gets another one for the model only */
   tools?: Record<string, unknown>
   toolChoice?: 'auto' | 'none' | 'required' | { type: 'tool'; toolName: string }
   /**
@@ -277,7 +279,8 @@ export async function generateText(
   options: GenerateTextOptions
 ): Promise<Awaited<ReturnType<typeof sdkGenerateText>>> {
   checkPrompts(options)
-  const model = await resolveModel(options.model)
+  const resolved = await resolveModel(options.model)
+  const model = options.tools ? withToolNames(resolved) : resolved
   const result = await sdkGenerateText({
     ...toSdkOptions(options),
     model,
@@ -382,7 +385,8 @@ export async function streamText(
   options: GenerateTextOptions
 ): Promise<ReturnType<typeof sdkStreamText>> {
   checkPrompts(options)
-  const model = requireFinish(await resolveModel(options.model))
+  const resolved = requireFinish(await resolveModel(options.model))
+  const model = options.tools ? withToolNames(resolved) : resolved
   const sdkOptions = { ...toSdkOptions(options), model } as SdkStreamOptions
   const result = sdkStreamText({
     ...sdkOptions,
