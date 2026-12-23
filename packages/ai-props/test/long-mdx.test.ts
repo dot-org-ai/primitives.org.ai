@@ -79,6 +79,12 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['blank lines in a list', (n) => `a: [${'\n'.repeat(n / 2)}${blanks(n / 2)}b]`, parseYAML],
   ['blanks in a value', (n) => `a: [b${blanks(n / 2)}c, d]\ne: b${blanks(n / 2)}c`, parseYAML],
   ['escapes', (n) => `a: "${'\\n'.repeat(n / 4)}"\nb: ["${'\\"'.repeat(n / 4)}`, parseYAML],
+  [
+    'line breaks behind a backslash',
+    (n) => `a: "${'\\\\\n '.repeat(n / 6)}${'\n'.repeat(n / 6)}"\nb: "${'\\\\\n'.repeat(n / 6)}`,
+    parseYAML,
+  ],
+  ['many tags', (n) => parts(n, (i) => `a${i}: !b\n  c: 1\n`), parseYAML],
   ['two quotes each', (n) => `a: '${"''".repeat(n / 4)}'\nb: '${"''".repeat(n / 4)}x`, parseYAML],
   ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {

@@ -49,12 +49,18 @@ const COMPONENT_NAME_PART = String.raw`[\p{ID_Continue}$.:\-]`
 /** The whole name of a component, for a pattern with the flag `u` */
 export const COMPONENT_NAME = `[A-Z]${COMPONENT_NAME_PART}*(?!${COMPONENT_NAME_PART})`
 
+/** A value of the frontmatter as it is in the page: an object as JSON, and a list with commas */
+function pageText(value: unknown): string {
+  if (Array.isArray(value)) return value.map((item) => (item === null ? '' : pageText(item))).join()
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
 /** Puts the values of the frontmatter in the places with their names, such as `{title}` */
 export function fillFrontmatter(text: string, frontmatter: Record<string, unknown>): string {
   let filled = text
   for (const [name, value] of Object.entries(frontmatter)) {
     // By a function, because `$&` in a value is no reference to the place
-    filled = filled.replaceAll(`{${name}}`, () => String(value))
+    filled = filled.replaceAll(`{${name}}`, () => pageText(value))
   }
   return filled
 }
@@ -307,6 +313,8 @@ class YAMLReader {
       this.at = start
       this.fail('expected only | or > with - or + and an indent before a block text')
     }
+    // What has an anchor or a tag is not read, nor are the lines below that belong to it
+    while (/^[&!]/.test(value) && this.isDeeper(indent)) this.goTo(this.at + 1)
     return parseYAMLValue(value)
   }
 

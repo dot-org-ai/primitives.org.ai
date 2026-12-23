@@ -364,9 +364,9 @@ It differs from YAML here:
 - `key:` without a value is `{}`, and `key: null` outside of brackets is the text `null`.
 - `key: #fff` is the text `#fff`, unless the value is in the lines below.
 - A text without quotes ends with its line, unless it is in brackets. A text cannot start in the line below its key.
-- Anchors, aliases, tags (`&a`, `*a`, `!!str`), dates and `? key` are not read. The value stays a text, and so does the whole list or object in brackets that has one in it.
+- Anchors, aliases, tags (`&a`, `*a`, `!!str`), dates and `? key` are not read. The value stays a text, and so does the whole list or object in brackets that has one in it. The lines below `a: &b` or `a: !!map` are left out.
 
-`{tags}` in the page is the list as a text, `a,b,1,true`.
+`{tags}` in the page is the list as a text, `a,b,1,true`. An object is JSON there, also one in a list: `{author}` is `{"name":"Ann","links":["https://a.b/#c"]}`.
 
 ---
 

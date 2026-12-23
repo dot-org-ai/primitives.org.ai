@@ -11,7 +11,19 @@ const QUOTED = new RegExp(`${DOUBLE}|${SINGLE}`, 'y')
 
 const ESCAPES: Record<string, string> = {
   ...{ '0': '\0', a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b' },
-  ...{ ' ': ' ', '"': '"', '/': '/', '\\': '\\' },
+  ...{ '"': '"', '/': '/', '\\': '\\' },
+  ...{ N: '\x85', _: '\xa0', L: '\u2028', P: '\u2029' },
+}
+
+/**
+ * Reads what `fold` would lose: a line break after `\` is no blank, and a blank after `\` stays.
+ * Blank lines after such a line break are line breaks.
+ */
+function readEscapedSpace(text: string): string {
+  return text.replace(/\\(?:\r?\n((?:[ \t\r]*\n)*)[ \t]*|[^])/g, (escape, blankLines?: string) => {
+    if (blankLines !== undefined) return '\\n'.repeat(blankLines.split('\n').length - 1)
+    return escape === '\\ ' ? '\\x20' : escape === '\\\t' ? '\\t' : escape
+  })
 }
 
 /** Joins the lines of a text. A line break is a blank, and blank lines are line breaks. */
@@ -41,11 +53,11 @@ export function readQuoted(source: string, start = 0): { value: string; end: num
   const value =
     double === undefined
       ? fold(single!).replaceAll("''", "'")
-      : fold(double).replace(
-          /\\(?:x([\da-f]{2})|u([\da-f]{4})|([^]))/gi,
-          (escape, x?: string, u?: string, letter?: string) =>
+      : fold(readEscapedSpace(double)).replace(
+          /\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|U(00(?:0[\da-fA-F]|10)[\da-fA-F]{4})|([^]))/g,
+          (escape, x?: string, u?: string, long?: string, letter?: string) =>
             letter === undefined
-              ? String.fromCharCode(parseInt((x ?? u)!, 16))
+              ? String.fromCodePoint(parseInt((x ?? u ?? long)!, 16))
               : ESCAPES[letter] ?? escape
         )
   return { value, end: start + full.length }

@@ -82,6 +82,9 @@ describe('comments and quotes in the frontmatter', () => {
     [String.raw`a: "b\nc\t\"d\" \\ \u00e9\x41\/"`, { a: 'b\nc\t"d" \\ éA/' }],
     ["a: 'it''s \\n'\n'b''c': 1\n\"d\\\"e\": 2", { a: "it's \\n", "b'c": 1, 'd"e': 2 }],
     ['a: ""\nb: \'\'', { a: '', b: '' }],
+    ['a: "\\U0001F600x\\N\\_\\L\\P\\ y"', { a: '\u{1F600}x\x85\xa0\u2028\u2029 y' }],
+    ['a: "b\\\n  c \\\n\n\n  d\\ \n  e\\\t\n  \\  f"', { a: 'bc \n\nd  e\t   f' }],
+    ['a: ["b\\\n  c", "d\\\\\n  e"]', { a: ['bc', 'd\\ e'] }],
     ['a: #b\n  c: 1\nd: #e\n- 1\nf:\n  - #g\n    h: 2', { a: { c: 1 }, d: [1], f: [{ h: 2 }] }],
   ])('reads %j', (yaml, expected) => {
     expect(parseYAML(yaml)).toEqual(expected)
@@ -124,6 +127,38 @@ i:
       author: { name: 'Ann', links: ['https://a.b/#c'] },
       questions: [{ q: 'What?', a: 'Several\nlines\n' }],
     })
+  })
+
+  it('keeps an escape that YAML does not know', () => {
+    const text = '\\q \\xZZ \\u12 \\U00110000'
+    expect(parseYAML(`a: "${text}"`)).toEqual({ a: text })
+  })
+
+  it.each([
+    'a: { name: Ann, b: [1, { c: null }] }',
+    'a:\n  name: Ann\n  b:\n    - 1\n    - { c: null }',
+  ])('fills an object in as JSON from %j', async (yaml) => {
+    const mdx = `---\n${yaml}\n---\n{a}, {a}`
+    const json = '{"name":"Ann","b":[1,{"c":null}]}'
+    expect(await renderMDXWithProps(mdx, {}, {})).toBe(`${json}, ${json}`)
+  })
+
+  it.each([
+    ['a: {toString: 1}', '{"toString":1}'],
+    ['a:\n  valueOf: 1\n  toString: 2', '{"valueOf":1,"toString":2}'],
+    ['a: [b, {toString: 1}, [c, {d: 2}], null, 3]', 'b,{"toString":1},c,{"d":2},,3'],
+    ['a:\n  - q: x\n  - q: y', '{"q":"x"},{"q":"y"}'],
+    ['a: [b, [c, d]]', 'b,c,d'],
+    ['a: []', ''],
+    ['a:', '{}'],
+  ])('fills %j in as %s', async (yaml, text) => {
+    expect(await renderMDXWithProps(`---\n${yaml}\n---\n<{a}>`, {}, {})).toBe(`<${text}>`)
+  })
+
+  it('keeps the lines below an anchor or a tag out of the fields around them', () => {
+    const yaml =
+      'a: &b\n  c: 1\n\n  d:\n    e: 2\nf: !!str |\n  g: 3\nh:\n  - !i\n    j: 4\n  - 5\nk: 6'
+    expect(parseYAML(yaml)).toEqual({ a: '&b', f: '!!str |', h: ['!i', 5], k: 6 })
   })
 
   it('fills the values in', async () => {
