@@ -2,8 +2,7 @@
 'digital-objects': minor
 ---
 
-Update the Worker that hosts `NS`. Until then the errors below stay. No bindings, migrations or
-variables change.
+Update the Worker that hosts `NS`. Until then the errors below stay.
 
 `search()` and `exportPage()` with a `query` now accept a query of any length on `NS`. A Durable
 Object refuses a `LIKE` pattern of more than 50 bytes, so a query of more than 48 bytes failed, over

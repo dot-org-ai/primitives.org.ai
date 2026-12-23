@@ -11,7 +11,7 @@
 | `haiku`              | 0.25 / 1.25 | 1 / 5        |
 | `openai/gpt-4o-mini` | 3 / 15      | 0.15 / 0.60  |
 | `gemini`             | 3 / 15      | 0.30 / 2.50  |
-| `llama`              | 3 / 15      | 0.136 / 0.68 |
+| `llama`              | 3 / 15      | 0.35 / 1     |
 
 A name may differ in case, use `provider:model`, leave out the provider, write dashes for dots, or end with a release date: `anthropic:opus`, `claude-opus-4.5` and `claude-opus-4-5-20251101` all get the price of Claude Opus 4.5.
 

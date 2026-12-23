@@ -27,8 +27,8 @@
   from `ai-workflows` instead.
 
 **Security fix:** all callers of one deployment shared the workflows in its memory, so each could
-list, read, change and destroy the workflows of the others, or send events into them with
-`emitToAll()`. Each scope now has its own Durable Object, and `emitToAll()` and `clear()` reach
+list, read, change and destroy the workflows of the others.
+Each scope now has its own Durable Object, and `emitToAll()` and `clear()` reach
 only that scope. An optional `authorize` check runs before every operation and before a
 listener receives an event.
 
@@ -48,6 +48,6 @@ events and schedules. They survive idle time, restarts and deployments, so destr
 no longer need. Workflows that exist only in the memory of the old version are lost when you
 deploy. Delayed events and schedules enter history exactly once. Listeners hear of them at most
 once and must subscribe again after a restart. State must be structured-cloneable, history keeps
-the latest 10,000 entries, and a workflow cannot have a `db` option.
+the latest 10,000 entries, or about 10 MB if that is less, and a workflow cannot have a `db` option.
 
 Workflow IDs are now random.

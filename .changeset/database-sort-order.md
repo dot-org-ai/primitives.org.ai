@@ -11,4 +11,4 @@
 - The RDB adapter had no fixed order for a field that mixes types.
 - `PostgresProvider` put `true` and `false` before all numbers. `ClickHouseProvider` sorted them as text.
 
-A list that continues with `offset` from a page read before the upgrade can skip or repeat records. `createDigitalObjectsProvider()` already sorts missing values last, but still has no fixed order for a field that mixes types.
+A list that continues with `offset` from a page read before the upgrade can skip or repeat records. `createDigitalObjectsProvider()` has the same order, through the new version of `digital-objects`.

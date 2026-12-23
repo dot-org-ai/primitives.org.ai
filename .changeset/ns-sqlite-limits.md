@@ -2,8 +2,7 @@
 'digital-objects': minor
 ---
 
-Update the Worker that hosts `NS`. Until then the failures below stay. No bindings, migrations or
-variables change.
+Update the Worker that hosts `NS`. Until then the failures below stay.
 
 **One thing with more than 1,000 nested levels no longer breaks the queries of its noun.** SQLite
 cannot read such JSON, so `list()`, `search()`, `find()` and `exportPage()` with a `where`, and

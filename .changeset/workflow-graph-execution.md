@@ -16,7 +16,7 @@ Resume an interrupted run with `enableCheckpoints`, or pass a stored `getStateSn
 `resumeFrom`. Inspect a graph with `getExecutionPlan()`, `getCriticalPath()` and
 `getMaxParallelism()`.
 
-`DurableGraph.validate()` now throws `CircularDependencyError` for a cycle instead of
+**Breaking:** `DurableGraph.validate()` now throws `CircularDependencyError` for a cycle instead of
 returning it in `errors`. Missing dependencies are still returned unless you pass
 `{ strict: true }`.
 

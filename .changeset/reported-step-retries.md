@@ -4,7 +4,7 @@
 
 **If you set `tierConfig.<tier>.timeout` in `DurableStep.cascade()`, it now applies.** It was ignored
 until now, and the tier had its default timeout. Remove it to keep the default. If `timeouts.<tier>`
-is set too, that one wins, as before. No bindings, migrations or variables change.
+is set too, that one wins, as before.
 
 `metadata.retries` of a `DurableStep` or a `TopologicalExecutor` step without a `retries` setting is
 now 5 inside a Cloudflare Workflow. It said 0, but Workflows makes 5 retries by default. How often a

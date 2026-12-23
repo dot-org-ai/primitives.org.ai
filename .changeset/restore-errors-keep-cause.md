@@ -2,8 +2,6 @@
 'digital-objects': minor
 ---
 
-Hosts change nothing: no bindings, migrations or variables.
-
 - `restoreSnapshot()`, `replayWAL()` and `importJSONL()` report the real cause, with the record, also
   if the provider fails with a timeout or another `DOMException`, or with a frozen error. You
   normally get the original error with a new message. If its message cannot change, you get a copy of

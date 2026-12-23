@@ -11,6 +11,6 @@ A time limit of `Infinity` now means no limit, and a very long one works. Before
 
 **`0` means no limit in every timeout option.** That was already so for most. It is new for `storeTimeoutMs`, `heartbeatTimeout` and `requestFromAgent()`, where 0 ran out at once. `submitRequest()` now refuses a `timeout` of 0: it sent a request that nobody could answer, and a host that computes the time left until a deadline gets 0 when it has passed. The README of digital-workers has a table.
 
-In digital-workers this concerns `storeTimeoutMs`, `checkIntervalMs`, `heartbeatTimeout`, the `timeout` of `submitRequest()`, `approve()`, `ask()`, `do()`, `browse()`, `requestFromAgent()` and handoffs, and the `ttl` of a message. `do()` and `browse()` also no longer leave a timer running after they finish.
+In digital-workers this concerns `storeTimeoutMs`, `checkIntervalMs`, `heartbeatTimeout`, the `timeout` of `submitRequest()`, `approve()`, `ask()`, `do()`, `requestFromAgent()` and handoffs, and the `ttl` of a message. `do()` also no longer leaves a timer running after it finishes.
 
 In human-in-the-loop it concerns `timeout`, `defaultTimeout`, `slaMs`, the delays of `withRetry()` and of webhook retries, `batchWindowMs`, `checkExpirationInterval`, `resetTimeoutMs`, and the deadlines of `SLATracker`. A `checkExpirationInterval` of 0 or less still turns the checks off.

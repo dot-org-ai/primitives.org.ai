@@ -7,7 +7,7 @@
 the cascade goes to the next tier, or fails if there is none. Until now Workflows added its own
 default of 5 retries, with growing waits, to each attempt. A failing tier was called 6 times, and one
 with `retries: { limit: 2 }` 18 times, while the result reported 1 and 3 attempts. Each of those
-calls could be a paid model call. No bindings, migrations or variables change.
+calls could be a paid model call.
 
 To keep about the same number of calls, use:
 

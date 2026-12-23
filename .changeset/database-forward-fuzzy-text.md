@@ -6,4 +6,4 @@
 
 It still creates one if nothing is equal, or if there is no hint. So a hint with an email address or a code does not find a record of a type that has a name: look it up and pass its id. Thresholds do not apply. To get a new record every time, use `->`.
 
-Each hint now costs at least one `search()` per type, which scans the type.
+Each hint now costs at least one `search()` per type, which scans the type. With the RDB adapter, one `create()` reads each type once for all its hints.

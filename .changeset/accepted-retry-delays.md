@@ -2,8 +2,6 @@
 'ai-workflows': minor
 ---
 
-No bindings, migrations or variables change.
-
 **Steps with these settings now retry in a Cloudflare Workflow, so they can run more often than
 before.** Some versions of Workflows failed such a step after its first call, or without a call:
 

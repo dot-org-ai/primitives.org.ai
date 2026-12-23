@@ -18,8 +18,6 @@ finishes. When `ai-database` undoes a creation that failed, it cannot remove a f
 creation added to an existing record. The error then says `Could not undo` and names the record, and
 the field becomes `null`.
 
-No bindings, migrations or variables change.
-
 **Update every process that replays a WAL before those that append to it.** An earlier version
 ignores the names of the removed fields, and leaves the fields as they were.
 
