@@ -6938,3 +6938,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `2efd5f860580d8aaa7ee947aa0dceebf286bd47c` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all four held files byte-match `d1748792376a114580aaeb3f16ace0493a4e0e24`. Independent archived Node/Bun **2/2** each in one native file, zero skips; no broad.
 - One original-receiver, zero-argument native close in each lane. Normal returned object with done:false still leads to missing-throw TypeError; throwing close wins with 17, independent held origin distinct from equal injected17. No suffix/yield from close, subsequent next has own undefined and done:true. No portable path or runtime change.
+
+### Numeric satisfies evidence before source admission
+
+- R `c4b39a37aa5f323e8d387d80c00ca3c6d07c816c` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all 12 held files match `94cc5a5de30d457925198aa60154130d24252b50`. Independent archived Node/Bun **3/3** each across two files, zero skips; no broad.
+- Exact strict real emit and archived hand-erased forms converge on existing checked /2 bytes and distinguish choose/live from twin/spare. Authored satisfies original remains refused at scalar front-end; no portable artifact executed in this evidence lane. Native exact positives [7]/7, live5/spare4; incompatible/wider checker-only and literal4 vs number measurement remain separate. No source/decoder/runtime admission change in this revision.
