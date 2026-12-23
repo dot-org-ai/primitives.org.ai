@@ -482,7 +482,6 @@ export function createEntityOperations<T>(
           }
 
           const backward = await resolveBackwardFuzzy(
-            typeName,
             cleanEntityData(resolved),
             entity,
             schema,

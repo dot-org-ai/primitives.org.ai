@@ -214,7 +214,7 @@ import {
 } from './schema/resolve.js'
 import { refuseRequiredCycle } from './schema/required-cycle.js'
 import { createNLQueryFn } from './schema/nl-query.js'
-import { resolveForwardFuzzy } from './schema/semantic.js'
+import { resolveBackwardFuzzy, resolveForwardFuzzy } from './schema/semantic.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema } from './schema/parse.js'
@@ -300,31 +300,6 @@ import type {
 } from './types.js'
 
 import { Verbs } from './types.js'
-
-// =============================================================================
-// Internal Type Definitions for Type Safety
-// =============================================================================
-
-/**
- * Result from semantic search with matched type info for union types
- * @internal
- */
-interface SemanticMatchResult {
-  id: string
-  type: string
-  score: number
-}
-
-/**
- * Schema metadata fields that can be present in raw EntitySchema
- * Used for type-safe access to $fuzzyThreshold and other schema metadata
- * These are $ prefixed fields that are not FieldDefinitions
- * @internal
- */
-interface SchemaMetadata {
-  $fuzzyThreshold?: number
-  $instructions?: string
-}
 
 /**
  * Create a Noun definition with type inference
@@ -1862,149 +1837,6 @@ async function cascadeGenerate(
   }
 }
 
-/**
- * Resolve backward fuzzy (<~) fields by using semantic search to find existing entities
- *
- * The <~ operator differs from <- in that it uses semantic/fuzzy matching:
- * - Uses AI/embedding-based similarity to find the best match from existing entities
- * - Does NOT generate new entities - only grounds to existing reference data
- * - Uses hint fields (e.g., categoryHint for category field) to guide matching
- *
- * @param typeName - The type of entity being created
- * @param data - The input data including hint fields
- * @param entity - The parsed entity definition
- * @param schema - The parsed schema
- * @param provider - The database provider (must support semanticSearch)
- * @returns The resolved data with backward fuzzy fields populated with matched entity IDs
- */
-async function resolveBackwardFuzzy(
-  typeName: string,
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider
-): Promise<Record<string, unknown>> {
-  const resolved = { ...data }
-  // Type-safe access to schema metadata with default fallback
-  const schemaWithMeta = entity.schema as SchemaMetadata | undefined
-  const threshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
-
-  /**
-   * Search all union types in parallel and return matches
-   */
-  async function searchUnionTypes(
-    types: string[],
-    searchQuery: string,
-    threshold: number,
-    limit: number
-  ): Promise<SemanticMatchResult[]> {
-    if (!hasSemanticSearch(provider)) return []
-
-    // Search all types in parallel
-    const allMatches = await Promise.all(
-      types.map(async (type) => {
-        const matches = await provider.semanticSearch(type, searchQuery, {
-          minScore: threshold,
-          limit,
-        })
-        return matches.map((m): SemanticMatchResult => ({ id: m.$id, type, score: m.$score }))
-      })
-    )
-
-    // Flatten and sort by score (best first)
-    return allMatches.flat().sort((a, b) => b.score - a.score)
-  }
-
-  for (const [fieldName, field] of entity.fields) {
-    if (field.operator === '<~' && field.direction === 'backward') {
-      // Skip if value already provided
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        continue
-      }
-
-      // Get the hint field value - uses fieldNameHint convention
-      const hintKey = `${fieldName}Hint`
-      const searchQuery = (data[hintKey] as string) || field.prompt || ''
-
-      // Skip if no search query available (optional fields without hint)
-      if (!searchQuery) {
-        continue
-      }
-
-      // Get all types to search (union types or just the single related type)
-      const typesToSearch = field.unionTypes || [field.relatedType!]
-
-      // Check if provider supports semantic search
-      if (hasSemanticSearch(provider)) {
-        if (field.unionTypes && field.unionTypes.length > 0) {
-          // Union type - search all types
-          const matches = await searchUnionTypes(
-            typesToSearch,
-            searchQuery,
-            threshold,
-            field.isArray ? 10 : 1
-          )
-
-          if (matches.length > 0) {
-            if (field.isArray) {
-              // For array fields, return all matches above threshold
-              const validMatches = matches.filter((m) => m.score >= threshold)
-              resolved[fieldName] = validMatches.map((m) => m.id)
-              resolved[`${fieldName}$matchedTypes`] = validMatches.map((m) => m.type)
-              resolved[`${fieldName}$scores`] = validMatches.map((m) => m.score)
-              resolved[`${fieldName}$searchOrder`] = typesToSearch
-              // Check if any match came from a non-first type (fallback)
-              const firstType = typesToSearch[0]
-              const fallbackUsed = validMatches.some((m) => m.type !== firstType)
-              if (fallbackUsed) {
-                resolved[`${fieldName}$fallbackUsed`] = true
-              }
-            } else {
-              // For single fields, return the best match
-              const firstMatch = matches[0]
-              if (firstMatch) {
-                resolved[fieldName] = firstMatch.id
-                resolved[`${fieldName}$matchedType`] = firstMatch.type
-                resolved[`${fieldName}$score`] = firstMatch.score
-                resolved[`${fieldName}$searchOrder`] = typesToSearch
-                // Fallback is triggered if the matched type is not the first type in the union
-                const firstType = typesToSearch[0]
-                if (firstMatch.type !== firstType) {
-                  resolved[`${fieldName}$fallbackUsed`] = true
-                }
-              }
-            }
-          }
-        } else {
-          // Non-union type - use standard search
-          const matches = await provider.semanticSearch(field.relatedType!, searchQuery, {
-            minScore: threshold,
-            limit: field.isArray ? 10 : 1,
-          })
-
-          if (matches.length > 0) {
-            if (field.isArray) {
-              // For array fields, return all matches above threshold
-              // SemanticSearchResult has $id and $score properties
-              resolved[fieldName] = matches.filter((m) => m.$score >= threshold).map((m) => m.$id)
-            } else {
-              // For single fields, return the best match
-              const firstMatch = matches[0]
-              if (firstMatch) {
-                resolved[fieldName] = firstMatch.$id
-              }
-            }
-          }
-        }
-      }
-      // Note: <~ typically doesn't generate - it grounds to existing data
-      // If no match found and field is optional, leave as undefined
-    }
-  }
-
-  return resolved
-}
-
 // =============================================================================
 // Two-Phase Draft/Resolve Helper Functions
 // =============================================================================
@@ -2252,7 +2084,6 @@ function createSchemaOperations(
 
       // Resolve backward fuzzy (<~) fields by semantic search against existing entities
       const backwardResolvedData = await resolveBackwardFuzzy(
-        typeName,
         fuzzyResolvedData,
         entity,
         schema,

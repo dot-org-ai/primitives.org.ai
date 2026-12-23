@@ -50,3 +50,87 @@ describe('of two records with the same score, ~> takes the first', () => {
     expect(await provider.get('Post', 'p')).toMatchObject({ about: expected })
   })
 })
+
+/** The same records without semantic search, which leaves the text search of the provider */
+function withoutSemanticSearch(): void {
+  const target = provider
+  provider = new Proxy(target, {
+    has: (_, key) => key !== 'semanticSearch' && key in target,
+    get(_, key) {
+      const value: unknown = key === 'semanticSearch' ? undefined : Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
+describe('<~', () => {
+  beforeEach(async () => {
+    await provider.create('Tag', 'tag-1', { name: 'garden plants', score: 0.8 })
+    await provider.create('Topic', 'topic-1', { name: 'plants', score: 0.9 })
+    await provider.create('Topic', 'topic-2', { name: 'stones', score: 0.1 })
+  })
+
+  const create = async (about: unknown, aboutHint?: unknown) => {
+    await open({ about }).Post.create('p', { title: 'garden plants', aboutHint })
+    return provider.get('Post', 'p')
+  }
+
+  it('takes the first type of a union that has a match, not the best score', async () => {
+    const post = await create('<~Tag|Topic', 'plants')
+    expect(post).toMatchObject({ about: 'tag-1', about$matchedType: 'Tag', about$score: 0.8 })
+    expect(post).not.toHaveProperty('about$fallbackUsed')
+  })
+
+  it('goes on to the next type if the first has no match', async () => {
+    await provider.update('Tag', 'tag-1', { score: 0.2 })
+    expect(await create('<~Tag|Topic', 'plants')).toMatchObject({
+      about: 'topic-1',
+      about$matchedType: 'Topic',
+      about$fallbackUsed: true,
+    })
+  })
+
+  it('searches a list for each of its hints and takes each record once', async () => {
+    expect(await create(['<~Tag|Topic'], ['plants', 'herbs'])).toMatchObject({
+      about: ['topic-1', 'tag-1'],
+      about$matchedTypes: ['Topic', 'Tag'],
+      about$scores: [0.9, 0.8],
+    })
+  })
+
+  it('stays empty without a hint or a prompt', async () => {
+    expect((await create('<~Tag'))!['about']).toBeUndefined()
+  })
+
+  describe('without semantic search', () => {
+    beforeEach(withoutSemanticSearch)
+
+    it('uses text search', async () => {
+      const post = await create('<~Tag|Topic', 'stones')
+      expect(post).toMatchObject({ about: 'topic-2', about$matchedType: 'Topic' })
+      expect(post).not.toHaveProperty('about$score')
+    })
+
+    it('uses text search for each hint of a list', async () => {
+      expect(await create(['<~Tag|Topic'], ['stones', 'plants'])).toMatchObject({
+        about: ['topic-2', 'tag-1', 'topic-1'],
+      })
+    })
+
+    it('creates nothing if no text matches', async () => {
+      expect((await create('<~Tag', 'rivers'))!['about']).toBeUndefined()
+      expect(await provider.list('Tag')).toHaveLength(1)
+    })
+
+    it('rejects if the search fails', async () => {
+      const failing = new Proxy(provider, {
+        get: (target, key) =>
+          key === 'search'
+            ? async () => Promise.reject(new Error('connection lost'))
+            : Reflect.get(target, key),
+      })
+      provider = failing
+      await expect(create('<~Tag', 'plants')).rejects.toThrow('connection lost')
+    })
+  })
+})
