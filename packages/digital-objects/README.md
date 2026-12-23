@@ -377,6 +377,42 @@ const allRelated = await provider.related(post.id, undefined, 'both')
 const publishActions = await provider.edges(author.id, 'publish', 'out')
 ```
 
+## DO() Definitions
+
+`DO()` describes the records of a Durable Object. `bind()` returns the definition with its records in one storage. Keep that result and use it, because all Durable Objects of an isolate share a definition in a module:
+
+```typescript
+import { DurableObject } from 'cloudflare:workers'
+import { DO, type DOStorage } from 'digital-objects'
+
+const Startup = DO({ $type: 'Startup', name: 'Name of the startup' })
+
+const toStorage = ({ kv }: DurableObjectStorage): DOStorage => ({
+  get: <T>(key: string) => kv.get<T>(key) ?? null,
+  put: (key, value) => kv.put(key, value),
+  delete: (key) => kv.delete(key),
+  list: (options) => new Map(kv.list(options)),
+})
+
+export class StartupObject extends DurableObject {
+  startups: typeof Startup
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    // One adapter for each instance of the class
+    this.startups = Startup.bind(toStorage(ctx.storage))
+    // Only needed for async migrations
+    ctx.blockConcurrencyWhile(() => this.startups.ready())
+  }
+
+  add(id: string, name: string) {
+    return this.startups.create(id, { name })
+  }
+}
+```
+
+`Startup.create()` also works after `bind()`, but only until a second object binds `Startup`. It throws then.
+
 ## Linguistic Derivation
 
 The package automatically derives linguistic forms from base words.

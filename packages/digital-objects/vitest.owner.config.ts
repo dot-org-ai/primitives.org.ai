@@ -26,6 +26,7 @@ export default defineWorkersConfig({
     },
     include: [
       'test/owner.integration.ts',
+      'test/binding.integration.ts',
       'test/effects.integration.ts',
       'test/namespace.integration.ts',
       'test/batch.integration.ts',
