@@ -44,6 +44,7 @@ export default defineWorkersConfig({
       },
     },
 
+    setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     exclude: [...configDefaults.exclude, ...nodeTests],
     testTimeout: 60000, // AI calls can take time
