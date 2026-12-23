@@ -12,7 +12,7 @@
  */
 
 import { z, type ZodTypeAny } from 'zod'
-import { thrownMessage } from './thrown.js'
+import { thrownMessage } from '@org.ai/types'
 
 // ============================================================================
 // Types

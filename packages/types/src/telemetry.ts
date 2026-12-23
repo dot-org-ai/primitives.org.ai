@@ -10,6 +10,8 @@
  * @packageDocumentation
  */
 
+import { printableError } from './thrown.js'
+
 // ============================================================================
 // W3C Trace Context Types
 // ============================================================================
@@ -681,64 +683,6 @@ export function createConsoleMeter(name: string): Meter {
       },
     }),
   }
-}
-
-/** How deep `printableError()` follows the causes and inner errors of an error */
-const MAX_DEPTH = 5
-/** How many inner errors of one error `printableError()` keeps */
-const MAX_ERRORS = 10
-
-/** What `printableError()` keeps of an error, its cause or an inner error, as far as its getters do not throw */
-function printableFields(thrown: object, depth: number): Record<string, unknown> {
-  const read = (field: string): unknown => {
-    try {
-      return (thrown as Record<string, unknown>)[field]
-    } catch {
-      return undefined
-    }
-  }
-  const fields: Record<string, unknown> = {}
-  for (const field of ['name', 'message', 'stack', 'code', 'status', 'statusCode']) {
-    const value = read(field)
-    if (typeof value === 'string' || typeof value === 'number') fields[field] = value
-  }
-  const cause = printable(read('cause'), depth + 1)
-  if (cause !== undefined) fields['cause'] = cause
-  const errors = read('errors')
-  if (Array.isArray(errors) && depth < MAX_DEPTH) {
-    fields['errors'] = errors.slice(0, MAX_ERRORS).map((inner) => printable(inner, depth + 1))
-  }
-  return fields
-}
-
-/** What the console may print of a cause or an inner error, which can be anything */
-function printable(thrown: unknown, depth: number): unknown {
-  if (typeof thrown === 'function') return undefined
-  if (typeof thrown !== 'object' || thrown === null) return thrown ?? undefined
-  if (depth > MAX_DEPTH) return undefined
-  return thrown instanceof Error ? copyError(thrown, depth) : printableFields(thrown, depth)
-}
-
-function copyError(error: Error, depth: number): Error {
-  const { code, status, statusCode, ...hidden } = printableFields(error, depth)
-  const copy = new Error()
-  // As in any error, these do not show up as fields of their own
-  for (const [field, value] of Object.entries({ stack: undefined, ...hidden })) {
-    Object.defineProperty(copy, field, { value, configurable: true, writable: true })
-  }
-  for (const [field, value] of Object.entries({ code, status, statusCode })) {
-    if (value !== undefined) Object.assign(copy, { [field]: value })
-  }
-  return copy
-}
-
-/**
- * A copy of an error for the console, with only its name, message, stack, code, status, `statusCode`,
- * cause and inner errors. The console prints every field of an error, and an HTTP client puts the
- * request and its headers there.
- */
-export function printableError(error: Error): Error {
-  return copyError(error, 0)
 }
 
 /**

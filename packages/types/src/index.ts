@@ -2015,7 +2015,6 @@ export {
   createConsoleTracer,
   createConsoleMeter,
   createConsoleLogger,
-  printableError,
   createConsoleTelemetryProvider,
 
   // Global configuration
@@ -2039,6 +2038,9 @@ export {
   LoggerSymbol,
   SpanSymbol,
 } from './telemetry.js'
+
+// What was thrown, for a model or a log
+export { printableError, thrownMessage } from './thrown.js'
 
 // ============================================================================
 // Idea Types (aip-kwd7)

@@ -27,7 +27,8 @@
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
 import { getLogger } from './logger.js'
-import { thrownError, thrownMessage } from './thrown.js'
+import { thrownMessage } from '@org.ai/types'
+import { thrownError } from './thrown.js'
 import { policyFor, type BatchTier } from 'language-models'
 
 // ============================================================================
