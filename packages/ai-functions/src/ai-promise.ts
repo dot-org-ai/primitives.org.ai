@@ -20,7 +20,7 @@
  * const evaluated = await ideas.map(idea => ({
  *   idea,
  *   viable: is`${idea} is viable`,
- *   market: ai`market size for ${idea}`,
+ *   market: write`market size for ${idea}`,
  * }))
  *
  * // Only await at the end
@@ -410,7 +410,7 @@ export class AIPromise<T> implements PromiseLike<T> {
    * const evaluated = await ideas.map(idea => ({
    *   idea,
    *   viable: is`${idea} is viable`,
-   *   market: ai`market size for ${idea}`,
+   *   market: write`market size for ${idea}`,
    * }))
    * ```
    */

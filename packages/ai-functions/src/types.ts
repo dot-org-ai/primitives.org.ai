@@ -162,12 +162,8 @@ export interface AIGenerateOptions {
   temperature?: number
   /** Maximum tokens to generate */
   maxTokens?: number
-  /** Stop sequences */
-  stop?: string[]
   /** Structured output schema */
   schema?: JSONSchema
-  /** Available functions */
-  functions?: AIFunctionDefinition[]
 }
 
 /**

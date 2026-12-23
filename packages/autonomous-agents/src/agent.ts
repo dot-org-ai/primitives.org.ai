@@ -389,6 +389,7 @@ export function Agent(config: AgentConfig): Agent {
         system: options.system || systemPrompt,
         prompt: options.prompt || '',
         temperature: options.temperature ?? temperature,
+        ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
       })
 
       recordHistory({

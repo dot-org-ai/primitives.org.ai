@@ -17,8 +17,6 @@ export interface AISchemaOptions {
   model?: string | LanguageModel
   /** System prompt */
   system?: string
-  /** Generation mode */
-  mode?: 'auto' | 'json' | 'tool'
   /** Temperature (0-2) */
   temperature?: number
   /** Top P sampling */

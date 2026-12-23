@@ -19,7 +19,7 @@
  * const evaluated = await ideas.map(idea => ({
  *   idea,
  *   viable: is`${idea} is viable`,
- *   market: ai`market size for ${idea}`,
+ *   market: write`market size for ${idea}`,
  * }))
  *
  * // Only await at the end
@@ -403,7 +403,7 @@ export const code = createAITemplateFunction<string>('text', {
  * const evaluated = await list`startup ideas`.map(idea => ({
  *   idea,
  *   viable: is`${idea} is viable`,
- *   market: ai`market size for ${idea}`,
+ *   market: write`market size for ${idea}`,
  * }))
  *
  * // Async iteration

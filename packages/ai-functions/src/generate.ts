@@ -100,8 +100,6 @@ interface GenerateOptions extends CallSettings {
 
 interface GenerateObjectOptions<T> extends GenerateOptions {
   schema: T
-  /** Has no effect: the provider chooses how it makes an object */
-  mode?: 'auto' | 'json' | 'tool'
 }
 
 interface GenerateTextOptions
@@ -236,7 +234,7 @@ export async function generateObject<const T>(options: GenerateObjectOptions<T>)
   checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
+  const { schema: _schema, ...rest } = toSdkOptions(options)
   let end: (End & { providerMetadata?: unknown }) | undefined
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const sdkOptions = {
@@ -341,7 +339,7 @@ export async function streamObject<const T>(
   const last: { sent?: SentEnd } = {}
   const model = requireFinish(await resolveModel(options.model), last)
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
+  const { schema: _schema, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const sdkOptions = {
     ...rest,
