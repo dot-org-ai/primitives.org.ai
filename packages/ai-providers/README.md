@@ -109,8 +109,8 @@ Google      provider
 ```
 
 **Smart routing** gives you the best of both worlds:
-- **Direct SDK access** for OpenAI, Anthropic, and Google - enabling provider-specific features like MCP, extended thinking, and structured outputs
-- **OpenRouter fallback** for everything else - 200+ models with automatic failover
+- **Direct SDK access** for models that the `language-models` catalog lists with OpenAI, Anthropic, or Google as the provider, such as `opus`, `haiku`, and `gpt`, and for every ID with a provider prefix, such as `anthropic:claude-sonnet-4-5` - enabling provider-specific features like MCP, extended thinking, and structured outputs
+- **OpenRouter fallback** for everything else, which includes `sonnet` and `gemini` - 200+ models with automatic failover
 
 ## Model Aliases
 

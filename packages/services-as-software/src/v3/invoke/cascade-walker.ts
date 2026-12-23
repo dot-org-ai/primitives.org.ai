@@ -14,8 +14,8 @@
  *                 — emits `clarification-needed`, awaits the matching
  *                 {@link ClarificationResponse} from the handle (round 8),
  *                 carries the response payload forward as the next step's
- *                 `carry`. Dwell capped at 30s in the in-memory walker; ADR-
- *                 0008 caps production at 30 days.
+ *                 `carry`. It waits `clarificationTimeout`, by default 30s;
+ *                 ADR-0008 caps production at 30 days.
  *
  * The walker is decoupled from the FSM transitions in `runtime.ts`: the
  * caller (`runtime.ts`) emits `state-changed` events around the call, and
@@ -74,6 +74,8 @@ export interface RunCascadeOpts<TIn, TOut> {
   inbox: ClarificationInbox
   signal: AbortSignal
   tenantRef?: string
+  /** How long a human step waits for an answer. By default 30 seconds. */
+  clarificationTimeout?: number
 }
 
 /**
@@ -101,9 +103,9 @@ export interface RunCascadeOpts<TIn, TOut> {
  *                     `handle.clarify(response)`. The response payload
  *                     becomes the next step's `carry`. `mode: 'autonomous'`
  *                     human steps (rare — declared via `oversight.mode`)
- *                     skip the prompt and emit an advisory sign-off
- *                     instead, leaving `carry` unchanged. Dwell capped at
- *                     30s per ADR-0008 (mock walker tunable).
+ *                     are skipped: nobody is asked, `carry` is unchanged and
+ *                     the `cascade-progress` event has `skipped: true`. The wait
+ *                     for an answer is limited by `clarificationTimeout`.
  *
  * Errors throw; `runtime.ts` catches and emits the typed `'failed'` event,
  * with the exception of {@link ClarificationTimeoutError}, which the walker
@@ -111,6 +113,7 @@ export interface RunCascadeOpts<TIn, TOut> {
  */
 export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Promise<TOut> {
   const { service, input, emit, inbox, signal } = opts
+  const { clarificationTimeout = MOCK_CLARIFICATION_DWELL_MS } = opts
   const cascade = service.binding.cascade
 
   // Find the index of the LAST generative step — only this step receives the
@@ -130,7 +133,9 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
     const fn = cascade[i]!
     const pct = ((i + 1) / cascade.length) * 100
 
-    emit({ kind: 'cascade-progress', functionRef: fn.name, pct })
+    // A human step in autonomous mode asks nobody, so there is no review to report
+    const skipped = fn.kind === 'human' && fn.oversight?.mode === 'autonomous'
+    emit({ kind: 'cascade-progress', functionRef: fn.name, pct, ...(skipped && { skipped }) })
 
     switch (fn.kind) {
       case 'code': {
@@ -215,19 +220,8 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
       }
 
       case 'human': {
-        // Autonomous-mode human step (rare, but legal per the FunctionRef
-        // shape — `oversight.mode === 'autonomous'`): skip the clarification
-        // prompt entirely, emit an advisory sign-off so observers know the
-        // step ran, and continue with `carry` unchanged. The semantics
-        // mirror agentic supervised-mode: informational only, not load-
-        // bearing.
-        if (fn.oversight?.mode === 'autonomous') {
-          emit({
-            kind: 'evaluator-signoff',
-            reviewer: fn.name,
-            verdict: 'advisory',
-            rationale: 'human step in autonomous mode — clarification skipped',
-          })
+        // Its `cascade-progress` event says that it was skipped. `current` stays unchanged.
+        if (skipped) {
           emit({
             kind: 'cost-incurred',
             cost: { amount: 0n, currency: 'USD' } satisfies Money,
@@ -248,7 +242,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           request: { id: requestId, question },
         })
         try {
-          const response = await inbox.register(requestId, MOCK_CLARIFICATION_DWELL_MS, signal)
+          const response = await inbox.register(requestId, clarificationTimeout, signal)
           // Use the typed payload when present; fall back to `choice` for
           // picker-style responses; preserve `carry` as a last resort so the
           // cascade can still progress on a no-op acknowledgement.

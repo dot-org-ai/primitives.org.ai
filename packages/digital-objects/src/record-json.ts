@@ -1,5 +1,18 @@
 /** The JSON of stored records, for answers over HTTP and for backups */
 
+import { ValidationError } from './errors.js'
+
+/** JSON.stringify() for data on its way to a store, with a clear error if it needs too much stack */
+export function toJSON(value: unknown): string {
+  try {
+    return JSON.stringify(value)
+  } catch (error) {
+    if (!(error instanceof RangeError) || !error.message.includes('call stack')) throw error
+    const message = 'The data is nested too deeply to be written as JSON'
+    throw new ValidationError(message, [{ field: 'data', message }])
+  }
+}
+
 /**
  * The JSON of one record, however deeply its data is nested.
  *

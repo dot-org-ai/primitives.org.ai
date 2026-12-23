@@ -8,7 +8,7 @@
 import { ActionFinder, listed, removeRelation, sameRelation } from './every-page.js'
 import type { Relation } from './every-page.js'
 import { putThing } from './put-thing.js'
-import { recordJSON, recordsJSON } from './record-json.js'
+import { recordJSON, recordsJSON, toJSON } from './record-json.js'
 import { decodeUpdate, encodeUpdate, type JSONUpdate } from './removed-fields.js'
 import { DigitalObjectsError, ReplayGapError, ValidationError } from './errors.js'
 import type {
@@ -329,9 +329,37 @@ async function naming<T>(record: string, write: () => Promise<T>): Promise<T> {
   try {
     return await write()
   } catch (error) {
-    if (error instanceof Error && !error.message.startsWith(record))
-      error.message = `${record}: ${error.message}`
-    throw error
+    if (!(error instanceof Error) || error.message.startsWith(record)) throw error
+    throw withMessage(error, `${record}: ${error.message}`)
+  }
+}
+
+/** The error with another message, or one of its kind if its own cannot change */
+function withMessage(error: Error, message: string): Error {
+  try {
+    error.message = message
+    return error
+  } catch {
+    // A DOMException, such as a timeout, or a frozen error
+    if (error instanceof DOMException) {
+      const copy = new DOMException(message, error.name)
+      return Object.defineProperty(copy, 'cause', { value: error, configurable: true })
+    }
+    try {
+      const copy = new Error(message, { cause: error })
+      Object.setPrototypeOf(copy, Object.getPrototypeOf(error) as object)
+      // Define the fields, since the class can have a getter of the same name. Some are not
+      // enumerable, such as the errors of an AggregateError.
+      for (const key of Reflect.ownKeys(error)) {
+        if (key === 'message' || key === 'stack' || key === 'cause') continue
+        const enumerable = Object.prototype.propertyIsEnumerable.call(error, key)
+        const value: unknown = Reflect.get(error, key)
+        Object.defineProperty(copy, key, { value, enumerable, writable: true, configurable: true })
+      }
+      return copy
+    } catch {
+      return new Error(message, { cause: error })
+    }
   }
 }
 
@@ -418,6 +446,11 @@ export async function appendWAL(
     throw new ValidationError('A WAL entry needs a timestamp', [
       { field: 'timestamp', message: 'Expected milliseconds since 1970, with at most 13 digits' },
     ])
+  const json = toJSON(
+    entry.type === 'update'
+      ? { ...entry, ...encodeUpdate(decodeUpdate(entry as JSONUpdate)) }
+      : entry
+  )
   writer ??= crypto.randomUUID()
   const own = `_${writer}_`
   const call = String(++appended).padStart(12, '0')
@@ -454,14 +487,7 @@ export async function appendWAL(
       position = other.position
   }
   current.position = position
-  await r2.put(
-    `wal/${namespace}/${formatPosition(position)}${own}${call}.json`,
-    JSON.stringify(
-      entry.type === 'update'
-        ? { ...entry, ...encodeUpdate(decodeUpdate(entry as JSONUpdate)) }
-        : entry
-    )
-  )
+  await r2.put(`wal/${namespace}/${formatPosition(position)}${own}${call}.json`, json)
 }
 
 /** A snapshot, or what createSnapshot() returned for it */
@@ -710,6 +736,15 @@ export async function exportJSONL(provider: DigitalObjectsProvider): Promise<str
   return (await collect(exportLines(provider))).join('\n')
 }
 
+function parseLine(line: string, at: string): { type: string; data: unknown } {
+  try {
+    return JSON.parse(line) as { type: string; data: unknown }
+  } catch (error) {
+    // Its message quotes the line, which can hold private data
+    throw error instanceof SyntaxError ? new SyntaxError(`${at} is not valid JSON`) : error
+  }
+}
+
 /**
  * Import data from JSONL format, or from its lines, such as those of `exportLines()`
  */
@@ -719,12 +754,15 @@ export async function importJSONL(
 ): Promise<{ nouns: number; verbs: number; things: number; actions: number }> {
   const stats = { nouns: 0, verbs: 0, things: 0, actions: 0 }
 
-  const lines = typeof jsonl === 'string' ? jsonl.trim().split('\n').filter(Boolean) : jsonl
+  const lines = typeof jsonl === 'string' ? jsonl.split('\n') : jsonl
 
   let number = 0
   for await (const line of lines) {
     const at = `Line ${++number}`
-    const entry = JSON.parse(line) as { type: string; data: unknown }
+    // Not only spaces: a file can start with a byte order mark
+    const text = line.trim()
+    if (!text) continue
+    const entry = parseLine(text, at)
 
     switch (entry.type) {
       case 'noun': {
