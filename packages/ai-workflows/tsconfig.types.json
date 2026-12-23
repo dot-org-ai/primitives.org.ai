@@ -2,8 +2,11 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
-    "noEmit": true
+    "noEmit": true,
+    // The tests write $.on.Order.placed(), as the users do
+    "noPropertyAccessFromIndexSignature": false,
+    "noUncheckedIndexedAccess": false
   },
-  "include": ["test/cloudflare-types.test.ts"],
+  "include": ["test/cloudflare-types.test.ts", "test/event-data-types.test.ts"],
   "exclude": ["node_modules", "dist"]
 }
