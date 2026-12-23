@@ -287,10 +287,22 @@ function isSerializable(obj: unknown): boolean {
 
 const missing = (workerId: string) => ({ denied: `Worker "${workerId}" not found` })
 
-/** The refusal of a task that nobody got */
-const unreached = (errors: Error[]) => ({
-  denied: `The task reached no worker: ${errors.map(({ message }) => message).join('; ')}`,
-})
+const cannotSend = { denied: 'Payload contains circular references or is not serializable' }
+
+/** Why a worker gets no message, or undefined if it gets it */
+function unreachable(id: string, receiver: WorkerInstance | undefined): string | undefined {
+  if (!receiver) return `Receiver worker "${id}" not found`
+  return receiver.status === 'terminated' ? `Cannot send to terminated worker "${id}"` : undefined
+}
+
+/** How many of the workers that a task does not reach the refusal names */
+const NAMED_IN_REFUSAL = 5
+
+function firstReasons(errors: Error[]): string {
+  const reasons = errors.slice(0, NAMED_IN_REFUSAL).map(({ message }) => message)
+  const more = errors.length - reasons.length
+  return [...reasons, ...(more > 0 ? [`and ${more} more`] : [])].join('; ')
+}
 
 /**
  * Durable Object that owns every worker, message and coordination task in one scope.
@@ -363,17 +375,13 @@ export class WorkerStateDO extends DurableObject<Env> {
     const sender = await this.#worker(fromId)
     const receiver = await this.#worker(toId)
     if (!sender) return { denied: `Sender worker "${fromId}" not found` }
-    if (!receiver) return { denied: `Receiver worker "${toId}" not found` }
     if (sender.status === 'terminated') {
       return { denied: `Cannot send from terminated worker "${fromId}"` }
     }
-    if (receiver.status === 'terminated') {
-      return { denied: `Cannot send to terminated worker "${toId}"` }
-    }
-    if (!isSerializable(payload)) {
-      return { denied: 'Payload contains circular references or is not serializable' }
-    }
-    const entry = this.#message(fromId, receiver, type, payload)
+    const reason = unreachable(toId, receiver)
+    if (reason) return { denied: reason }
+    if (!isSerializable(payload)) return cannotSend
+    const entry = this.#message(fromId, receiver!, type, payload)
     await this.#put([entry])
     return { value: entry[1] }
   }
@@ -457,9 +465,11 @@ export class WorkerStateDO extends DurableObject<Env> {
   }
 
   /**
-   * Record a task and give its first message to the workers that exist. The `errors` of the
-   * task name the others. If it reaches nobody, it is refused and not recorded. Only a named
-   * sender is checked, and it reaches no terminated worker.
+   * Record a task and give its first message to the workers that exist and are not terminated. The
+   * `errors` of the task name the others.
+   *
+   * A task that nobody can complete is refused, and then nothing is recorded or sent: one that
+   * reaches no worker, a pipeline without all of its workers, or a consensus without enough of them.
    */
   async coordinate<T>(
     type: CoordinationTask['type'],
@@ -473,39 +483,50 @@ export class WorkerStateDO extends DurableObject<Env> {
         denied: `At least one worker is required for ${type === 'fanout' ? 'fanOut' : type}`,
       }
     }
+    if (!isSerializable(message.payload)) return cannotSend
+    if (fromId !== undefined) {
+      const sender = await this.#worker(fromId)
+      if (!sender) return { denied: `Sender worker "${fromId}" not found` }
+      if (sender.status === 'terminated') {
+        return { denied: `Cannot send from terminated worker "${fromId}"` }
+      }
+    }
+
+    const receivers: WorkerInstance[] = []
+    const errors: Error[] = []
+    for (const id of workerIds) {
+      const receiver = await this.#worker(id)
+      const reason = unreachable(id, receiver)
+      if (receiver && !reason) receivers.push(receiver)
+      else errors.push(new Error(reason))
+    }
+    if (receivers.length === 0) {
+      return { denied: `The task reached no worker: ${firstReasons(errors)}` }
+    }
+    const needed = { fanout: 1, race: 1, pipeline: workerIds.length, consensus: quorum }[type]
+    const required = needed ?? workerIds.length
+    if (receivers.length < required) {
+      return {
+        denied: `The ${type} needs ${required} workers, but reaches only ${
+          receivers.length
+        }: ${firstReasons(errors)}`,
+      }
+    }
+
     const task: CoordinationTask<T> = {
       id: generateId(),
       type,
       workers: workerIds,
       status: 'running',
       ...(quorum !== undefined && { quorum }),
+      ...(errors.length > 0 && { errors }),
     }
-    if (fromId !== undefined) {
-      await this.#put([[`task:${task.id}`, task]])
-      const sent = await this.broadcast(fromId, workerIds, message.type, message.payload)
-      const errors = sent.flatMap(({ error }) => (error === undefined ? [] : [new Error(error)]))
-      if (errors.length === sent.length) {
-        await this.ctx.storage.delete(`task:${task.id}`)
-        return unreached(errors)
-      }
-      if (errors.length === 0) return { value: task }
-      const partial = { ...task, errors }
-      await this.#put([[`task:${task.id}`, partial]])
-      return { value: partial }
-    }
-    const entries: [string, unknown][] = [[`task:${task.id}`, task]]
-    const errors: Error[] = []
-    for (const id of type === 'pipeline' ? workerIds.slice(0, 1) : workerIds) {
-      const receiver = await this.#worker(id)
-      if (receiver) {
-        entries.push(this.#message('system', receiver, message.type, message.payload))
-      } else {
-        errors.push(new Error(`Receiver worker "${id}" not found`))
-      }
-    }
-    if (entries.length === 1) return unreached(errors)
-    if (errors.length > 0) task.errors = errors
-    await this.#put(entries)
+    await this.#put([
+      [`task:${task.id}`, task],
+      ...(type === 'pipeline' ? receivers.slice(0, 1) : receivers).map((receiver) =>
+        this.#message(fromId ?? 'system', receiver, message.type, message.payload)
+      ),
+    ])
     return { value: task }
   }
 

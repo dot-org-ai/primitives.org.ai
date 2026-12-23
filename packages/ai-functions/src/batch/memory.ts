@@ -19,6 +19,7 @@ import {
   type BatchSubmitResult,
 } from './provider.js'
 import { generateObject, generateText } from '../generate.js'
+import { BlockedAnswerError } from '../blocked-answer.js'
 import { completeText, OutputLimitError } from '../output-limit.js'
 
 // ============================================================================
@@ -102,7 +103,7 @@ const memoryAdapter: BatchAdapter = {
 
     const job: BatchJob = {
       id: batchId,
-      provider: 'openai', // Simulating OpenAI
+      provider: options.provider ?? 'openai',
       status: 'pending',
       totalItems: items.length,
       completedItems: 0,
@@ -125,7 +126,7 @@ const memoryAdapter: BatchAdapter = {
 
     return {
       id: batch.id,
-      provider: 'openai',
+      provider: batch.options.provider ?? 'openai',
       status:
         batch.status === 'completed'
           ? 'completed'
@@ -241,10 +242,9 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
         error: thrownMessage(error, 'The request'),
         cause: error,
         ...usageOf(used?.inputTokens, used?.outputTokens),
-        ...(error instanceof OutputLimitError && {
-          cutOff: error.reason,
-          ...(error.text !== undefined && { result: error.text }),
-        }),
+        ...(error instanceof OutputLimitError && { cutOff: error.reason }),
+        ...((error instanceof OutputLimitError || error instanceof BlockedAnswerError) &&
+          error.text !== undefined && { result: error.text }),
       })
     }
   }

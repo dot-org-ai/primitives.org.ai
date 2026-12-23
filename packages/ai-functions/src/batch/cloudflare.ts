@@ -19,6 +19,8 @@ import {
   promptWithSchema,
   registerBatchAdapter,
   checkAnswer,
+  joinedText,
+  type AnswerPart,
   textOf,
   tryParseJson,
   usageOf,
@@ -199,11 +201,11 @@ async function processCloudflareItem(
 
   const data = (await response.json()) as {
     choices?: Array<{
-      message?: { content?: string | null; refusal?: string | null }
+      message?: { content?: string | AnswerPart[] | null; refusal?: string | null }
       finish_reason?: string
     }>
     stop_reason?: string
-    content?: Array<{ text: string }>
+    content?: AnswerPart[]
     response?: string
     /** Claude has other names than the rest */
     usage?: {
@@ -218,7 +220,7 @@ async function processCloudflareItem(
   const choice = data.choices?.[0]
   const stopReason = choice?.finish_reason ?? data.stop_reason
   const content = textOf(
-    choice?.message?.content ?? data.content?.[0]?.text ?? data.response,
+    joinedText(choice?.message?.content ?? data.content) ?? data.response,
     !!(choice?.message ?? data.content),
     stopReason
   )

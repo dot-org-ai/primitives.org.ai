@@ -129,6 +129,7 @@ export {
   NotFoundError,
   ValidationError,
   ConflictError,
+  UnsupportedError,
   ReplayGapError,
   TokenStratumViolation,
   errorToResponse,

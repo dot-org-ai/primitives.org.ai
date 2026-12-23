@@ -1,4 +1,4 @@
-import { ALIASES, get, resolve } from 'language-models'
+import { ALIASES, get, list, resolve } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OTHER_PRICING } from '../src/model-pricing.js'
 import { BudgetTracker, configureLogger, findModelPricing, resetLogger } from '../src/index.js'
@@ -292,6 +292,47 @@ describe('findModelPricing', () => {
     '',
   ])('does not know %j', (name) => {
     expect(findModelPricing(name)).toBeUndefined()
+  })
+})
+
+describe('a model of another vendor on Bedrock', () => {
+  const hosted = list().filter(
+    ({ provider, provider_model_id: id }) =>
+      provider === 'amazon-bedrock' && id && !/^(\w+\.)?(anthropic|amazon)\./.test(id)
+  )
+  it.each(hosted.map((model) => [model.provider_model_id!, model] as const))(
+    '%s has the price of Bedrock',
+    (id, { pricing }) => {
+      const price = {
+        inputPricePerMillion: Number(pricing.prompt) * 1_000_000,
+        outputPricePerMillion: Number(pricing.completion) * 1_000_000,
+      }
+      const bare = id.replace(/^(us|global)\./, '')
+      const arn = `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.${bare}`
+      const model = `arn:aws:bedrock:us-west-2::foundation-model/${bare}`
+      for (const name of [
+        id,
+        bare,
+        `us.${bare}`,
+        `bedrock/${bare}`,
+        `Bedrock:${bare}`,
+        arn,
+        model,
+      ]) {
+        expect(findModelPricing(name), name).toEqual(price)
+      }
+      // Other regions have other prices
+      const elsewhere = `arn:aws:bedrock:eu-west-1::foundation-model/${bare}`
+      for (const name of [`eu.${bare}`, elsewhere]) expect(findModelPricing(name)).toBeUndefined()
+    }
+  )
+
+  it('has no price if the catalog has only that of another host', () => {
+    expect(hosted.length).toBeGreaterThan(0)
+    const others = ['openai.gpt-oss-120b-1:0', 'deepseek.r1-v1:0', 'qwen.qwen3-32b-v1:0']
+    for (const id of [...others, 'google.gemma-3-27b-it']) {
+      expect(findModelPricing(id), id).toBeUndefined()
+    }
   })
 })
 
