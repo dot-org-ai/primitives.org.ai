@@ -76,6 +76,45 @@ const errors: [string, () => Error, (error: unknown) => void][] = [
   ],
 ]
 
+errors.push(
+  [
+    'a frozen AggregateError',
+    () => Object.freeze(new AggregateError([Error('one'), Error('two')], 'Both failed')),
+    (error) => {
+      expect(error).toBeInstanceOf(AggregateError)
+      expect((error as AggregateError).errors.map(({ message }) => message)).toEqual(['one', 'two'])
+    },
+  ],
+  [
+    'a frozen error with a getter for one of its own fields',
+    () => {
+      class Coded extends Error {
+        get code() {
+          return 'class'
+        }
+      }
+      const error = new Coded('No room')
+      Object.defineProperty(error, 'code', { value: 'own', enumerable: true })
+      return Object.freeze(error)
+    },
+    (error) => {
+      expect((error as { code: string }).code).toBe('own')
+      expect((error as Error).constructor.name).toBe('Coded')
+    },
+  ],
+  [
+    'a frozen error with a field that cannot be read',
+    () => {
+      const error = new TypeError('No room')
+      const get = () => {
+        throw Error('not readable')
+      }
+      return Object.freeze(Object.defineProperty(error, 'detail', { get, enumerable: true }))
+    },
+    (error) => expect((error as Error).name).toBe('Error'),
+  ]
+)
+
 describe.each(errors)('%s from the provider', (_, make, check) => {
   /** A copy of the record goes wrong with that error */
   async function setup() {
@@ -142,6 +181,27 @@ describe('a line that is not JSON', () => {
       }
     }
   )
+
+  it('is found in a text with a byte order mark or other white space', async () => {
+    const lines = async function* (text: string) {
+      yield* text.split('\n')
+    }
+    for (const text of [
+      `\uFEFF${good}`,
+      `\uFEFF${good}\r\n${good}\r\n`,
+      `\uFEFF\r\n${good}`,
+      `\v${good}\u00A0`,
+      `${good}\n\u00A0`,
+    ]) {
+      const things = text.split('"thing"').length - 1
+      for (const jsonl of [text, lines(text)])
+        expect(await importJSONL(createMemoryProvider(), jsonl)).toMatchObject({ things })
+      for (const jsonl of [`${text}\noops`, lines(`${text}\noops`)])
+        await expect(importJSONL(createMemoryProvider(), jsonl)).rejects.toThrow(
+          `Line ${text.split('\n').length + 1} is not valid JSON`
+        )
+    }
+  })
 
   it('is counted from the start of the text', async () => {
     await expect(importJSONL(createMemoryProvider(), '\n\noops')).rejects.toThrow('Line 3 is')

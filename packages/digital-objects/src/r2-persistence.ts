@@ -345,10 +345,21 @@ function withMessage(error: Error, message: string): Error {
       const copy = new DOMException(message, error.name)
       return Object.defineProperty(copy, 'cause', { value: error, configurable: true })
     }
-    const copy = new Error(message, { cause: error })
-    Object.setPrototypeOf(copy, Object.getPrototypeOf(error) as object)
-    const { message: _, stack: __, cause: ___, ...fields } = error
-    return Object.assign(copy, fields)
+    try {
+      const copy = new Error(message, { cause: error })
+      Object.setPrototypeOf(copy, Object.getPrototypeOf(error) as object)
+      // Define the fields, since the class can have a getter of the same name. Some are not
+      // enumerable, such as the errors of an AggregateError.
+      for (const key of Reflect.ownKeys(error)) {
+        if (key === 'message' || key === 'stack' || key === 'cause') continue
+        const enumerable = Object.prototype.propertyIsEnumerable.call(error, key)
+        const value: unknown = Reflect.get(error, key)
+        Object.defineProperty(copy, key, { value, enumerable, writable: true, configurable: true })
+      }
+      return copy
+    } catch {
+      return new Error(message, { cause: error })
+    }
   }
 }
 
@@ -748,8 +759,10 @@ export async function importJSONL(
   let number = 0
   for await (const line of lines) {
     const at = `Line ${++number}`
-    if (!line.trim()) continue
-    const entry = parseLine(line, at)
+    // Not only spaces: a file can start with a byte order mark
+    const text = line.trim()
+    if (!text) continue
+    const entry = parseLine(text, at)
 
     switch (entry.type) {
       case 'noun': {
