@@ -1,5 +1,5 @@
 /** Headers and bodies come from outside, so no input may take long to read. */
-import { describe, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createHumanRequestProcessor, InMemoryRequestStore } from '../../src/runtime.js'
 import {
   createEmailTransportWithProvider,
@@ -154,13 +154,21 @@ describe.each(PARTS)('stays fast with %j repeated', (part) => {
   }, 120_000)
 })
 
-it('stays fast when many lines appear only in the HTML version', async () => {
-  const fill = (count: number) => {
-    const lines = Array.from({ length: count }, (_, i) => `<p>aaab${i}`)
-    const text = `Approved\n${'a'.repeat(count * 12)}`
-    return { text, html: `<p>Approved</p>${lines.join('')}` }
+it.each([
+  ['many', (index: number) => `<p>ab${index}`],
+  ['many equal', () => '<p>ab'],
+])('stays fast when %s lines appear only in the HTML version', async (_, line) => {
+  // Each of them nearly matches everywhere in the text
+  const fill = (length: number) => {
+    const lines = Array.from({ length: Math.floor(length / 11) }, (_, index) => line(index))
+    return {
+      text: `Approved\n${'a'.repeat(length - 10)}`,
+      html: `<p>Approved</p>${lines.join('')}`,
+    }
   }
-  await expectFast('both', 12_000, fill, (reply) => parseApprovalReply({ ...email, ...reply }))
+  await expectFast('both', 200_000, fill, (reply) =>
+    expect(parseApprovalReply({ ...email, ...reply }).approved).toBe(true)
+  )
 })
 
 it('stays fast when the request nearly matches the reply', async () => {

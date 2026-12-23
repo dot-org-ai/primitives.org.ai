@@ -245,6 +245,7 @@ export function inputRules(schema: Schema, toolId: string): JSONSchema | undefin
   if (isZodSchema(schema) && properties) return undefined
   const fields = objectFields(whole)
   // Any other schema becomes the parameter `input`. Its references start at the top of the whole.
+  // With an address of its own they start at the schema itself, so its definitions stay in it.
   if (!fields) return hasOwnAddress(whole) ? undefined : definitionsOf(whole)
 
   const unknown = (whole.required ?? []).filter((name) => !Object.hasOwn(fields.properties, name))

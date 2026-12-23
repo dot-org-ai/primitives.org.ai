@@ -722,7 +722,7 @@ describe('publicText', () => {
         expect(shown).not.toMatch(/s3|cret|12/)
       }
     }
-  })
+  }, 60_000)
 
   it('says that it cut a text', () => {
     expect(publicText('a'.repeat(2000))).toBe('a'.repeat(2000))

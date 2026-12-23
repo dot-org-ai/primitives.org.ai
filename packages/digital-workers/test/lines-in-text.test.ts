@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest'
+import { linesNotIn } from '../src/utils/lines-in-text.js'
+import { expectFast } from './support/speed.js'
+
+it('finds the same lines as includes()', () => {
+  let seed = 1
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below
+  const word = (longest: number) =>
+    Array.from({ length: random(longest + 1) }, () => 'ab\u{1f44d}'[random(4)]).join('')
+  let missing = 0
+  for (let round = 0; round < 20_000; round++) {
+    const text = word(30)
+    const lines = Array.from({ length: random(8) }, () => word(6))
+    const expected = lines.filter((line) => !text.includes(line))
+    expect(linesNotIn(text, lines), JSON.stringify([text, lines])).toEqual(expected)
+    missing += expected.length
+  }
+  expect(missing).toBeGreaterThan(10_000)
+})
+
+it.each<[string, (length: number) => [text: string, lines: string[]]]>([
+  ['many lines', (n) => ['a'.repeat(n), Array.from({ length: n / 6 }, (_, i) => `ab${i}`)]],
+  ['the same line', (n) => ['a'.repeat(n), Array<string>(n / 2).fill('ab')]],
+  ['one long line', (n) => ['a'.repeat(n), ['a'.repeat(n / 2) + 'b']]],
+  [
+    'lines of each length',
+    (n) => ['a'.repeat(n), Array.from({ length: Math.sqrt(n) }, (_, i) => 'a'.repeat(i) + 'b')],
+  ],
+  [
+    'lines that end alike',
+    (n) => [
+      'ab'.repeat(n / 2),
+      Array.from({ length: Math.sqrt(n) }, (_, i) => 'ba'.repeat(i / 2) + 'c'),
+    ],
+  ],
+])('takes linear time for %s', (_, fill) =>
+  expectFast('lines', 200_000, fill, ([text, lines]) => linesNotIn(text, lines))
+)
