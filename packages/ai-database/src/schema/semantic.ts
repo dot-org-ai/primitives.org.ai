@@ -18,7 +18,9 @@ import {
   createProviderSearcher,
   type FallbackSearchOptions,
 } from './union-fallback.js'
-import { findBestMatchAcrossTypes } from './search-utils.js'
+import { findBestMatchAcrossTypes, type BestMatchResult } from './search-utils.js'
+import type { PendingRelation } from './entity-operations.js'
+import type { AIGenerationConfig } from './types.js'
 
 // =============================================================================
 // Text Search Fallback
@@ -242,6 +244,18 @@ export async function resolveBackwardFuzzy(
 // Forward Fuzzy Resolution
 // =============================================================================
 
+/** The most similar record of any of the types. The first type wins a tie. */
+async function findMatch(
+  types: string[],
+  query: string,
+  threshold: number,
+  schema: ParsedSchema,
+  provider: DBProvider
+): Promise<BestMatchResult | null> {
+  if (!hasSemanticSearch(provider)) return null
+  return findBestMatchAcrossTypes(types, query, { threshold, limit: 3, schema, provider })
+}
+
 /**
  * Resolve forward fuzzy (~>) fields via semantic search then generation
  *
@@ -265,72 +279,45 @@ export async function resolveForwardFuzzy(
   entity: ParsedEntity,
   schema: ParsedSchema,
   provider: DBProvider,
-  parentId: string
+  parentId: string,
+  generation?: AIGenerationConfig
 ): Promise<{
   data: Record<string, unknown>
-  pendingRelations: Array<{
-    fieldName: string
-    targetType: string
-    targetId: string
-    similarity?: number
-    matchedType?: string
-  }>
+  pendingRelations: PendingRelation[]
 }> {
   const resolved = { ...data }
-  const pendingRelations: Array<{
-    fieldName: string
-    targetType: string
-    targetId: string
-    similarity?: number
-    matchedType?: string
-  }> = []
-  // Default threshold from entity schema or 0.75
+  const pendingRelations: PendingRelation[] = []
   const defaultThreshold = getFuzzyThreshold(entity)
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '~>' && field.direction === 'forward') {
-      // If value already provided, still need to track for edge creation
+      // Skip if value already provided (e.g., resolved by draft/resolve pipeline)
       if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        // Get matchedType from metadata if available, otherwise use relatedType
-        const matchedTypeKey = `${fieldName}$matchedType`
-        const matchedType = (resolved[matchedTypeKey] as string) || field.relatedType!
-        const similarityKey = `${fieldName}$score`
-        const similarity = resolved[similarityKey] as number | undefined
-
         if (field.isArray && Array.isArray(resolved[fieldName])) {
+          // Array field - create relationships with matched type metadata
           const ids = resolved[fieldName] as string[]
-          for (const targetId of ids) {
-            const relation: {
-              fieldName: string
-              targetType: string
-              targetId: string
-              similarity?: number
-              matchedType?: string
-            } = {
+          const matchedTypes = resolved[`${fieldName}$matchedTypes`] as string[] | undefined
+          for (let i = 0; i < ids.length; i++) {
+            const targetType = matchedTypes?.[i] || field.relatedType!
+            pendingRelations.push({
               fieldName,
-              targetType: matchedType,
-              targetId,
-              matchedType,
-            }
-            if (similarity !== undefined) relation.similarity = similarity
-            pendingRelations.push(relation)
+              targetType,
+              targetId: ids[i]!,
+              matchedType: targetType,
+            })
           }
         } else if (typeof resolved[fieldName] === 'string') {
-          // Single fuzzy field with value already set - add to pendingRelations for edge creation
-          const relation: {
-            fieldName: string
-            targetType: string
-            targetId: string
-            similarity?: number
-            matchedType?: string
-          } = {
+          // Single field - create relationship with matched type metadata
+          const targetId = resolved[fieldName] as string
+          const matchedType = (resolved[`${fieldName}$matchedType`] as string) || field.relatedType!
+          const score = resolved[`${fieldName}$score`] as number | undefined
+          pendingRelations.push({
             fieldName,
             targetType: matchedType,
-            targetId: resolved[fieldName] as string,
+            targetId,
+            ...(score !== undefined ? { similarity: score } : {}),
             matchedType,
-          }
-          if (similarity !== undefined) relation.similarity = similarity
-          pendingRelations.push(relation)
+          })
         }
         continue
       }
@@ -344,84 +331,44 @@ export async function resolveForwardFuzzy(
       // Get threshold - field-level overrides entity-level
       const threshold = field.threshold ?? defaultThreshold
 
+      // Get all types to search (union types or just the single related type)
+      const typesToSearch = field.unionTypes || [field.relatedType!]
+
       if (field.isArray) {
         // Array fuzzy field - can contain both matched and generated
         const hints = Array.isArray(hintValue) ? hintValue : [hintValue].filter(Boolean)
         const resultIds: string[] = []
-        const usedEntityIds = new Set<string>() // Track already-matched entities to avoid duplicates
-
-        // Determine which types to search - all union types or just the primary type
-        const typesToSearch =
-          field.unionTypes && field.unionTypes.length > 0 ? field.unionTypes : [field.relatedType!]
+        const matchedTypes: string[] = []
 
         for (const hint of hints) {
           const hintStr = String(hint || fieldName)
           let matched = false
-          let matchedType: string | undefined
 
-          // Try semantic search first - search across all union types
-          if (hasSemanticSearch(provider)) {
-            const bestMatchResult = await findBestMatchAcrossTypes(typesToSearch, hintStr, {
-              threshold,
-              limit: 10,
-              excludeIds: usedEntityIds,
-              schema,
-              provider,
+          // Try semantic search across all union types
+          const match = await findMatch(typesToSearch, hintStr, threshold, schema, provider)
+          if (match) {
+            resultIds.push(match.match.$id)
+            matchedTypes.push(match.type)
+            pendingRelations.push({
+              fieldName,
+              targetType: match.type,
+              targetId: match.match.$id,
+              similarity: match.match.$score,
+              matchedType: match.type,
             })
-
-            if (bestMatchResult) {
-              const matchId = bestMatchResult.match.$id
-              matchedType = bestMatchResult.type
-              resultIds.push(matchId)
-              usedEntityIds.add(matchId)
-              pendingRelations.push({
-                fieldName,
-                targetType: matchedType,
-                targetId: matchId,
-                similarity: bestMatchResult.match.$score,
-                matchedType,
-              })
-              // Update the matched entity with $generated: false and similarity metadata
-              await provider.update(matchedType, matchId, {
-                $generated: false,
-                $similarity: bestMatchResult.match.$score,
-                $matchedType: matchedType,
-              })
-              matched = true
-            }
-          } else {
-            // Fallback to text search when semantic search unavailable
-            const textResults = await textSearchFallback(provider, typesToSearch, hintStr, 10)
-            // Filter out already used IDs
-            const availableResults = textResults.filter((r) => !usedEntityIds.has(r.$id))
-            if (availableResults.length > 0) {
-              const bestMatch = availableResults[0]!
-              matchedType = bestMatch.$type
-              resultIds.push(bestMatch.$id)
-              usedEntityIds.add(bestMatch.$id)
-              pendingRelations.push({
-                fieldName,
-                targetType: matchedType,
-                targetId: bestMatch.$id,
-                matchedType,
-              })
-              await provider.update(matchedType, bestMatch.$id, {
-                $generated: false,
-                $matchedType: matchedType,
-              })
-              matched = true
-            }
+            matched = true
           }
 
-          // Generate if no match found (or all matches were already used)
+          // Generate if no match found - use first type in union
           if (!matched) {
-            // For generation, use the first union type (or primary relatedType)
             const generateType = typesToSearch[0]!
             const generated = await generateEntity(
               generateType,
               hintStr,
               { parent: typeName, parentData: data, parentId },
-              schema
+              schema,
+              0,
+              generation
             )
 
             // Resolve any pending nested relations
@@ -438,9 +385,9 @@ export async function resolveForwardFuzzy(
                 $generated: true,
                 $generatedBy: parentId,
                 $sourceField: fieldName,
-                $matchedType: generateType,
               })
               resultIds.push(created['$id'] as string)
+              matchedTypes.push(generateType)
               pendingRelations.push({
                 fieldName,
                 targetType: generateType,
@@ -452,79 +399,41 @@ export async function resolveForwardFuzzy(
         }
 
         resolved[fieldName] = resultIds
+        // Store matched types for array fields
+        if (matchedTypes.length > 0) {
+          resolved[`${fieldName}$matchedTypes`] = matchedTypes
+        }
       } else {
         // Single fuzzy field
         let matched = false
-        let matchedType: string | undefined
 
-        // Determine which types to search - all union types or just the primary type
-        const typesToSearch =
-          field.unionTypes && field.unionTypes.length > 0 ? field.unionTypes : [field.relatedType!]
-
-        // Try semantic search first - search across all union types
-        if (hasSemanticSearch(provider)) {
-          const bestMatchResult = await findBestMatchAcrossTypes(typesToSearch, searchQuery, {
-            threshold,
-            limit: 5,
-            schema,
-            provider,
+        // Try semantic search across all union types
+        const match = await findMatch(typesToSearch, searchQuery, threshold, schema, provider)
+        if (match) {
+          resolved[fieldName] = match.match.$id
+          resolved[`${fieldName}$matched`] = true
+          resolved[`${fieldName}$score`] = match.match.$score
+          resolved[`${fieldName}$matchedType`] = match.type
+          pendingRelations.push({
+            fieldName,
+            targetType: match.type,
+            targetId: match.match.$id,
+            similarity: match.match.$score,
+            matchedType: match.type,
           })
-
-          if (bestMatchResult) {
-            const matchedId = bestMatchResult.match.$id
-            matchedType = bestMatchResult.type
-            resolved[fieldName] = matchedId
-            resolved[`${fieldName}$matched`] = true
-            resolved[`${fieldName}$score`] = bestMatchResult.match.$score
-            resolved[`${fieldName}$matchedType`] = matchedType
-            pendingRelations.push({
-              fieldName,
-              targetType: matchedType,
-              targetId: matchedId,
-              similarity: bestMatchResult.match.$score,
-              matchedType,
-            })
-            // Update the matched entity with $generated: false and similarity metadata
-            await provider.update(matchedType, matchedId, {
-              $generated: false,
-              $similarity: bestMatchResult.match.$score,
-              $matchedType: matchedType,
-            })
-            matched = true
-          }
-        } else {
-          // Fallback to text search when semantic search unavailable
-          const textResults = await textSearchFallback(provider, typesToSearch, searchQuery, 5)
-          if (textResults.length > 0) {
-            const bestMatch = textResults[0]!
-            matchedType = bestMatch.$type
-            resolved[fieldName] = bestMatch.$id
-            resolved[`${fieldName}$matched`] = true
-            resolved[`${fieldName}$matchedType`] = matchedType
-            resolved[`${fieldName}$textFallback`] = true
-            pendingRelations.push({
-              fieldName,
-              targetType: matchedType,
-              targetId: bestMatch.$id,
-              matchedType,
-            })
-            await provider.update(matchedType, bestMatch.$id, {
-              $generated: false,
-              $matchedType: matchedType,
-            })
-            matched = true
-          }
+          matched = true
         }
 
-        // Generate if no match found
+        // Generate if no match found - use first type in union
         if (!matched) {
-          // For generation, use the first union type (or primary relatedType)
           const generateType = typesToSearch[0]!
           const generated = await generateEntity(
             generateType,
             searchQuery, // Use searchQuery which prioritizes hint over field.prompt
             { parent: typeName, parentData: data, parentId },
-            schema
+            schema,
+            0,
+            generation
           )
 
           // Resolve any pending nested relations
@@ -541,7 +450,6 @@ export async function resolveForwardFuzzy(
               $generated: true,
               $generatedBy: parentId,
               $sourceField: fieldName,
-              $matchedType: generateType,
             })
             resolved[fieldName] = created['$id']
             resolved[`${fieldName}$matchedType`] = generateType
