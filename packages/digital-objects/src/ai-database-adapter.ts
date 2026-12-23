@@ -52,6 +52,7 @@ export interface DBProvider {
   undoCreate?(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
   // Relation operations
+  /** The entities that the entity with this type and id has the relation to, of every type */
   related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]>
   relate(
     fromType: string,
@@ -207,12 +208,10 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       if (new Date(thing.createdAt).getTime() === createdAt.get(created)) await provider.delete(id)
     },
 
-    async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
-      // ai-database expects related entities of a specific type via a relation
+    async related(_type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
       // digital-objects uses verb as the relation type
-      const things = await everyPage((page) => provider.related(id, relation, 'both', page))
-      // Filter by expected type
-      return things.filter((t) => t.noun === type).map(thingToEntity)
+      const things = await everyPage((page) => provider.related(id, relation, 'out', page))
+      return things.map(thingToEntity)
     },
 
     async relate(

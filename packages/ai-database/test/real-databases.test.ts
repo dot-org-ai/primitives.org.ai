@@ -46,6 +46,7 @@ import {
   storesTheTypeOfAGivenId,
   searchesVectorsOfTheType,
   tellsTypesApart,
+  unrelatesWithTheWrongType,
   updatesFromACopy,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
@@ -359,6 +360,8 @@ describe.runIf(pgUrl)('Postgres', () => {
 
   createProviderComplianceSuite('PostgresProvider', { factory: open })
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
+  it('deletes a relation by the wrong type of a union', async () =>
+    unrelatesWithTheWrongType(await open()))
   it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
   it('follows a changed reference', async () => followsAChangedReference(await open()))
   it('follows a changed match', async () => followsAChangedMatch(await open()))
@@ -411,6 +414,8 @@ describe.runIf(chUrl)('ClickHouse', () => {
 
   createProviderComplianceSuite('ClickHouseProvider', { factory: open })
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
+  it('deletes a relation by the wrong type of a union', async () =>
+    unrelatesWithTheWrongType(await open()))
   it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
   it('follows a changed reference', async () => followsAChangedReference(await open()))
   it('follows a changed match', async () => followsAChangedMatch(await open()))
