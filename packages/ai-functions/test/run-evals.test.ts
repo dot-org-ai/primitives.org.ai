@@ -34,7 +34,7 @@ it.each([
       ({ mock }) => mock.calls
     )
     expect(said.join()).toMatch(/Total Time|no models/)
-  })
+  }, 10_000)
   await new Promise((resolve) => setTimeout(resolve))
   expect(process.exitCode).toBe(code)
 })

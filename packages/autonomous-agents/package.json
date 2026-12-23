@@ -45,6 +45,7 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run --config vitest.bundle.config.ts && vitest run",
+    "test:live": "AI_LIVE_TESTS=true vitest run test/integration.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"

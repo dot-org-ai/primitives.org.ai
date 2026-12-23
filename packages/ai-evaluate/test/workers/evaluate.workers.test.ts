@@ -6,7 +6,7 @@
  */
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { env } from 'cloudflare:test'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { evaluate, createEvaluator } from '../../src/evaluate.js'
 import { SANDBOX_URL } from '../../src/shared.js'
 import type { SandboxEnv } from '../../src/types.js'
@@ -380,12 +380,7 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
       expect(result.value).toBe(1)
 
       // Tail events are delivered after the response, asynchronously
-      let count = 0
-      for (let i = 0; i < 40 && count === 0; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        count = await env.TAIL.count()
-      }
-      expect(count).toBeGreaterThanOrEqual(1)
+      await vi.waitFor(async () => expect(await env.TAIL.count()).toBeGreaterThanOrEqual(1), 10_000)
       const events = await env.TAIL.drain()
       const logged = events.flatMap((event) => event.logs.map((log) => log.message.join(' ')))
       expect(logged).toContain('hello tail')

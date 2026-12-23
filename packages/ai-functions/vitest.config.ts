@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
-import { prepareModelEnvironment } from './test/support/model-environment.js'
+import { liveTestsRequested, prepareModelEnvironment } from './test/support/model-environment.js'
 
 // Offline unless AI_LIVE_TESTS=true. A live run also reads .env from parent directories, which
 // supports primitives being used as a submodule.
@@ -18,6 +18,7 @@ export default defineConfig({
 
     globals: false,
     environment: 'node',
+    setupFiles: liveTestsRequested() ? [] : ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // Exclude runtime-specific tests (use separate configs)
     exclude: ['test/rpc/workers/**', 'test/rpc/bun/**', 'node_modules/**'],

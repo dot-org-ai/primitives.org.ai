@@ -48,7 +48,7 @@ const { db } = DB({
 })
 ```
 
-The model sees the descriptions and `$instructions`, but not the other fields of the record. Name each field that it needs in `$instructions`, in braces. `{author.name}` reads a field of a related record.
+The model sees the descriptions and `$instructions`, but not the other fields of the record. Name each field that it needs in `$instructions`, in braces. `{author.name}` reads a field of a related record. To send a whole related record, name it in `$context`, such as `$context: ['Author']`.
 
 ## Batch Generation
 

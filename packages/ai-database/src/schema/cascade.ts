@@ -12,7 +12,8 @@ import { AIGenerationError } from '../errors.js'
 import type { DBProvider } from './provider.js'
 import { refuseRequiredCycle } from './required-cycle.js'
 import type { AIGenerationConfig } from './types.js'
-import { prefetchContext, resolveInstructions, isPromptField } from './resolve.js'
+import { contextText, withoutLogins } from './context-text.js'
+import { isPromptField, knownKey, loadContext, resolveInstructions } from './resolve.js'
 import { PlaceholderValueGenerator } from './value-generators/index.js'
 import type { ValueGenerator } from './value-generators/types.js'
 
@@ -224,6 +225,7 @@ async function generateEntityDataWithAI(
     instructions?: string
     /** $instructions of the entity being generated */
     ownInstructions?: string
+    /** The text of $context, or the records that it names */
     schemaContext?: string
   },
   injectedConfig?: AIGenerationConfig
@@ -252,7 +254,8 @@ async function generateEntityDataWithAI(
 
     // Add the field prompt (e.g., "What problem does this solve?")
     if (prompt && prompt.trim()) {
-      promptParts.push(prompt)
+      // Can be a hint from the data
+      promptParts.push(withoutLogins(prompt))
     }
 
     // Add $instructions if available
@@ -273,7 +276,7 @@ async function generateEntityDataWithAI(
     const parentContextEntries: string[] = []
     for (const [key, value] of Object.entries(context.parentData)) {
       if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-        parentContextEntries.push(`${key}: ${value}`)
+        parentContextEntries.push(`${key}: ${withoutLogins(value)}`)
       }
     }
     if (parentContextEntries.length > 0) {
@@ -505,6 +508,7 @@ function buildContextString(
  * @param provider - The database provider
  * @param injectedConfig - Optional AI config to use instead of module-level config (for DI)
  * @param options - Preserve populated fields when the caller already removed draft placeholders.
+ *   `known` gets the records that $context reads, for the children of this one.
  * @returns The data with AI-generated fields populated
  */
 export async function generateAIFields(
@@ -514,7 +518,7 @@ export async function generateAIFields(
   schema: ParsedSchema,
   provider: DBProvider,
   injectedConfig?: AIGenerationConfig,
-  options?: { preserveProvided: boolean }
+  options?: { preserveProvided: boolean; known?: KnownRecords }
 ): Promise<Record<string, unknown>> {
   const config = injectedConfig ?? aiConfig
   const result = { ...data }
@@ -523,10 +527,14 @@ export async function generateAIFields(
   const contextDeps = entitySchema['$context'] as string[] | undefined
 
   // Pre-fetch context dependencies if declared
-  let contextData = new Map<string, Record<string, unknown>>()
-  if (contextDeps && Array.isArray(contextDeps)) {
-    contextData = await prefetchContext(contextDeps, result, typeName, schema, provider)
-  }
+  const { loaded: contextData, named } = await loadContext(
+    Array.isArray(contextDeps) ? contextDeps : [],
+    result,
+    typeName,
+    schema,
+    options?.known ?? new Map(),
+    provider
+  )
 
   // Resolve instructions template variables
   let resolvedInstructions = instructions
@@ -597,6 +605,8 @@ export async function generateAIFields(
       if (resolvedInstructions) {
         promptParts.push(resolvedInstructions)
       }
+      const records = contextText(named, schema)
+      if (records) promptParts.push(records)
       promptParts.push(`Generate a ${typeName} with the following fields.`)
       const aiPrompt = promptParts.join('\n')
 
@@ -680,6 +690,45 @@ function isRequiredForwardSingleRelation(field: {
   )
 }
 
+/** Records that were read already, by knownKey() */
+export type KnownRecords = Map<string, Record<string, unknown>>
+
+/** The record that a generated one belongs to */
+export interface ParentContext {
+  /** Its type */
+  parent: string
+  parentData: Record<string, unknown>
+  parentId?: string
+  /** What $context may name in the prompt. It reads no others. */
+  known?: KnownRecords
+}
+
+/**
+ * The records that the $context of the parent names, and that of the generated record itself.
+ * Only the parent and the known records are there, because this reads nothing from the store.
+ */
+async function contextOfChild(
+  entity: ParsedEntity,
+  { parent, parentData, parentId = '', known }: ParentContext,
+  schema: ParsedSchema
+): Promise<string | undefined> {
+  const records: KnownRecords = new Map(known).set(knownKey(parent, parentId), parentData)
+  const ofParent = schema.entities.get(parent)?.schema?.['$context']
+  const own = entity.schema?.['$context']
+
+  // The new record refers to its parent only
+  const references: Record<string, unknown> = {}
+  for (const [name, field] of entity.fields) {
+    if (isBackwardRelationToParent(field, parent)) references[name] = parentId
+  }
+  const [first, second] = await Promise.all([
+    loadContext(Array.isArray(ofParent) ? ofParent : [], parentData, parent, schema, records),
+    loadContext(Array.isArray(own) ? own : [], references, entity.name, schema, records),
+  ])
+  const text = contextText([...first.named, ...second.named], schema)
+  return [ofParent, text].filter((part) => typeof part === 'string' && part).join('\n') || undefined
+}
+
 /**
  * Process relation fields and populate data with backward refs and pending forward relations
  *
@@ -689,7 +738,7 @@ async function processRelationFields(
   data: Record<string, unknown>,
   entity: ParsedEntity,
   type: string,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
+  context: ParentContext,
   schema: ParsedSchema,
   _depth: number,
   injectedConfig?: AIGenerationConfig
@@ -703,6 +752,7 @@ async function processRelationFields(
       const nestedGenerated = await generateEntity(
         field.relatedType!,
         field.prompt,
+        // Without the known records, as for one that create() generates
         { parent: type, parentData: data },
         schema,
         _depth + 1,
@@ -722,7 +772,7 @@ async function processRelationFields(
  *
  * @param type - The type of entity to generate
  * @param prompt - Optional prompt for generation context
- * @param context - Parent context information (parent type name, parentData, and optional parentId)
+ * @param context - Parent context information, see {@link ParentContext}
  * @param schema - The parsed schema
  * @param _depth - Current recursion depth (internal)
  * @param injectedConfig - Optional AI config to use instead of module-level config (for DI)
@@ -730,7 +780,7 @@ async function processRelationFields(
 export async function generateEntity(
   type: string,
   prompt: string | undefined,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
+  context: ParentContext,
   schema: ParsedSchema,
   _depth: number = 0,
   injectedConfig?: AIGenerationConfig
@@ -748,6 +798,8 @@ export async function generateEntity(
   const schemaContext = parentSchema['$context'] as string | undefined
 
   const ownInstructions = entity.schema?.['$instructions']
+  const isEnabled = (injectedConfig ?? aiConfig).enabled
+  const contextForModel = isEnabled ? await contextOfChild(entity, context, schema) : undefined
   const aiGeneratedData = await generateEntityDataWithAI(
     type,
     entity,
@@ -756,7 +808,7 @@ export async function generateEntity(
       parentData: context.parentData,
       ...(instructions !== undefined && { instructions }),
       ...(typeof ownInstructions === 'string' && { ownInstructions }),
-      ...(schemaContext !== undefined && { schemaContext }),
+      ...(contextForModel !== undefined && { schemaContext: contextForModel }),
     },
     injectedConfig
   )

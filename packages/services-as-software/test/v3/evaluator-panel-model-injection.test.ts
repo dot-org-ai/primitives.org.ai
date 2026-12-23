@@ -222,13 +222,6 @@ describe('EvaluatorPanel — panel-level model injection', () => {
 
   it('per-persona modelHint (when present) overrides the panel-level model for that persona', async () => {
     const panelDefault = makeRecordingStub({ provider: 'test', modelId: 'panel-default' })
-    // Persona p1 carries a `modelHint`; persona p2 does not. The modelHint
-    // is a string alias resolved via ai-providers, which would try to hit a
-    // real provider — we don't want that in unit tests. Instead, we run the
-    // panel and accept that p1's call may throw (no API key); we then assert
-    // that the panel-default stub was hit for p2 only (proving p1 did NOT
-    // route to it). This is the routing-decision assertion: per-persona
-    // modelHint trumps the panel-level injected model.
     const panel = EvaluatorPanel.define({
       $id: 'panel:model-injection-persona-hint',
       personas: [Personas.pedantic({ domain: 'p1', modelHint: 'opus' }), makePersona('p2')],
@@ -237,26 +230,15 @@ describe('EvaluatorPanel — panel-level model injection', () => {
       mode: 'parallel-multi-call',
       model: panelDefault,
     })
+    // 'opus' is a real model, so answer both calls here
+    const generate = vi.mocked(generateObject).mockClear()
+    const reply = async () => ({ object: { verdict: 'approve', rationale: 'Good' }, usage: {} })
+    for (const _ of panel.personas) generate.mockImplementationOnce(reply as never)
 
-    // Promise.all fail-fasts; p2's call may or may not have completed before
-    // p1's failure short-circuits the run. The routing assertion still holds:
-    // the injected stub was NOT routed to for p1 (it carries modelHint).
-    // Since Promise.all kicks off all promises synchronously, p2's
-    // doGenerate is invoked even if p1 throws first.
-    await panel.run({ artifact: 'hello' }).catch(() => {
-      // p1's modelHint=`'opus'` resolves to a real Anthropic model and the
-      // test environment has no ANTHROPIC_API_KEY; that throw is expected.
-    })
+    const verdict = await panel.run({ artifact: 'hello' })
 
-    // Strongest invariant: the panel-default stub was hit AT MOST ONCE
-    // (only for p2). It was NOT used for p1's call — proving the
-    // resolution order: modelHint > panel-level model.
-    expect(panelDefault.calls.length).toBeLessThanOrEqual(1)
-    // And the persona prompt that DID route through the stub belonged to
-    // p2 (the persona without a modelHint), confirming routing direction.
-    if (panelDefault.calls.length === 1) {
-      expect(panelDefault.calls[0]?.promptText).toContain('p2')
-    }
+    expect(verdict.verdict).toBe('all-approved')
+    expect(generate.mock.calls.map(([options]) => options.model)).toEqual(['opus', panelDefault])
   })
 })
 

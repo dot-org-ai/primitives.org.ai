@@ -1,13 +1,6 @@
 /**
- * Worker Export Tests (RED phase)
- *
- * Tests for the /worker export that provides AgentService as a WorkerEntrypoint.
- * AgentService.connect() returns AgentServiceCore (RpcTarget) for agent operations.
- *
- * IMPORTANT: NO MOCKS - These tests run against real AI Gateway (with cache: true)
- * and real Durable Objects for agent state/memory using @cloudflare/vitest-pool-workers.
- *
- * These tests should FAIL initially because src/worker.ts doesn't exist yet.
+ * AgentService of the /worker export, with real Durable Objects. `model` of the fixtures answers in
+ * place of Workers AI.
  */
 
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest'
@@ -1051,53 +1044,6 @@ describe('Data Persistence', () => {
     const goals = await service2.getGoals(createdId)
     expect(goals.length).toBe(1)
     expect(goals[0]!.description).toBe('Persistent goal')
-  })
-})
-
-describe('Real AI Gateway Integration', () => {
-  let service: AgentServiceInterface
-
-  // The object of a scope is replaced after each test, so each test opens its own session
-  beforeEach(async () => {
-    const { AgentService } = await import('../src/worker.js')
-    const worker = new AgentService(createExecutionContext(), hostEnv as any)
-    service = worker.connect() as AgentServiceInterface
-  })
-
-  it('should access AI Gateway through env binding', () => {
-    expect(env).toBeDefined()
-    // env.AI should be available in workers environment
-  })
-
-  it('should use real AI for planning (cached response)', async () => {
-    const agent = await service.create({
-      name: 'AIAgent',
-      model: 'claude-sonnet-4-20250514',
-    })
-
-    await service.setGoal(agent.id, {
-      description: 'Write a haiku about clouds',
-      priority: 'medium',
-    })
-
-    const plan = await service.plan(agent.id)
-
-    expect(plan).toBeDefined()
-    expect(plan.steps.length).toBeGreaterThan(0)
-  })
-
-  it('should use real AI for action execution', async () => {
-    const agent = await service.create({
-      name: 'ActionAIAgent',
-      model: 'claude-sonnet-4-20250514',
-    })
-
-    const result = await service.execute(agent.id, 'reason', {
-      about: 'why the sky is blue',
-    })
-
-    expect(result.status).toBe('success')
-    expect(result.result).toBeDefined()
   })
 })
 

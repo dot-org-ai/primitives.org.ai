@@ -458,6 +458,7 @@ import {
   whereTest,
   type Bind,
 } from './worker/filters.js'
+import { withoutLogins } from './schema/context-text.js'
 import { thrownError } from '@org.ai/types'
 import { logWarn } from './logger.js'
 import { mergeEntity } from './merge-entity.js'
@@ -4363,7 +4364,7 @@ export class DatabaseDO extends DurableObjectBase {
       return { vectors, source: 'mock', model }
     }
 
-    const vectors = (await ai.run(model, { text: texts }))?.data ?? []
+    const vectors = (await ai.run(model, { text: texts.map(withoutLogins) }))?.data ?? []
     if (vectors.length !== texts.length || !vectors.every((vector) => vector?.length)) {
       throw new Error(`The embedding model ${model} returned no embedding`)
     }

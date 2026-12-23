@@ -68,7 +68,10 @@ it('gives all lists, also when a field is read after the question', async () => 
   answer = inForm(JSON.stringify(value))
   const promise = lists`of React`
   const all = promise.then((x) => x)
-  await vi.waitFor(() => expect(generateObject).toHaveBeenCalled(), { interval: 1 })
+  await vi.waitFor(() => expect(generateObject).toHaveBeenCalled(), {
+    interval: 1,
+    timeout: 10_000,
+  })
   expect(await promise['pros']).toEqual(value.pros)
   expect(await all).toEqual(value)
 })

@@ -15,7 +15,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   AIPromise,
   AI_PROMISE_SYMBOL,
@@ -39,13 +39,26 @@ import {
   BATCH_MAP_SYMBOL,
 } from '../src/batch-map.js'
 import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import type * as generateModule from '../src/generate.js'
+
+// The tests of our own logic use the prompt 'test', and need no model in a live run either
+vi.mock('../src/generate.js', async (importActual) => {
+  const actual = await importActual<typeof generateModule>()
+  return {
+    ...actual,
+    generateObject: (async (options) =>
+      options.prompt === 'test'
+        ? { object: { result: 'fixture' } }
+        : actual.generateObject(options)) as typeof actual.generateObject,
+  }
+})
 
 // Skip integration tests that require AI gateway
 const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 /**
- * Wait for a generation that a test starts only as a side effect. It rejects without
- * a model, and left running it would disturb the timing of the next test file.
+ * Wait for a generation that a test starts only as a side effect. Left running it would
+ * disturb the timing of the next test file.
  */
 async function settle(promise: Promise<unknown>): Promise<void> {
   await promise.catch(() => {})

@@ -95,8 +95,59 @@ describe('what a schema says beside its properties', () => {
     expect(input).toMatchObject({ $defs: contact.$defs, additionalProperties: false })
     for (const choice of ['anyOf', 'oneOf', 'allOf', 'not'])
       expect(input).not.toHaveProperty(choice)
-    const choices = { oneOf: [{}], allOf: [{}], not: {}, enum: [{}] }
+    const choices = { oneOf: [{}], allOf: [{}], not: {}, enum: [{}], const: {} }
     expect(toolInputSchema(define({ ...contact, ...choices }))).toEqual(input)
+  })
+
+  it('keeps required names that are no property, and its version, for MCP only', () => {
+    const $schema = 'http://json-schema.org/draft-07/schema#'
+    const input = { ...contact, $schema, required: ['fax', 'email'] }
+    const { inputSchema } = toMCP(define(input))
+    expect(inputSchema).toMatchObject({ $schema, required: ['email', 'fax'] })
+    const service = new ToolServiceCore()
+    const mcpTool = { name: 'a.b', description: 'A', inputSchema }
+    const again = service.toMCP(service.fromMCP(mcpTool, async () => undefined))
+    expect(again.inputSchema).toEqual(inputSchema)
+    // A model could not give a field that it does not see
+    expect(toolInputSchema(define(input))).toMatchObject({ required: ['email'] })
+    expect(toolInputSchema(define(input))).not.toHaveProperty('$schema')
+  })
+
+  it('names a required field once', () => {
+    const input = { ...contact, required: ['fax', 'email', 'fax', 'email'] }
+    expect(toMCP(define(input)).inputSchema.required).toEqual(['email', 'fax'])
+    expect(toolInputSchema(define(input))).toMatchObject({ required: ['email'] })
+  })
+
+  it.each(['$defs', 'definitions'])('keeps %s where the references point', (key) => {
+    const defs = { orders: { type: 'array', items: { type: 'string' } } }
+    const input = { $ref: `#/${key}/orders`, [key]: defs }
+    const expected = {
+      type: 'object',
+      properties: { input: { $ref: input.$ref, description: 'Input value' } },
+      required: ['input'],
+      [key]: defs,
+    }
+    expect(toMCP(define(input)).inputSchema).toEqual(expected)
+    expect(toolInputSchema(define(input))).toEqual(expected)
+    // The parameter on its own is still complete
+    expect(define(input).parameters[0]!.schema).toEqual(input)
+  })
+
+  it('leaves the definitions of a schema with its own $id in it, where its references start', () => {
+    const Order = { type: 'object', properties: { id: { type: 'string' } } }
+    const input = {
+      $id: 'https://example.com/u',
+      anyOf: [{ $ref: '#/$defs/Order' }, { type: 'string' }],
+      $defs: { Order },
+    }
+    const expected = {
+      type: 'object',
+      properties: { input: { ...input, description: 'Input value' } },
+      required: ['input'],
+    }
+    expect(toMCP(define(input)).inputSchema).toEqual(expected)
+    expect(toolInputSchema(define(input))).toEqual(expected)
   })
 
   it('adds nothing for a Zod object', () => {
@@ -155,5 +206,283 @@ describe('what a schema says beside its properties', () => {
       success: true,
       value: { email: 'a', phone: 'b' },
     })
+  })
+})
+
+describe('an input without properties of its own', () => {
+  const id = { type: 'string' }
+  const order = { type: 'object', properties: { id, note: { type: 'string' } }, required: ['id'] }
+  const define = (input: unknown) =>
+    defineTool({
+      id: 'a.b',
+      name: 'A',
+      description: 'A',
+      category: 'data',
+      input: input as never,
+      handler: async (given: unknown) => given,
+    })
+  /** The parameters by name, with `!` for a required one */
+  const names = (input: unknown) =>
+    define(input).parameters.map(({ name, required }) => name + (required ? '!' : ''))
+
+  it.each<[string, object, string[]]>([
+    ['no type', { properties: { id }, required: ['id'] }, ['id!']],
+    ['a type in a list', { ...order, type: ['object'] }, ['id!', 'note']],
+    ['a reference', { $ref: '#/$defs/order', $defs: { order } }, ['id!', 'note']],
+    [
+      'an encoded reference',
+      { $ref: '#/$defs/a~1b%20c', $defs: { 'a/b c': order } },
+      ['id!', 'note'],
+    ],
+    [
+      'a reference to a reference',
+      { $ref: '#/$defs/a', $defs: { a: { $ref: '#/$defs/b' }, b: order } },
+      ['id!', 'note'],
+    ],
+    [
+      'parts',
+      { allOf: [order, { properties: { by: id }, required: ['by', 'note'] }] },
+      ['id!', 'note!', 'by!'],
+    ],
+    [
+      'a choice',
+      { anyOf: [order, { type: 'object', properties: { id, sku: id }, required: ['id', 'sku'] }] },
+      ['id!', 'note', 'sku'],
+    ],
+    [
+      'a choice with a type',
+      { type: 'object', oneOf: [{ properties: { a: id } }, { type: 'string' }] },
+      ['a'],
+    ],
+    [
+      'a type in a list and no other names',
+      { ...order, type: ['object'], additionalProperties: false },
+      ['id!', 'note'],
+    ],
+    ['no field at all', { type: 'object', additionalProperties: false }, []],
+    [
+      'a choice with an object without fields',
+      { anyOf: [order, { type: 'object', additionalProperties: false }] },
+      ['id', 'note'],
+    ],
+    [
+      'a reference to an object with more names',
+      { $ref: '#/$defs/order', $defs: { order: { ...order, additionalProperties: id } } },
+      ['id!', 'note'],
+    ],
+    [
+      'a choice that only requires',
+      { allOf: [{ ...order, anyOf: [{ required: ['id'] }, { required: ['note'] }] }] },
+      ['id!', 'note'],
+    ],
+  ])('is an object with %s', (_, input, expected) => {
+    expect(names(input)).toEqual(expected)
+    const { inputSchema } = toMCP(define(input))
+    expect(inputSchema).toMatchObject({ ...input, type: 'object' })
+    expect(inputSchema.properties).not.toHaveProperty('input')
+    // Imported and exported again, it says the same
+    const service = new ToolServiceCore()
+    const mcpTool = { name: 'a.b', description: 'A', inputSchema }
+    expect(service.toMCP(service.fromMCP(mcpTool, async () => 0)).inputSchema).toEqual(inputSchema)
+  })
+
+  it.each<[string, object]>([
+    ['a list', { type: 'array', items: id }],
+    ['a choice with a text', { anyOf: [order, { type: 'string' }] }],
+    ['a choice that says nothing of one part', { anyOf: [order, {}] }],
+    ['a contradiction', { allOf: [order, { type: 'string' }] }],
+    ['a dictionary, whose names are unknown', { type: 'object', additionalProperties: id }],
+    ['an object or null', { ...order, type: ['object', 'null'] }],
+    ['a reference to nothing', { $ref: '#/$defs/none', $defs: {} }],
+    ['a reference to another file', { $ref: 'https://example.com/order.json' }],
+    ['a reference to itself', { $ref: '#' }],
+    ['anything', {}],
+    [
+      'names that follow a pattern',
+      { type: 'object', patternProperties: { '^.*$': id }, additionalProperties: false },
+    ],
+    [
+      'a choice with a dictionary',
+      { anyOf: [order, { type: 'object', additionalProperties: id }] },
+    ],
+    ['a choice with any object', { anyOf: [order, { type: 'object' }] }],
+    ['a choice of objects with a part that says nothing', { type: 'object', anyOf: [order, {}] }],
+    [
+      'a choice with a reference to a dictionary',
+      { oneOf: [order, { $ref: '#/$defs/any' }], $defs: { any: { type: 'object' } } },
+    ],
+    [
+      'a choice with an object with more names',
+      { anyOf: [order, { ...order, additionalProperties: true }] },
+    ],
+    [
+      'a part that is a dictionary',
+      { allOf: [order, { type: 'object', additionalProperties: id }] },
+    ],
+    ['a part that is any object', { allOf: [order, { type: 'object' }] }],
+    ['a choice in a part', { allOf: [{ anyOf: [order, { type: 'object' }] }] }],
+  ])('is the parameter `input` for %s', (_, input) => expect(names(input)).toEqual(['input!']))
+
+  it('gives the handler a dictionary that is one of the choices', async () => {
+    const tool = define(z.union([z.object({ a: z.string() }), z.record(z.number())]))
+    expect(names(z.union([z.object({ a: z.string() }), z.record(z.number())]))).toEqual(['input!'])
+    const service = new ToolServiceCore()
+    service.register(tool as AnyTool)
+    expect(await service.executeTool('a.b', { input: { b: 1 } })).toEqual({ input: { b: 1 } })
+  })
+
+  it('reads a schema whose parts refer to each other many times', () => {
+    const levels = 40
+    const $defs = Object.fromEntries(
+      Array.from({ length: levels }, (_, i) => {
+        const $ref = `#/$defs/d${i + 1}`
+        return [`d${i}`, { $ref, anyOf: [{ $ref }, { $ref }], allOf: [{ $ref }] }]
+      })
+    )
+    const start = { $ref: '#/$defs/d0' }
+    expect(names({ ...start, $defs: { ...$defs, [`d${levels}`]: order } })).toEqual(['id!', 'note'])
+    // Each level also refers to the whole
+    for (const def of Object.values($defs)) def.allOf.push({ $ref: '#' })
+    expect(names({ ...start, $defs: { ...$defs, [`d${levels}`]: order } })).toHaveLength(1)
+  })
+
+  it('takes a schema that contains itself, is very deep or shares its parts', () => {
+    const list: Record<string, unknown> = { type: 'array' }
+    list.items = list
+    expect(define(list).parameters[0]!.schema).toBe(list)
+    const moved: Record<string, any> = { type: 'array', prefixItems: [{ $ref: '#' }] }
+    moved.items = moved
+    const schema = define(moved).parameters[0]!.schema as any
+    expect(schema.prefixItems).toEqual([{ $ref: '#/properties/input' }])
+    expect(schema.items).toBe(schema)
+
+    let deep: object = { $ref: '#' }
+    for (let i = 0; i < 20_000; i++) deep = { type: 'array', items: deep }
+    let found: any = define(deep).parameters[0]!.schema
+    while (found.items) found = found.items
+    expect(found).toEqual({ $ref: '#/properties/input' })
+    let parts: object = order
+    for (let i = 0; i < 20_000; i++) parts = { allOf: [parts] }
+    expect(names(parts)).toEqual(['input!'])
+
+    let shared: object = { $ref: '#' }
+    for (let i = 0; i < 40; i++) shared = { type: 'array', items: [shared, shared] }
+    const [first, second] = (define(shared).parameters[0]!.schema as any).items
+    expect(first).toBe(second)
+    // The same for a field that two choices declare
+    let field: object = id
+    for (let i = 0; i < 40; i++) field = { type: 'array', items: [field, field] }
+    const choice = (field: object) => ({ type: 'object', properties: { field } })
+    expect(
+      names({ anyOf: [choice(field), choice({ ...field }), choice(list), choice({ ...list })] })
+    ).toEqual(['field'])
+  })
+
+  it('joins what the parts say of one field', () => {
+    const schemaOf = (input: unknown) => define(input).parameters[0]!.schema
+    const [a, b] = [{ const: 'a' }, { const: 'b' }]
+    const parts = [a, b, a].map((kind) => ({ properties: { kind } }))
+    expect(schemaOf({ anyOf: parts })).toEqual({ anyOf: [a, b] })
+    expect(schemaOf({ allOf: parts })).toEqual({ allOf: [a, b] })
+  })
+
+  it('gives a model the fields, and the handler the object', async () => {
+    const tool = define({ $ref: '#/$defs/order', $defs: { order } })
+    expect(toolInputSchema(tool)).toMatchObject({
+      type: 'object',
+      properties: order.properties,
+      required: ['id'],
+    })
+    const service = new ToolServiceCore()
+    service.register(tool as AnyTool)
+    expect(await service.executeTool('a.b', { id: '1' })).toEqual({ id: '1' })
+  })
+
+  it('is an object for a choice of Zod objects', () => {
+    const input = z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('a'), x: z.number() }),
+      z.object({ kind: z.literal('b') }),
+    ])
+    expect(names(input)).toEqual(['kind!', 'x'])
+    expect(toMCP(define(input)).inputSchema).toHaveProperty('anyOf')
+  })
+
+  it('keeps a field with the name __proto__', () => {
+    const properties = JSON.parse('{"__proto__":{"type":"string"}}')
+    expect(names({ allOf: [{ properties }] })).toEqual(['__proto__'])
+  })
+
+  /** What a reference in the exported input points to */
+  const follow = (whole: any, reference: string) =>
+    reference
+      .split('/')
+      .slice(1)
+      .reduce((at, key) => at?.[key], whole)
+
+  it('points references to the parameter that the schema becomes', () => {
+    const tree = {
+      type: 'array',
+      items: { anyOf: [{ $ref: '#' }, { $ref: '#/items/anyOf/2' }, { type: 'string' }] },
+    }
+    for (const { properties, ...rest } of [
+      toMCP(define(tree)).inputSchema,
+      toolInputSchema(define(tree)),
+    ]) {
+      const whole = { ...rest, properties } as any
+      const [all, text] = whole.properties.input.items.anyOf
+      expect(follow(whole, all.$ref)).toBe(whole.properties.input)
+      expect(follow(whole, text.$ref)).toEqual({ type: 'string' })
+    }
+  })
+
+  it('points references in a dictionary and in definitions to it, too', () => {
+    const input = {
+      type: 'object',
+      additionalProperties: { $ref: '#/$defs/node' },
+      $defs: { node: { anyOf: [{ $ref: '#' }, { $ref: '#/$defs/leaf' }] }, leaf: id },
+    }
+    const { inputSchema } = toMCP(define(input))
+    expect(inputSchema).toEqual({
+      type: 'object',
+      properties: {
+        input: {
+          type: 'object',
+          additionalProperties: { $ref: '#/$defs/node' },
+          description: 'Input value',
+        },
+      },
+      required: ['input'],
+      $defs: {
+        node: { anyOf: [{ $ref: '#/properties/input' }, { $ref: '#/$defs/leaf' }] },
+        leaf: id,
+      },
+    })
+  })
+
+  it('changes no value and no field that only looks like a reference', () => {
+    const data = { $ref: '#' }
+    const input = {
+      type: 'array',
+      default: [data],
+      items: { enum: [data], const: data, properties: { $ref: { type: 'string' } } },
+    }
+    expect(define(input).parameters[0]!.schema).toBe(input)
+  })
+
+  it('leaves a schema whole whose references start at its own address', () => {
+    const input = {
+      $id: 'https://example.com/list',
+      type: 'array',
+      items: { $ref: '#/$defs/id' },
+      $defs: { id },
+    }
+    const { inputSchema } = toMCP(define(input))
+    expect(inputSchema.properties).toEqual({ input: { ...input, description: 'Input value' } })
+    expect(inputSchema).not.toHaveProperty('$defs')
+  })
+
+  it('refuses $recursiveRef there, which cannot point to a part', () => {
+    const input = { type: 'array', items: { $recursiveRef: '#' } }
+    expect(() => define(input)).toThrow('Use $ref instead')
   })
 })

@@ -22,8 +22,8 @@
  * this module emits the per-step `cascade-progress`, `cost-incurred`,
  * `preview-available` and `clarification-needed` events.
  *
- * **Cost capture is wire-only.** A `cost-incurred` event is emitted with a
- * {@link Money} amount derived from the LLM response (when available);
+ * **Cost capture is wire-only.** A `cost-incurred` event is emitted with the
+ * cost in US dollars derived from the LLM response (when available);
  * downstream ledger persistence (autonomous-finance Repo writes) lands in
  * round 9+.
  *
@@ -236,7 +236,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         current = await runCodeStep(fn, current)
         emit({
           kind: 'cost-incurred',
-          cost: { amount: 0n, currency: 'USD' } satisfies Money,
+          ...costOf(0),
           functionRef: fn.name,
         })
         current = await signOff(fn, i, current)
@@ -303,7 +303,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         if (skipped) {
           emit({
             kind: 'cost-incurred',
-            cost: { amount: 0n, currency: 'USD' } satisfies Money,
+            ...costOf(0),
             functionRef: fn.name,
           })
           break
@@ -329,7 +329,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         }
         emit({
           kind: 'cost-incurred',
-          cost: { amount: 0n, currency: 'USD' } satisfies Money,
+          ...costOf(0),
           functionRef: fn.name,
         })
         break
@@ -411,7 +411,7 @@ async function runGenerativeStep<TIn>(opts: {
     const costUsd = estimateCostFromUsage(paid.usage, model, paid.providerMetadata)
     emit({
       kind: 'cost-incurred',
-      cost: { amount: usdToMicroCents(costUsd), currency: 'USD' } satisfies Money,
+      ...costOf(costUsd),
       functionRef: fn.name,
       model,
       ...(isEstimated(paid) && { estimated: true as const }),
@@ -577,10 +577,7 @@ async function runAgenticStep<TIn>(opts: {
     if (finished.length > 0) {
       emit({
         kind: 'cost-incurred',
-        cost: {
-          amount: usdToMicroCents(estimateCostFromSteps(finished, model)),
-          currency: 'USD',
-        } satisfies Money,
+        ...costOf(estimateCostFromSteps(finished, model)),
         functionRef: fn.name,
         model,
         ...(finished.some(isEstimated) && { estimated: true as const }),
@@ -649,13 +646,12 @@ function safeStringify(v: unknown): string {
 }
 
 /**
- * Convert a USD-denominated dollar float to a `bigint` micro-cent count
- * (1e-6 of a cent). Stays in {@link Money}'s smallest-unit convention while
- * preserving sub-cent precision for cheap LLM calls.
+ * The cost of a step for its `cost-incurred` event. The amount of `cost` is in millionths of a cent,
+ * and not in cents as every other {@link Money}: whole cents cannot hold the cost of most model calls.
  */
-function usdToMicroCents(usd: number): bigint {
-  // 1 USD = 100 cents = 100_000_000 micro-cents.
-  return BigInt(Math.round(usd * 100_000_000))
+function costOf(costUsd: number): { costUsd: number; cost: Money } {
+  // 1 USD = 100 cents = 100_000_000 millionths of a cent
+  return { costUsd, cost: { amount: BigInt(Math.round(costUsd * 100_000_000)), currency: 'USD' } }
 }
 
 // ============================================================================

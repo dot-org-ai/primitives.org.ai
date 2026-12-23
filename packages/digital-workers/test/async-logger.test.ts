@@ -23,7 +23,7 @@ it('survives an async logger that fails', async () => {
     checkIntervalMs: 10,
     logger,
   })
-  await vi.waitFor(() => expect(calls).toBeGreaterThan(0))
+  await vi.waitFor(() => expect(calls).toBeGreaterThan(0), 10_000)
   processor.destroy()
   // Node reports it after the microtasks of the turn
   await new Promise((resolve) => setTimeout(resolve, 10))

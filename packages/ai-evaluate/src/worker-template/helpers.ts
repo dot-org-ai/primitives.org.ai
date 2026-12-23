@@ -58,7 +58,7 @@ export function wrapScriptForReturn(script: string): string {
   if (/^\s*throw\b/.test(trimmed)) return script
 
   // If it's a single expression (no newlines, no semicolons except at end), wrap it
-  const withoutTrailingSemi = trimmed.replace(/;?\s*$/, '')
+  const withoutTrailingSemi = trimmed.replace(/;$/, '')
   const isSingleLine = !withoutTrailingSemi.includes('\n')
 
   // Check if it looks like a single expression (no control flow, no declarations)
@@ -82,7 +82,7 @@ export function wrapScriptForReturn(script: string): string {
     lastLine &&
     !/^\s*(const|let|var|if|for|while|switch|try|class|function|return|throw)\b/.test(lastLine)
   ) {
-    lines[lines.length - 1] = `return ${lastLine.replace(/;?\s*$/, '')}`
+    lines[lines.length - 1] = `return ${lastLine.replace(/;$/, '')}`
     return lines.join('\n')
   }
 

@@ -11,6 +11,11 @@
     },
     "test": {
       "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../config/testing/*.ts",
+        "../ai-functions/test/support/model-environment.ts"
+      ],
       "outputs": []
     },
     "@org.ai/config#test": {
@@ -18,25 +23,20 @@
     },
     "business-as-code#test": {
       "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", "../../docs/business-api-inventory.md"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../config/testing/*.ts",
+        "../ai-functions/test/support/model-environment.ts",
+        "../../docs/business-api-inventory.md"
+      ],
       "outputs": []
     },
-    "ai-evaluate#test": {
-      "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", "../config/testing/refuse-network.ts"],
-      "outputs": []
-    },
-    "digital-tools#test": {
-      "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", "../config/testing/refuse-network.ts"],
-      "outputs": []
-    },
-    "digital-workers#test": {
+    "@org.ai/examples#test": {
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "../config/testing/refuse-network.ts",
-        "../ai-functions/test/support/model-environment.ts"
+        "../packages/config/testing/*.ts",
+        "../packages/ai-functions/test/support/model-environment.ts"
       ],
       "outputs": []
     },
