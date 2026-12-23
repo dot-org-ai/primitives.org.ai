@@ -6460,3 +6460,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact Find P `2ff4747e4dd4510a11abbf65635f3ff5466a6f30` / R `e22c6510ef9f467cbf6534aaf0cd01f1231eeb39` scoped terminal **1485/1486**, sole historical authored-mock provenance failure. No duplicate.
 - Independent pure policy `ed2fb93b05b98ef1c701327777eebe2b064c484d`, Node/Bun **2/2**, 21 old model episodes: dense/sparse Map source-index destination and hole skip, Filter compact fresh, Reduce seeded accumulator and no destination, Find visits same hole with undefined but no allocation and match/throw cutoff. Four altered policy witness checks; prior normalized exact role check remains prerequisite. No production, source or actual adapter claims here.
+
+### Independent five-role indexed traversal correspondence audit
+
+- Exact R `62b0558322493ea21d3a16b603de8c5ee7534784` / P unchanged `2ff4747e`; two held files byte-identical to `ed2fb93b05b98ef1c701327777eebe2b064c484d`. Independent immutable archive **27/27** Node and Bun same 15 scoped files, no skips, no broad.
+- Existing actual paired endpoint/projector checks additionally apply independent policy for dense/sparse Map, Filter, Reduce and Find. Scalar parity does not equate sparse Map skipping a hole with Find visiting absent undefined and stopping; compact destination versus ordered result array or no allocation remains distinct. Preserved source/artifact pins and added exact Find pins, no runtime, admission, authority or general host-equivalence claim.
