@@ -25,13 +25,17 @@ import {
   deletesActionsWithTheLastRecord,
   deletesOnlyItsRelations,
   findsRelationsWithTheWrongType,
+  followsAChangedMatch,
+  followsAChangedReference,
   keepsOneEdgePerRelation,
   keepsTheTypeOfAGivenId,
   keepsTheTypesOfAResolvedList,
+  keepsTheTypesOnUpdate,
   refusesAnObjectAsId,
   storesTheTypeOfAGivenId,
   searchesVectorsOfTheType,
   tellsTypesApart,
+  writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
 import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
@@ -1282,12 +1286,16 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
 
 for (const check of [
   tellsTypesApart,
+  writesEdgesOfLongIds,
   acceptsTheWrongType,
   deletesOnlyItsRelations,
   findsRelationsWithTheWrongType,
+  followsAChangedMatch,
+  followsAChangedReference,
   keepsOneEdgePerRelation,
   keepsTheTypeOfAGivenId,
   keepsTheTypesOfAResolvedList,
+  keepsTheTypesOnUpdate,
   refusesAnObjectAsId,
   storesTheTypeOfAGivenId,
   deletesActionsWithTheLastRecord,

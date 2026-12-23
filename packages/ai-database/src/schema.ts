@@ -42,7 +42,7 @@ import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
-import { typeOfGivenId } from './dataloader.js'
+import { matchedType, typesOfGivenIds } from './dataloader.js'
 import { logWarn } from './logger.js'
 
 // =============================================================================
@@ -1392,7 +1392,7 @@ export function DB<TSchema extends DatabaseSchema>(
 
           for (const record of records) {
             const { $id, ...data } = record
-            await upsertEntity(provider, entityName, $id, data as Record<string, unknown>)
+            await upsertEntity(provider, entityName, $id, data as Record<string, unknown>, entity)
           }
 
           return { count: records.length }
@@ -1498,7 +1498,7 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async set(type: string, id: string, data: Record<string, unknown>) {
-      return upsertEntity(await getProvider(), type, id, data)
+      return upsertEntity(await getProvider(), type, id, data, parsedSchema.entities.get(type))
     },
 
     async generate(options: GenerateOptions) {
@@ -1604,15 +1604,12 @@ async function resolveForwardExact(
         const ids = field.isArray ? supplied : [supplied]
         if (!Array.isArray(ids)) continue
         const matches: string[] = []
+        const types = await typesOfGivenIds(field, ids, provider.get.bind(provider), {
+          known: (index) =>
+            matchedType(resolved, fieldName, field.unionTypes!, field.isArray ? index : undefined),
+        })
         for (const [index, targetId] of ids.entries()) {
-          const match = await typeOfGivenId(
-            resolved,
-            fieldName,
-            field,
-            targetId,
-            provider.get.bind(provider),
-            field.isArray ? index : undefined
-          )
+          const match = types[index]
           // Array edges require a concrete type. An unresolved scalar ID can
           // still match any declared member when its target is created later.
           if (!match && !field.isArray) {
@@ -1858,7 +1855,7 @@ function createSchemaOperations(
   const resolveProvider = providerFor(schema)
   const hydrate = (row: Row) => hydrateEntity(row, entity, schema, resolveProvider, 'references')
   const ops = {
-    ...storedEntityOperations<Row>(typeName, resolveProvider, hydrate),
+    ...storedEntityOperations<Row>(typeName, entity, resolveProvider, hydrate),
 
     async create(
       first: unknown,

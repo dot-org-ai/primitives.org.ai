@@ -29,6 +29,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
+import { MAX_ID_LENGTH } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -40,6 +41,7 @@ import {
 } from './cascade.js'
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
+import { withUnionTypes } from './union-types.js'
 import { upsertEntity } from './upsert.js'
 import {
   resolveBackwardFuzzy,
@@ -161,6 +163,7 @@ export interface EntityOperations<T> {
  * and resolution depend on the calling factory's generation policy. */
 export function storedEntityOperations<T>(
   typeName: string,
+  entity: ParsedEntity,
   resolveProvider: () => Promise<DBProvider>,
   hydrate: (row: Record<string, unknown>) => Record<string, unknown>
 ): Required<Omit<EntityOperations<T>, 'create' | 'draft' | 'resolve'>> {
@@ -209,7 +212,10 @@ export function storedEntityOperations<T>(
     async update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        const result = await provider.update(typeName, id, data as Record<string, unknown>)
+        const typed = await withUnionTypes(provider, entity, data as Record<string, unknown>, () =>
+          provider.get(typeName, id)
+        )
+        const result = await provider.update(typeName, id, typed)
         return hydrate(result) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
@@ -220,7 +226,7 @@ export function storedEntityOperations<T>(
     async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        return hydrate(await upsertEntity(provider, typeName, id, data)) as T
+        return hydrate(await upsertEntity(provider, typeName, id, data, entity)) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -301,7 +307,7 @@ export interface PendingRelation {
  *
  * Keep each path's existing Edge IDs so retries find the same records. Two relations can come to the
  * same ID, because it has no target type and its parts can hold the separator. The later one gets
- * an ID that only it can have.
+ * an ID that only it can have. An ID that would be too long is a hash.
  */
 export async function writeRelations(
   target: Pick<DBProvider, 'create' | 'get' | 'relate'>,
@@ -362,12 +368,23 @@ export async function writeRelations(
       toId: targetId,
     }
     const edgeId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
-    if (await writeEdge(edgeId, edge)) continue
+    if (await writeEdge(await shortened(edgeId, edge), edge)) continue
     // The IDs above start with a letter. Types and fields have no hyphen, and the length says where
     // the ID of the entity ends, so no other relation comes to this text.
     const parts = [`_${typeName}`, fieldName, entityId.length, entityId, targetType, targetId]
-    await writeEdge(parts.join('-'), edge)
+    await writeEdge(await shortened(parts.join('-'), edge), edge)
   }
+}
+
+/**
+ * An Edge ID that fits, and is the same for each retry. The IDs of the records stay in it if they are
+ * short, because undo recognizes a new Edge by them. Other Edge IDs have more hyphens or none.
+ */
+async function shortened(edgeId: string, { fromId, toId }: { fromId: string; toId: string }) {
+  if (edgeId.length <= MAX_ID_LENGTH) return edgeId
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(edgeId))
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
+  return ['Edge', hash.join(''), ...[fromId, toId].filter((id) => id.length <= 64)].join('-')
 }
 
 /**
@@ -449,7 +466,7 @@ export function createEntityOperations<T>(
   }
 
   return {
-    ...storedEntityOperations<T>(typeName, resolveProvider, hydrate),
+    ...storedEntityOperations<T>(typeName, entity, resolveProvider, hydrate),
 
     async create(
       idOrData: string | Omit<T, '$id' | '$type'>,

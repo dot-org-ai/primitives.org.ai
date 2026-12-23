@@ -4,7 +4,7 @@ import type { ClickHouseProvider } from '../src/ch-adapter.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import type { DBProviderSVO } from '../src/db-provider-port.js'
 import { createEntityOperations, writeRelations } from '../src/schema/entity-operations.js'
-import { recordWrites } from '../src/schema/recorded-writes.js'
+import { generateId, recordWrites } from '../src/schema/recorded-writes.js'
 import { dynamicDB } from './utils/dynamic-db.js'
 
 export async function tellsTypesApart(store: DBProvider): Promise<void> {
@@ -300,4 +300,134 @@ export async function refusesAnObjectAsId(store: DBProvider): Promise<void> {
   const failure = await db.Job.create({ needs: [id] }).catch((error: Error) => error.message)
   expect(failure).toContain('must be a string')
   expect(failure).not.toContain('Could not undo')
+}
+
+/** Another id in a field of a union has another type. `->` and `~>` store it in the same way. */
+async function followsAChange(store: DBProvider, operator: '->' | '~>'): Promise<void> {
+  for (const [id, name] of Object.entries({ sql: 'SQL', java: 'Java' })) {
+    await store.create('Skill', id, { name })
+  }
+  await store.create('Tool', 'saw', { name: 'Saw' })
+
+  const { db } = dynamicDB(
+    {
+      Job: { main: `${operator}Skill|Tool?`, needs: [`${operator}Skill|Tool`] },
+      Skill: { name: 'string' },
+      Tool: { name: 'string' },
+    },
+    { provider: store, aiGeneration: { enabled: false } }
+  )
+  const jobs = db.Job
+  const id = 'j'
+  /** What a read gives, and the types that are stored */
+  const read = async () => {
+    const job = (await jobs.get(id))!
+    const main = (await job['main']) as { name: string } | null
+    const needs = (await job['needs']) as Array<{ name: string }>
+    const row = (await store.get('Job', id))!
+    return [main?.name, needs.map(({ name }) => name), row['main$matchedType'] ?? null].concat([
+      (row['needs$matchedTypes'] as string[] | null) ?? null,
+    ])
+  }
+
+  await jobs.create(id, { main: 'sql', needs: ['sql'] })
+  expect(await read()).toEqual(['SQL', ['SQL'], 'Skill', ['Skill']])
+  for (const write of ['update', 'upsert'] as const) {
+    await jobs[write](id, { main: 'saw', needs: ['saw', 'sql'] })
+    expect(await read()).toEqual(['Saw', ['Saw', 'SQL'], 'Tool', ['Tool', 'Skill']])
+    // Another order, and then a shorter list
+    await jobs[write](id, { needs: ['sql', 'java', 'saw'] })
+    expect(await read()).toEqual([
+      'Saw',
+      ['SQL', 'Java', 'Saw'],
+      'Tool',
+      ['Skill', 'Skill', 'Tool'],
+    ])
+    await jobs[write](id, { needs: ['saw'] })
+    expect(await read()).toEqual(['Saw', ['Saw'], 'Tool', ['Tool']])
+    // Other fields leave them as they are
+    await jobs[write](id, { title: 'Carpenter' })
+    expect(await read()).toEqual(['Saw', ['Saw'], 'Tool', ['Tool']])
+    await jobs[write](id, { main: null, needs: [] })
+    expect(await read()).toEqual([undefined, [], null, []])
+    await jobs[write](id, { main: 'sql', needs: ['sql'] })
+    expect(await read()).toEqual(['SQL', ['SQL'], 'Skill', ['Skill']])
+  }
+
+  // No record has the id yet, so the type stays open
+  await jobs.update(id, { main: 'later', needs: ['saw', 'later'] })
+  expect(await read()).toEqual([undefined, ['Saw'], null, ['Tool', null]])
+  await store.create('Tool', 'later', { name: 'Axe' })
+  expect((await read()).slice(0, 2)).toEqual(['Axe', ['Saw', 'Axe']])
+
+  // A row from before, whose stored types did not follow the ids. A list with another number of
+  // types reads correctly. Otherwise the ids, given once more, correct it.
+  await store.update('Job', id, {
+    ...{ main: 'saw', main$matchedType: 'Skill' },
+    ...{ needs: ['saw', 'sql'], needs$matchedTypes: ['Skill'] },
+  })
+  expect((await read())[1]).toEqual(['Saw', 'SQL'])
+  await jobs.update(id, { main: 'saw', needs: ['saw', 'sql'] })
+  expect(await read()).toEqual(['Saw', ['Saw', 'SQL'], 'Tool', ['Tool', 'Skill']])
+
+  // upsert() that creates the record
+  await jobs.upsert('new', { main: 'saw', needs: ['saw', 'sql'] })
+  expect(await store.get('Job', 'new')).toMatchObject({
+    ...{ main$matchedType: 'Tool', needs$matchedTypes: ['Tool', 'Skill'] },
+  })
+}
+
+export const followsAChangedReference = (store: DBProvider) => followsAChange(store, '->')
+export const followsAChangedMatch = (store: DBProvider) => followsAChange(store, '~>')
+
+/** For providers that can hold two records with the same id, of two types */
+export async function keepsTheTypesOnUpdate(store: DBProvider): Promise<void> {
+  const db = jobs(store)
+  await store.create('Skill', 'x', { name: 'one' })
+  await store.create('Tool', 'x', { name: 'two' })
+  await store.create('Skill', 'y', { name: 'three' })
+  const types = async () => {
+    const row = (await store.get('Job', 'j'))!
+    return [row['main$matchedType'], row['needs$matchedTypes']]
+  }
+  await db.Job.create('j', {
+    ...{ main: 'x', main$matchedType: 'Tool' },
+    ...{ needs: ['x', 'x'], needs$matchedTypes: ['Tool', 'Skill'] },
+  })
+  // An id that was there before keeps its type
+  await db.Job.update('j', { main: 'x', needs: ['y', 'x', 'x'] })
+  expect(await types()).toEqual(['Tool', ['Skill', 'Tool', 'Skill']])
+  // A new one gets the first type of the union, unless the caller names one
+  await db.Job.update('j', { main: 'y', needs: ['y'] })
+  await db.Job.update('j', { main: 'x', needs: ['x'] })
+  expect(await types()).toEqual(['Skill', ['Skill']])
+  await db.Job.update('j', { main: 'x', main$matchedType: 'Tool' })
+  await db.Job.update('j', { needs: ['x'], needs$matchedTypes: ['Tool'] })
+  expect(await types()).toEqual(['Tool', ['Tool']])
+}
+
+/** The id of an Edge is built from those of both records, and can be longer than an id may be */
+export async function writesEdgesOfLongIds(store: DBProvider): Promise<void> {
+  const db = jobs(store)
+  const targets = ['a', 'b'].map((end) => 's'.repeat(499) + end)
+  for (const id of targets) await store.create('Skill', id, { name: id.slice(-1) })
+  const edges = async () =>
+    (await store.list('Edge'))
+      .filter((edge) => edge['name'] === 'needs')
+      .map((edge) => String(edge['toId']).slice(-1))
+      .sort()
+  const job = await db.Job.create({ needs: targets })
+  expect(await edges()).toEqual(['a', 'b'])
+  await store.delete('Job', job.$id)
+  await db.Job.create(job.$id, { needs: targets })
+  expect(await edges()).toEqual(['a', 'b'])
+
+  const { provider, undo } = recordWrites(store)
+  const relations = targets.map((targetId) => ({
+    ...{ fieldName: 'needs', targetType: 'Skill', targetId },
+  }))
+  await writeRelations(provider, 'Job', generateId(provider), [], relations, '_')
+  expect(await edges()).toHaveLength(4)
+  expect((await undo(new Error('disk full'))).message).toBe('disk full')
+  expect(await edges()).toHaveLength(2)
 }

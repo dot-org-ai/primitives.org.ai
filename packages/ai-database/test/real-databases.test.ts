@@ -37,12 +37,16 @@ import {
   deletesActionsWithTheLastRecord,
   deletesOnlyItsRelations,
   findsRelationsWithTheWrongType,
+  followsAChangedMatch,
+  followsAChangedReference,
   keepsOneEdgePerRelation,
   keepsTheTypeOfAGivenId,
   keepsTheTypesOfAResolvedList,
+  keepsTheTypesOnUpdate,
   storesTheTypeOfAGivenId,
   searchesVectorsOfTheType,
   tellsTypesApart,
+  writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
 import { sortsRecords } from './sort-order.js'
 
@@ -354,6 +358,9 @@ describe.runIf(pgUrl)('Postgres', () => {
   createProviderComplianceSuite('PostgresProvider', { factory: open })
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
   it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
+  it('follows a changed reference', async () => followsAChangedReference(await open()))
+  it('follows a changed match', async () => followsAChangedMatch(await open()))
+  it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
   it('finds relations with the wrong type', async () =>
     findsRelationsWithTheWrongType(await open()))
   it('is asked by a helper that takes long queries and reports errors', async () => {
@@ -401,10 +408,14 @@ describe.runIf(chUrl)('ClickHouse', () => {
   createProviderComplianceSuite('ClickHouseProvider', { factory: open })
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
   it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
+  it('follows a changed reference', async () => followsAChangedReference(await open()))
+  it('follows a changed match', async () => followsAChangedMatch(await open()))
+  it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
   it('finds relations with the wrong type', async () =>
     findsRelationsWithTheWrongType(await open()))
   it('keeps the types of a resolved list', async () => keepsTheTypesOfAResolvedList(await open()))
   it('keeps the type of a given id', async () => keepsTheTypeOfAGivenId(await open()))
+  it('keeps the types on update', async () => keepsTheTypesOnUpdate(await open()))
   it('tells the types of relations apart', async () => tellsTypesApart(await open()))
   it('deletes only the relations of the record', async () => deletesOnlyItsRelations(await open()))
   it('keeps one Edge per relation', async () => keepsOneEdgePerRelation(await open()))

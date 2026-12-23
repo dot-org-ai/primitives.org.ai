@@ -886,7 +886,7 @@ const target = await comment.target
 console.log(target.$matchedType)  // 'Post', 'Article', or 'Video'
 ```
 
-If you pass an id, `create()` looks up which of the types has a record with it, and the first one counts if several have. To choose, pass the type too: `{ target: 'intro', target$matchedType: 'Video' }`, or `$matchedTypes` with one type per id for a list.
+If you pass an id, `create()`, `update()` and `upsert()` look up which of the types has a record with it, and the first one counts if several have. To choose, pass the type too: `{ target: 'intro', target$matchedType: 'Video' }`, or `$matchedTypes` with one type per id for a list.
 
 ### Symmetric Relationships
 

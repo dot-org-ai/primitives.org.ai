@@ -11,7 +11,7 @@ import type { ParsedEntity, ParsedSchema, EntitySchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
-import { typeOfGivenId } from '../dataloader.js'
+import { matchedType, typeOfGivenId, typesOfGivenIds } from '../dataloader.js'
 import { findExact, readHint } from './exact-match.js'
 import { isPromptField, resolveNestedPending } from './resolve.js'
 import { refuseRequiredCycle } from './required-cycle.js'
@@ -223,8 +223,12 @@ export async function resolveForwardFuzzy(
         if (field.isArray && Array.isArray(resolved[fieldName])) {
           // Array field - create relationships with matched type metadata
           const types: Array<string | null> = []
-          for (const [index, targetId] of (resolved[fieldName] as string[]).entries()) {
-            const type = await typeOfGivenId(resolved, fieldName, field, targetId, get, index)
+          const ids = resolved[fieldName] as string[]
+          const found = await typesOfGivenIds(field, ids, get, {
+            known: (index) => matchedType(resolved, fieldName, field.unionTypes!, index),
+          })
+          for (const [index, targetId] of ids.entries()) {
+            const type = found[index]
             const targetType = type ?? field.relatedType!
             pendingRelations.push({ fieldName, targetType, targetId, matchedType: targetType })
             // Reads look for the type of a record that did not exist yet
@@ -239,14 +243,14 @@ export async function resolveForwardFuzzy(
             if (type) resolved[`${fieldName}$matchedType`] = type
             else delete resolved[`${fieldName}$matchedType`]
           }
-          const matchedType = type ?? field.relatedType!
+          const targetType = type ?? field.relatedType!
           const score = resolved[`${fieldName}$score`] as number | undefined
           pendingRelations.push({
             fieldName,
-            targetType: matchedType,
+            targetType,
             targetId,
             ...(score !== undefined ? { similarity: score } : {}),
-            matchedType,
+            matchedType: targetType,
           })
         }
         continue
