@@ -556,6 +556,10 @@ export class DurablePromise<T> implements PromiseLike<T> {
    * Cancel the promise if still pending. Work that runs already is not stopped, but its result is not
    * used. If the store cannot record it, this throws, and the promise goes on as if it was not called.
    * Calls that overlap have the same outcome.
+   *
+   * There is no time limit. If the store never answers, this does not return, and neither does a
+   * `flush()` with this promise in its batch. A result that arrives meanwhile waits too. If your store
+   * can hang, give its `cancelAction()` a time limit.
    */
   async cancel(): Promise<void> {
     if (this.cancelling) return this.cancelling
