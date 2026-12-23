@@ -353,7 +353,7 @@ describe('createPage of an integration that may insert, but not read', () => {
   it('says what Notion answered for a page, as the ID need not be of a database', async () => {
     const id = '99999999999949998999999999999999'
     await expect((await unread()).createPage({ title: 'a', parentId: id })).rejects.toThrow(
-      /Could not find the parent.*If this is the ID of a database/
+      /Could not find the parent.*; if this is the ID of a database/
     )
   })
 
@@ -371,8 +371,20 @@ describe('the first error of Notion', () => {
         ? failure(429, 'rate_limited', 'Slow down')
         : failure(400, 'validation_error', 'The content is too long')
     await expect((await provider()).createPage({ title: 'a', parentId: PAGE })).rejects.toThrow(
-      /The content is too long.*Slow down/
+      /The content is too long; .*Slow down/
     )
+  })
+
+  it('is there once when Notion gives it for a page and for a data source', async () => {
+    instead = ({ method }) =>
+      method === 'GET'
+        ? failure(403, 'restricted_resource', 'No access')
+        : failure(400, 'validation_error', 'The content is too long.')
+    const error = await (await provider())
+      .createPage({ title: 'a', parentId: PAGE })
+      .catch((error: Error) => error)
+    expect((error as Error).message.split('The content is too long')).toHaveLength(2)
+    expect((error as Error).message).toContain('too long; if this is the ID of a database')
   })
 
   it('is in the message when neither a database nor a data source has the ID', async () => {
@@ -381,7 +393,7 @@ describe('the first error of Notion', () => {
         ? failure(400, 'validation_error', 'This is a page')
         : failure(404, 'object_not_found', 'No data source')
     const notion = await provider()
-    const both = /This is a page.*No data source/
+    const both = /This is a page; No data source/
     await expect(notion.listPages({ parentId: PAGE })).rejects.toThrow(both)
     await expect(notion.getSpace!(PAGE)).rejects.toThrow(both)
   })
@@ -438,10 +450,13 @@ describe('spaces', () => {
     expect(spaces.map(({ id }) => id)).toEqual([DATABASE, FIRST, SECOND])
   })
 
-  it('throws when Notion gives the same cursor again', async () => {
-    instead = () => (sent.length < 5 ? list(sources, 'same') : list([]))
+  it.each([
+    ['the same cursor again', ['a', 'a'], 2],
+    ['cursors in turn', ['a', 'b', 'a'], 3],
+  ])('throws when Notion gives %s', async (_, cursors, expected) => {
+    instead = () => list(sources, cursors[sent.length - 1] ?? null)
     await expect((await provider()).listSpaces!()).rejects.toThrow('cursor')
-    expect(sent).toHaveLength(2)
+    expect(sent).toHaveLength(expected)
   })
 
   it('have the ID of the data source when its parent is another one', async () => {

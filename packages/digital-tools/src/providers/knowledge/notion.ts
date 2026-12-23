@@ -176,6 +176,11 @@ class NotionError extends Error {
   }
 }
 
+/** Several messages of Notion as one text, each once. Some end with a period and some do not. */
+function joinMessages(messages: string[]): string {
+  return [...new Set(messages.map((message) => message.replace(/\.$/, '')))].join('; ')
+}
+
 /**
  * Notion paginated response
  */
@@ -404,7 +409,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       if (response.status !== 404) status = response.status
       messages.push(await messageOf(response))
     }
-    const message = `Neither a database nor a data source: ${messages.join(' ')}`
+    const message = `Neither a database nor a data source: ${joinMessages(messages)}`
     return { refusal: new NotionError(message, status) }
   }
 
@@ -466,7 +471,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     } catch (error) {
       if (error instanceof NotionError && error.status === 403) return postUnread()
       if (!asPage || !(error instanceof Error)) throw error
-      throw new Error(`${await messageOf(asPage)} ${error.message}`)
+      throw new Error(joinMessages([await messageOf(asPage), error.message]))
     }
     if ('refusal' in result) return asPage ?? post({ page_id: id })
     if (result.found.object === 'data_source') knownDataSources.add(id)
@@ -484,10 +489,9 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       if (!isNotOfKind(response)) return response
       const page = asPage ?? (await post({ page_id: id! }))
       if (!isNotOfKind(page)) return page
+      const messages = joinMessages([await messageOf(page), await messageOf(response)])
       throw new Error(
-        `As a page: ${await messageOf(page)} As a data source: ${await messageOf(
-          response
-        )} If this is the ID of a database: The integration cannot read this database. Give it the capability Read content, or pass the ID of the data source.`
+        `${messages}; if this is the ID of a database: The integration cannot read this database. Give it the capability Read content, or pass the ID of the data source.`
       )
     }
   }
@@ -789,6 +793,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         // Search gives data sources, and no databases
         const sources: NotionDataSource[] = []
         let cursor: string | null = null
+        const seen = new Set<string | null>([null])
         do {
           const body: NotionSearchBody = {
             filter: {
@@ -806,10 +811,11 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
 
           const data = (await response.json()) as NotionPaginatedResponse<NotionDataSource>
           sources.push(...data.results)
-          if (data.has_more && data.next_cursor === cursor) {
+          if (data.has_more && seen.has(data.next_cursor)) {
             throw new Error('Failed to list spaces: Notion gave no new cursor')
           }
           cursor = data.has_more ? data.next_cursor : null
+          seen.add(cursor)
         } while (cursor)
 
         // The ID of the database, as long as it is enough to find the data source
