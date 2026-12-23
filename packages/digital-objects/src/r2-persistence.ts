@@ -66,13 +66,19 @@ export interface RestoreResult {
    * object. A long name is cut, and types that are then equal share a count.
    */
   skipped?: Record<string, number>
+  /**
+   * The version of a snapshot that a newer version of digital-objects made. What is new in it can be
+   * lost, also if the counts look complete. Absent for a version that this one knows.
+   */
+  newerVersion?: number
 }
 
 export interface RestoreOptions {
   /**
    * Before anything is written, refuse records of a type that this version does not know, records
    * without a field that they need, and a snapshot of a newer version. The provider can still refuse
-   * a record later, for example because it is too large.
+   * a record later, for example because it is too large. `NSClient` also refuses data that is no
+   * object.
    */
   strict?: boolean
 }
@@ -410,7 +416,10 @@ function typeName(type: unknown): string {
   return name.length > 200 ? `${name.slice(0, 200)}…` : name
 }
 
-/** Refuse a record that no provider can store */
+/**
+ * Refuse a record without a field that it needs. An empty name or verb counts as none, although some
+ * providers store it.
+ */
 function requireFields(type: string, record: unknown, at: string): void {
   const fields = isObject(record) ? record : {}
   const isText = (value: unknown) => typeof value === 'string' && value !== ''
@@ -464,7 +473,8 @@ export async function restoreSnapshot(
     if (strict) throw invalid(`${key} has records of the type "${type}", ${UNKNOWN}`)
     skipped.set(type, (skipped.get(type) ?? 0) + count)
   }
-  if (strict && snapshot.version > 1)
+  const isNewer = snapshot.version > 1
+  if (strict && isNewer)
     throw invalid(`${key} has version ${typeName(snapshot.version)}, ${UNKNOWN}`)
   for (const type of RECORDS) {
     const list = `${type}s`
@@ -506,6 +516,7 @@ export async function restoreSnapshot(
       verbs: verbs.length,
       things: things.length,
       actions: actions.length,
+      ...(isNewer && { newerVersion: snapshot.version }),
     },
     skipped
   )
