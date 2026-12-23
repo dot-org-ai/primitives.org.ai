@@ -8,24 +8,24 @@ Update all packages from this repository at the same time.
 
 ## Which steps concern you
 
-| You use                            | Steps                                                                                                                                                                                  | Search your code                              |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `ai-functions`                     | [1](#step-1-node-22-and-the-sandbox), [12](#step-12-costs-and-limits)                                                                                                                  | [ai-functions](#ai-functions)                 |
-| `ai-evaluate`                      | [1](#step-1-node-22-and-the-sandbox)                                                                                                                                                   | [ai-evaluate](#ai-evaluate)                   |
-| `ai-database`                      | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients), [11](#step-11-damaged-references)  | [ai-database](#ai-database)                   |
-| `digital-objects`                  | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients) to [9](#step-9-the-write-ahead-log) | [digital-objects](#digital-objects)           |
-| `ai-workflows`                     | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                    | [ai-workflows](#ai-workflows-and-ai-props)    |
-| `ai-props`                         | [12](#step-12-costs-and-limits)                                                                                                                                                        | [ai-props](#ai-workflows-and-ai-props)        |
-| `digital-tasks`                    | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients), [12](#step-12-costs-and-limits)                                           | [digital-tasks](#digital-tasks)               |
-| `digital-workers`                  | [3](#step-3-your-own-implementations) to [6](#step-6-several-customers-in-one-process), [10](#step-10-requests-that-are-still-open), [12](#step-12-costs-and-limits)                   | [digital-workers](#digital-workers)           |
-| `human-in-the-loop`                | [3](#step-3-your-own-implementations) to [5](#step-5-approvals), [10](#step-10-requests-that-are-still-open)                                                                           | [human-in-the-loop](#human-in-the-loop)       |
-| `autonomous-agents`                | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                    | [autonomous-agents](#autonomous-agents)       |
-| `autonomous-startups`              | nothing                                                                                                                                                                                | [autonomous-startups](#autonomous-startups)   |
-| `digital-products`                 | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy)                                                                                                                     | [digital-products](#digital-products)         |
-| `business-as-code`                 | [2](#step-2-workflow-conditions)                                                                                                                                                       | [business-as-code](#business-as-code)         |
-| `services-as-software`             | [12](#step-12-costs-and-limits)                                                                                                                                                        | [services-as-software](#services-as-software) |
-| `digital-tools`                    | none                                                                                                                                                                                   | [digital-tools](#digital-tools)               |
-| `@org.ai/types`, `language-models` | none                                                                                                                                                                                   | [Types and model data](#types-and-model-data) |
+| You use                            | Steps                                                                                                                                                                                                                          | Search your code                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `ai-functions`                     | [1](#step-1-node-22-and-the-sandbox), [12](#step-12-costs-and-limits)                                                                                                                                                          | [ai-functions](#ai-functions)                 |
+| `ai-evaluate`                      | [1](#step-1-node-22-and-the-sandbox)                                                                                                                                                                                           | [ai-evaluate](#ai-evaluate)                   |
+| `ai-database`                      | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients), [11](#step-11-damaged-references), [13](#step-13-embeddings-of-databasedo) | [ai-database](#ai-database)                   |
+| `digital-objects`                  | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients) to [9](#step-9-the-write-ahead-log)                                         | [digital-objects](#digital-objects)           |
+| `ai-workflows`                     | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                                                            | [ai-workflows](#ai-workflows-and-ai-props)    |
+| `ai-props`                         | [12](#step-12-costs-and-limits)                                                                                                                                                                                                | [ai-props](#ai-workflows-and-ai-props)        |
+| `digital-tasks`                    | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients), [12](#step-12-costs-and-limits)                                                                                   | [digital-tasks](#digital-tasks)               |
+| `digital-workers`                  | [3](#step-3-your-own-implementations) to [6](#step-6-several-customers-in-one-process), [10](#step-10-requests-that-are-still-open), [12](#step-12-costs-and-limits)                                                           | [digital-workers](#digital-workers)           |
+| `human-in-the-loop`                | [3](#step-3-your-own-implementations) to [5](#step-5-approvals), [10](#step-10-requests-that-are-still-open)                                                                                                                   | [human-in-the-loop](#human-in-the-loop)       |
+| `autonomous-agents`                | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                                                            | [autonomous-agents](#autonomous-agents)       |
+| `autonomous-startups`              | nothing                                                                                                                                                                                                                        | [autonomous-startups](#autonomous-startups)   |
+| `digital-products`                 | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy)                                                                                                                                                             | [digital-products](#digital-products)         |
+| `business-as-code`                 | [2](#step-2-workflow-conditions)                                                                                                                                                                                               | [business-as-code](#business-as-code)         |
+| `services-as-software`             | [12](#step-12-costs-and-limits)                                                                                                                                                                                                | [services-as-software](#services-as-software) |
+| `digital-tools`                    | none                                                                                                                                                                                                                           | [digital-tools](#digital-tools)               |
+| `@org.ai/types`, `language-models` | none                                                                                                                                                                                                                           | [Types and model data](#types-and-model-data) |
 
 `ai-primitives` installs most of these packages. Follow the rows of those that you use through it.
 Steps 4 and 7 concern you only if you deploy a Worker or Durable Object from these packages.
@@ -284,6 +284,21 @@ For the packages below.
 - **`services-as-software`:** the costs in `cost-incurred` events change, because they use real prices and count every model call of an `Agentic` step.
 - **`digital-workers`, `digital-tasks`, `autonomous-agents` on Workers AI:** the services use another model, because Cloudflare stopped the old one. Its output costs 2.7 times as much. `WORKERS_AI_MODEL` chooses another.
 
+### Step 13: Embeddings of `DatabaseDO`
+
+For `ai-database`, if you use `DatabaseDO` with an `AI` binding.
+
+When the model failed, version 2.4.0 stored made-up vectors as embeddings. This release deletes them, and makes real ones at the first search of each type. With many records, that search can take minutes. So make them before your users search, for each type:
+
+```ts
+await stub.fetch('https://do/embeddings/warmup', {
+  method: 'POST',
+  body: JSON.stringify({ type: 'Post' }),
+})
+```
+
+The answer has `errors`, the number of records that still have no embedding. If it is not 0, look at the warning in the log and call it again: it goes on where it stopped. A text that the model could not embed is tried again after five minutes.
+
 ## Search your code
 
 Many functions reported a success or an answer that did not exist. They now throw, or say so in the result.
@@ -333,6 +348,7 @@ These calls are for code in the sandbox with `sdk`.
 | fields named `__proto__`, or `constructor` or `prototype` with an object | They are refused. Rename them.                                                                                                                                                                                                              |
 | `orderBy`                                                                | Records without the field come last, or first with `desc`.                                                                                                                                                                                  |
 | `where` with `true` or `false`, on `DatabaseDO`                          | They no longer match `1` and `0`. A filter that the object cannot read gets status 400.                                                                                                                                                     |
+| `/search/semantic` and `/search/hybrid` of `DatabaseDO`                  | They answer with status 500 when the model fails. They gave made-up scores. The first search of a type can be slow: see [step 13](#step-13-embeddings-of-databasedo).                                                                       |
 | `~>` references                                                          | Without semantic search, they link a record with the same name in place of a new one. Use `->` to always get a new one.                                                                                                                     |
 
 ### digital-objects
