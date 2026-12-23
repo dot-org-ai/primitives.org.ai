@@ -58,12 +58,12 @@ export interface EventBridgeConfig {
   /**
    * How often an event is tried before it goes to the `deadLetterQueue`, 3 by default. `max_retries` of the
    * queue consumer must not be lower, or the queue gives up before that. Without a `deadLetterQueue` here, only
-   * the settings of the queue count.
+   * the settings of the queue count, but with 0 or 1 an event is tried once, and dropped if that fails.
    */
   maxRetries?: number | undefined
   /**
    * Gets the events that failed `maxRetries` times. If it refuses one, the event is tried again until the
-   * queue gives up.
+   * queue gives up. Then the event is lost, unless the queue has a `dead_letter_queue` of its own.
    */
   deadLetterQueue?: Queue | undefined
   /** Event schema validation function */
@@ -346,6 +346,16 @@ export class EventBridge {
         console.error(
           `[EventBridge] Error processing event ${JSON.stringify(event.type)}: ${messageOf(error)}`
         )
+      }
+      if (!this.config.deadLetterQueue && this.config.maxRetries <= 1) {
+        // A handler that sends mail or charges money may not run twice
+        console.error(
+          `[EventBridge] Dropped the event ${event.type} (${
+            event.id
+          }), which is tried only once: ${messageOf(error)}`
+        )
+        message.ack()
+        return
       }
       if (this.config.deadLetterQueue && attempts >= this.config.maxRetries) {
         try {

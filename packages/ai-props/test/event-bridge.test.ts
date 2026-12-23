@@ -238,6 +238,25 @@ describe('EventBridge', () => {
       error.mockRestore()
     })
 
+    it.each([0, 1])('tries an event once with maxRetries %i, and drops it', async (maxRetries) => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const bridge = new EventBridge(undefined, { maxRetries })
+      bridge.on('test.event', () => Promise.reject(new Error('no luck')))
+      const message = createMockMessage<QueuedEvent>({
+        type: 'test.event',
+        data: 1,
+        timestamp: 0,
+        id: '1',
+      })
+      await bridge.handleMessage({ ...message, attempts: 1 })
+      expect(message.ack).toHaveBeenCalledOnce()
+      expect(message.retry).not.toHaveBeenCalled()
+      expect(error.mock.calls).toEqual([
+        ['[EventBridge] Dropped the event test.event (1), which is tried only once: no luck'],
+      ])
+      error.mockRestore()
+    })
+
     it('handles data that cannot be deserialized as a failure of that event', async () => {
       const deadLetterQueue = createMockQueue<QueuedEvent>()
       const bridge = new EventBridge(undefined, {
