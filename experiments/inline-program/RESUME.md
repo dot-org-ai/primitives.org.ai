@@ -6775,3 +6775,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Parameter alpha canonicalization broad provenance
 
 - Exact R `e114493dfc1c8c5049025e5bddc58d3fabb659e7` / P `2af543370d4061205893b93af6c10270f259b8e9` scoped broad **1640/1641** across 667 files (412.00s), sole historical authored-mock provenance classifier failure. No rerun/other inference.
+
+### Exact direct-route leaf catch and saved initializer catch
+
+- R `b975d2ff610450f74269b2c1f8bae04f2aa845e3` / P `44121bd10004935320d497350c4ecf6ca92abce4`; all 22 native held files compare exact vs `fe05fb6f177fdc15e4913bf83bbbc7a65420a971`. Independently archived Node/Bun **10/10** each across four precise files, zero skips/broad.
+- Exact C/IC four authored lanes typed/erased/YAML per-lane wire pins, no barrel on actual paired direct route, unchanged private provider/leaf bodies and legal source/decoder role validators. Same public17 and seen1 through distinct Return/caught Throw; saved slot installed/read/released only after normal leaf; admitted actual lease and internal origins verified, not inferred from native equal value. Inert wrong private leaf/role/arg denial retained, previous /2 named counterparts still checked. Source/checked route extension only, no runtime interpreter changes.
