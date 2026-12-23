@@ -417,7 +417,7 @@ export function okrs(okr: OKRType): OKRType {
  *   roles: ['tech-lead', 'developer'],
  *   teams: ['engineering', 'frontend'],
  *   channels: {
- *     slack: '@alice',
+ *     slack: 'U012AB3CD', // The Slack user ID, not @alice
  *     email: 'alice@example.com',
  *   },
  * })
