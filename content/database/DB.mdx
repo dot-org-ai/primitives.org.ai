@@ -7,6 +7,8 @@ Create a database instance with typed schemas. Returns `db` and all primitive ex
 
 ## Namespace IS Context
 
+> Not supported yet: `DB()` has no option `namespace`. This section describes the plan. To keep the data of several customers apart today, give each `DB()` its own [`provider`](#options).
+
 Every database is scoped by a [Domain](/domain) namespace - and that namespace IS the `$context`. The database doesn't just store data; it stores data WITH meaning:
 
 ```typescript
@@ -31,19 +33,20 @@ import { DB } from 'ai-database'
 ## Syntax
 
 ```typescript
-const { db, nouns, verbs, events, actions, artifacts } = DB(schema, options?)
+DB(schema)
+DB(schema, options)
 ```
 
 ## Basic Usage
 
 ```typescript
 const { db } = DB({
-  Post: { title: 'string', content: 'markdown', author: 'Author.posts' },
+  Post: { title: 'string', author: 'Author.posts' },
   Author: { name: 'string' },
 })
 
-await db.Post.create({ title: 'Hello World' })
-await db.Author.create({ name: 'Alice' })
+await db.Author.create('alice', { name: 'Alice' })
+await db.Post.create({ title: 'Hello World', author: 'alice' })
 ```
 
 ## Full Destructuring
@@ -54,8 +57,12 @@ const { db, nouns, verbs, events, actions, artifacts } = DB({
   Author: { name: 'string' },
 })
 
+// events - event log
+events.on('Post.created', (event) => console.log(event.object))
+
 // db - CRUD operations
-await db.Post.create({ title: 'Hello' })
+await db.Author.create('alice', { name: 'Alice' })
+await db.Post.create('hello', { title: 'Hello', author: 'alice' })
 await db.Post.list()
 
 // nouns - type definitions
@@ -64,14 +71,11 @@ const postNoun = await nouns.get('Post')
 // verbs - action definitions
 const publishVerb = verbs.get('publish')
 
-// events - event log
-events.on('Post.created', handler)
-
-// actions - durable execution
-const action = await actions.start('generatePosts', { count: 100 })
+// actions - state of long-running work
+const action = await actions.create({ actor: 'system', action: 'generate', total: 100 })
 
 // artifacts - embeddings and cached content
-const embedding = await artifacts.get(postId, 'embedding')
+const embedding = await artifacts.get('Post/hello', 'embedding')
 ```
 
 ## Schema Types
@@ -96,29 +100,51 @@ const embedding = await artifacts.get(postId, 'embedding')
 | `.backref` | `'Author.posts'` | Relation with backref |
 | `[.backref]` | `['Tag.posts']` | Many-to-many relation |
 
+### Typed Fields
+
+TypeScript knows the names of the fields, but not their types. Add `as const` to the schema to get those too:
+
+```typescript
+const { db } = DB({
+  Post: { title: 'string', views: 'number' },
+} as const)
+
+const post = await db.Post.get('hello')
+post?.views // number
+```
+
 ## Options
 
 ```typescript
-const { db } = DB(schema, {
-  url: 'sqlite://./data.db',  // storage backend
-  embeddings: {
-    model: 'text-embedding-3-large',
-    dimensions: 3072,
-  },
-})
+import { createMemoryProvider } from 'ai-database'
+
+const { db } = DB(
+  { Post: { title: 'string', content: 'Full markdown article' } },
+  {
+    provider: createMemoryProvider(),                    // where the data is stored
+    embeddings: { Post: { fields: ['title'] } },         // what semantic search reads
+    aiGeneration: { model: 'sonnet', enabled: true },    // which model writes the fields
+  }
+)
 ```
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `url` | string | Database URL |
-| `embeddings` | object | Embedding configuration |
-| `embeddings.model` | string | Embedding model |
-| `embeddings.dimensions` | number | Vector dimensions |
+| `provider` | provider, or a function that returns one | Where the data is stored. By default the store of `DATABASE_URL` |
+| `embeddings` | object | Per type: the `fields` to embed, or `false` for none. See [Embeddings](/database/search#embeddings) |
+| `aiGeneration.model` | string | The model that generates fields |
+| `aiGeneration.enabled` | boolean | `false` fills in placeholder text instead of calling a model |
+| `aiGeneration.onGenerate` | function | Called after the generation of a related record |
+
+> Not supported yet: the options `url`, for the store of one database, and `embeddings.model` and `embeddings.dimensions`, for the embedding model.
 
 ## Environment Variables
 
 ```bash
-DATABASE_URL=./content         # filesystem (default)
-DATABASE_URL=sqlite://./data   # SQLite
+DATABASE_URL=./content         # filesystem (default), needs @mdxdb/fs
 DATABASE_URL=:memory:          # in-memory (testing)
 ```
+
+Without `@mdxdb/fs`, `ai-database` logs a warning and keeps the data in memory. It is then gone when the process ends.
+
+Not supported yet: SQLite through `DATABASE_URL=sqlite://./data`. The published `@mdxdb/sqlite` has no provider for `ai-database`, so the data stays in memory.

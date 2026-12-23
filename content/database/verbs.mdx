@@ -44,8 +44,8 @@ Get a verb definition:
 
 ```typescript
 const publishVerb = verbs.get('publish')
-publishVerb.actor     // 'publisher'
-publishVerb.activity  // 'publishing'
+publishVerb?.actor     // 'publisher'
+publishVerb?.activity  // 'publishing'
 ```
 
 ### list
@@ -106,6 +106,7 @@ conjugate('publish')
 //   act: 'publishes',
 //   activity: 'publishing',
 //   result: 'publication',
-//   reverse: { at: 'publishedAt', by: 'publishedBy' }
+//   reverse: { at: 'publishedAt', by: 'publishedBy' },
+//   inverse: 'unpublish'
 // }
 ```

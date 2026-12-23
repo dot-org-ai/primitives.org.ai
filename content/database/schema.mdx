@@ -56,6 +56,8 @@ Schema descriptions guide AI generation:
 ```typescript
 const { db } = DB({
   Post: {
+    $instructions: 'Write about {topic}.',
+    topic: 'string',
     title: 'Engaging blog post title',
     content: 'Full markdown article (1500-2500 words)',
     summary: '2-3 sentence summary',
@@ -72,29 +74,34 @@ await db.generate({ type: 'Post', data: { topic: 'AI' } })
 ### One-to-Many
 
 ```typescript
-Post: {
-  author: 'Author.posts',  // Post has one Author
-}
+DB({
+  Post: { author: 'Author.posts' },  // Post has one Author
+  Author: { name: 'string' },
+})
 // Creates: Author.posts (Post[])
 ```
 
 ### Many-to-Many
 
 ```typescript
-Post: {
-  tags: ['Tag.posts'],  // Post has many Tags
-}
+DB({
+  Post: { tags: ['Tag.posts'] },  // Post has many Tags
+  Tag: { name: 'string' },
+})
 // Creates: Tag.posts (Post[])
 ```
 
 ### One-to-One
 
 ```typescript
-User: {
-  profile: 'Profile.user',  // User has one Profile
-}
-// Creates: Profile.user (User)
+DB({
+  User: { profile: 'Profile.users' },  // User has one Profile
+  Profile: { bio: 'string' },
+})
+// Creates: Profile.users (User[])
 ```
+
+A back reference is always an array, even if only one record points at the other.
 
 ## Advanced Schema
 
@@ -123,8 +130,12 @@ const Post = defineNoun({
 
 const { db } = DB({
   Post: nounToSchema(Post),
+  Author: { name: 'string' },
+  Tag: { name: 'string' },
 })
 ```
+
+`nounToSchema()` takes over the types and relationships, but not the descriptions, actions and events.
 
 ## Self-Describing
 
@@ -138,15 +149,20 @@ const { db, nouns } = DB({
 // Query types at runtime
 const types = await nouns.list()
 const postNoun = await nouns.get('Post')
-postNoun.singular  // 'post'
-postNoun.plural    // 'posts'
+postNoun?.singular  // 'post'
+postNoun?.plural    // 'posts'
+
+// With the fields
+const post = await (db as any).Noun.get('Post')
+post?.properties    // { title: { type: 'string', ... } }
 ```
 
 ## System Types
 
 | Type | Description |
 |------|-------------|
-| `Thing` | Base type—every entity is a Thing |
 | `Noun` | Type definitions |
 | `Verb` | Action definitions |
 | `Edge` | Relationships between types |
+
+Read them as any other type, such as `(db as any).Edge.find({ to: 'Author' })`: the types of `DB()` do not know them. They come from the schema, so you cannot change them.
