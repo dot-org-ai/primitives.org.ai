@@ -128,13 +128,6 @@ export interface AIPromiseOptions extends FunctionOptions {
 }
 
 // ============================================================================
-// Global State
-// ============================================================================
-
-/** Pending promises for batch resolution */
-const pendingPromises = new Set<AIPromise<unknown>>()
-
-// ============================================================================
 // AIPromise Implementation
 // ============================================================================
 
@@ -191,9 +184,6 @@ export class AIPromise<T> implements PromiseLike<T> {
     this._options = options
     this._propertyPath = options.propertyPath || []
     this._parent = options.parent || null
-
-    // Track this promise for batch resolution
-    pendingPromises.add(this)
 
     // Return a proxy that intercepts property access
     return new Proxy(this, PROXY_HANDLERS) as AIPromise<T>
@@ -314,7 +304,6 @@ export class AIPromise<T> implements PromiseLike<T> {
 
     this._resolvedValue = value
     this._isResolved = true
-    pendingPromises.delete(this)
 
     return this._resolvedValue
   }

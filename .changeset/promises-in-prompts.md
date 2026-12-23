@@ -9,6 +9,7 @@ A field of an AI result works in the template of another function. `` ai`why ${b
 - **Objects and arrays** in a prompt are YAML. An object was `[object Object]`, and an array was its items with commas.
 - **`.map()`:** `do` and `decide` work in the callback. They gave no result.
 - **`stream()` of a field** gives that field.
+- **Memory:** a field that was read is freed after use. Each one stayed in memory, about 1.2 KB.
 
 **Breaking:** these now throw, and send nothing:
 
