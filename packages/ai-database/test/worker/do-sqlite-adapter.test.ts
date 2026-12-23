@@ -2,8 +2,10 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { createDOSqliteAdapter } from '../../src/do-sqlite-adapter.js'
+import { DB } from '../../src/index.js'
 import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { filtersActions } from '../action-filters.js'
+import { sortsRecords } from '../sort-order.js'
 import { doJSON, doRequest } from './test-helpers.js'
 
 function open(defaultCascadeId = crypto.randomUUID()) {
@@ -27,6 +29,8 @@ it('search() filters before it applies offset and limit', async () => {
   expect(await ids({ limit: Infinity, offset: 10 })).toEqual(['p10', 'p11'])
   expect(await ids({ where })).toHaveLength(6)
 })
+
+it('sorts as every provider does', () => sortsRecords(open()))
 
 it('filters actions by status and role as every provider does', async () => {
   const provider = open()
@@ -58,4 +62,16 @@ it('undoes an update of a value that is not accepted any more, and accepts no ot
     expect((await doRequest(stub, '/data/p', { method: 'PATCH', body })).status).toBe(400)
   }
   expect(await provider.get('Part', 'p')).toMatchObject({ old, count: 1 })
+})
+
+it('counts with operators, as content/database/count.mdx shows', async () => {
+  const { db } = DB({ Post: { title: 'string', views: 'number' } }, { provider: open() })
+  const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+  for (const [id, views] of Object.entries({ few: 2, many: 9, text: 'none' })) {
+    await db.Post.create(id, { title: id, views } as never)
+  }
+  expect(await db.count('Post', { createdAt: { $gte: lastWeek.toISOString() } })).toBe(3)
+  expect(await db.count('Post', { createdAt: { $lt: lastWeek.toISOString() } })).toBe(0)
+  // All text is greater than any number
+  expect(await db.count('Post', { views: { $gt: 5 } })).toBe(2)
 })

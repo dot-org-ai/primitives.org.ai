@@ -4,6 +4,9 @@
 
 import type { BusinessDefinition } from './types.js'
 
+/** A business, as {@link Business | `Business()`} returns it */
+export type Business = BusinessDefinition
+
 /**
  * Define a business entity with organizational structure, mission, and values
  *

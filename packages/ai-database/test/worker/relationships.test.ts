@@ -720,3 +720,47 @@ describe('Relationships - Metadata queries', () => {
     expect((rels[0]!['metadata'] as Record<string, unknown>)?.['years']).toBe(6)
   })
 })
+
+describe('DatabaseDO /traverse direction', () => {
+  it('follows the direction, whichever name the start has and with or without a relation', async () => {
+    const stub = getStub()
+    for (const id of ['ann', 'bob', 'cat', 'dan']) {
+      await insertData(stub, { id, type: id === 'dan' ? 'Dog' : 'User', data: {} })
+    }
+    await insertRel(stub, { from_id: 'ann', relation: 'follows', to_id: 'bob', metadata: { n: 1 } })
+    await insertRel(stub, { from_id: 'bob', relation: 'follows', to_id: 'cat', metadata: { n: 2 } })
+    await insertRel(stub, { from_id: 'dan', relation: 'guards', to_id: 'bob', metadata: { n: 3 } })
+    const ids = async (query: string) => {
+      const res = await doRequest(stub, `/traverse?${query}`)
+      expect(res.status).toBe(200)
+      return ((await res.json()) as Array<{ id: string }>).map(({ id }) => id).sort()
+    }
+    for (const start of ['from_id=bob', 'to_id=bob', 'id=bob']) {
+      const cases: Array<[string, string[]]> = [
+        ['direction=in', ['ann', 'dan']],
+        ['direction=in&relation=follows', ['ann']],
+        ['direction=in&type=Dog', ['dan']],
+        ['direction=in&relation=', []],
+        ['direction=out', ['cat']],
+        ['direction=out&relation=follows', ['cat']],
+        ['direction=out&relation=guards', []],
+        ['direction=both', ['ann', 'cat', 'dan']],
+        ['direction=both&relation=follows', ['ann', 'cat']],
+      ]
+      for (const [query, expected] of cases) {
+        expect([start, query, await ids(`${start}&${query}`)]).toEqual([start, query, expected])
+      }
+    }
+    // Without a direction, the name of the start says which way
+    expect(await ids('from_id=bob')).toEqual(['cat'])
+    expect(await ids('to_id=bob')).toEqual(['ann', 'dan'])
+    expect(await ids('to_id=bob&relation=follows')).toEqual(['ann'])
+
+    const res = await doRequest(stub, '/traverse?to_id=bob&direction=in&includeMetadata=true')
+    const found = (await res.json()) as Array<{ id: string; $rel: { n: number } }>
+    expect(Object.fromEntries(found.map(({ id, $rel }) => [id, $rel.n]))).toEqual({
+      ann: 1,
+      dan: 3,
+    })
+  })
+})

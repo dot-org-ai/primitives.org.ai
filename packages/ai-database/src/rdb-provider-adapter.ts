@@ -42,6 +42,7 @@
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import { mergeEntity } from './merge-entity.js'
+import { sortByField } from './sort-order.js'
 import { rejectPrototypeKeys, validateOrder, validatePaging } from './validation.js'
 
 /**
@@ -129,18 +130,6 @@ function containsText(entity: Entity, text: string, fields?: string[]): boolean 
   })
 }
 
-function sortBy(entities: Entity[], field: string, order: ListOptions['order']): Entity[] {
-  const direction = order === 'desc' ? -1 : 1
-  return entities.sort((a, b) => {
-    const left = a[field] as string | number | null | undefined
-    const right = b[field] as string | number | null | undefined
-    if (left === right) return 0
-    if (left == null) return direction
-    if (right == null) return -direction
-    return left < right ? -direction : left > right ? direction : 0
-  })
-}
-
 function paginate(entities: Entity[], { offset = 0, limit }: ListOptions = {}): Entity[] {
   return entities.slice(offset, limit === undefined ? undefined : offset + limit)
 }
@@ -200,8 +189,8 @@ export class RDBProviderAdapter implements DBProvider {
       return page.map(normalizeEntity)
     }
 
-    const entities = (await this.all(type)).filter((entity) => matchesWhere(entity, where))
-    if (orderBy) sortBy(entities, orderBy, order)
+    let entities = (await this.all(type)).filter((entity) => matchesWhere(entity, where))
+    if (orderBy) entities = sortByField(entities, orderBy, order)
     return paginate(entities, options)
   }
 
@@ -219,10 +208,10 @@ export class RDBProviderAdapter implements DBProvider {
     validateOrder(options.order)
     const text = query.toLowerCase()
     const { where, orderBy, order, fields } = options
-    const entities = (await this.all(type)).filter(
+    let entities = (await this.all(type)).filter(
       (entity) => matchesWhere(entity, where) && containsText(entity, text, fields)
     )
-    if (orderBy) sortBy(entities, orderBy, order)
+    if (orderBy) entities = sortByField(entities, orderBy, order)
     return paginate(entities, options)
   }
 

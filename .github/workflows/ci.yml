@@ -68,6 +68,11 @@ jobs:
           pnpm exec turbo build --filter=ai-workflows...
           pnpm --filter ai-workflows test:sm-workers
           pnpm --filter ai-workflows exec vitest run --config vitest.workers.config.ts
+      - name: Run ai-props tests in the Workers runtime
+        if: matrix.suite == 'workflow-workers'
+        run: |
+          pnpm exec turbo build --filter=ai-props...
+          pnpm --filter ai-props test:worker
       - name: Run database tests that require Durable Objects
         if: matrix.suite == 'database-workers'
         run: |

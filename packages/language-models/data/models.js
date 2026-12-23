@@ -1611,12 +1611,7 @@ export default [
       "top_p": null,
       "frequency_penalty": null
     },
-    "provider_model_id": "sonar-pro",
-    "provider": "perplexity",
-    "endpoint": {
-      "baseUrl": "https://api.perplexity.ai",
-      "modelId": "sonar-pro"
-    }
+    "provider": "perplexity"
   },
   {
     "id": "mistralai/voxtral-small-24b-2507",
@@ -2200,12 +2195,7 @@ export default [
       "top_p": null,
       "frequency_penalty": null
     },
-    "provider_model_id": "gpt-5-mini-2025-08-07",
-    "provider": "openai",
-    "endpoint": {
-      "baseUrl": "https://api.openai.com/v1",
-      "modelId": "gpt-5-mini-2025-08-07"
-    }
+    "provider": "openai"
   },
   {
     "id": "anthropic/claude-haiku-4.5",
@@ -2448,12 +2438,7 @@ export default [
       "top_p": null,
       "frequency_penalty": null
     },
-    "provider_model_id": "gpt-5-2025-08-07",
-    "provider": "openai",
-    "endpoint": {
-      "baseUrl": "https://api.openai.com/v1",
-      "modelId": "gpt-5-2025-08-07"
-    }
+    "provider": "openai"
   },
   {
     "id": "openai/o3-deep-research",
@@ -10311,12 +10296,7 @@ export default [
       "tools"
     ],
     "default_parameters": {},
-    "provider_model_id": "o4-mini-2025-04-16",
-    "provider": "openai",
-    "endpoint": {
-      "baseUrl": "https://api.openai.com/v1",
-      "modelId": "o4-mini-2025-04-16"
-    }
+    "provider": "openai"
   },
   {
     "id": "openai/o3",
@@ -12506,12 +12486,7 @@ export default [
       "tools"
     ],
     "default_parameters": {},
-    "provider_model_id": "o3-mini-2025-01-31",
-    "provider": "openai",
-    "endpoint": {
-      "baseUrl": "https://api.openai.com/v1",
-      "modelId": "o3-mini-2025-01-31"
-    }
+    "provider": "openai"
   },
   {
     "id": "google/gemini-2.0-flash-001",
@@ -16181,12 +16156,7 @@ export default [
       "web_search_options"
     ],
     "default_parameters": {},
-    "provider_model_id": "gpt-4o",
-    "provider": "azure",
-    "endpoint": {
-      "baseUrl": "https://openrouter-east-us-2.openai.azure.com/openai",
-      "modelId": "gpt-4o"
-    }
+    "provider": "azure"
   },
   {
     "id": "meta-llama/llama-3.1-405b",
@@ -17237,11 +17207,11 @@ export default [
       "web_search_options"
     ],
     "default_parameters": {},
-    "provider_model_id": "gpt-4o-64k-output-alpha",
+    "provider_model_id": "gpt-4o",
     "provider": "openai",
     "endpoint": {
       "baseUrl": "https://api.openai.com/v1",
-      "modelId": "gpt-4o-64k-output-alpha"
+      "modelId": "gpt-4o"
     }
   },
   {
@@ -17794,12 +17764,7 @@ export default [
       "top_p"
     ],
     "default_parameters": {},
-    "provider_model_id": "gpt-35-turbo",
-    "provider": "azure",
-    "endpoint": {
-      "baseUrl": "https://openrouter-east-us-2.openai.azure.com/openai",
-      "modelId": "gpt-35-turbo"
-    }
+    "provider": "azure"
   },
   {
     "id": "openai/gpt-4-turbo-preview",

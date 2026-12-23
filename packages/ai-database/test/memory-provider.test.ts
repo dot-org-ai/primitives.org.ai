@@ -967,6 +967,30 @@ describe('MemoryProvider', () => {
       expect(stats.artifacts).toBe(2)
     })
 
+    it('counts the event handlers that run or wait in the concurrency stats', async () => {
+      const provider = createMemoryProvider({ concurrency: 2 })
+      const finish: Array<() => void> = []
+      const wait = () => new Promise<void>((resolve) => finish.push(resolve))
+      const fail = async () => {
+        await wait()
+        throw new Error('handler failed')
+      }
+      for (const handler of [wait, wait, fail]) provider.on('Post.created', handler)
+      provider.on('Post.created', () => wait(), { selfLimiting: true })
+      const emitted = provider.emit('Post.created', {})
+      const other = provider.emit('Post.created', {})
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(provider.stats().concurrency).toEqual({ active: 6, pending: 2 })
+
+      const settled = Promise.allSettled([emitted, other])
+      while (finish.length > 0) {
+        finish.shift()!()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      expect((await settled).map(({ status }) => status)).toEqual(['rejected', 'rejected'])
+      expect(provider.stats().concurrency).toEqual({ active: 0, pending: 0 })
+    })
+
     it('includes concurrency stats', () => {
       const stats = provider.stats()
 

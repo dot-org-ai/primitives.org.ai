@@ -12,6 +12,7 @@ export const FIXTURE_GATEWAY_URL = 'https://models.fixture'
 
 /** What a test can ask for at `FIXTURE_GATEWAY_URL/calls` */
 export interface FixtureCall {
+  /** The full ID, such as `openai/gpt-4o`, also when the provider got `gpt-4o` */
   model: string
   prompt: string
   schema: JSONSchema
@@ -60,7 +61,8 @@ export async function fixtureGateway(request: Request): Promise<Response> {
   if (pathname === '/calls') {
     return Response.json(request.method === 'DELETE' ? calls.splice(0) : calls)
   }
-  if (pathname !== '/openrouter/responses') {
+  const provider = /^\/(openrouter|openai)\/responses$/.exec(pathname)?.[1]
+  if (!provider) {
     return errorResponse(404, `The fixture gateway does not serve ${pathname}`)
   }
 
@@ -69,15 +71,19 @@ export async function fixtureGateway(request: Request): Promise<Response> {
     input: Array<{ content: string | Array<{ text?: string }> }>
     text?: { format?: { schema?: JSONSchema } }
   }
-  if (!body.model.includes('/')) return errorResponse(400, `${body.model} is not a valid model ID`)
+  // OpenRouter needs the name of the provider in the model ID, and OpenAI does not accept it
+  if (body.model.includes('/') !== (provider === 'openrouter')) {
+    return errorResponse(400, `${body.model} is not a valid model ID`)
+  }
+  const model = provider === 'openrouter' ? body.model : `${provider}/${body.model}`
 
   const prompt = body.input
     .flatMap(({ content }) => (typeof content === 'string' ? content : content.map((c) => c.text)))
     .join('\n')
   const schema = body.text?.format?.schema ?? {}
-  calls.push({ model: body.model, prompt, schema })
+  calls.push({ model, prompt, schema })
 
-  const seed = createHash('sha256').update(`${body.model}\n${prompt}`).digest('hex').slice(0, 8)
+  const seed = createHash('sha256').update(`${model}\n${prompt}`).digest('hex').slice(0, 8)
   const text = JSON.stringify(fill(schema, '', seed))
   return Response.json({
     id: `resp_${seed}`,

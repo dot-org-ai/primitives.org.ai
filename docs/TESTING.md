@@ -68,8 +68,8 @@ pnpm test           # Run all tests via Turbo
 
 ### Offline by Default
 
-The ai-functions, ai-database and ai-props suites need no credentials. Their Vitest configs remove model
-credentials from the environment, so a run gives the same result on every machine. Tests of our own
+The ai-functions, ai-database, ai-props and digital-workers suites need no credentials. Their
+Vitest configs remove model credentials from the environment, so a run gives the same result on every machine. Tests of our own
 logic use a fixture model. A test that judges a real model is skipped, and its name says why:
 
 ```
@@ -78,8 +78,10 @@ Forward Fuzzy (~>) with Real AI Gateway [skipped: set AI_LIVE_TESTS=true to call
 
 The digital-workers and digital-tools suites refuse `fetch()` to other machines. A test that tries
 fails with the address in the message, also when it ignores the error or does not wait for the
-answer. The guard is `packages/config/testing/refuse-network.ts`; a package turns it on in a Vitest
-setup file.
+answer. A call that starts after its test has ended, such as one from a timer, is refused too, but
+it fails the test that runs then, or none after the last test of a file. So wait in a test for the
+work that it starts. The guard is `packages/config/testing/refuse-network.ts`; a package turns it on
+in a Vitest setup file.
 
 ### Live Model Tests
 
@@ -91,6 +93,7 @@ pnpm --filter ai-functions test:live                           # Whole suite, li
 pnpm --filter ai-functions test:live test/generate.test.ts     # One file
 pnpm --filter ai-database test:live
 pnpm --filter ai-props test:live                               # Only the live tests, in workerd
+pnpm --filter digital-workers test:live test/do.test.ts        # In workerd, without the guard above
 ```
 
 Suites whose credentials are missing stay skipped and name the variables they need. Run live tests
@@ -380,7 +383,7 @@ poolOptions: {
 
 ### Environment Variables
 
-Live suites read these. Offline runs of ai-functions, ai-database and ai-props
+Live suites read these. Offline runs of ai-functions, ai-database, ai-props and digital-workers
 ignore the credentials:
 
 | Variable | Purpose |
@@ -390,6 +393,8 @@ ignore the credentials:
 | `AI_GATEWAY_TOKEN` | Gateway authentication |
 | `ANTHROPIC_API_KEY` | Direct Anthropic API access |
 | `OPENAI_API_KEY` | Direct OpenAI API access |
+| `OPENROUTER_API_KEY` | Direct OpenRouter access, for ai-props and digital-workers |
+| `IMAGE_GATEWAY_URL` | Gateway for the image tests of digital-workers, instead of `AI_GATEWAY_URL` |
 | `RDB_SRC` | `src` directory of an `rdb` checkout |
 | `MODEL` | Specific model for eval tests |
 | `EVAL_TIERS` | Comma-separated: `fast`, `standard`, `comprehensive` |

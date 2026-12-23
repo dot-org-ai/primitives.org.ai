@@ -1,6 +1,40 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { configDefaults } from 'vitest/config'
+import { resolve } from 'path'
+import {
+  liveSkipReason,
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
 import { nodeTests } from './vitest.node.config'
+
+// Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
+prepareModelEnvironment([resolve(__dirname, '../../.env')])
+
+const live = liveTestsRequested()
+const skipReason = liveSkipReason(
+  'AI_GATEWAY_URL+AI_GATEWAY_TOKEN',
+  'OPENROUTER_API_KEY',
+  'IMAGE_GATEWAY_URL+OPENAI_API_KEY'
+)
+// The reporters do not print the names of skipped suites
+if (skipReason) console.log(`Skipping the live tests of digital-workers: ${skipReason}`)
+
+/** What a live run passes to workerd, for test/support/live.ts */
+const LIVE_VARIABLES = [
+  'AI_LIVE_TESTS',
+  'AI_GATEWAY_TOKEN',
+  'AI_GATEWAY_URL',
+  'IMAGE_GATEWAY_URL',
+  'OPENAI_API_KEY',
+  'OPENROUTER_API_KEY',
+]
+const liveEnvironment = Object.fromEntries(
+  LIVE_VARIABLES.flatMap((name) => {
+    const value = process.env[name]
+    return live && value ? [[name, value]] : []
+  })
+)
 
 // The value of miniflare's kCurrentWorker, which is not a direct dependency
 const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
@@ -30,6 +64,7 @@ export default defineWorkersConfig({
           },
           // The one scope that DigitalWorkersService.open() serves
           bindings: {
+            LIVE_MODEL_ENVIRONMENT: liveEnvironment,
             WORKER_SCOPE: {
               tenant: 'test-tenant',
               env: 'test',
@@ -44,7 +79,7 @@ export default defineWorkersConfig({
       },
     },
 
-    setupFiles: ['./test/support/offline.ts'],
+    setupFiles: [live ? './test/support/live.ts' : './test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     exclude: [...configDefaults.exclude, ...nodeTests],
     testTimeout: 60000, // AI calls can take time

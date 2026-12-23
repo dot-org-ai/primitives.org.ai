@@ -77,6 +77,8 @@ const human = Human({
 })
 ```
 
+Timeouts are in milliseconds. For a request, `Infinity` means no limit, and `0` or no `timeout` means `defaultTimeout`, which has no limit unless you set one. A negative number or `NaN` is refused.
+
 #### `approve(params)`
 
 Request approval from a human.

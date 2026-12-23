@@ -21,6 +21,20 @@
       "inputs": ["$TURBO_DEFAULT$", "../../docs/business-api-inventory.md"],
       "outputs": []
     },
+    "digital-tools#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "../config/testing/refuse-network.ts"],
+      "outputs": []
+    },
+    "digital-workers#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../config/testing/refuse-network.ts",
+        "../ai-functions/test/support/model-environment.ts"
+      ],
+      "outputs": []
+    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": []

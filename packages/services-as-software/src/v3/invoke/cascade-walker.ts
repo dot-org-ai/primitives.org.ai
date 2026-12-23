@@ -63,12 +63,17 @@ import type { InvocationEvent } from './invocation-event.js'
  * shares between this walker and the {@link InvocationHandleImpl}'s
  * `clarify(...)` method — Human FunctionRef steps `register` a request id
  * here and `await` the matching response.
+ *
+ * `signal` stops the walk: no step or tool starts after it aborts, a running
+ * model call and a waiting human step end, and `runCascade` rejects. A running
+ * `code` handler or tool does not get the signal, so it runs to its end.
  */
 export interface RunCascadeOpts<TIn, TOut> {
   service: ServiceInstance<TIn, TOut>
   input: TIn
   emit: (event: InvocationEvent<TOut>) => void
   inbox: ClarificationInbox
+  signal: AbortSignal
   tenantRef?: string
 }
 
@@ -105,7 +110,7 @@ export interface RunCascadeOpts<TIn, TOut> {
  * itself converts to a typed `'failed'` event with `reason: 'timeout'`.
  */
 export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Promise<TOut> {
-  const { service, input, emit, inbox } = opts
+  const { service, input, emit, inbox, signal } = opts
   const cascade = service.binding.cascade
 
   // Find the index of the LAST generative step — only this step receives the
@@ -121,6 +126,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
   let current: unknown = input
 
   for (let i = 0; i < cascade.length; i++) {
+    signal.throwIfAborted()
     const fn = cascade[i]!
     const pct = ((i + 1) / cascade.length) * 100
 
@@ -152,6 +158,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           input,
           carry: current,
           schema: stepSchema,
+          signal,
         })
         current = value
         emit({
@@ -183,6 +190,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           schema: stepSchema,
           emit: (event) => emit(event as InvocationEvent<TOut>),
           stepProgressBase: pct,
+          signal,
         })
         current = value
         emit({
@@ -246,7 +254,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           request: { id: requestId, question },
         })
         try {
-          const response = await inbox.register(requestId, MOCK_CLARIFICATION_DWELL_MS)
+          const response = await inbox.register(requestId, MOCK_CLARIFICATION_DWELL_MS, signal)
           // Use the typed payload when present; fall back to `choice` for
           // picker-style responses; preserve `carry` as a last resort so the
           // cascade can still progress on a no-op acknowledgement.
@@ -340,8 +348,9 @@ async function runGenerativeStep<TIn>(opts: {
   input: TIn
   carry: unknown
   schema: ZodTypeAny
+  signal: AbortSignal
 }): Promise<{ value: unknown; costUsd: number; model: string }> {
-  const { fn, service, input, schema } = opts
+  const { fn, service, input, schema, signal } = opts
   const prompt = [
     `Service: ${service.name}`,
     `Promise: ${service.promise}`,
@@ -354,6 +363,7 @@ async function runGenerativeStep<TIn>(opts: {
     model,
     schema,
     prompt,
+    abortSignal: signal,
   })
 
   // ai-functions.generateObject returns `usage` as `unknown` —
@@ -394,8 +404,9 @@ async function runAgenticStep<TIn>(opts: {
   schema: ZodTypeAny
   emit: (event: InvocationEvent<unknown>) => void
   stepProgressBase: number
+  signal: AbortSignal
 }): Promise<{ value: unknown; costUsd: number; model: string }> {
-  const { fn, service, input, carry, schema, emit, stepProgressBase } = opts
+  const { fn, service, input, carry, schema, emit, stepProgressBase, signal } = opts
 
   // Round-7 cap. TODO(round 8): read from `fn` (e.g. `fn.iterationLimit`).
   const maxIterations = 10
@@ -427,6 +438,7 @@ async function runAgenticStep<TIn>(opts: {
       description: tool.description,
       parameters: toolParametersToZod(tool.parameters),
       execute: async (args: unknown) => {
+        signal.throwIfAborted()
         // The Tool's handler signature varies; pass the args through. The
         // arity-2 (`(input, ctx)`) form receives `undefined` for ctx in
         // this dispatcher — SVO broker integration lands in round 8.
@@ -472,6 +484,7 @@ async function runAgenticStep<TIn>(opts: {
     prompt,
     tools: sdkTools,
     maxSteps: maxIterations,
+    abortSignal: signal,
     // The AI SDK's `onStepFinish` fires after each model step. We can't
     // reference it via the typed options here (the SDK's type is wrapped),
     // so we attach it via the loose extension permitted by GenerateTextOptions.

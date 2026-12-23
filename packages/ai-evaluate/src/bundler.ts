@@ -24,9 +24,12 @@
  * - installed `node_modules`, keyed by the dependencies alone, so a new entry
  *   over the same packages bundles without touching the registry.
  * Every caller of the host shares them, so the keys are SHA-256 of the whole input,
- * and the total size is limited as well as the number of entries. An install that a caller's own `node_modules/` files could have
- * changed is not kept, and neither is anything that came with a warning: a
- * download that failed once would otherwise fail for every later caller.
+ * and the total size is limited as well as the number of entries. An install that
+ * a caller's own `node_modules/` files could have changed is not kept, and neither
+ * is anything that came with a warning: a download that failed once would otherwise
+ * fail for every later caller. Source maps, Markdown and type declarations are left
+ * out of a kept install, because they are more than half of many packages. A program
+ * that imports one of them gets a new install, which then keeps that file.
  *
  * Known bundler limits (0.2.x, experimental): flat `node_modules` (one
  * version per package), text-only tarball extraction (no `.wasm` / `.node`),
@@ -120,16 +123,29 @@ export class BundlerUnavailableError extends Error {
 export class MemoryFiles implements BundlerFileSystem {
   private readonly files = new Map<string, string>()
   private readonly deleted = new Set<string>()
+  /** The rarely needed files of packages that a build asked for in this layer, found or not */
+  readonly rareReads = new Set<string>()
 
-  constructor(private readonly base: MemoryFiles | null = null, seed: Record<string, string> = {}) {
+  constructor(
+    private readonly base: MemoryFiles | null = null,
+    seed: Record<string, string> = {},
+    /** The rarely needed files that were installed and are not kept in this layer */
+    readonly leftOut: ReadonlySet<string> = new Set()
+  ) {
     for (const [path, content] of Object.entries(seed)) this.files.set(path, content)
   }
 
   read(path: string): string | null {
+    if (isRarelyNeeded(path)) this.rareReads.add(path)
+    return this.find(path)
+  }
+
+  /** Reads without a record, so that a base that many builds share does not grow */
+  private find(path: string): string | null {
     const own = this.files.get(path)
     if (own !== undefined) return own
     if (this.deleted.has(path)) return null
-    return this.base?.read(path) ?? null
+    return this.base?.find(path) ?? null
   }
 
   write(path: string, content: string | { data: Uint8Array }): void {
@@ -141,7 +157,7 @@ export class MemoryFiles implements BundlerFileSystem {
 
   delete(path: string): void {
     this.files.delete(path)
-    if (this.base?.read(path) !== null && this.base !== null) this.deleted.add(path)
+    if (this.base?.find(path) !== null && this.base !== null) this.deleted.add(path)
   }
 
   list(prefix?: string): string[] {
@@ -163,7 +179,13 @@ export class MemoryFiles implements BundlerFileSystem {
   get bytes(): number {
     let characters = 0
     for (const [path, content] of this.files) characters += path.length + content.length
+    for (const path of this.leftOut) characters += path.length
     return characters * 2
+  }
+
+  /** Whether this layer (not the base) holds this file */
+  has(path: string): boolean {
+    return this.files.has(path)
   }
 
   /** Whether this layer (not the base) holds any file under `prefix` */
@@ -173,14 +195,25 @@ export class MemoryFiles implements BundlerFileSystem {
   }
 
   /**
-   * A new, base-less layer holding only this layer's files under `prefix`:
-   * what one build installed, without that build's own sources.
+   * A new, base-less layer holding only this layer's packages: what one build
+   * installed, without that build's own sources. It has the rarely needed files
+   * that `needed` accepts, and only the names of the others.
    */
-  layer(prefix: string): MemoryFiles {
+  installed(needed: (path: string) => boolean): MemoryFiles {
     const seed: Record<string, string> = {}
-    for (const [path, content] of this.files) if (path.startsWith(prefix)) seed[path] = content
-    return new MemoryFiles(null, seed)
+    const leftOut = new Set<string>()
+    for (const [path, content] of this.files) {
+      if (!path.startsWith('node_modules/')) continue
+      if (isRarelyNeeded(path) && !needed(path)) leftOut.add(path)
+      else seed[path] = content
+    }
+    return new MemoryFiles(null, seed, leftOut)
   }
+}
+
+/** Whether a file of a package is one that programs seldom import: a source map, Markdown or types */
+function isRarelyNeeded(path: string): boolean {
+  return path.startsWith('node_modules/') && /\.(?:map|md|d\.[cm]?ts)$/i.test(path)
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -317,19 +350,33 @@ export async function resolveImports(options: ResolveImportsOptions): Promise<Re
 
   const createWorker = options.createWorker ?? (await loadBundler())
   const depsKey = dependenciesHash(dependencies)
-  const installed = installedCache.get(depsKey) ?? null
-  const fs = new MemoryFiles(installed, {
-    ...files,
-    'package.json': JSON.stringify({ dependencies }),
-    [BUNDLER_ENTRY]: entry,
-  })
+  const build = async (base: MemoryFiles | null) => {
+    const fs = new MemoryFiles(base, {
+      ...files,
+      'package.json': JSON.stringify({ dependencies }),
+      [BUNDLER_ENTRY]: entry,
+    })
+    const result = await createWorker({
+      files: fs,
+      entryPoint: BUNDLER_ENTRY,
+      bundle,
+      externals: ['cloudflare:workers', ...externals],
+    })
+    return { fs, result }
+  }
 
-  const result = await createWorker({
-    files: fs,
-    entryPoint: BUNDLER_ENTRY,
-    bundle,
-    externals: ['cloudflare:workers', ...externals],
-  })
+  const cached = installedCache.get(depsKey) ?? null
+  let installed = cached
+  let { fs, result } = await build(installed)
+  // The bundler leaves an import that it cannot find in the code, without an error. Install again
+  // when the file is one that the cache left out.
+  if (
+    installed &&
+    [...fs.rareReads].some((path) => cached?.leftOut.has(path) && fs.read(path) === null)
+  ) {
+    installed = null
+    ;({ fs, result } = await build(installed))
+  }
 
   // First build for these dependencies: keep what it installed - only
   // node_modules, never this build's entry, package.json or `files` - as the
@@ -337,7 +384,11 @@ export async function resolveImports(options: ResolveImportsOptions): Promise<Re
   const suppliesPackages = Object.keys(files).some((path) => path.startsWith('node_modules/'))
   const warnings = result.warnings ?? []
   if (!installed && !suppliesPackages && warnings.length === 0 && fs.hasOwn('node_modules/')) {
-    installedCache.set(depsKey, fs.layer('node_modules/'))
+    const { rareReads } = fs
+    installedCache.set(
+      depsKey,
+      fs.installed((path) => rareReads.has(path) || cached?.has(path) === true)
+    )
   }
 
   const resolved: ResolvedImports = {

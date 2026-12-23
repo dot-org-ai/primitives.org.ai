@@ -185,7 +185,14 @@ export type {
 } from './goals.js'
 
 // The schema.org.ai entities, which have a `$id` and a `$type`
-export type { CustomerEntityType, EmployeeType, GoalEntityType } from '@org.ai/types'
+export type {
+  CustomerEntityType,
+  EmployeeType,
+  GoalEntityType,
+  // Short names
+  CustomerEntityType as Customer,
+  EmployeeType as Employee,
+} from '@org.ai/types'
 
 // Export product functions
 export {
@@ -521,6 +528,8 @@ export {
 // Export organization (full hierarchy to FGA/RBAC)
 export type {
   Organization,
+  Company,
+  Org,
   OrganizationSettings,
   Address,
   Department as OrgDepartment,

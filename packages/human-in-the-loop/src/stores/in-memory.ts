@@ -17,6 +17,7 @@ import type {
   Priority,
   ReviewQueue,
 } from '../types.js'
+import { checkDelay, startInterval } from 'digital-workers/delay'
 import { assertDecidable, assertEscalatable } from '../decidable.js'
 
 /**
@@ -34,7 +35,8 @@ const PRIORITY_WEIGHTS: Record<Priority, number> = {
  */
 export interface InMemoryHumanStoreOptions {
   /**
-   * Interval in milliseconds for checking request expiration
+   * Interval in milliseconds for checking request expiration. With 0, a negative number or
+   * `Infinity`, nothing checks in the background, and each read still checks its request.
    * @default 10000 (10 seconds)
    */
   checkExpirationInterval?: number
@@ -61,7 +63,10 @@ export class InMemoryHumanStore implements HumanStore {
   private checkExpirationInterval: number
 
   constructor(options: InMemoryHumanStoreOptions = {}) {
-    this.checkExpirationInterval = options.checkExpirationInterval ?? 10000
+    const interval = options.checkExpirationInterval ?? 10000
+    // A negative interval turns the checks off, but NaN is a mistake
+    if (!(interval <= 0)) checkDelay('checkExpirationInterval', interval)
+    this.checkExpirationInterval = interval
     this.startExpirationChecker()
   }
 
@@ -72,9 +77,8 @@ export class InMemoryHumanStore implements HumanStore {
     // Don't start timer if interval is 0 or negative
     if (this.checkExpirationInterval <= 0) return
 
-    this.expirationTimer = setInterval(() => {
-      this.checkExpirations()
-    }, this.checkExpirationInterval)
+    this.expirationTimer =
+      startInterval(() => this.checkExpirations(), this.checkExpirationInterval) ?? null
   }
 
   /**

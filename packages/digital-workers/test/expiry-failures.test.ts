@@ -1,0 +1,123 @@
+/** A store that fails for one overdue request may not keep the others open. */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  createHumanRequestProcessor,
+  InMemoryRequestStore,
+  type HumanRequestStore,
+} from '../src/runtime.js'
+import type { Logger } from '../src/logger.js'
+
+const SECOND = 1000
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+const offline = new Error('offline')
+
+/** Three overdue requests, and a store that treats the first one specially */
+async function setup(atomic: boolean, first: () => Promise<never>, options = {}) {
+  const memory = new InMemoryRequestStore()
+  const ids: string[] = []
+  for (let i = 0; i < 3; i++) {
+    const { id } = await memory.create({
+      type: 'approval',
+      target: 'UANN',
+      content: 'Deploy',
+      transport: 'slack',
+      expiresAt: new Date(),
+    })
+    ids.push(id)
+  }
+  const state = { isBroken: true, listFails: false }
+  const broken = (id: string) => state.isBroken && id === ids[0]
+  const store: HumanRequestStore = {
+    create: (data) => memory.create(data),
+    get: (id) => memory.get(id),
+    update: (id, data) => (broken(id) ? first() : memory.update(id, data)),
+    ...(atomic && {
+      updatePending: (id, data) => (broken(id) ? first() : memory.updatePending(id, data)),
+    }),
+    findByExternalId: (id) => memory.findByExternalId(id),
+    listPending: () => memory.listPending(),
+    listExpired: () => (state.listFails ? Promise.reject(offline) : memory.listExpired()),
+  }
+  const onTimeout = vi.fn()
+  const error = vi.fn()
+  const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error }
+  const processor = createHumanRequestProcessor({
+    store,
+    transports: {},
+    onTimeout,
+    checkIntervalMs: SECOND,
+    logger,
+    ...options,
+  })
+  const statuses = async () => Promise.all(ids.map(async (id) => (await memory.get(id))?.status))
+  return { processor, state, ids, onTimeout, error, statuses }
+}
+
+const fails = () => Promise.reject(offline)
+const hangs = () => new Promise<never>(() => {})
+
+it.each([true, false])('expires the others in the same run (updatePending: %s)', async (atomic) => {
+  const { processor, state, ids, onTimeout, error, statuses } = await setup(atomic, fails)
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect(await statuses()).toEqual(['pending', 'expired', 'expired'])
+  expect(onTimeout).toHaveBeenCalledTimes(2)
+  expect(error).toHaveBeenCalledOnce()
+  expect(error).toHaveBeenCalledWith(expect.stringMatching(/expire/), offline, {
+    requestId: ids[0],
+  })
+
+  // It is tried again
+  state.isBroken = false
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect((await statuses())[0]).toBe('expired')
+  expect(onTimeout).toHaveBeenCalledTimes(3)
+  processor.destroy()
+})
+
+it.each([true, false])('goes on after a write that hangs (updatePending: %s)', async (atomic) => {
+  const { processor, state, statuses } = await setup(atomic, hangs, { storeTimeoutMs: Infinity })
+  await vi.advanceTimersByTimeAsync(3 * SECOND)
+  expect(await statuses()).toEqual(['pending', 'expired', 'expired'])
+  if (atomic) {
+    // Another attempt is safe there, and can succeed
+    state.isBroken = false
+    await vi.advanceTimersByTimeAsync(SECOND)
+    expect((await statuses())[0]).toBe('expired')
+  }
+  processor.destroy()
+})
+
+it('reports a store that did not answer in time', async () => {
+  const { processor, ids, error } = await setup(false, hangs, { storeTimeoutMs: 5 * SECOND })
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error).toHaveBeenCalledOnce()
+  expect(error.mock.calls[0]![1].message).toMatch(/did not answer in time/)
+  expect(error.mock.calls[0]![2]).toEqual({ requestId: ids[0] })
+  processor.destroy()
+})
+
+it('reports a failed search for overdue requests, and searches again', async () => {
+  const { processor, state, error, statuses } = await setup(false, fails)
+  state.isBroken = false
+  state.listFails = true
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect(error).toHaveBeenCalledWith(expect.any(String), offline)
+  state.listFails = false
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect(await statuses()).toEqual(['expired', 'expired', 'expired'])
+  processor.destroy()
+})
+
+it('goes on when the logger fails, or there is none', async () => {
+  const error = () => {
+    throw new Error('disk full')
+  }
+  for (const logger of [{ debug: error, info: error, warn: error, error }, undefined]) {
+    const { processor, statuses } = await setup(true, fails, { logger })
+    await vi.advanceTimersByTimeAsync(SECOND)
+    expect(await statuses()).toEqual(['pending', 'expired', 'expired'])
+    processor.destroy()
+  }
+})

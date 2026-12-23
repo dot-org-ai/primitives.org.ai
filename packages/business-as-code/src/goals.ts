@@ -69,6 +69,9 @@ export function fromOrgGoal(goal: OrgGoal): GoalDefinition {
   return result
 }
 
+/** A list of goals, as {@link Goals | `Goals()`} returns it */
+export type Goals = GoalDefinition[]
+
 /**
  * Define a business goal with metrics and tracking
  *

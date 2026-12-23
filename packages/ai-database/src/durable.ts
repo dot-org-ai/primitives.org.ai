@@ -12,6 +12,7 @@ import {
 } from 'digital-objects/durable-contract'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
+import { sortByField } from './sort-order.js'
 import { rejectPrototypeKeys } from './validation.js'
 import type { DBProvider, ListOptions, SearchOptions } from './schema/provider-contract.js'
 
@@ -140,17 +141,7 @@ function windowed(
   if (![limit, offset].every((v) => Number.isSafeInteger(v) && v >= 0))
     throw Error('invalid_pagination')
   if (![undefined, 'asc', 'desc'].includes(order)) throw Error('unsupported_order')
-  if (orderBy) {
-    rows.sort((a, b) => {
-      const x = a[orderBy]
-      const y = b[orderBy]
-      if (x === y) return 0
-      const direction = order === 'desc' ? -1 : 1
-      if (x == null || y == null) return x == null ? -direction : direction
-      if (typeof x !== typeof y || typeof x === 'object') throw Error('unsupported_order')
-      return x < y ? -direction : direction
-    })
-  }
+  if (orderBy) rows = sortByField(rows, orderBy, order)
   return rows.slice(offset, offset + limit)
 }
 
