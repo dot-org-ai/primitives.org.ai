@@ -17,6 +17,7 @@ import {
   type BatchSubmitResult,
 } from './provider.js'
 import { generateObject, generateText } from '../generate.js'
+import { completeText } from '../output-limit.js'
 
 // ============================================================================
 // Types
@@ -214,7 +215,7 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
           ...(item.options?.maxTokens !== undefined && { maxTokens: item.options.maxTokens }),
         })
-        result = response.text
+        result = completeText(response, item.options?.maxTokens)
       }
 
       results.push({
@@ -222,11 +223,6 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
         customId: item.id,
         status: 'completed',
         result,
-        usage: {
-          promptTokens: 100,
-          completionTokens: 200,
-          totalTokens: 300,
-        },
       })
     } catch (error) {
       results.push({
