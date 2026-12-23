@@ -22,7 +22,7 @@ const rest = ['T', { entities: new Map() }, {}] as unknown as Rest
 it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['an event with many blanks', (n) => `'OR${blanks(n)}a`, validateEventPattern],
   ['an event with many /*', (n) => '/*'.repeat(n / 2), validateEventPattern],
-  ['a target with many <', (n) => '<'.repeat(n), (text) => validateOperatorTarget(text, 'a')],
+  ['a target with many <', (n) => '<'.repeat(n), (text) => validateOperatorTarget(text, '->', 'a')],
   ['many operators', (n) => `${'->'.repeat(n / 2)}\n`, (text) => validateOperatorSyntax(text, 'a')],
   ['many {', (n) => '{'.repeat(n), (text) => resolveInstructions(text, {}, ...rest)],
 ])('reads %s in linear time', async (label, fill, read) => {
