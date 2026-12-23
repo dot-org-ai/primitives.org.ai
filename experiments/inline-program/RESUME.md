@@ -6741,3 +6741,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Cyclic default /8 broad provenance
 
 - Exact endpoint R `7c91211de1328c713890217609128dc020e242d6` / P `2af543370d4061205893b93af6c10270f259b8e9` scoped broad **1626/1627**, sole historical authored-mock provenance classifier failure. No duplicate.
+
+### Exact for-in prototype shadow and suppression
+
+- Exact R `33d2d93e5447e71185dd034a969e319168a3684e` / unchanged P `2af543370d4061205893b93af6c10270f259b8e9`; all four native held files unchanged versus `e6b338143e46a13427fd606c17e23d2d4946bfdf`. Prior independent archived Node/Bun **6/6** each across four precise files, zero skips, reconciled after Mac reconnect with no rerun.
+- Sealed actual owned heap enumerates real per-holder own-key snapshots and string descriptor visits before checking enumerability; a present nonenumerable child key suppresses the parent key, predelete reveals it. Symbol skipped, only actual owned prototype edge, no value Get, no active mutation. Neutral/socketless compare private identities and emitted marker order; native only [2,3,5] vs [2,3,4,5], both latest6. No generic for-in, host prototype, runtime heap or admission expansion beyond the exact sealed capsule. Existing broad log incomplete upon reconciliation, no inferred footer.
