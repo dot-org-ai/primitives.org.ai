@@ -135,7 +135,27 @@ describe('EvaluatorPanel — cost', () => {
         mode,
         model: 'z-ai/glm-5.3',
       })
-      expect((await panel.run({ artifact: 'hello' })).costUsd).toBe(costUsd)
+      const verdict = await panel.run({ artifact: 'hello' })
+      expect(verdict.costUsd).toBe(costUsd)
+      expect(verdict).not.toHaveProperty('estimated')
+    }
+  )
+
+  it.each(['parallel-multi-call', 'aggregate-single-call'] as const)(
+    'is marked as a guess when a call in the mode %s reports no tokens',
+    async (mode) => {
+      const approve = { verdict: 'approve', rationale: 'Good' }
+      const object = mode === 'parallel-multi-call' ? approve : { p1: approve }
+      vi.mocked(generateObject).mockImplementationOnce((async () => ({ object })) as never)
+      const panel = EvaluatorPanel.define({
+        $id: `panel:guessed-${mode}`,
+        personas: [makePersona('p1')],
+        signOffPolicy: 'all-approve',
+        iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'auto-fail' },
+        mode,
+        model: 'sonnet',
+      })
+      expect(await panel.run({ artifact: 'hello' })).toMatchObject({ estimated: true })
     }
   )
 })

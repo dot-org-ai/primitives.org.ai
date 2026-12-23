@@ -12,6 +12,7 @@ import type {
   ScheduleHandler,
 } from './types.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 /**
  * Event bus interface (imported from send.ts to avoid circular dependency)
@@ -77,7 +78,10 @@ export function createWorkflowContext(eventBus: EventBusLike): WorkflowContext {
       addHistory({ type: 'event', name: event, data })
       // Fire async but don't await - guaranteed delivery via event bus
       eventBus.emit(event, { ...(data as object), _eventId: eventId }).catch((err) => {
-        getLogger().error(`[workflow] Failed to send event ${event}:`, err)
+        getLogger().error(
+          `[workflow] Failed to send event ${event}:`,
+          thrownError(err, 'The event')
+        )
       })
       return eventId
     },

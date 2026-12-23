@@ -36,6 +36,7 @@ import {
 import { createCronJob, stopCronJob, type CronJob } from './cron-scheduler.js'
 import { assertConvertible, intervalToMs, toCron } from './every.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 import {
   createWorkflowRuntime,
   parseEvent as runtimeParseEvent,
@@ -172,7 +173,10 @@ export function Workflow(
           state.history.push({ type: 'schedule', name, timestamp: Date.now() })
           await handler($)
         } catch (error) {
-          getLogger().error(`[workflow] Schedule handler error for "${name}":`, error)
+          getLogger().error(
+            `[workflow] Schedule handler error for "${name}":`,
+            thrownError(error, 'The schedule')
+          )
           observer?.onFailure({
             source: 'schedule',
             name,
@@ -213,7 +217,10 @@ export function Workflow(
         const conversion = convert()
         conversions.push(conversion)
         conversion.catch((error) => {
-          getLogger().error(`[workflow] Failed to parse natural schedule "${name}":`, error)
+          getLogger().error(
+            `[workflow] Failed to parse natural schedule "${name}":`,
+            thrownError(error, 'The schedule')
+          )
           observer?.onFailure({ source: 'schedule', name, error, retry: convert })
         })
       }

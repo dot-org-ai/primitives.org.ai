@@ -76,6 +76,7 @@ import { createEventDispatcher } from './event-dispatch.js'
 import { createTypedEveryProxy } from './every.js'
 import { createCascadeContext, type CascadeContext } from './cascade-context.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 export { parseEvent } from './event-dispatch.js'
 
@@ -301,7 +302,10 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
       // Persist if a DatabaseContext is wired
       if (db) {
         db.recordEvent(event, payload).catch((err) => {
-          getLogger().error(`[runtime] Failed to record event ${event}:`, err)
+          getLogger().error(
+            `[runtime] Failed to record event ${event}:`,
+            thrownError(err, 'The event')
+          )
         })
       }
 
@@ -309,7 +313,10 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
       dispatch(event, payload)
         .then(() => observer?.onProcessed(event))
         .catch((err) => {
-          getLogger().error(`[runtime] Failed to deliver event ${event}:`, err)
+          getLogger().error(
+            `[runtime] Failed to deliver event ${event}:`,
+            thrownError(err, 'The event')
+          )
         })
 
       return eventId

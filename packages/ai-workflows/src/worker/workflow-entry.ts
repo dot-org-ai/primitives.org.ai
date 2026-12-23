@@ -14,6 +14,7 @@ import { assertTimezone } from '../cron-parser.js'
 import { parseEvent } from '../event-dispatch.js'
 import { setLocalTimeout } from '../local-timer.js'
 import { getLogger } from '../logger.js'
+import { thrownError } from '@org.ai/types'
 import type { HandlerFailure, WorkflowObserver } from '../runtime.js'
 import { registerTimer, unregisterTimer } from '../timer-registry.js'
 import type {
@@ -735,7 +736,8 @@ function toError(error: unknown): Error {
 
 /** Run a listener without letting its failure reach the workflow */
 export function notify(call: () => unknown): void {
-  const report = (error: unknown) => getLogger().error('[workflow] Listener failed:', error)
+  const report = (error: unknown) =>
+    getLogger().error('[workflow] Listener failed:', thrownError(error, 'The listener'))
   try {
     Promise.resolve(call()).catch(report)
   } catch (error) {

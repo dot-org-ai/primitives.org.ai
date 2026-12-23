@@ -8,6 +8,8 @@
  * @packageDocumentation
  */
 
+import { printableError, thrownError } from '@org.ai/types'
+
 /**
  * Logger interface for structured logging
  *
@@ -72,8 +74,12 @@ export const noopLogger: Logger = {
   error: () => {},
 }
 
+/** The console prints every field of an error, and those of an HTTP client can hold secrets */
+const printable = (value: unknown) => (value instanceof Error ? printableError(value) : value ?? '')
+
 /**
- * Creates a console-based logger for debugging purposes.
+ * Creates a console-based logger for debugging purposes. It prints only the name, message, stack, code,
+ * status, cause and inner errors of an error.
  *
  * @example
  * ```typescript
@@ -85,10 +91,16 @@ export const noopLogger: Logger = {
  */
 export function createConsoleLogger(): Logger {
   return {
-    debug: (msg, meta) => console.debug(`[DEBUG] ${msg}`, meta ?? ''),
-    info: (msg, meta) => console.info(`[INFO] ${msg}`, meta ?? ''),
-    warn: (msg, meta) => console.warn(`[WARN] ${msg}`, meta ?? ''),
-    error: (msg, error, meta) => console.error(`[ERROR] ${msg}`, error ?? '', meta ?? ''),
+    debug: (msg, meta) => console.debug(`[DEBUG] ${msg}`, printable(meta)),
+    info: (msg, meta) => console.info(`[INFO] ${msg}`, printable(meta)),
+    warn: (msg, meta) => console.warn(`[WARN] ${msg}`, printable(meta)),
+    error: (msg, error, meta) =>
+      console.error(
+        `[ERROR] ${msg}`,
+        // Untyped code can pass anything that was thrown
+        printable(error == null ? undefined : thrownError(error)),
+        printable(meta)
+      ),
   }
 }
 

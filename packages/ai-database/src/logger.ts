@@ -8,6 +8,8 @@
  * @packageDocumentation
  */
 
+import { printableError } from '@org.ai/types'
+
 // =============================================================================
 // Logger Interface
 // =============================================================================
@@ -83,9 +85,14 @@ export const noopLogger: Logger = {
   error: () => {},
 }
 
+/** The console prints every field of an error, and those of an HTTP client can hold secrets */
+const printable = (args: unknown[]) =>
+  args.map((arg) => (arg instanceof Error ? printableError(arg) : arg))
+
 /**
  * Create a console logger
- * Wraps console.log/warn/error with the Logger interface.
+ * Wraps console.log/warn/error with the Logger interface. It prints only the name, message, stack, code,
+ * status, cause and inner errors of an error.
  *
  * @param options - Configuration options
  * @param options.minLevel - Minimum log level to output (default: 'debug')
@@ -113,22 +120,22 @@ export function createConsoleLogger(options?: { minLevel?: LogLevel }): Logger {
   return {
     debug: (msg, ...args) => {
       if (levels.debug >= minLevel) {
-        console.log(`[ai-database:debug] ${msg}`, ...args)
+        console.log(`[ai-database:debug] ${msg}`, ...printable(args))
       }
     },
     info: (msg, ...args) => {
       if (levels.info >= minLevel) {
-        console.log(`[ai-database:info] ${msg}`, ...args)
+        console.log(`[ai-database:info] ${msg}`, ...printable(args))
       }
     },
     warn: (msg, ...args) => {
       if (levels.warn >= minLevel) {
-        console.warn(`[ai-database:warn] ${msg}`, ...args)
+        console.warn(`[ai-database:warn] ${msg}`, ...printable(args))
       }
     },
     error: (msg, ...args) => {
       if (levels.error >= minLevel) {
-        console.error(`[ai-database:error] ${msg}`, ...args)
+        console.error(`[ai-database:error] ${msg}`, ...printable(args))
       }
     },
   }
