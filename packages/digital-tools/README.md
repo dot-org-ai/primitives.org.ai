@@ -1159,6 +1159,28 @@ const agent = createToolExecutor({ executor: { type: 'agent', id: 'a1', name: 'A
 
 `$.tools.execute(id, input)` runs a tool directly, with no audience check. `builtinProviders` holds every built-in provider. A `$` takes one `tools` and one `providers` extension, so combine lists before you extend.
 
+### Tools that need the host
+
+The communication tools send with the providers that you give, and the file, git and shell tools do what your handlers do. This package runs no commands itself. **Without a provider or handler, a tool throws a `ToolNotConfiguredError`**, and `createToolExecutor` returns the error code `TOOL_NOT_CONFIGURED`.
+
+```typescript
+import { createCommunicationTools, createProvider, createSystemTools, tools } from 'digital-tools'
+import type { EmailProvider } from 'digital-tools'
+
+const email = await createProvider<EmailProvider>('email.resend', { apiKey, defaultFrom })
+
+const support = $.extend(
+  tools([
+    ...createCommunicationTools({ email }),
+    ...createSystemTools({ fsRead: ({ path }) => sandbox.read(path) }),
+  ])
+)
+```
+
+For the global registry, pass the same to `registerBuiltinTools({ communication, system })`. Leave a tool out of the list if the agent should not see it.
+
+`system.bash.analyze` works without a handler, but only searches for a few known patterns. It never returns `safe: true`.
+
 An adapter omits the optional operations its service cannot perform. Check for one before you call it:
 
 ```typescript

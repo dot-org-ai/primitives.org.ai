@@ -21,6 +21,19 @@ import type {
 import { registry } from './registry.js'
 
 /**
+ * A tool needs something that the host did not give, such as a provider or a handler.
+ * Nothing was done. `createToolExecutor` returns it with the code `TOOL_NOT_CONFIGURED`.
+ */
+export class ToolNotConfiguredError extends Error {
+  readonly code = 'TOOL_NOT_CONFIGURED'
+
+  constructor(readonly toolId: string, reason: string) {
+    super(`The tool "${toolId}" is not available here: ${reason}. A retry will not help.`)
+    this.name = 'ToolNotConfiguredError'
+  }
+}
+
+/**
  * Convert a schema to JSON Schema format
  */
 function toJSONSchema(schema: Schema): JSONSchema {
@@ -203,7 +216,7 @@ export function createToolExecutor(
         return {
           success: false,
           error: {
-            code: 'EXECUTION_ERROR',
+            code: error instanceof ToolNotConfiguredError ? error.code : 'EXECUTION_ERROR',
             message: error instanceof Error ? error.message : String(error),
             details: error,
           },
