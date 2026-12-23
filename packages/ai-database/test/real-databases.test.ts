@@ -50,6 +50,7 @@ import {
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
 import { storesCopiesOfRecords } from './record-copies.js'
+import { findsRelationsOfOlderVersions, storesRelationsOnce } from './repeated-cascade.js'
 import { sortsRecords } from './sort-order.js'
 
 const NAME = 'ai_database_test'
@@ -103,6 +104,25 @@ function createQueryParitySuite(
   /** Replaces the data of every thing without the checks of the provider */
   setData: (json: string) => Promise<unknown>
 ) {
+  it('stores the relations of a repeated cascade once', () => storesRelationsOnce(open()), 60_000)
+  it('commits many actions with an id once', async () => {
+    const actions = Array.from({ length: 1000 }, (_, n) => ({
+      id: `${'i'.repeat(200)}${n}`,
+      verb: 'sent',
+      subject: `${'s'.repeat(200)}${n}`,
+    }))
+    const provider = open()
+    await provider.commitBatch({ actions: actions.slice(0, 600) })
+    await provider.commitBatch({ actions: [...actions, actions[999]!] })
+    const ids = (await provider.queryActions({ verb: 'sent' })).map(({ id }) => id)
+    expect(ids.sort()).toEqual(actions.map(({ id }) => id).sort())
+  }, 60_000)
+  it(
+    'finds the relations that an older version stored',
+    () => findsRelationsOfOlderVersions(open()),
+    60_000
+  )
+
   it('undoes an update of a value that is not accepted any more', async () => {
     const provider = open()
     await provider.create('Part', 'p', {})

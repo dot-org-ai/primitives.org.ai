@@ -1173,11 +1173,11 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }>
   }): Promise<{ thingsInserted: number; actionsInserted: number }> {
     const things = input.things ?? []
-    const actions = input.actions ?? []
-    if (things.length === 0 && actions.length === 0) {
+    if (things.length === 0 && !input.actions?.length) {
       return { thingsInserted: 0, actionsInserted: 0 }
     }
     validateBatch(input)
+    const actions = await this.withoutStored(input.actions ?? [])
 
     const now = new Date()
     const nowStr = chDateTime(now)
@@ -1231,6 +1231,40 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }
 
     return { thingsInserted: things.length, actionsInserted: actions.length }
+  }
+
+  /**
+   * The actions that are not stored under their ID yet. The table keeps every row, also with an ID
+   * that it has. Two calls at the same time can still store an action twice.
+   */
+  private async withoutStored<
+    A extends { id?: string; verb: string; subject?: string | undefined }
+  >(actions: ReadonlyArray<A>): Promise<A[]> {
+    const given = actions.filter(({ id }) => id !== undefined)
+    const oneOf = (values: string[]) => [...new Set(values)].map(quote).join(', ')
+    const seen = new Set<string>()
+    // In parts, because ClickHouse limits the length of a query
+    for (let start = 0; start < given.length; start += 200) {
+      const part = given.slice(start, start + 200)
+      // The table is sorted by verb and subject, not by id
+      const rows = parseCompleteResponse<{ id: string }>(
+        await this.fetcher(
+          `SELECT id FROM ${this.database}.actions
+           WHERE ns = ${quote(this.namespace)}
+             AND verb IN (${oneOf(part.map(({ verb }) => verb))})
+             AND subject IN (${oneOf(part.map(({ subject }) => subject ?? ''))})
+             AND id IN (${oneOf(part.map(({ id }) => id!))})
+           FORMAT JSON`
+        )
+      )
+      for (const { id } of rows) seen.add(id)
+    }
+    return actions.filter(({ id }) => {
+      if (id === undefined) return true
+      const isNew = !seen.has(id)
+      seen.add(id)
+      return isNew
+    })
   }
 
   // ===========================================================================
