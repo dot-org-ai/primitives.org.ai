@@ -29,19 +29,18 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { hydrateEntity, resolveReferenceSpec, isPromptField } from './resolve.js'
+import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
   generateContextAwareValue,
   generateNaturalLanguageContent,
-  generateEntity,
   getAIGenerationConfig,
   dropDraftText,
   markPlaceholders,
 } from './cascade.js'
 import { generateId, recordWrites } from './recorded-writes.js'
 import { upsertEntity } from './upsert.js'
-import { resolveBackwardFuzzy, getFuzzyThreshold } from './semantic.js'
+import { resolveBackwardFuzzy, resolveReferenceSpec, getFuzzyThreshold } from './semantic.js'
 import {
   isNotFoundError,
   isEntityExistsError,
@@ -368,7 +367,7 @@ export function createEntityOperations<T>(
     }
 
     const { provider: recorded, undo } = recordWrites(store ?? (await resolveProvider()))
-    const resolved: Record<string, unknown> = { ...draft }
+    const resolved: Record<string, unknown> = { ...draft, $type: typeName }
     const errors: Array<{ field: string; error: string }> = []
 
     delete resolved['$refs']
@@ -382,14 +381,7 @@ export function createEntityOperations<T>(
         if (Array.isArray(refSpec)) {
           const resolvedIds: string[] = []
           for (const spec of refSpec) {
-            const resolvedId = await resolveReferenceSpec(
-              spec,
-              resolved,
-              schema,
-              provider,
-              generateContextAwareValue,
-              generateEntity
-            )
+            const resolvedId = await resolveReferenceSpec(spec, resolved, schema, provider)
             if (resolvedId) {
               resolvedIds.push(resolvedId)
               options?.onResolved?.(fieldName, resolvedId)
@@ -397,14 +389,7 @@ export function createEntityOperations<T>(
           }
           resolved[fieldName] = resolvedIds
         } else {
-          const resolvedId = await resolveReferenceSpec(
-            refSpec,
-            resolved,
-            schema,
-            provider,
-            generateContextAwareValue,
-            generateEntity
-          )
+          const resolvedId = await resolveReferenceSpec(refSpec, resolved, schema, provider)
           if (resolvedId) {
             resolved[fieldName] = resolvedId
             options?.onResolved?.(fieldName, resolvedId)

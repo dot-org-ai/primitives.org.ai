@@ -1,8 +1,8 @@
 /**
  * Semantic Search and Matching
  *
- * Contains backward fuzzy (<~) and forward fuzzy (~>) resolution functions
- * for semantic search-based relationship matching.
+ * Finds or creates the records that a new record refers to: backward fuzzy (<~), forward fuzzy (~>)
+ * and the reference specifications of a draft.
  *
  * @packageDocumentation
  */
@@ -11,8 +11,14 @@ import type { ParsedEntity, ParsedSchema, EntitySchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
-import { resolveNestedPending } from './resolve.js'
-import { generateEntity } from './cascade.js'
+import { isPromptField, resolveNestedPending } from './resolve.js'
+import { refuseRequiredCycle } from './required-cycle.js'
+import {
+  generateContextAwareValue,
+  generateEntity,
+  getAIGenerationConfig,
+  markPlaceholders,
+} from './cascade.js'
 import {
   searchUnionTypes,
   createProviderSearcher,
@@ -21,7 +27,7 @@ import {
 } from './union-fallback.js'
 import { findBestMatchAcrossTypes, type BestMatchResult } from './search-utils.js'
 import type { PendingRelation } from './entity-operations.js'
-import type { AIGenerationConfig } from './types.js'
+import type { AIGenerationConfig, ReferenceSpec } from './types.js'
 
 // =============================================================================
 // Search
@@ -368,4 +374,139 @@ export async function resolveForwardFuzzy(
   }
 
   return { data: resolved, pendingRelations }
+}
+
+// =============================================================================
+// Reference Specifications of a Draft
+// =============================================================================
+
+/**
+ * Resolve a single reference specification to an entity ID
+ *
+ * For exact matches (-> and <-), creates new entities.
+ * For fuzzy matches (~> and <~), searches for existing entities first.
+ */
+export async function resolveReferenceSpec(
+  spec: ReferenceSpec,
+  contextData: Record<string, unknown>,
+  schema: ParsedSchema,
+  provider: DBProvider,
+  generation?: AIGenerationConfig
+): Promise<string | null> {
+  const targetEntity = schema.entities.get(spec.type)
+  if (!targetEntity) {
+    throw new Error(`Unknown target type: ${spec.type}`)
+  }
+
+  if (spec.matchMode === 'fuzzy') {
+    const match = await findMatch(
+      spec.unionTypes ?? [spec.type],
+      spec.generatedText || spec.prompt || spec.field,
+      spec.threshold ?? 0.75,
+      schema,
+      provider
+    )
+    if (match) {
+      // Set metadata on contextData so it's available in the resolved entity
+      contextData[`${spec.field}$matched`] = true
+      contextData[`${spec.field}$score`] = match.match.$score
+      contextData[`${spec.field}$matchedType`] = match.type
+      return match.match.$id
+    }
+  }
+
+  // Create a new entity
+  refuseRequiredCycle(spec.type, schema)
+  let generatedData: Record<string, unknown> = {}
+  const useModel = (generation ?? getAIGenerationConfig()).enabled
+  if (useModel) {
+    const generated = await generateEntity(
+      spec.type,
+      spec.prompt,
+      { parent: String(contextData['$type'] ?? ''), parentData: contextData },
+      schema,
+      0,
+      generation
+    )
+    generatedData = await resolveNestedPending(generated, targetEntity, schema, provider)
+  }
+
+  // Build context for generation from contextData
+  const genCtxParts: string[] = []
+  // Include $instructions of the record that refers to this one
+  const sourceInstructions = contextData['$instructions'] ?? spec.sourceInstructions
+  if (typeof sourceInstructions === 'string') {
+    genCtxParts.push(sourceInstructions)
+  }
+  // Include target entity's $instructions
+  const tgtInstructions = targetEntity.schema?.['$instructions']
+  if (typeof tgtInstructions === 'string') {
+    genCtxParts.push(tgtInstructions)
+  }
+  // Include spec prompt
+  if (spec.prompt) {
+    genCtxParts.push(spec.prompt)
+  }
+  for (const [key, value] of Object.entries(contextData)) {
+    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
+      genCtxParts.push(`${key}: ${value}`)
+    }
+  }
+  const genCtx = genCtxParts.filter(Boolean).join(' | ')
+
+  // With generation off, fill the target entity's fields with placeholder values
+  for (const [fieldName, field] of useModel ? [] : targetEntity.fields) {
+    if (!field.isRelation) {
+      const isPrompt = isPromptField(field)
+      // Generate both required fields and optional prompt fields
+      if (!field.isOptional || isPrompt) {
+        const value =
+          field.type === 'string' || isPrompt
+            ? generateContextAwareValue(
+                fieldName,
+                spec.type,
+                genCtx,
+                isPrompt ? field.type : undefined
+              )
+            : field.type === 'number'
+            ? 0
+            : field.type === 'boolean'
+            ? false
+            : undefined
+        if (value === undefined) continue
+        generatedData[fieldName] = field.isArray ? [value] : value
+        markPlaceholders(generatedData, [fieldName])
+      }
+    } else if (field.isRelation && field.operator === '->' && !field.isArray && !field.isOptional) {
+      // Recursively resolve nested forward exact relations
+      const nestedSpec: ReferenceSpec = {
+        field: fieldName,
+        operator: '->',
+        type: field.relatedType!,
+        matchMode: 'exact',
+        resolved: false,
+        ...(field.prompt !== undefined && { prompt: field.prompt }),
+      }
+      const nestedId = await resolveReferenceSpec(
+        nestedSpec,
+        generatedData,
+        schema,
+        provider,
+        generation
+      )
+      if (nestedId) {
+        generatedData[fieldName] = nestedId
+      }
+    }
+  }
+
+  const created = await provider.create(spec.type, undefined, {
+    ...generatedData,
+    $generated: true,
+    $generatedBy:
+      (contextData['$id'] as string) ||
+      (spec.matchMode === 'fuzzy' ? 'fuzzy-resolution' : 'reference-resolution'),
+    $sourceField: spec.field,
+  })
+  return created['$id'] as string
 }

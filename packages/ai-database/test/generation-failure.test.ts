@@ -288,6 +288,11 @@ describe('with generation turned off', () => {
     expect(await provider.list('Author')).toMatchObject([{ $placeholderFields: ['name'] }])
   })
 
+  it('fills a list field of a required reference with a list', async () => {
+    await open(Post, false).Post.create({ title: 'Hello' })
+    expect(await provider.list('Author')).toMatchObject([{ tags: [expect.any(String)] }])
+  })
+
   it('fills the prompt fields of a record that a fuzzy reference creates', async () => {
     const db = open(
       { Post: { title: 'string', topics: ['~>Topic'] }, Topic: { about: 'What is it about?' } },
@@ -330,6 +335,13 @@ describe('standalone entity operations', () => {
     configureAIGeneration({ enabled: false })
     await operations().create({ title: 'Hello' })
     expect(await provider.list('Editor')).toMatchObject([{ $placeholderFields: ['name'] }])
+  })
+
+  it('asks the model for the references of a draft', async () => {
+    setProvider(provider)
+    const draft = await operations().draft!({ title: 'Hello' })
+    await operations().resolve!(draft)
+    expect(await provider.list('Editor')).toMatchObject([{ name: 'model name' }])
   })
 })
 

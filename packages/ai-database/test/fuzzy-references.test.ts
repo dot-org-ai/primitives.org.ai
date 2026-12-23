@@ -4,8 +4,8 @@
 
 import { beforeEach, describe, expect, it } from 'vitest'
 import { dynamicDB, type DynamicData } from './utils/dynamic-db.js'
-import { createMemoryProvider } from '../src/memory-provider.js'
-import type { DBProvider } from '../src/schema/provider.js'
+import { createEntityOperations, createMemoryProvider, parseSchema } from '../src/index.js'
+import { setProvider, type DBProvider } from '../src/schema/provider.js'
 
 let provider: DBProvider
 
@@ -133,4 +133,17 @@ describe('<~', () => {
       await expect(create('<~Tag', 'plants')).rejects.toThrow('connection lost')
     })
   })
+})
+
+it('createEntityOperations() does not change the record that a ~> reference finds', async () => {
+  await provider.create('Tag', 'tag-1', { name: 'plants', score: 0.9 })
+  const before = await provider.get('Tag', 'tag-1')
+  setProvider(provider)
+  const schema = parseSchema({ Post: { title: 'string', about: '~>Tag' }, Tag: { name: 'string' } })
+  await createEntityOperations<DynamicData>('Post', schema.entities.get('Post')!, schema).create(
+    'p',
+    { title: 'Hello', aboutHint: 'plants' }
+  )
+  expect(await provider.get('Post', 'p')).toMatchObject({ about: 'tag-1' })
+  expect(await provider.get('Tag', 'tag-1')).toEqual(before)
 })

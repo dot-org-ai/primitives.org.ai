@@ -214,7 +214,11 @@ import {
 } from './schema/resolve.js'
 import { refuseRequiredCycle } from './schema/required-cycle.js'
 import { createNLQueryFn } from './schema/nl-query.js'
-import { resolveBackwardFuzzy, resolveForwardFuzzy } from './schema/semantic.js'
+import {
+  resolveBackwardFuzzy,
+  resolveForwardFuzzy,
+  resolveReferenceSpec,
+} from './schema/semantic.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema } from './schema/parse.js'
@@ -1835,160 +1839,6 @@ async function cascadeGenerate(
       })
     }
   }
-}
-
-// =============================================================================
-// Two-Phase Draft/Resolve Helper Functions
-// =============================================================================
-
-/**
- * Resolve a single reference specification to an entity ID
- *
- * For exact matches (-> and <-), creates new entities.
- * For fuzzy matches (~> and <~), searches for existing entities first.
- */
-async function resolveReferenceSpec(
-  spec: ReferenceSpec,
-  contextData: Record<string, unknown>,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  generation?: AIGenerationConfig
-): Promise<string | null> {
-  const targetEntity = schema.entities.get(spec.type)
-  if (!targetEntity) {
-    throw new Error(`Unknown target type: ${spec.type}`)
-  }
-
-  if (spec.matchMode === 'fuzzy') {
-    // For fuzzy references, try to find an existing entity first
-    if (hasSemanticSearch(provider)) {
-      const searchQuery = spec.generatedText || spec.prompt || spec.field
-      const threshold = spec.threshold ?? 0.75
-      // Search across all union types (or just the single type)
-      const typesToSearch = spec.unionTypes || [spec.type]
-
-      let bestMatch: { $id: string; $score: number; $matchedType: string } | null = null
-
-      for (const searchType of typesToSearch) {
-        const matches = await provider.semanticSearch(searchType, searchQuery, {
-          minScore: threshold,
-          limit: 1,
-        })
-
-        if (matches.length > 0 && matches[0]) {
-          if (!bestMatch || matches[0].$score > bestMatch.$score) {
-            bestMatch = {
-              $id: matches[0].$id,
-              $score: matches[0].$score,
-              $matchedType: searchType,
-            }
-          }
-        }
-      }
-
-      if (bestMatch) {
-        // Set metadata on contextData so it's available in the resolved entity
-        contextData[`${spec.field}$matched`] = true
-        contextData[`${spec.field}$score`] = bestMatch.$score
-        contextData[`${spec.field}$matchedType`] = bestMatch.$matchedType
-        return bestMatch.$id
-      }
-    }
-
-    // If no match found for fuzzy, fall through to create
-  }
-
-  // Create a new entity
-  refuseRequiredCycle(spec.type, schema)
-  let generatedData: Record<string, unknown> = {}
-  const useModel = (generation ?? getAIGenerationConfig()).enabled
-  if (useModel) {
-    const generated = await generateEntity(
-      spec.type,
-      spec.prompt,
-      { parent: String(contextData['$type'] ?? ''), parentData: contextData },
-      schema,
-      0,
-      generation
-    )
-    generatedData = await resolveNestedPending(generated, targetEntity, schema, provider)
-  }
-
-  // Build context for generation from contextData
-  const genCtxParts: string[] = []
-  // Include $instructions from source entity schema (injected during resolve)
-  if (typeof contextData['$instructions'] === 'string') {
-    genCtxParts.push(contextData['$instructions'])
-  }
-  // Include target entity's $instructions
-  const tgtInstructions = targetEntity.schema?.['$instructions']
-  if (typeof tgtInstructions === 'string') {
-    genCtxParts.push(tgtInstructions)
-  }
-  // Include spec prompt
-  if (spec.prompt) {
-    genCtxParts.push(spec.prompt)
-  }
-  for (const [key, value] of Object.entries(contextData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      genCtxParts.push(`${key}: ${value}`)
-    }
-  }
-  const genCtx = genCtxParts.filter(Boolean).join(' | ')
-
-  // With generation off, fill the target entity's fields with placeholder values
-  for (const [fieldName, field] of useModel ? [] : targetEntity.fields) {
-    if (!field.isRelation) {
-      const isPrompt = isPromptField(field)
-      // Generate both required fields and optional prompt fields
-      if (!field.isOptional || isPrompt) {
-        if (field.type === 'string' || isPrompt) {
-          const fldHint = isPrompt ? field.type : undefined
-          generatedData[fieldName] = generateContextAwareValue(
-            fieldName,
-            spec.type,
-            genCtx,
-            fldHint
-          )
-        } else if (field.type === 'number') {
-          generatedData[fieldName] = 0
-        } else if (field.type === 'boolean') {
-          generatedData[fieldName] = false
-        }
-        if (fieldName in generatedData) markPlaceholders(generatedData, [fieldName])
-      }
-    } else if (field.isRelation && field.operator === '->' && !field.isArray && !field.isOptional) {
-      // Recursively resolve nested forward exact relations
-      const nestedSpec: ReferenceSpec = {
-        field: fieldName,
-        operator: '->',
-        type: field.relatedType!,
-        matchMode: 'exact',
-        resolved: false,
-        ...(field.prompt !== undefined && { prompt: field.prompt }),
-      }
-      const nestedId = await resolveReferenceSpec(
-        nestedSpec,
-        generatedData,
-        schema,
-        provider,
-        generation
-      )
-      if (nestedId) {
-        generatedData[fieldName] = nestedId
-      }
-    }
-  }
-
-  const created = await provider.create(spec.type, undefined, {
-    ...generatedData,
-    $generated: true,
-    $generatedBy:
-      (contextData['$id'] as string) ||
-      (spec.matchMode === 'fuzzy' ? 'fuzzy-resolution' : 'reference-resolution'),
-    $sourceField: spec.field,
-  })
-  return created['$id'] as string
 }
 
 /** The DB creation pipeline owns draft, resolve and their lifecycle events. */

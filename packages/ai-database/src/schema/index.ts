@@ -87,7 +87,6 @@ export {
   prefetchContextPaths,
   isPromptField,
   resolveNestedPending,
-  resolveReferenceSpec,
   hydrateEntity,
 } from './resolve.js'
 
@@ -108,7 +107,7 @@ export {
 } from './cascade.js'
 
 // Re-export semantic functions
-export { resolveBackwardFuzzy, resolveForwardFuzzy } from './semantic.js'
+export { resolveBackwardFuzzy, resolveForwardFuzzy, resolveReferenceSpec } from './semantic.js'
 
 // Re-export NL query generator functions
 export { createDefaultNLQueryGenerator, matchesFilter, applyFilters } from './nl-query-generator.js'
