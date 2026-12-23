@@ -6867,3 +6867,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `034f21119028b8743eac36311bf003e586ccb430` / P `228c932a95e9c2fa819ddbc88f620e78d262577b`: all 15 held files match `192f7c1dc3d64222d43d608af9d2c61049a6c01f`. Independent archived Node/Bun **8/8** each across three files, zero skips; no broad.
 - Exact typed inline and actual emitted empty-import/marker converge on the checked three-module /1 chain without creating a value alias. Actual neutral/socketless start order types → provider → entry and [9,4]/4 are distinct from the frozen whole-import [4]/4 bytes. The checked artifact verifies chain/roles and fixed observation, not empty-import source spelling. Full unpruned whole emission and wrong origins remain inert denials; no evaluator/scheduler change.
+
+### Inline imported constraint broad provenance
+
+- Exact R `034f21119028b8743eac36311bf003e586ccb430` / P `228c932a95e9c2fa819ddbc88f620e78d262577b` scoped broad **1683/1684** across 688 files (396.24s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Post-test first-body participation evidence
+
+- R `c1a2bf9bd8a85d576d39998bd43e674350c743b8` / unchanged P `228c932a95e9c2fa819ddbc88f620e78d262577b`: all 17 held files byte-match `50658e8a2cc73cbac8aa5d2d949616a3dffaffac`. Independently archived Node/Bun **3/3** each across two files, zero skips; no broad.
+- Actual paired legacy pre/post plans show zero/one first-body participation at initial remaining 0; post commits actual 0→−1 after its accumulator write. New strict emit and erasure native sibling instead increments 1→2 in the held internal model; native witnesses equal 6 and seen0/1, or Throw17 after seen1. Cross-profile bridge covers first-body participation only: no fabricated actual predicate event or paired abrupt lane. No production changes.
