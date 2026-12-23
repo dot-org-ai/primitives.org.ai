@@ -10,3 +10,12 @@ export async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
     throw error
   }
 }
+
+/** Changes a record: `true`, or `false` if the service does not have it. Every other error goes on. */
+export async function ifFound(change: () => Promise<unknown>): Promise<boolean> {
+  const done = await orNull(async () => {
+    await change()
+    return true
+  })
+  return done ?? false
+}

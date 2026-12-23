@@ -350,7 +350,9 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
           headers,
         })
 
-        return response.ok || response.status === 204
+        if (response.status === 404) return false
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return true
       } catch (error) {
         throw new Error(
           `Failed to delete from S3: ${error instanceof Error ? error.message : 'Unknown error'}`
@@ -509,8 +511,11 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
           headers,
         })
 
-        if (!response.ok) {
-          throw new Error(`S3 copy failed: ${response.status}`)
+        // S3 can send the status 200 before it copies, and then an <Error>
+        const text = await response.text()
+        if (!response.ok || !/<CopyObjectResult[\s/>]/.test(text)) {
+          const code = text.match(/<Code>([^<]+)<\/Code>/)?.[1]
+          throw new Error(`S3 copy failed: ${code ?? response.status}`)
         }
 
         // Get metadata of the new file
@@ -529,6 +534,13 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
 
     async move(source: string, destination: string): Promise<StorageFileData> {
       try {
+        // The delete below would remove the only file
+        if (source === destination) {
+          const unmoved = await this.getMetadata(source)
+          if (!unmoved) throw new Error(`S3 has no file ${source}`)
+          return unmoved
+        }
+
         // Copy to destination
         const metadata = await this.copy!(source, destination)
 

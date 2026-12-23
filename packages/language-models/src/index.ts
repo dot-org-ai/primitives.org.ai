@@ -21,6 +21,7 @@ export {
   type DirectProvider,
 } from './models.js'
 export { ALIASES } from './aliases.js'
+export { workersAIName } from './workers-ai.js'
 
 // Per-model resilience and tier policy data.
 // The runtime *machinery* (RetryPolicy, CircuitBreaker, FallbackChain) lives

@@ -282,10 +282,12 @@ describe('StepContext', () => {
         noTime: 'WaitForEventTimeoutError',
         zero: 'WaitForEventTimeoutError',
         inStep: 'done',
+        untilDate: 'done',
+        untilTimestamp: 'done',
       })
       // The clock of a CI machine can be more than 100 ms off, so this only tells a
       // full wait from one that was cut short.
-      for (const name of ['sleep', 'event', 'inStep']) {
+      for (const name of ['sleep', 'event', 'inStep', 'untilDate', 'untilTimestamp']) {
         expect(result[name]!.ms, name).toBeGreaterThan(250)
       }
       expect(result['sleepLong']!.ms).toBeGreaterThan(600)

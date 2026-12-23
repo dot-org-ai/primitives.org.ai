@@ -390,24 +390,26 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async closeTicket(ticketId: string): Promise<boolean> {
-      try {
-        const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
-          method: 'PUT',
-          headers: {
-            Authorization: authorization,
-            'Content-Type': 'application/json',
+      const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
+        method: 'PUT',
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ticket: {
+            status: 'closed',
           },
-          body: JSON.stringify({
-            ticket: {
-              status: 'closed',
-            },
-          }),
-        })
+        }),
+      })
 
-        return response.ok
-      } catch {
-        return false
+      if (response.status === 404) return false
+      if (!response.ok) {
+        const error = (await response.json().catch(() => ({}))) as { error?: unknown }
+        const reason = typeof error.error === 'string' ? error.error : `HTTP ${response.status}`
+        throw new Error(`Failed to close ticket: ${reason}`)
       }
+      return true
     },
 
     async addTicketComment(

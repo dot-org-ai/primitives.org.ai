@@ -130,6 +130,13 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
     throw new Error(`Cal.com: ${withoutKey(message, apiKey) || `HTTP ${response.status}`}`)
   }
 
+  /** Gives a list. There is no record that could be missing, so a 404 is an error. */
+  async function requestList<T>(endpoint: string, version: string): Promise<CalComResponse<T[]>> {
+    const found = await request<T[]>(endpoint, version)
+    if (!found) throw new Error(`Cal.com: HTTP 404 for ${endpoint.split('?')[0]}`)
+    return found
+  }
+
   function mapBooking(booking: CalComBooking): EventData {
     return {
       id: booking.uid,
@@ -217,8 +224,8 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
     async listCalendars(options?: PaginationOptions): Promise<PaginatedResult<CalendarData>> {
       // Cal.com gives all of them at once
       refuseOptions('cal-com.listCalendars', options, ['offset', 'cursor'])
-      const found = await request<CalComEventType[]>('/event-types', EVENT_TYPES)
-      const items = (found?.data ?? []).filter(({ hidden }) => !hidden).map(mapEventType)
+      const found = await requestList<CalComEventType>('/event-types', EVENT_TYPES)
+      const items = (found.data ?? []).filter(({ hidden }) => !hidden).map(mapEventType)
       const limit = options?.limit || items.length
       return { items: items.slice(0, limit), hasMore: items.length > limit }
     },
@@ -300,7 +307,7 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
 
     async deleteEvent(calendarId: string, eventId: string): Promise<boolean> {
       const path = `/bookings/${encodeURIComponent(eventId)}/cancel`
-      return request(path, BOOKINGS, {}).then(Boolean, () => false)
+      return (await request(path, BOOKINGS, {})) !== null
     },
 
     async listEvents(
@@ -314,11 +321,11 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       if (options?.timeMin) params.set('afterStart', options.timeMin.toISOString())
       if (options?.timeMax) params.set('beforeEnd', options.timeMax.toISOString())
 
-      const found = await request<CalComBooking[]>(`/bookings?${params}`, BOOKING_LIST)
-      const nextCursor = found?.pagination?.nextCursor
+      const found = await requestList<CalComBooking>(`/bookings?${params}`, BOOKING_LIST)
+      const nextCursor = found.pagination?.nextCursor
       return {
-        items: (found?.data ?? []).map(mapBooking),
-        hasMore: found?.pagination?.hasMore ?? false,
+        items: (found.data ?? []).map(mapBooking),
+        hasMore: found.pagination?.hasMore ?? false,
         ...(nextCursor && { nextCursor }),
       }
     },

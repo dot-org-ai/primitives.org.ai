@@ -142,6 +142,14 @@ it('cancels a booking', async () => {
   expect(await provider.deleteEvent('7', 'gone')).toBe(false)
 })
 
+it('says why Cal.com does not cancel a booking', async () => {
+  const provider = await create()
+  globalThis.fetch = vi.fn(async () =>
+    Response.json({ error: { message: 'A reason is required' } }, { status: 400 })
+  ) as unknown as typeof globalThis.fetch
+  await expect(provider.deleteEvent('7', 'b1')).rejects.toThrow('A reason is required')
+})
+
 it('lists bookings by cursor', async () => {
   answers['GET /bookings'] = { data: [booking], pagination: { nextCursor: 'n', hasMore: true } }
   const page = await (

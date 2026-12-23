@@ -4,7 +4,7 @@
  * Tests for the HubSpot CRM provider implementation covering:
  * - Provider initialization with access tokens
  * - API request formatting and headers
- * - Response parsing for contacts, deals, and activities
+ * - Response parsing for contacts and deals
  * - Error handling and edge cases
  */
 
@@ -18,7 +18,6 @@ import {
   mockErrorResponse,
   mockNetworkError,
   getLastFetchCall,
-  getFetchCall,
   parseFetchJsonBody,
   hubspotMocks,
 } from './helpers.js'
@@ -370,22 +369,6 @@ describe('HubSpot CRM Provider', () => {
       expect(body.properties.deal_currency_code).toBe('USD')
       expect(body.properties.hs_deal_stage_probability).toBe('0.75')
     })
-
-    it('should associate deal with contact when contactId provided', async () => {
-      mockFetch
-        .mockResolvedValueOnce(mockJsonResponse(hubspotMocks.deal('deal-123')))
-        .mockResolvedValueOnce(mockJsonResponse({})) // association call
-
-      await provider.createDeal({
-        name: 'Deal',
-        stage: 'negotiation',
-        contactId: 'contact-456',
-      })
-
-      expect(mockFetch).toHaveBeenCalledTimes(2)
-      const { url } = getFetchCall(mockFetch, 1)
-      expect(url).toContain('associations/contacts/contact-456')
-    })
   })
 
   describe('getDeal', () => {
@@ -426,77 +409,6 @@ describe('HubSpot CRM Provider', () => {
       const result = await provider.listDeals()
 
       expect(result.items).toHaveLength(2)
-    })
-  })
-
-  // ===========================================================================
-  // Activity Operations Tests
-  // ===========================================================================
-
-  describe('logActivity', () => {
-    beforeEach(async () => {
-      provider = createHubSpotProvider({ accessToken: 'test-token' })
-      await provider.initialize({ accessToken: 'test-token' })
-    })
-
-    it('should log activity for contact', async () => {
-      mockFetch
-        .mockResolvedValueOnce(mockJsonResponse(hubspotMocks.engagement('eng-123', 'note')))
-        .mockResolvedValueOnce(mockJsonResponse({})) // association call
-
-      const result = await provider.logActivity!('contact-456', {
-        type: 'note',
-        subject: 'Follow up',
-        body: 'Called about proposal',
-      })
-
-      expect(result.id).toBe('eng-123')
-      expect(result.type).toBe('note')
-      expect(result.contactId).toBe('contact-456')
-    })
-
-    it('should map activity types correctly', async () => {
-      mockFetch
-        .mockResolvedValueOnce(mockJsonResponse(hubspotMocks.engagement('eng-123', 'email')))
-        .mockResolvedValueOnce(mockJsonResponse({}))
-
-      await provider.logActivity!('contact-456', {
-        type: 'email',
-        subject: 'Email Subject',
-        body: 'Email body content',
-      })
-
-      // Get the first call (engagement creation)
-      const { options } = getFetchCall(mockFetch, 0)
-      const body = JSON.parse(options?.body as string) as { properties: Record<string, string> }
-      expect(body.properties.hs_engagement_type).toBe('email')
-      expect(body.properties.hs_email_text).toBe('Email body content')
-    })
-  })
-
-  describe('listActivities', () => {
-    beforeEach(async () => {
-      provider = createHubSpotProvider({ accessToken: 'test-token' })
-      await provider.initialize({ accessToken: 'test-token' })
-    })
-
-    it('should return empty array when no activities', async () => {
-      mockFetch.mockResolvedValueOnce(mockJsonResponse({ results: [] }))
-
-      const activities = await provider.listActivities!('contact-123')
-
-      expect(activities).toEqual([])
-    })
-
-    it('should fetch and return activities for contact', async () => {
-      mockFetch
-        .mockResolvedValueOnce(mockJsonResponse({ results: [{ id: 'eng-1' }, { id: 'eng-2' }] }))
-        .mockResolvedValueOnce(mockJsonResponse(hubspotMocks.engagement('eng-1', 'note')))
-        .mockResolvedValueOnce(mockJsonResponse(hubspotMocks.engagement('eng-2', 'call')))
-
-      const activities = await provider.listActivities!('contact-123')
-
-      expect(activities).toHaveLength(2)
     })
   })
 

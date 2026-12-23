@@ -520,16 +520,16 @@ export interface SpreadsheetProvider extends BaseProvider {
   delete?(spreadsheetId: string): Promise<boolean>
 
   // Sheet operations
-  /** Get sheet */
+  /** Get a sheet by its name, or by its number if `sheetId` is a number */
   getSheet(spreadsheetId: string, sheetId: string | number): Promise<SheetData | null>
 
   /** Add sheet */
   addSheet(spreadsheetId: string, name: string, options?: AddSheetOptions): Promise<SheetData>
 
-  /** Delete sheet */
+  /** Delete a sheet by its name, or by its number if `sheetId` is a number */
   deleteSheet(spreadsheetId: string, sheetId: string | number): Promise<boolean>
 
-  /** Rename sheet */
+  /** Rename a sheet by its name, or by its number if `sheetId` is a number */
   renameSheet?(spreadsheetId: string, sheetId: string | number, name: string): Promise<boolean>
 
   // Cell operations
@@ -1768,7 +1768,8 @@ export interface EcommerceProductData {
   id: string
   title: string
   description?: string
-  price: number
+  /** Missing if the provider does not give it, which is not 0 */
+  price?: number
   compareAtPrice?: number
   sku?: string
   inventory?: number
@@ -1796,10 +1797,11 @@ export interface OrderData {
   customerId?: string
   email: string
   lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price?: number }>
-  subtotal: number
-  tax: number
-  shipping: number
-  total: number
+  /** An amount is missing if the provider does not give it, which is not 0 */
+  subtotal?: number
+  tax?: number
+  shipping?: number
+  total?: number
   /** Missing if the provider does not give it */
   currency?: string
   shippingAddress?: AddressData
@@ -1835,8 +1837,10 @@ export interface EcommerceCustomerData {
   firstName?: string
   lastName?: string
   phone?: string
-  ordersCount: number
-  totalSpent: number
+  /** Missing if the provider does not give it, which is not 0 */
+  ordersCount?: number
+  /** Missing if the provider does not give it, which is not 0 */
+  totalSpent?: number
   createdAt: Date
 }
 
@@ -1968,7 +1972,8 @@ export interface MeetingData {
   duration?: number
   timezone?: string
   agenda?: string
-  joinUrl: string
+  /** Missing if the provider does not give it, such as for an event of a calendar without a call */
+  joinUrl?: string
   hostId?: string
   status: 'waiting' | 'started' | 'finished'
   password?: string
