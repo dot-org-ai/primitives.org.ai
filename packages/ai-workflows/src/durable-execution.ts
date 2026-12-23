@@ -377,7 +377,8 @@ export interface DurableExecutionAdapter {
    * Outside of `run()` (e.g. when the adapter is called directly without a
    * surrounding workflow body) implementations may either: (a) treat
    * `step` as a thin wrapper that calls `fn` once with no replay, or (b)
-   * throw. The in-memory stub picks (a) because it is convenient for tests.
+   * throw. The in-memory stub picks (a) because it is convenient for tests. So does the Cloudflare
+   * adapter, which then ignores `config`: no retries, and no timeout.
    *
    * Step bodies must be idempotent — see the Rules of Workflows.
    */
