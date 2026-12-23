@@ -53,3 +53,44 @@ export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknow
     ...(typeof written === 'number' && { cacheWriteInputTokens: written }),
   }
 }
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+/** The input tokens in the JSON of a provider: all of them, and those of the cache if there are any */
+export interface SentInput extends CacheTokens {
+  inputTokens?: number
+}
+
+/**
+ * Reads the input tokens from the usage that a provider sent. Anthropic and Converse of Bedrock count those
+ * of the cache apart, and the others inside.
+ */
+export function sentInput(usage: object | null | undefined): SentInput {
+  const sent = (usage ?? {}) as Record<string, unknown>
+  const input = [
+    sent['input_tokens'],
+    sent['prompt_tokens'],
+    sent['inputTokens'],
+    sent['promptTokenCount'],
+  ].find(isCount)
+  const read = sent['cache_read_input_tokens'] ?? sent['cacheReadInputTokens']
+  const written = sent['cache_creation_input_tokens'] ?? sent['cacheWriteInputTokens']
+  const details = (sent['input_tokens_details'] ?? sent['prompt_tokens_details']) as
+    | { cached_tokens?: unknown }
+    | null
+    | undefined
+  const inside = details?.cached_tokens ?? sent['cachedContentTokenCount']
+
+  const apart = [read, written].filter(isCount)
+  if (input === undefined && apart.length === 0) return {}
+  const cached = [read, inside].find(isCount) ?? 0
+  const cacheWrite = isCount(written) ? written : 0
+  return {
+    inputTokens: apart.reduce((sum, count) => sum + count, input ?? 0),
+    ...(cached + cacheWrite > 0 && {
+      cachedInputTokens: cached,
+      cacheWriteInputTokens: cacheWrite,
+    }),
+  }
+}

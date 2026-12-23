@@ -12,7 +12,12 @@ import {
   generateText,
   streamText,
   withBudget,
+  createBatch,
+  registerBatchAdapter,
 } from '../src/index.js'
+import { anthropicAdapter, configureAnthropic } from '../src/batch/anthropic.js'
+import { bedrockFlexAdapter, configureAWSBedrock } from '../src/batch/bedrock.js'
+import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
 
 const fetchMock = vi.fn<typeof fetch>()
 beforeEach(async () => {
@@ -166,6 +171,117 @@ it('counts the cache of an answer that the package cannot read', async () => {
   await withBudget({}, async (tracker) => {
     await generateText({ model: 'anthropic:claude-sonnet-4-5', prompt: 'Hi' }).catch(() => {})
     expect(tracker.getTotalInputTokens()).toBe(103_000)
+    expect(tracker.getTotalCost()).toBeCloseTo(SONNET, 9)
+  })
+})
+
+it('gives the parts of the cache with an error about an answer that the package cannot read', async () => {
+  const refusal = {
+    type: 'message',
+    id: 'i',
+    role: 'assistant',
+    content: [{ type: 'refusal', refusal: 'No' }],
+  }
+  fetchMock.mockImplementation(async () => Response.json({ ...openai, output: [refusal] }))
+  const cost = (1000 * 2.5 + 100_000 * 0.25 + 10 * 15) / 1e6
+  const own = new BudgetTracker()
+  await withBudget({}, async (tracker) => {
+    const model = wrapLanguageModel({
+      model: (await modelOf('openai:gpt-5.4')) as never,
+      middleware: budgetMiddleware({ tracker: own }),
+    })
+    const error = await generateText({ model, prompt: 'Hi' }).catch((reason) => reason)
+    expect(error).toMatchObject({ name: 'BlockedAnswerError', usage: { inputTokens: 101_000 } })
+    expect(cacheTokens(error)).toEqual({ cachedInputTokens: 100_000, cacheWriteInputTokens: 0 })
+    expect(tracker.getTotalCost()).toBeCloseTo(cost, 9)
+    expect(own.getTotalCost()).toBeCloseTo(cost, 9)
+  })
+})
+
+describe('a batch', () => {
+  const item = { id: '1', prompt: 'Hi', status: 'pending' as const }
+  const usage = {
+    promptTokens: 103_000,
+    completionTokens: 10,
+    totalTokens: 103_010,
+    cachedInputTokens: 100_000,
+    cacheWriteInputTokens: 2000,
+  }
+  beforeEach(() => {
+    configureAnthropic({ apiKey: 'test' })
+    configureCloudflare({ accountId: 'a', gatewayId: 'g', apiToken: 'test' })
+    const keys = { accessKeyId: 'test', secretAccessKey: 'test' }
+    configureAWSBedrock({ region: 'us-east-1', s3Bucket: 'b', ...keys })
+    registerBatchAdapter('anthropic', anthropicAdapter)
+    registerBatchAdapter('cloudflare', cloudflareAdapter)
+  })
+
+  it.each([
+    ['Claude', claude(claudeUsage)],
+    ['Converse', converse],
+  ])('on Bedrock has the whole prompt of %s and the parts of the cache', async (_, body) => {
+    fetchMock.mockImplementation(async () => Response.json(body))
+    const model =
+      body === converse ? 'amazon.nova-lite-v1:0' : 'anthropic.claude-sonnet-4-5-20250929-v1:0'
+    const [result] = await bedrockFlexAdapter.submitFlex([item], { model })
+    expect(result!.usage).toEqual(usage)
+  })
+
+  it.each(['anthropic', 'cloudflare'] as const)(
+    'on %s costs as much as a call',
+    async (provider) => {
+      const batch = {
+        id: 'b',
+        type: 'message_batch',
+        processing_status: 'ended',
+        request_counts: {},
+      }
+      const line = {
+        custom_id: 'item_1',
+        result: { type: 'succeeded', message: claude(claudeUsage) },
+      }
+      fetchMock.mockImplementation(async (url) =>
+        Response.json(
+          provider === 'cloudflare'
+            ? claude(claudeUsage)
+            : /results/.test(String(url))
+            ? line
+            : { ...batch, results_url: 'https://api.anthropic.com/results' }
+        )
+      )
+      await withBudget({}, async (tracker) => {
+        const requests = createBatch({ provider, model: 'claude-sonnet-4-5' })
+        requests.add('Hi')
+        const [result] = await (await requests.submit()).completion
+        expect(result!.usage).toEqual(usage)
+        expect(tracker.getTotalInputTokens()).toBe(103_000)
+        expect(tracker.getTotalCost()).toBeCloseTo(SONNET, 9)
+      })
+    }
+  )
+})
+
+it('charges the full price for the rest of a batch that has counted in part', async () => {
+  fetchMock.mockImplementation(async () => Response.json(claude(claudeUsage)))
+  const model = 'anthropic:claude-sonnet-4-5'
+  // The call inside can be the one with the cache
+  const submit = async () => {
+    await generateText({ model, prompt: 'Hi' })
+    const usage = { promptTokens: 104_000, completionTokens: 10, totalTokens: 104_010 }
+    const cache = { cachedInputTokens: 100_000, cacheWriteInputTokens: 2000 }
+    const result = { id: 'item_1', status: 'completed' as const, result: 'Hi' }
+    const completion = Promise.resolve([{ ...result, usage: { ...usage, ...cache } }])
+    return { job: { id: 'b' } as never, completion }
+  }
+  registerBatchAdapter('openai', { ...cloudflareAdapter, submit })
+  await withBudget({}, async (tracker) => {
+    const batch = createBatch({ provider: 'openai', model })
+    batch.add('Hi')
+    await (
+      await batch.submit()
+    ).completion
+    expect(tracker.getTotalInputTokens()).toBe(104_000)
+    expect(tracker.getTotalCost()).toBeCloseTo(SONNET + (1000 * 3) / 1e6, 9)
   })
 })
 

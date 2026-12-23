@@ -176,9 +176,14 @@ export interface BatchResult<T = unknown> {
   cutOff?: string
   /** Token usage */
   usage?: {
+    /** All tokens of the prompt, those of a cache too */
     promptTokens: number
     completionTokens: number
     totalTokens: number
+    /** Those of `promptTokens` that the provider read from its cache, if there are any */
+    cachedInputTokens?: number
+    /** Those of `promptTokens` that the provider wrote to its cache, if there are any */
+    cacheWriteInputTokens?: number
   }
 }
 

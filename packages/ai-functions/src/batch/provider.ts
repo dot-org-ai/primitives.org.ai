@@ -19,6 +19,7 @@ import { zodSchema } from 'ai'
 import type { ZodTypeAny } from 'zod'
 import { blockedError } from '../blocked-answer.js'
 import { NO_ANSWER } from '../batch-queue.js'
+import { sentInput } from '../cache-tokens.js'
 import { schema as convertSchema } from '../schema.js'
 import type {
   BatchAdapter,
@@ -167,6 +168,16 @@ export function usageOf(
   return {
     usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
   }
+}
+
+/** The usage that Anthropic or Bedrock sent. They count the tokens of the cache apart from the others. */
+export function usageWithCache(
+  sent: object | null | undefined,
+  completion: number | null | undefined
+): Pick<BatchResult, 'usage'> {
+  const { inputTokens, ...cache } = sentInput(sent)
+  const { usage } = usageOf(inputTokens, completion)
+  return usage ? { usage: { ...usage, ...cache } } : {}
 }
 
 /** Build a `failed` BatchResult from an unknown thrown value. */

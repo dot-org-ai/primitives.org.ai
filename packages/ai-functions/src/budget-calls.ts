@@ -19,7 +19,7 @@ import {
   type CallGroup,
   type ModelRequest,
 } from './budget-context.js'
-import { cacheTokens } from './cache-tokens.js'
+import { cacheTokens, type CacheTokens } from './cache-tokens.js'
 import { reportedCost } from './reported-cost.js'
 import { unreadUsage } from './unread-answer.js'
 
@@ -68,6 +68,11 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
       rest.outputTokens -= usage.outputTokens - outputTokens
       if (inputTokens + outputTokens === 0) continue
       const missing = { ...usage, inputTokens, outputTokens }
+      if (inputTokens < usage.inputTokens) {
+        // Those that have counted can be the ones from the cache, so the rest has the full price
+        delete missing.cachedInputTokens
+        delete missing.cacheWriteInputTokens
+      }
       cover(group, each, missing)
       each.addCall(missing)
       if (each === tracker) addStep(group, missing)
@@ -77,7 +82,7 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
 }
 
 /** Usage as batches and `AgenticLoop` have it. A provider can leave out a number. */
-interface PlainUsage {
+interface PlainUsage extends CacheTokens {
   promptTokens?: number
   completionTokens?: number
 }
@@ -89,7 +94,12 @@ const isCount = (value: unknown): value is number =>
 function toTokenUsage(usage: PlainUsage | undefined): TokenUsage | undefined {
   const { promptTokens: input, completionTokens: output } = usage ?? {}
   if (!isCount(input) && !isCount(output)) return undefined
-  return { inputTokens: isCount(input) ? input : 0, outputTokens: isCount(output) ? output : 0 }
+  return {
+    inputTokens: isCount(input) ? input : 0,
+    cachedInputTokens: usage?.cachedInputTokens,
+    cacheWriteInputTokens: usage?.cacheWriteInputTokens,
+    outputTokens: isCount(output) ? output : 0,
+  }
 }
 
 const estimateText = (value: unknown): number =>
