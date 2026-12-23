@@ -43,7 +43,7 @@ import {
   ClarificationTimeoutError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'
-import { estimateCostFromSteps, estimateCostFromUsage } from './cost-estimate.js'
+import { estimateCostFromSteps, estimateCostFromUsage, isUsageMissing } from './cost-estimate.js'
 import type { InvocationEvent } from './invocation-event.js'
 
 // ============================================================================
@@ -157,7 +157,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         const declaredSchema = fn.outputSchema as ZodTypeAny | undefined
         const stepSchema: ZodTypeAny =
           declaredSchema ?? (isLast ? (service.schema.output as unknown as ZodTypeAny) : z.string())
-        const { value, costUsd, model } = await runGenerativeStep<TIn>({
+        const { value, costUsd, estimated, model } = await runGenerativeStep<TIn>({
           fn,
           service,
           input,
@@ -171,6 +171,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           cost: { amount: usdToMicroCents(costUsd), currency: 'USD' } satisfies Money,
           functionRef: fn.name,
           ...(model !== undefined && { model }),
+          ...(estimated && { estimated: true as const }),
         })
         // Emit a partial preview keyed by the Function's name so the
         // customer-runtime can render mid-cascade output.
@@ -336,7 +337,7 @@ async function runGenerativeStep<TIn>(opts: {
   carry: unknown
   schema: ZodTypeAny
   signal: AbortSignal
-}): Promise<{ value: unknown; costUsd: number; model: string }> {
+}): Promise<{ value: unknown; costUsd: number; estimated: boolean; model: string }> {
   const { fn, service, input, schema, signal } = opts
   const prompt = [
     `Service: ${service.name}`,
@@ -357,7 +358,7 @@ async function runGenerativeStep<TIn>(opts: {
   // estimateCostFromUsage handles the duck-typing and (round-11) routes
   // through `ai-functions.BudgetTracker` for real per-model pricing.
   const costUsd = estimateCostFromUsage(result.usage, model)
-  return { value: result.object, costUsd, model }
+  return { value: result.object, costUsd, estimated: isUsageMissing(result.usage), model }
 }
 
 /**
@@ -511,6 +512,7 @@ async function runAgenticStep<TIn>(opts: {
         } satisfies Money,
         functionRef: fn.name,
         model,
+        ...(finished.some(({ usage }) => isUsageMissing(usage)) && { estimated: true as const }),
       })
     }
   }

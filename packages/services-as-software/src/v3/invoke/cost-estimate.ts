@@ -117,6 +117,16 @@ export function estimateCostFromUsage(usage: unknown, model?: string): number {
 }
 
 /**
+ * Whether the provider did not report all of the usage, so that {@link estimateCostFromUsage} can
+ * only guess.
+ */
+export function isUsageMissing(usage: unknown): boolean {
+  const { inputTokens, outputTokens } = (usage ?? {}) as Record<string, unknown>
+  if (typeof inputTokens !== 'number' || typeof outputTokens !== 'number') return true
+  return inputTokens === 0 && outputTokens === 0
+}
+
+/**
  * Estimate the USD cost of the model calls of a tool loop: the sum of {@link estimateCostFromUsage} of
  * each. A sum of their tokens would get the price for long prompts too early.
  */
