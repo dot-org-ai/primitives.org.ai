@@ -42,7 +42,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest run && vitest run --config vitest.node.config.ts",
+    "test": "vitest run --config vitest.bundle.config.ts && vitest run && vitest run --config vitest.node.config.ts",
     "test:live": "AI_LIVE_TESTS=true vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
