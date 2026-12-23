@@ -22,8 +22,10 @@ import {
   completeText,
   cutOffMessage,
   cutOffReason,
+  limitErrorOf,
   OutputLimitError,
   streamEnd,
+  type End,
 } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
@@ -194,11 +196,20 @@ export async function generateObject<T>(
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
+  const { onStepFinish } = rest as Pick<SdkOptions, 'onStepFinish'>
+  let end: End | undefined
   const result = await sdkGenerateText({
     ...rest,
     model,
     output: Output.object({ schema }),
-  } as unknown as Parameters<typeof sdkGenerateText>[0])
+    // An error of the SDK does not have the raw reason, which alone tells of a full context window
+    onStepFinish: (step: Parameters<NonNullable<typeof onStepFinish>>[0]) => {
+      end = step
+      return onStepFinish?.(step)
+    },
+  } as unknown as SdkOptions).catch((error: unknown) => {
+    throw limitErrorOf(error, end, limitOf(options))
+  })
   completeText(result, limitOf(options))
   return { object: result.output as T, usage: result.usage, warnings: result.warnings }
 }
@@ -278,7 +289,10 @@ export async function streamObject<T>(
   async function* partialObjectStream(): AsyncGenerator<T> {
     yield* result.partialOutputStream as AsyncIterable<T>
     const reason = cutOffReason(await streamEnd(result))
-    if (reason) throw new OutputLimitError({ maxTokens: limitOf(options), reason })
+    if (reason) {
+      const [text, usage] = await Promise.all([result.text, result.usage])
+      throw new OutputLimitError({ text, usage, maxTokens: limitOf(options), reason })
+    }
   }
   return { partialObjectStream: partialObjectStream() }
 }
