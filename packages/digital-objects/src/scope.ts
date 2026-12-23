@@ -127,7 +127,11 @@ export function tooLarge(key: string): Error {
 
 type Entries = [key: string, value: unknown][]
 
-const SIZE_CHECK = 'size-check'
+/**
+ * A key for the check below, which leaves nothing stored under it. No host would choose the control
+ * character DEL. It has one byte, as local storage limits a key and its value together.
+ */
+const SIZE_CHECK = '\u007f'
 const MAX_KEY_BYTES = 2048
 
 /**
