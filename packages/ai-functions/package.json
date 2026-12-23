@@ -33,6 +33,30 @@
     "./providers/cloudflare": {
       "import": "./dist/providers/cloudflare.js",
       "types": "./dist/providers/cloudflare.d.ts"
+    },
+    "./batch/cloudflare": {
+      "import": "./dist/batch/cloudflare.js",
+      "types": "./dist/batch/cloudflare.d.ts"
+    },
+    "./batch/memory": {
+      "import": "./dist/batch/memory.js",
+      "types": "./dist/batch/memory.d.ts"
+    },
+    "./batch/openai": {
+      "import": "./dist/batch/openai.js",
+      "types": "./dist/batch/openai.d.ts"
+    },
+    "./batch/anthropic": {
+      "import": "./dist/batch/anthropic.js",
+      "types": "./dist/batch/anthropic.d.ts"
+    },
+    "./batch/google": {
+      "import": "./dist/batch/google.js",
+      "types": "./dist/batch/google.d.ts"
+    },
+    "./batch/bedrock": {
+      "import": "./dist/batch/bedrock.js",
+      "types": "./dist/batch/bedrock.d.ts"
     }
   },
   "files": [

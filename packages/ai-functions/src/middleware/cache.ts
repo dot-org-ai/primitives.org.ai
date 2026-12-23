@@ -10,6 +10,10 @@
  *   temperature. Of the headers only those that end with `-beta` count. To share answers between calls that
  *   differ in a setting, pass a custom `keyHash`.
  *
+ * - **Accounts and hosts:** the key has the name of the provider, but not its base URL or its account. So
+ *   two of them share answers if they use the same middleware or store. To keep them apart, give each
+ *   provider its own `name`, or set `keyHash`.
+ *
  * - **Stream support:** cached entries store the `LanguageModelV3StreamPart[]`
  *   array; `wrapStream` replays them via `simulateReadableStream` so consumers
  *   see the same chunked event sequence on a hit. (`wrapGenerate` is the
@@ -44,6 +48,7 @@ import type {
   LanguageModelV3StreamResult,
 } from '@ai-sdk/provider'
 import { callKey } from './call-key.js'
+import { MemoryStore } from './memory-store.js'
 import { sentEnd, type SentEnd } from '../blocked-answer.js'
 import { blockedErrorOf, cutOffReason } from '../output-limit.js'
 
@@ -85,6 +90,13 @@ export interface CacheMiddlewareOptions {
    */
   ttlMs?: number
   /**
+   * How many entries the store in memory keeps. A new one removes the oldest, and those that expired. No
+   * other store has this limit.
+   *
+   * @default 1000
+   */
+  maxEntries?: number
+  /**
    * Custom hash function for cache keys. Defaults to a stable hash of the model, its provider and the whole
    * call, without what does not change the answer, such as `abortSignal`. The key of a stream gets `:stream`
    * at its end.
@@ -103,19 +115,6 @@ export interface CacheMiddlewareOptions {
 // ============================================================================
 // Stores
 // ============================================================================
-
-class MemoryStore implements CacheMiddlewareStore {
-  private readonly map: Map<string, CacheEntry> = new Map()
-  get(key: string): CacheEntry | undefined {
-    return this.map.get(key)
-  }
-  set(key: string, value: CacheEntry): void {
-    this.map.set(key, value)
-  }
-  delete(key: string): void {
-    this.map.delete(key)
-  }
-}
 
 /** The bytes of a `Uint8Array` (`{"0":1}`) or a `Buffer` (`{"type":"Buffer","data":[1]}`) in JSON */
 function reviveBytes(json: object): Uint8Array {
@@ -311,7 +310,7 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
   const keyHash = options.keyHash ?? defaultKeyHash
   const store: CacheMiddlewareStore =
     options.store === undefined || options.store === 'memory'
-      ? new MemoryStore()
+      ? new MemoryStore(ttlMs, options.maxEntries)
       : options.store === 'disk'
       ? new DiskStore(options.diskPath ?? '.cache/v3-eval-cache.json')
       : options.store

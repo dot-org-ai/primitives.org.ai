@@ -10,6 +10,7 @@
  */
 
 import {
+  createTextStreamResponse,
   generateText as sdkGenerateText,
   streamText as sdkStreamText,
   Output,
@@ -391,6 +392,10 @@ export async function streamObject<T>(
  * ends with a `BlockedAnswerError` after the text that there is, and `text` rejects with it. A stream that
  * you abort ends without an error.
  *
+ * The body of `toTextStreamResponse()` fails in the same way, so an HTTP client sees that the text is not
+ * the answer. `fullStream` and the other methods, such as `toUIMessageStreamResponse()`, are those of the AI
+ * SDK and end normally: look at `finishReason`. For a blocked answer, `text` rejects.
+ *
  * @example
  * ```ts
  * import { streamText } from 'ai-functions'
@@ -427,10 +432,15 @@ export async function streamText(
     }
     return text
   }
-  // The methods of the SDK keep its own `textStream`: they start work that nobody can catch
+  const textStream = () => textOrError(result.fullStream, options.abortSignal, check)
+  // The other methods of the SDK keep its own `textStream`: they start work that nobody can catch
   return new Proxy(result, {
     get(target, key) {
-      if (key === 'textStream') return textOrError(target.fullStream, options.abortSignal, check)
+      if (key === 'textStream') return textStream()
+      if (key === 'toTextStreamResponse') {
+        return (init?: ResponseInit) =>
+          createTextStreamResponse({ textStream: textStream(), ...init })
+      }
       if (key === 'text') {
         const text = Promise.resolve(target.text).then(check)
         // Who reads the stream gets the error there, and may never look at this

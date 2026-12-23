@@ -15,7 +15,7 @@ import { list } from 'ai-functions'
 
 ```typescript
 list`prompt`
-list`prompt`(options)
+list(prompt: string, options?: FunctionOptions)
 for await (const item of list`prompt`) { }
 ```
 
@@ -29,6 +29,9 @@ const tags = await list`tags for: ${articleContent}`
 // With count
 const topTen = await list`10 blog post titles for ${topic}`
 
+// With options
+const names = await list('10 names for a startup', { model: 'claude-opus-4-5' })
+
 // Stream items as generated
 for await (const idea of list`startup ideas for ${industry}`) {
   console.log(idea)
@@ -41,9 +44,7 @@ Process items as they're generated:
 
 ```typescript
 for await (const idea of list`startup ideas for ${industry}`) {
-  const validation = await research`market size for ${idea}`
-
-  if (validation.marketSize > 1_000_000_000) {
+  if (await is`the market for ${idea} is larger than 1 billion dollars`) {
     console.log('Billion dollar idea:', idea)
     break  // Early termination
   }
@@ -54,8 +55,12 @@ for await (const idea of list`startup ideas for ${industry}`) {
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `count` | number | Number of items to generate |
 | `model` | string | Model to use |
+| `temperature` | number | Randomness (0-2) |
+| `maxTokens` | number | Max output tokens |
+| `system` | string | System prompt |
+
+Say in the prompt how many items you want.
 
 ## Use Cases
 

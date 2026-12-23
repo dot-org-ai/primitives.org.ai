@@ -268,11 +268,11 @@ it.each([
   expect(error.status).toBeUndefined()
 })
 
-it('leaves the other parts of the result of streamText() as they are', async () => {
+it('fails the body of toTextStreamResponse(), and leaves the other parts of the result', async () => {
   fixture.model = failing('error part and finish')
   const options = { model: fixture.model as never, prompt: 'Hi' }
   const result = await streamText(options)
-  expect(await result.toTextStreamResponse().text()).toBe(text)
+  await expect(result.toTextStreamResponse().text()).rejects.toBeInstanceOf(BrokenStreamError)
   expect(await result.finishReason).toBe('error')
   expect(await result.text).toBe(text)
   const parts: string[] = []

@@ -95,6 +95,8 @@ export {
   AI_PROMISE_SYMBOL,
   RAW_PROMISE_SYMBOL,
   type AIPromiseOptions,
+  type AIPromiseWithFields,
+  type FieldsFunction,
   type StreamingAIPromise,
   type StreamOptions,
 } from './ai-promise.js'

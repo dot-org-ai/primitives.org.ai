@@ -19,6 +19,7 @@ export default defineWorkersConfig({
             DIRECTORY: { className: 'Directory', useSQLite: true },
             EFFECTS: { className: 'EffectWriter', useSQLite: true },
             PROVIDERS: { className: 'Provider', useSQLite: true },
+            NOTES: { className: 'NoteObject', useSQLite: true },
             NS: { className: 'NS', useSQLite: true },
           },
         },
@@ -26,6 +27,7 @@ export default defineWorkersConfig({
     },
     include: [
       'test/owner.integration.ts',
+      'test/binding.integration.ts',
       'test/effects.integration.ts',
       'test/namespace.integration.ts',
       'test/batch.integration.ts',

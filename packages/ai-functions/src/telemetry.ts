@@ -107,12 +107,8 @@ export function resetTelemetry(): void {
  * Options for withTelemetry
  */
 export interface WithTelemetryOptions {
-  /** Telemetry provider to use */
+  /** Telemetry provider to use. It also knows the name and the version of your service. */
   provider?: TelemetryProvider
-  /** Service name for telemetry */
-  serviceName?: string
-  /** Service version */
-  serviceVersion?: string
 }
 
 /**

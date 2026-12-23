@@ -15,6 +15,7 @@ import { z, type ZodTypeAny } from 'zod'
 import { thrownMessage } from '@org.ai/types'
 import { countGroup } from './budget-calls.js'
 import { toolNamesForModel, type ToolNames } from './model-tools.js'
+import { BlockedAnswerError, blockedError } from './blocked-answer.js'
 import { cutOffReason } from './output-limit.js'
 import { stableText } from './stable-text.js'
 
@@ -100,7 +101,10 @@ export interface ModelResponse {
   toolCalls?: ToolCall[]
   /** Why generation stopped */
   finishReason: 'stop' | 'tool_call' | 'length' | 'content_filter' | 'error'
-  /** What the provider said. Claude ends with `model_context_window_exceeded` when it has no room. */
+  /**
+   * What the provider said, such as `refusal` or `SAFETY`. Claude ends with `model_context_window_exceeded`
+   * when it has no room.
+   */
   rawFinishReason?: string
   /** Token usage */
   usage?: {
@@ -108,6 +112,15 @@ export interface ModelResponse {
     completionTokens: number
     totalTokens: number
   }
+}
+
+/** Why the loop ends with an answer that calls no tool */
+function endOf(response: ModelResponse): LoopResult['stopReason'] {
+  const { finishReason, rawFinishReason } = response
+  const failure = blockedError([rawFinishReason, finishReason])
+  if (failure instanceof BlockedAnswerError) return 'content_filter'
+  if (failure || finishReason === 'error') return 'error'
+  return cutOffReason(response) ? 'length' : 'stop'
 }
 
 /**
@@ -244,9 +257,11 @@ export interface LoopResult {
   toolResults: SDKToolResult[]
   /**
    * Why the loop stopped. `length`: the model reached its limit of output tokens or the end of its
-   * context window, so `text` is only a part.
+   * context window, so `text` is only a part. `content_filter`: a filter or a guardrail blocked the answer, or
+   * the model refused, so `text` is no answer. `error`: a tool failed with `continueOnError: false`, or the
+   * model ended with an error or a malformed answer.
    */
-  stopReason: 'stop' | 'length' | 'max_steps' | 'error' | 'aborted'
+  stopReason: 'stop' | 'length' | 'content_filter' | 'max_steps' | 'error' | 'aborted'
   /** Token usage if tracked */
   usage?: {
     promptTokens: number
@@ -683,7 +698,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = cutOffReason(response) ? 'length' : 'stop'
+          stopReason = endOf(response)
 
           if (onStep) {
             onStep({
@@ -806,7 +821,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = cutOffReason(response) ? 'length' : 'stop'
+          stopReason = endOf(response)
           yield { type: 'text', text: finalText, stepNumber: steps, timestamp: Date.now() }
           yield { type: 'step_end', stepNumber: steps, hasToolCalls: false, timestamp: Date.now() }
           break
