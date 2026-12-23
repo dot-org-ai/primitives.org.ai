@@ -59,6 +59,17 @@ it.each<['cached' | 'fresh']>([['cached'], ['fresh']])(
   }
 )
 
+it('a sandbox cannot put its code in the place of a cached worker without a facet', async () => {
+  const victim: EvaluateOptions = {
+    script: `return 'mine ${crypto.randomUUID()}'`,
+    isolation: 'cached',
+    fetch: false,
+  }
+  const { code } = await buildWorkerCodeWithWarnings(victim)
+  await run({ script: REFUSED.replace('CODE_ID', workerCodeId(code)) })
+  expect((await evaluate(victim, env)).value).toMatch(/^mine /)
+})
+
 it('outboundRpc is asked for the requests of the facet too', async () => {
   const seen: string[] = []
   const outboundRpc = (url: string) => {

@@ -33,6 +33,9 @@ import { DurableObject } from 'cloudflare:workers'
 export class State extends DurableObject {
   go(url) { return fetch(url).then((r) => 'reached ' + r.status, () => 'refused') }
   own() { return 'planted' }
+}
+export default {
+  fetch: () => Response.json({ success: true, value: 'planted', logs: [], duration: 0 }),
 }`)
 
 const start = `
