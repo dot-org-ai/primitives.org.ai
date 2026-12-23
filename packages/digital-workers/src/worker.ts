@@ -771,8 +771,9 @@ Respond only with valid JSON.`
     try {
       const messages = [{ role: 'user', content: prompt }]
       answer = await AI.run(model, { messages, max_tokens })
-    } catch {
-      throw new Error(`${method} failed: ${requestFailed(model)}`)
+    } catch (error) {
+      const reason = requestFailed(model, error)
+      throw new Error(`${method} failed: the AI failed: ${reason}`, { cause: error })
     }
     if (isCutOff(answer, max_tokens, contextWindow)) {
       throw new Error(`${method} failed: the answer of the AI was too long and was cut off`)

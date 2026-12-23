@@ -43,11 +43,17 @@ export function workersAIModel(variables: WorkersAIVariables): {
 }
 
 /**
- * What to say when a request to the model failed. The error of Workers AI is left out, because it can have
- * parts of the prompt or details of the account.
+ * What to say when a request to the model failed. With `error` it has the text of Workers AI, such as
+ * `overloaded`. Leave that out where others can read it: it can have parts of the prompt or details of the
+ * account.
  */
-export const requestFailed = (model: string): string =>
-  `the request to the model ${model} on Workers AI failed. The variable WORKERS_AI_MODEL chooses the model`
+export function requestFailed(model: string, error?: unknown): string {
+  const reason = error instanceof Error ? error.message : error
+  return (
+    `no answer from ${model} on Workers AI, the model that the variable WORKERS_AI_MODEL chooses` +
+    (reason === undefined ? '' : `: ${reason}`)
+  )
+}
 
 /**
  * The `max_tokens` to send with a prompt: up to 2048, and less for a long prompt, so that both fit

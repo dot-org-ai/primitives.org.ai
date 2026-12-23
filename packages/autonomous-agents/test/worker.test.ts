@@ -499,7 +499,7 @@ describe('AgentServiceCore via connect()', () => {
           async () => {
             throw new Error('overloaded')
           },
-          /the request to the model .*llama.* failed/,
+          /overloaded/,
         ],
         ['the model says nothing', async () => ({ response: '' }), /no answer/],
         ['the answer is no JSON', async () => ({ response: 'First, think.' }), /no valid plan/],
@@ -661,17 +661,17 @@ describe('AgentServiceCore via connect()', () => {
         )
       })
 
-      it('names the model and the variable when the request fails, and nothing of the AI error', async () => {
+      it('names the model and the variable and keeps the error of the AI when the request fails', async () => {
         const { AgentServiceCore } = await import('../src/worker.js')
         const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
-        const run = async () => Promise.reject(new Error('5007: private detail'))
+        const run = async () => Promise.reject(new Error('5007: No such model'))
         const host = { ...env, WORKERS_AI_MODEL: '@cf/own/model', AI: { run } }
         const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
         const { id } = await core.create({ name: 'A' })
         const { status, error } = await core.execute(id, 'think', {})
         expect(status).toBe('failure')
         expect(error).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
-        expect(error).not.toContain('private')
+        expect(error).toContain('5007: No such model')
       })
 
       it('should handle action failure gracefully', async () => {

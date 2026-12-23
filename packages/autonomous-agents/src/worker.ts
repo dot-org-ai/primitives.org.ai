@@ -628,8 +628,8 @@ Only output the JSON, nothing else.`,
     let answer: unknown
     try {
       answer = await ai.run(model as typeof WORKERS_AI_MODEL, { max_tokens, messages })
-    } catch {
-      throw new Error(`The model gave no answer: ${requestFailed(model)}`)
+    } catch (error) {
+      throw new Error(`The model failed: ${requestFailed(model, error)}`, { cause: error })
     }
     if (isCutOff(answer, max_tokens, contextWindow)) {
       throw new Error('The answer of the model was too long and was cut off')

@@ -1087,14 +1087,15 @@ describe('Stateless Actions - decide()', () => {
     )
   })
 
-  it('names the model and the variable when the request fails, and nothing of the AI error', async () => {
-    const { core } = serviceWith(new Error('5007: private detail'), {
+  it('names the model and the variable and keeps the error of the AI when the request fails', async () => {
+    const failure = new Error('5007: No such model')
+    const { core } = serviceWith(failure, {
       WORKERS_AI_MODEL: '@cf/own/model',
     })
     const error = await core.askAI('Why?').catch((e: Error) => e)
     expect(String(error)).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
-    expect(String(error)).not.toContain('private')
-    expect((error as Error).cause).toBeUndefined()
+    expect(String(error)).toContain('5007: No such model')
+    expect((error as Error).cause).toBe(failure)
   })
 
   it('returns what the AI decided', async () => {
@@ -1150,9 +1151,7 @@ describe('Stateless Actions - decide()', () => {
 
   it('throws when the AI fails', async () => {
     const { core } = serviceWith(new Error('overloaded'))
-    await expect(core.decide({ options })).rejects.toThrow(
-      /failed: the request to the model .*llama.* failed/
-    )
+    await expect(core.decide({ options })).rejects.toThrow(/AI failed.*overloaded/)
   })
 
   it.each([
@@ -1378,7 +1377,7 @@ describe('Stateless Actions - askAI()', () => {
 
   it('throws when the AI fails or says nothing', async () => {
     await expect(serviceWith(new Error('overloaded')).core.askAI('Hello?')).rejects.toThrow(
-      /failed: the request to the model .*llama.* failed/
+      /AI failed.*overloaded/
     )
     await expect(serviceWith('  ').core.askAI('Hello?')).rejects.toThrow(/AI gave no/)
   })

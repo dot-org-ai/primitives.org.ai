@@ -90,5 +90,7 @@ it('counts a full context window only for the size that the model has', () => {
 
 it('names the model and the variable when a request failed', () => {
   expect(requestFailed(SCOUT)).toContain(SCOUT)
-  expect(requestFailed(SCOUT)).toContain('WORKERS_AI_MODEL')
+  expect(requestFailed(SCOUT)).toMatch(/WORKERS_AI_MODEL chooses$/)
+  expect(requestFailed(SCOUT, new Error('overloaded'))).toMatch(/WORKERS_AI_MODEL.*: overloaded$/)
+  expect(requestFailed(SCOUT, 'overloaded')).toMatch(/: overloaded$/)
 })
