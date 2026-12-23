@@ -18,10 +18,6 @@ import { generateProps, mergeWithGenerated } from './generate.js'
 export interface WithAIPropsOptions<P> extends Omit<AIComponentOptions<P>, 'schema'> {
   /** Schema for props to generate */
   schema: PropSchema
-  /** Loading component to show while generating */
-  loading?: () => unknown
-  /** Error component to show on generation failure */
-  error?: (error: Error) => unknown
   /** Fallback props to use if generation fails */
   fallback?: Partial<P>
 }

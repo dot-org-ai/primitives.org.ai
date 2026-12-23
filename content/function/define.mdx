@@ -3,7 +3,7 @@ title: define
 description: The foundation for creating AI functions
 ---
 
-The foundation of ai-functions. Every function is built on `define`.
+Define your own AI functions: give a name and an example, or the whole definition.
 
 ## Import
 
@@ -14,60 +14,66 @@ import { define } from 'ai-functions'
 ## Syntax
 
 ```typescript
-define(name: string, schema: Schema)
-define(name: string, options: DefineOptions)
+define(name: string, exampleArgs: object, options?: { fetch })
+define.generative(definition)
+define.agentic(definition)
+define.code(definition)
+define.human(definition)
 ```
+
+All of them give a function with the method `call(args)`.
 
 ## Basic Definition
 
+A model looks at the name and the example, and decides what the function does and returns:
+
 ```typescript
-const planTrip = define('planTrip', {
-  destination: 'Travel destination',
-  budget: 'Budget in USD (number)',
+const planTrip = await define('planTrip', {
+  destination: 'Tokyo',
+  budget: 5000,
 })
 
-await planTrip({ destination: 'Tokyo', budget: 5000 })
+const trip = await planTrip.call({ destination: 'Paris', budget: 3000 })
 ```
 
 ## With Output Schema
 
 ```typescript
-const planTrip = define('planTrip', {
+// The types of the arguments and the result come from the schemas
+const planTrip = define.generative({
+  name: 'planTrip',
   args: {
     destination: 'Travel destination',
-    budget: 'Budget in USD (number)',
+    budget: 'Budget, such as 5000 USD',
   },
-  returns: {
+  output: 'object',
+  returnType: {
     itinerary: [{
-      day: 'Day number (number)',
+      day: 'Day, such as Monday',
       activities: ['List of activities'],
-      estimatedCost: 'Cost for the day (number)',
     }],
-    totalCost: 'Total trip cost (number)',
     tips: ['Travel tips'],
   },
 })
+
+const { itinerary, tips } = await planTrip.call({ destination: 'Tokyo', budget: '5000 USD' })
 ```
+
+In the types, every value of a schema is a text, also with `(number)`. For other values, give the types yourself: `define.generative<Trip, any>({ … })`.
 
 ## With Options
 
 ```typescript
-const analyze = define('analyzeCompetitors', {
+const analyze = define.generative({
+  name: 'analyzeCompetitors',
   args: { company: 'Company name', market: 'Market segment' },
-  returns: { strengths: ['...'], weaknesses: ['...'] },
+  output: 'object',
+  returnType: { strengths: ['Strengths'], weaknesses: ['Weaknesses'] },
+  promptTemplate: 'Analyze the competitors of {{company}} in {{market}}',
   model: 'claude-opus-4-5',
   temperature: 0.7,
   system: 'You are a business analyst.',
 })
 ```
 
-## Built-in Functions
-
-The built-in functions are all created with `define`:
-
-```typescript
-// Conceptually:
-is = define('is', { returns: 'boolean' })
-list = define('list', { returns: ['items'] })
-code = define('code', { returns: 'code string' })
-```
+For the other types, see [Agentic](/function/agentic), [Code](/function/code) and [Human](/function/human).

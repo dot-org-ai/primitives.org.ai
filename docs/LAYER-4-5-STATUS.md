@@ -117,7 +117,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 | `agent.do()` | Implemented | Task execution with agentic loop |
 | `agent.ask()` | Implemented | Question answering |
 | `agent.decide()` | Implemented | Decision making |
-| `agent.approve()` | Implemented | Approval requests |
+| `agent.approve()` | Implemented | Approval requests (returns `pending`, tells nobody) |
 | `agent.generate()` | Implemented | Content generation |
 | `agent.is()` | Implemented | Type validation |
 | `agent.notify()` | Implemented | Notifications (console only) |

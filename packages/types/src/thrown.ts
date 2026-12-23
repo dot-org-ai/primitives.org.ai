@@ -32,6 +32,12 @@ const ADDRESS_START = (() => {
 /** What ends the login and host of an address, and of an encoded one */
 const HOST_END = /[\\/?#\s]/g
 const ENCODED_HOST_END = /[\\/?#\s]|%(?:25)*(?:2f|5c|3f|23)/gi
+/** The quote or `<` before the scheme of an address, with the backslashes of a quote in a quoted text */
+const OPENING = /(\\*)(["'`<])([\w+.-]{0,30})$/
+/** What follows the quote that closes an address. In a password that is not encoded, more text does. */
+const AFTER_CLOSING = /^(?:[\s,;:)\]}]|$)/
+/** The address of a repository, up to the end of the word. Any other path can be a password. */
+const GIT_ADDRESS = /^git@[^\s/:@\\]+:[^\s/@]+\/[^\s@]{1,300}?\.git(?:#[^\s@]{0,100})?(?:\s|$)/
 const COLON = /:|%(?:25)*3a/i
 const AT = /@|%(?:25)*40/gi
 
@@ -47,6 +53,10 @@ function afterLastAt(text: string): number {
  * not encoded looks like the end of the host. If there is no port before it, all up to the last `@` of
  * the line goes, which can be too much.
  *
+ * An address in quotes ends at the same quote, if a comma, a bracket or the like follows. If a login
+ * has exactly that in it, the rest of the login stays: `"https://me:12",secret@host"` cannot be told
+ * from `"https://localhost:80","me@host"`.
+ *
  * It takes linear time: no two addresses share a part that is searched, and a line is searched once.
  */
 function withoutLogins(text: string): string {
@@ -58,28 +68,43 @@ function withoutLogins(text: string): string {
     const from = start + found.length
     const hostEnd = /[\\/]/.test(found) ? HOST_END : ENCODED_HOST_END
     hostEnd.lastIndex = from
-    const end = hostEnd.exec(text)?.index ?? text.length
+    let end = hostEnd.exec(text)?.index ?? text.length
+    /** Whether an escaped quote follows that did not open the address, so that it goes on */
+    let goesOn = false
+    const opening = OPENING.exec(text.slice(Math.max(0, start - 40), start))
+    // Without a scheme before the colon, this is no address, but a field such as `"a":\\"b"`
+    if (opening && (opening[3] || !/^[:%]/.test(found))) {
+      const [, escape = '', quote] = opening
+      const closing = escape + (quote === '<' ? '>' : quote)
+      const isClosing = (at: number) =>
+        text.startsWith(closing, at) &&
+        AFTER_CLOSING.test(text.slice(at + closing.length, at + closing.length + 1))
+      const word = text.slice(from, end)
+      let at = word.indexOf(closing)
+      while (at >= 0 && !isClosing(from + at)) at = word.indexOf(closing, at + 1)
+      if (at >= 0) end = from + at
+      else goesOn = !isClosing(end) && /^\\+["'`]/.test(text.slice(end, end + 20))
+    }
     const authority = text.slice(from, end)
     // The usual form of an address for git, with a path and no port after the colon
     const isGit =
-      authority.startsWith('git@') && /ssh$/i.test(text.slice(Math.max(0, start - 3), start))
+      GIT_ADDRESS.test(text.slice(from, from + 1_000)) &&
+      /ssh$/i.test(text.slice(Math.max(0, start - 3), start))
     const at = afterLastAt(authority)
     // An `@` at the start, as in the name of a package, has no login before it
     let cut = at > 1 ? from + at : from
 
     const host = text.slice(cut, end)
     const colon = isGit || host.startsWith('[') ? null : COLON.exec(host)
-    if (colon) {
-      const port = host.slice(colon.index + colon[0].length)
-      const isLastWord = end === text.length || /\s/.test(text[end]!)
-      if (!(isLastWord ? /^\d*\W*$/ : /^\d+$/).test(port)) {
-        if (line.end < from) {
-          const newline = text.indexOf('\n', from)
-          line = { end: newline < 0 ? text.length : newline, lastAt: 0 }
-          line.lastAt = from + afterLastAt(text.slice(from, line.end))
-        }
-        cut = Math.max(cut, line.lastAt)
+    const port = colon ? host.slice(colon.index + colon[0].length) : '0'
+    const isLastWord = end === text.length || /\s/.test(text[end]!)
+    if (goesOn || !(isLastWord ? /^\d*\W*$/ : /^\d+$/).test(port)) {
+      if (line.end < from) {
+        const newline = text.indexOf('\n', from)
+        line = { end: newline < 0 ? text.length : newline, lastAt: 0 }
+        line.lastAt = from + afterLastAt(text.slice(from, line.end))
       }
+      cut = Math.max(cut, line.lastAt)
     }
     if (cut === from) continue
     shown += text.slice(index, from)
@@ -88,9 +113,18 @@ function withoutLogins(text: string): string {
   return shown + text.slice(index)
 }
 
+/** Whether a text has this word, and not only as a part of a longer one */
+function hasWord(text: string, word: string): boolean {
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    const around = [text[at - 1], text[at + word.length]]
+    if (!around.some((character) => character && /[\w-]/.test(character))) return true
+  }
+  return false
+}
+
 /**
  * What was thrown as a text that is never empty and at most 1,000 characters long: its message, or
- * its `error`, with a short `code` and `status`. The other fields can hold secrets and are left out, and so is the login of
+ * its `error`, with a short `code` and `status` that it does not have already. The other fields can hold secrets and are left out, and so is the login of
  * an address in the text.
  *
  * @param thrown - Anything that was thrown
@@ -109,7 +143,8 @@ export function thrownMessage(thrown: unknown, subject = 'The call'): string {
   const details = (isObject ? ['code', 'status'] : []).flatMap((field) => {
     const value = thrownField(thrown, field)
     const isShort = typeof value === 'string' && value !== '' && value.length <= 50
-    return isShort || Number.isFinite(value) ? [`${field} ${value}`] : []
+    if (!isShort && !Number.isFinite(value)) return []
+    return hasWord(text ?? '', String(value)) ? [] : [`${field} ${value}`]
   })
   if (details.length === 0) {
     return (text ?? `${subject} failed without a message`).slice(0, MAX_LENGTH)
@@ -231,7 +266,10 @@ const UNREADABLE = '[a value that cannot be read]'
 const MAX_LEVELS = 10
 /** How many values in them it looks at, because a log can have a list with a million rows */
 const MAX_VALUES = 10_000
-/** How many items of each list, and fields of each object, are in a copy. Node.js prints 100 items. */
+/**
+ * How many items of each list, and fields of each object, are in a copy. Node.js prints 100 items, so
+ * the last of them says how many are left out.
+ */
 const MAX_ITEMS = 100
 const MAX_FIELDS = 1_000
 const moreLeftOut = (count: number) => `${count} more left out`
@@ -254,8 +292,9 @@ function kindOf(value: object): 'error' | 'list' | 'data' | 'other' | 'unreadabl
  * there as `printableError()` gives it. A value without an error, and not too deep or large, is
  * returned itself, and nothing is changed in place. It never throws, also not for a proxy that cannot be read.
  *
- * Otherwise a copy has 100 items of each list and 1,000 fields of each object, down to 10 levels, and
- * 10,000 values in all, the upper levels first. An error in a field comes before these limits.
+ * Otherwise a copy has 100 items of each list, of which the last can say what is left out, and 1,000
+ * fields of each object, down to 10 levels, and 10,000 values in all, the upper levels first. An error
+ * in a field comes before these limits.
  * An error inside anything else, such as a `Map` or an instance of a class, stays whole.
  */
 export function printableValue(value: unknown): unknown {
@@ -287,6 +326,9 @@ export function printableValue(value: unknown): unknown {
   let lists: Array<Copying<unknown[], unknown[]>> = []
   const copies = new Map<object, unknown>()
   let copied = 0
+  /** How many of the items left out were looked at, to say that one is an error */
+  let searched = 0
+  const isError = (item: unknown) => isObject(item) && kindOf(item) === 'error'
 
   /** The copy of a value. That of an object or list is empty until its turn. */
   function copyOf(item: unknown, level: number): unknown {
@@ -316,9 +358,16 @@ export function printableValue(value: unknown): unknown {
   }
 
   function copyItems({ item: items, target, level }: Copying<unknown[], unknown[]>): void {
-    const count = Math.min(items.length, MAX_ITEMS)
+    const count = items.length > MAX_ITEMS ? MAX_ITEMS - 1 : items.length
     for (let i = 0; i < count; i++) target.push(copyOf(items[i], level + 1))
-    if (items.length > count) target.push(moreLeftOut(items.length - count))
+    if (items.length > count) {
+      let hasError = false
+      for (let i = count; i < items.length && !hasError && searched < MAX_VALUES; i++) {
+        hasError = isError(items[i])
+        searched++
+      }
+      target.push(moreLeftOut(items.length - count) + (hasError ? ', with an error' : ''))
+    }
     if (isLong(items)) return
     const isOther = ([key]: [PropertyKey, unknown]) =>
       key !== 'length' && !/^\d+$/.test(String(key))
@@ -326,11 +375,9 @@ export function printableValue(value: unknown): unknown {
   }
 
   function copyFields(fields: ReturnType<typeof fieldsOf>, target: object, level: number): void {
-    const isError = ([, { value: field }]: (typeof fields)[number]) =>
-      isObject(field) && kindOf(field) === 'error'
-    const errors = fields.filter(isError)
+    const errors = fields.filter(([, field]) => isError(field.value))
     const kept = new Set(
-      [...errors, ...fields.filter((field) => !isError(field))].slice(0, MAX_FIELDS)
+      [...errors, ...fields.filter(([, field]) => !isError(field.value))].slice(0, MAX_FIELDS)
     )
     for (const entry of kept) {
       const [, field] = entry
@@ -366,8 +413,8 @@ export function printableValue(value: unknown): unknown {
   )
 }
 
-/** The fields of a log entry for the console. The later ones win. A getter is read, and may throw. */
-export function printableFields(
+/** The fields of all sources in one object. The later ones win. A getter is read, and may throw. */
+export function readFields(
   ...sources: Array<Record<string, unknown> | undefined>
 ): Record<string, unknown> {
   const fields = sources.flatMap((source = {}) =>
@@ -376,7 +423,14 @@ export function printableFields(
       return [name, read ? read.value : UNREADABLE]
     })
   )
-  return printableValue(Object.fromEntries(fields)) as Record<string, unknown>
+  return Object.fromEntries(fields)
+}
+
+/** The fields of a log entry for the console, read by `readFields()` */
+export function printableFields(
+  ...sources: Array<Record<string, unknown> | undefined>
+): Record<string, unknown> {
+  return printableValue(readFields(...sources)) as Record<string, unknown>
 }
 
 /** The error itself, or for anything else that was thrown an error with it as its `cause` */

@@ -13,8 +13,12 @@
   },
   "files": [
     "dist",
-    "src",
-    "README.md"
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "sideEffects": false,
   "scripts": {

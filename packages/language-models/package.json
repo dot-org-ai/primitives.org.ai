@@ -22,7 +22,9 @@
     "data/models.d.ts",
     "README.md",
     "CHANGELOG.md",
-    "!**/.*"
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

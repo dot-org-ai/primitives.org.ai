@@ -164,6 +164,7 @@ test('the server for the storage of Workers tests keeps idle connections', async
     const contents = 'export default {}'
     const manifest = { mainModule: 'x.js', modules: { 'x.js': { type: 'esm', contents } } }
     const { version } = createRequire(path)('miniflare/package.json')
+    // The alpha of 5.x that the runner uses needs `type`. The stable 5.x refuses it.
     const options = version.startsWith('5.')
       ? {
           workers: [

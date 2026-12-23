@@ -15,22 +15,25 @@ import { lists } from 'ai-functions'
 
 ```typescript
 lists`prompt`
-lists`prompt`(options)
+lists(prompt: string, options?: FunctionOptions)
 ```
 
 ## Examples
 
+Take the lists before you `await`. Their names tell the model what to write:
+
 ```typescript
 // Tagged template
-const { pros, cons } = await lists`pros and cons of ${topic}`
+const { pros, cons } = lists`pros and cons of ${topic}`
+console.log(await pros, await cons)
 
 // SWOT analysis
-const { strengths, weaknesses, opportunities, threats } = await lists`
+const { strengths, weaknesses, opportunities, threats } = lists`
   SWOT analysis for ${{ company, market, competitors }}
 `
 
 // Content gaps
-const { existing, missing, opportunities } = await lists`
+const { existing, missing, ideas } = lists`
   content gap analysis for ${{ topic, competitors }}
 `
 ```
@@ -39,24 +42,24 @@ const { existing, missing, opportunities } = await lists`
 
 ```typescript
 // Decision making
-const { reasons, risks } = await lists`
+const { reasons, risks } = lists`
   reasons to proceed and risks for ${decision}
 `
 
 // Competitive analysis
-const { ourAdvantages, theirAdvantages } = await lists`
+const { ourAdvantages, theirAdvantages } = lists`
   comparison of ${ourProduct} vs ${competitor}
 `
 
 // Planning
-const { mustHave, niceToHave, outOfScope } = await lists`
+const { mustHave, niceToHave, outOfScope } = lists`
   requirements prioritization for ${project}
 `
 ```
 
 ## Return Type
 
-Returns an object with string arrays:
+Each field is a promise for an array of texts. With `await` first, the model chooses the names, so a name that you expect can be missing:
 
 ```typescript
 const result = await lists`pros and cons of ${topic}`
@@ -72,11 +75,11 @@ const result = await lists`pros and cons of ${topic}`
 // These achieve similar results:
 
 // Single call - faster, contextual
-const { pros, cons } = await lists`pros and cons of ${topic}`
+const { pros, cons } = lists`pros and cons of ${topic}`
 
 // Multiple calls - separate context
-const pros = await list`pros of ${topic}`
-const cons = await list`cons of ${topic}`
+const allPros = await list`pros of ${topic}`
+const allCons = await list`cons of ${topic}`
 ```
 
 Use `lists` when items are related and should be generated together.

@@ -59,6 +59,11 @@ export class MemoryPropsCache implements PropsCache {
     this.maxSize = maxSize
   }
 
+  /** Change how long it keeps props, also those that it has already */
+  setTTL(ttl: number): void {
+    this.ttl = ttl
+  }
+
   get<T>(key: string): PropsCacheEntry<T> | undefined {
     const entry = this.cache.get(key)
     if (!entry) return undefined
@@ -136,7 +141,9 @@ export function getDefaultCache(): MemoryPropsCache {
 }
 
 /**
- * Configure the default cache
+ * Configure the default cache. This starts a new, empty one.
+ *
+ * `configureAIProps({ cacheTTL })` sets the same time as `ttl`: the last call counts.
  *
  * @param maxSize - How many props it keeps, 1000 by default
  */
