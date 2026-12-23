@@ -445,6 +445,30 @@ export class AgentStateDO extends DurableObject<Env> {
  */
 const settle = <T>(record: () => Promise<T>): Promise<T> => record().catch(record)
 
+/** The steps in the answer of a model. Throws if there are none, or one has no action. */
+function parsePlan(answer: string): PlanStep[] {
+  let steps: unknown
+  try {
+    steps = (JSON.parse(answer.match(/\{[\s\S]*\}/)?.[0] ?? '') as { steps?: unknown }).steps
+  } catch {
+    // It is not JSON
+  }
+  const isStep = (step: unknown): step is Pick<PlanStep, 'action'> & Partial<PlanStep> => {
+    const action = (step as { action?: unknown } | null)?.action
+    return typeof action === 'string' && action.trim() !== ''
+  }
+  if (!Array.isArray(steps) || steps.length === 0 || !steps.every(isStep)) {
+    throw new Error('plan() failed: the model gave no valid plan')
+  }
+  return steps.map((step, i) => ({
+    id: `step-${i + 1}`,
+    action: step.action,
+    description: step.description || step.action,
+    status: 'pending',
+    dependencies: step.dependencies || (i > 0 ? [`step-${i}`] : []),
+  }))
+}
+
 /**
  * AgentServiceCore - RpcTarget that provides agent operations
  *
@@ -539,6 +563,8 @@ export class AgentServiceCore extends RpcTarget {
 
   /**
    * Generate an action plan using AI
+   *
+   * Throws when there is no model, or when it gives no plan. The agent then keeps its old plan.
    */
   async plan(agentId: string, objective?: string): Promise<ActionPlan> {
     const agent = await this.#agent(agentId)
@@ -546,88 +572,16 @@ export class AgentServiceCore extends RpcTarget {
     const goalDescription =
       objective || agent.goals.map((g) => g.description).join(', ') || 'No specific goal'
 
-    // Use AI to generate a plan
-    let steps: PlanStep[] = []
-
-    try {
-      const ai = this.#env?.AI
-      if (ai) {
-        const response = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
-          messages: [
-            {
-              role: 'system',
-              content: `You are a planning assistant. Generate a step-by-step action plan as JSON.
+    const answer = await this.#complete(
+      `You are a planning assistant. Generate a step-by-step action plan as JSON.
 Your response MUST be valid JSON in this exact format:
 {"steps":[{"action":"action_name","description":"what to do"},{"action":"action_name","description":"what to do"}]}
 Only output the JSON, nothing else.`,
-            },
-            {
-              role: 'user',
-              content: `Create a plan with 2-4 steps to achieve: ${goalDescription}`,
-            },
-          ],
-        })) as { response?: string }
-
-        if (response?.response) {
-          try {
-            const parsed = JSON.parse(response.response)
-            if (parsed.steps && Array.isArray(parsed.steps)) {
-              steps = parsed.steps.map(
-                (
-                  s: { action: string; description: string; dependencies?: string[] },
-                  i: number
-                ) => ({
-                  id: `step-${i + 1}`,
-                  action: s.action || `step-${i + 1}`,
-                  description: s.description || 'Execute step',
-                  status: 'pending' as const,
-                  dependencies: s.dependencies || (i > 0 ? [`step-${i}`] : []),
-                })
-              )
-            }
-          } catch {
-            // Fallback to default steps if JSON parsing fails
-          }
-        }
-      }
-    } catch {
-      // AI not available, use default plan
-    }
-
-    // Fallback default steps if AI fails or returns nothing
-    if (steps.length === 0) {
-      steps = [
-        {
-          id: 'step-1',
-          action: 'analyze',
-          description: 'Analyze the goal and requirements',
-          status: 'pending',
-        },
-        {
-          id: 'step-2',
-          action: 'research',
-          description: 'Gather relevant information',
-          status: 'pending',
-          dependencies: ['step-1'],
-        },
-        {
-          id: 'step-3',
-          action: 'execute',
-          description: 'Execute the main task',
-          status: 'pending',
-          dependencies: ['step-2'],
-        },
-        {
-          id: 'step-4',
-          action: 'review',
-          description: 'Review and finalize results',
-          status: 'pending',
-          dependencies: ['step-3'],
-        },
-      ]
-    }
-
-    return accepted(await (await this.#owner()).setPlan(agentId, goalDescription, steps))
+      `Create a plan with 2-4 steps to achieve: ${goalDescription}`
+    )
+    // First check again that the caller still has access
+    const owner = await this.#owner()
+    return accepted(await owner.setPlan(agentId, goalDescription, parsePlan(answer)))
   }
 
   /**
