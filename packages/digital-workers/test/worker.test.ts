@@ -1016,13 +1016,12 @@ describe('Error Handling', () => {
 // =============================================================================
 //
 // These tests verify that DigitalWorkersServiceCore exposes stateless action
-// methods (notify, decide, askAI) directly on the RpcTarget. This enables
+// methods (decide, askAI) directly on the RpcTarget. This enables
 // consuming workers to call these actions without managing worker lifecycle.
 //
 // Pattern:
 //   const service = env.DIGITAL_WORKERS.connect()
 //   const decision = await service.decide({ options: ['A', 'B'] })
-//   await service.notify({ target: 'alice', message: 'Done' })
 //   const answer = await service.askAI('What should we do?')
 //
 // These methods are STATELESS - they do not require spawning a worker first.
@@ -1030,90 +1029,14 @@ describe('Error Handling', () => {
 // =============================================================================
 
 describe('Stateless Actions - notify()', () => {
-  let core: InstanceType<typeof DigitalWorkersServiceCore>
-
-  beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env, grant)
-  })
-
-  it('exposes notify as a method on DigitalWorkersServiceCore', () => {
-    expect(typeof core.notify).toBe('function')
-  })
-
-  it('sends a notification and returns a result', async () => {
-    const result = await core.notify({
-      target: 'test-user',
-      message: 'Hello from stateless action',
-    })
-
-    expect(result).toBeDefined()
-    expect(result.sent).toBe(true)
-    expect(result.messageId).toBeDefined()
-    expect(typeof result.messageId).toBe('string')
-  })
-
-  it('includes channel information in result', async () => {
-    const result = await core.notify({
-      target: 'test-user',
-      message: 'Test notification',
-      via: 'webhook',
-    })
-
-    expect(result.via).toBeDefined()
-    expect(Array.isArray(result.via)).toBe(true)
-    expect(result.via.length).toBeGreaterThan(0)
-  })
-
-  it('supports priority levels', async () => {
-    const result = await core.notify({
-      target: 'test-user',
-      message: 'Urgent: Server is down!',
-      priority: 'urgent',
-    })
-
-    expect(result.sent).toBe(true)
-  })
-
-  it('supports sending to multiple targets', async () => {
-    const result = await core.notify({
-      target: ['user-a', 'user-b', 'user-c'],
-      message: 'Team broadcast notification',
-    })
-
-    expect(result.sent).toBe(true)
-    expect(result.recipients).toBeDefined()
-    expect(result.recipients?.length).toBe(3)
-  })
-
-  it('includes sentAt timestamp in result', async () => {
-    const result = await core.notify({
-      target: 'test-user',
-      message: 'Timestamped notification',
-    })
-
-    expect(result.sentAt).toBeInstanceOf(Date)
-  })
-
-  it('returns sent:false when target is unreachable', async () => {
-    const result = await core.notify({
-      target: { id: 'nonexistent', contacts: {} },
-      message: 'Should fail gracefully',
-      via: 'slack',
-    })
-
-    expect(result.sent).toBe(false)
-    expect(result.via).toHaveLength(0)
-  })
-
-  it('supports metadata in notification', async () => {
-    const result = await core.notify({
-      target: 'test-user',
-      message: 'Deployment complete',
-      metadata: { version: '2.1.0', environment: 'production' },
-    })
-
-    expect(result.sent).toBe(true)
-  })
+  it.each(['ann', ['ann', 'bob'], { id: 'ann', contacts: { slack: 'UANN' } }])(
+    'refuses to notify %j, because the service has no transports',
+    async (target) => {
+      const core = new DigitalWorkersServiceCore(env, grant)
+      const options = { target, message: 'Deployed', via: 'slack' }
+      await expect(core.notify(options)).rejects.toThrow(/not supported.*Nothing was sent/)
+    }
+  )
 })
 
 describe('Stateless Actions - decide()', () => {
@@ -1314,30 +1237,6 @@ describe('Stateless Actions - Job ID Pattern', () => {
     expect(tracked.jobId).toBeDefined()
     expect(typeof tracked.jobId).toBe('string')
   })
-
-  it('notify returns a job ID', async () => {
-    const result = await core.notify({
-      target: 'test-user',
-      message: 'Job tracking test',
-    })
-
-    expect(result.jobId).toBeDefined()
-    expect(typeof result.jobId).toBe('string')
-  })
-
-  it('job IDs are unique across calls', async () => {
-    const result1 = await core.notify({ target: 'user-a', message: 'First' })
-    const result2 = await core.notify({ target: 'user-b', message: 'Second' })
-
-    expect(result1.jobId).not.toBe(result2.jobId)
-  })
-
-  it('job ID follows expected format pattern', async () => {
-    const result = await core.notify({ target: 'user', message: 'Format test' })
-
-    // Job IDs should follow a predictable pattern (e.g., job_<uuid> or similar)
-    expect(result.jobId).toMatch(/^job_/)
-  })
 })
 
 describe('Stateless Actions via connect() RPC', () => {
@@ -1373,13 +1272,6 @@ describe('Stateless Actions via connect() RPC', () => {
   it('stateless actions are independent of worker state', async () => {
     const service = new DigitalWorkersService(createExecutionContext(), env as any)
     const core = service.connect()
-
-    // Notify should work independently
-    const notifyResult = await core.notify({
-      target: 'independent-user',
-      message: 'No worker required',
-    })
-    expect(notifyResult.sent).toBe(true)
 
     // askAI should work independently
     const answer = await core.askAI('Is this independent?')

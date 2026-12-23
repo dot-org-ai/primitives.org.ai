@@ -639,48 +639,15 @@ export class DigitalWorkersServiceCore extends RpcTarget {
   // These store nothing. Asking for the owner still checks that access holds.
 
   /**
-   * Send a notification (stateless action)
+   * Not supported: always rejects, because this service has no transports to send with.
    *
-   * Sends notifications to one or more targets. Does not require a spawned worker.
-   *
-   * @param options - Notification options
-   * @returns Notification result with sent status, message ID, and job ID
+   * Call `notify()` of `digital-workers` with your transports instead.
    */
-  async notify(options: NotifyOptions): Promise<NotifyResult> {
+  async notify(_options: NotifyOptions): Promise<NotifyResult> {
     await this.#owner()
-    const { target, via } = options
-    const jobId = generateJobId()
-    const messageId = generateId()
-    const sentAt = new Date()
-
-    // Determine targets
-    let targets: string[] = []
-    let isUnreachable = false
-
-    if (typeof target === 'string') {
-      targets = [target]
-    } else if (Array.isArray(target)) {
-      targets = target
-    } else if (typeof target === 'object' && 'id' in target) {
-      // Object target with contacts - check if reachable
-      if (!target.contacts || Object.keys(target.contacts).length === 0) {
-        isUnreachable = true
-      } else {
-        targets = [target.id]
-      }
-    }
-
-    // Determine channels
-    const channels: string[] = isUnreachable ? [] : via ? [via] : ['default']
-
-    return {
-      sent: !isUnreachable && targets.length > 0,
-      messageId,
-      via: channels,
-      ...(targets.length > 1 && { recipients: targets }),
-      sentAt,
-      jobId,
-    }
+    throw new Error(
+      'notify() is not supported by the worker service, which has no transports. Nothing was sent. Call notify() of digital-workers with your transports instead.'
+    )
   }
 
   /**
