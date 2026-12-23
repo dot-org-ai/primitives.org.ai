@@ -212,6 +212,15 @@ describe('DurableStep', () => {
   })
 })
 
+/**
+ * The time is 2 seconds ahead. On a busy machine, workerd ends the wait too early by the time that it was
+ * busy when it set the timer. This only tells a wait from none and from half of it.
+ */
+function expectUntil(late: Record<string, number>): void {
+  expect(Object.keys(late)).toEqual(['date', 'timestamp'])
+  for (const [name, ms] of Object.entries(late)) expect(ms, name).toBeGreaterThan(-900)
+}
+
 // ============================================================================
 // 4. StepContext: step.do() for side effects
 // ============================================================================
@@ -257,14 +266,12 @@ describe('StepContext', () => {
     it('waits for a text, a number, a Date and a timestamp', async () => {
       const instance = await getWorkflowInstance('sleep-test-1')
 
-      const result = await runWorkflow<Record<string, number>>(instance)
+      type Times = { text: number; number: number; until: Record<string, number> }
+      const { text, number, until } = await runWorkflow<Times>(instance)
 
-      // The clock of a CI machine can be more than 100 ms off, so this only tells a full wait of
-      // 500 ms or 1 second from one that was cut short.
-      const { text, ...halfSeconds } = result
-      expect(text).toBeGreaterThan(600)
-      expect(Object.keys(halfSeconds)).toEqual(['number', 'date', 'timestamp'])
-      for (const ms of Object.values(halfSeconds)) expect(ms).toBeGreaterThan(250)
+      expect(text).toBeGreaterThan(950)
+      expect(number).toBeGreaterThan(450)
+      expectUntil(until)
     })
   })
 
@@ -272,7 +279,10 @@ describe('StepContext', () => {
     it('waits as long as a short form says', async () => {
       const instance = await getWorkflowInstance('short-durations-test-1')
 
-      const result = await runWorkflow<Record<string, { outcome: string; ms: number }>>(instance)
+      type Measured = Record<string, { outcome: string; ms: number }>
+      const { until, ...result } = await runWorkflow<Measured & { until: Record<string, number> }>(
+        instance
+      )
 
       const outcomes = Object.entries(result).map(([name, { outcome }]) => [name, outcome])
       expect(Object.fromEntries(outcomes)).toEqual({
@@ -282,15 +292,12 @@ describe('StepContext', () => {
         noTime: 'WaitForEventTimeoutError',
         zero: 'WaitForEventTimeoutError',
         inStep: 'done',
-        untilDate: 'done',
-        untilTimestamp: 'done',
       })
-      // The clock of a CI machine can be more than 100 ms off, so this only tells a
-      // full wait from one that was cut short.
-      for (const name of ['sleep', 'event', 'inStep', 'untilDate', 'untilTimestamp']) {
-        expect(result[name]!.ms, name).toBeGreaterThan(250)
-      }
-      expect(result['sleepLong']!.ms).toBeGreaterThan(600)
+      // The clock and the timers of workerd can be some ms apart
+      for (const name of ['sleep', 'event', 'inStep'])
+        expect(result[name]!.ms, name).toBeGreaterThan(450)
+      expect(result['sleepLong']!.ms).toBeGreaterThan(950)
+      expectUntil(until)
     })
   })
 

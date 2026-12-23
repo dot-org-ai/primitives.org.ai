@@ -16,7 +16,14 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { getStub, doRequest, doJSON, insertData, insertRel } from './test-helpers.js'
+import {
+  getStub,
+  doRequest,
+  doJSON,
+  insertData,
+  insertRel,
+  nextMillisecond,
+} from './test-helpers.js'
 
 // ============================================================================
 // 1. Table Initialization
@@ -300,8 +307,8 @@ describe('Core Schema: _data UPDATE', () => {
     const original = (await getRes1.json()) as Record<string, unknown>
     const originalCreatedAt = original['created_at']
 
-    // Small delay to ensure timestamps differ
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    // So that the timestamps differ
+    await nextMillisecond()
 
     await doJSON(stub, '/data/ts-upd', { data: { title: 'Updated' } }, 'PATCH')
 

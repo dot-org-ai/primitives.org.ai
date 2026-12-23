@@ -378,6 +378,23 @@ describe('a batch', () => {
   )
 })
 
+it.each(['prompt_tokens', 'promptTokenCount'])('takes no 0 in %s for a free prompt', (name) => {
+  const read = (sent: object) =>
+    unreadUsage({
+      name: 'AI_APICallError',
+      statusCode: 200,
+      responseBody: JSON.stringify({ usage: { [name]: 0, output_tokens: 10, ...sent } }),
+    })
+  expect(read({ input_tokens: 1000 })).toEqual({ inputTokens: 1000, outputTokens: 10 })
+  expect(read(claudeUsage)).toEqual({
+    inputTokens: 103_000,
+    cachedInputTokens: 100_000,
+    cacheWriteInputTokens: 2000,
+    outputTokens: 10,
+  })
+  expect(read({})).toEqual({ inputTokens: 0, outputTokens: 10 })
+})
+
 it('charges the highest price for the rest of a batch that has counted in part', async () => {
   fetchMock.mockImplementation(async () => Response.json(claude(claudeUsage)))
   const model = 'anthropic:claude-sonnet-4-5'
