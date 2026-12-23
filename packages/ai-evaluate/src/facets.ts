@@ -25,9 +25,11 @@
  * The sandboxed code can get that stub: `import { env } from 'cloudflare:workers'`
  * gives the whole env of the loaded worker. So it is not the stub of the
  * object that owns the facets, but of a **door**: another instance of the same
- * class, whose name says which facet of which sandbox it leads to
- * (`facetDoorName`). A door passes on `invoke` and `fetchFacet` for that one
- * facet and refuses the rest. Only `evaluate()`, on the host, has the stub that
+ * class, whose name says which facet of which sandbox it leads to, and which
+ * worker that facet must run (`facetDoorName`). A door passes on `invoke` and
+ * `fetchFacet` for that one facet and refuses the rest. The facet host refuses
+ * such a call when the facet now runs another worker, because that can have
+ * another network policy than the evaluation of the script. Only `evaluate()`, on the host, has the stub that
  * takes `attach`, so it alone decides which code is loaded, and with which
  * network policy.
  *
@@ -60,6 +62,8 @@ export const SANDBOX_HOST_BINDING_KEY = '__ai_evaluate_sandbox_host__'
  * The json module that carries the sandbox identity into the script worker's
  * content-addressed `WorkerCode` spec when a facet is configured (as
  * `outbound.json` does for the outbound policy): `{ sandboxId, facet, door }`.
+ * The facet worker has `{ sandboxId, facet, env }`, with a hash of its env and
+ * bindings, because the name of the door is made from the ID of that worker.
  *
  * The `SandboxHost` stub in the loader env is a binding, which `workerCodeId`
  * never hashes; without this module the same code under two `sandboxId`s is
@@ -98,10 +102,21 @@ export function facetNotAttachedError(name: string): Error {
 /** The start of the name of each door. No `sandboxId` may start with it (`validateOptions`). */
 export const FACET_DOOR_PREFIX = 'ai-evaluate:door:'
 
-/** The name of the `SandboxHost` that leads the script to one facet of one sandbox */
-export function facetDoorName(sandboxId: string, facet: string): string {
-  // A class name has no colon, so each name has one meaning
-  return `${FACET_DOOR_PREFIX}${facet}:${sandboxId}`
+/**
+ * The name of the `SandboxHost` that leads the script to one facet of one sandbox, as long as that
+ * runs the worker `codeId`
+ */
+export function facetDoorName(sandboxId: string, facet: string, codeId: string): string {
+  // Neither an ID nor a class name has a colon, so each name has one meaning
+  return `${FACET_DOOR_PREFIX}${codeId}:${facet}:${sandboxId}`
+}
+
+/** Error for a call to a facet that runs another worker than the evaluation of the script attached */
+export function facetChangedError(name: string): Error {
+  return new Error(
+    `another evaluation of this sandboxId changed the facet ${name}: evaluations that use one ` +
+      'facet at the same time need the same module, imports, env, bindings and fetch policy'
+  )
 }
 
 /** Error for all that a door does not pass on */
@@ -129,16 +144,15 @@ export function sandboxHostFor(
   if (name === undefined) {
     return { attach: refuse, detach: refuse, invoke: refuse, fetchFacet: refuse }
   }
-  const rest = name.slice(FACET_DOOR_PREFIX.length)
-  const facet = rest.slice(0, rest.indexOf(':'))
-  const sandboxId = rest.slice(facet.length + 1)
+  const [codeId = '', facet = '', ...rest] = name.slice(FACET_DOOR_PREFIX.length).split(':')
+  const sandboxId = rest.join(':')
   return {
     attach: refuse,
     detach: refuse,
     invoke: async (to, method, args) =>
-      to === facet ? (await sandbox(sandboxId)).invoke(facet, method, args) : refuse(),
+      to === facet ? (await sandbox(sandboxId)).invoke(facet, method, args, codeId) : refuse(),
     fetchFacet: async (to, request) =>
-      to === facet ? (await sandbox(sandboxId)).fetchFacet(facet, request) : refuse(),
+      to === facet ? (await sandbox(sandboxId)).fetchFacet(facet, request, codeId) : refuse(),
   }
 }
 
@@ -162,10 +176,13 @@ export interface FacetSpec {
 export interface SandboxHostStub {
   /** Register (or re-register) the facet `name` with its worker spec */
   attach(name: string, spec: FacetSpec): Promise<void>
-  /** Call `method(...args)` on the facet (starting it on first use) */
-  invoke(name: string, method: string, args: unknown[]): Promise<unknown>
-  /** Send a request to the facet's `fetch` handler */
-  fetchFacet(name: string, request: Request): Promise<Response>
+  /**
+   * Call `method(...args)` on the facet (starting it on first use). With `codeId`, only if the
+   * facet has that worker.
+   */
+  invoke(name: string, method: string, args: unknown[], codeId?: string): Promise<unknown>
+  /** Send a request to the facet's `fetch` handler, with the same condition */
+  fetchFacet(name: string, request: Request, codeId?: string): Promise<Response>
   /** Stop the facet and delete its storage */
   detach(name: string): Promise<void>
 }
@@ -223,9 +240,12 @@ export function createFacetHost(
 ): FacetHost {
   const specs = new Map<string, FacetSpec>()
 
-  const facet = (name: string): FacetStub =>
-    ctx.facets.get(name, () => {
-      const spec = specs.get(name)
+  // The spec is read here, once: the runtime calls the startup function later, and by then another
+  // evaluation can have attached its own. Nothing may wait between this and the call of the facet.
+  const facet = (name: string, codeId?: string): FacetStub => {
+    const spec = specs.get(name)
+    if (codeId !== undefined && spec && spec.codeId !== codeId) throw facetChangedError(name)
+    return ctx.facets.get(name, () => {
       if (!spec) throw facetNotAttachedError(name)
       if (!loader) {
         throw new Error(
@@ -236,17 +256,18 @@ export function createFacetHost(
       const worker = loader.get(spec.codeId, () => spec.code)
       return { class: worker.getDurableObjectClass(spec.className), id: spec.id }
     })
+  }
 
   return {
     async attach(name, spec) {
       const current = specs.get(name)
       if (current && current.codeId !== spec.codeId) {
-        ctx.facets.abort(name, `facet ${name} re-attached with a different worker`)
+        ctx.facets.abort(name, facetChangedError(name))
       }
       specs.set(name, spec)
     },
-    async invoke(name, method, args) {
-      const stub = facet(name)
+    async invoke(name, method, args, codeId) {
+      const stub = facet(name, codeId)
       // Called as `stub.method(...)`, never through `Function.prototype.apply`
       // or `call`: on an RPC stub those are themselves property accesses
       // (`stub.method.apply` is a pipelined RPC), and the `this` argument -
@@ -257,8 +278,8 @@ export function createFacetHost(
       }
       return await (stub[method] as (...args: unknown[]) => unknown)(...args)
     },
-    async fetchFacet(name, request) {
-      return facet(name).fetch(request)
+    async fetchFacet(name, request, codeId) {
+      return facet(name, codeId).fetch(request)
     },
     async detach(name) {
       ctx.facets.delete(name)

@@ -16,7 +16,7 @@
  */
 import { afterEach, expect } from 'vitest'
 import { refuseNetwork } from '../../../config/testing/refuse-network.js'
-import { FACET_DOOR_ERROR } from '../../src/facets.js'
+import { FACET_DOOR_ERROR, facetChangedError } from '../../src/facets.js'
 import { REFUSED_URL } from '../support/offline-worker.js'
 
 // For what the host asks. A sandbox has a `fetch` of its own, which ends in offline-worker.ts.
@@ -35,6 +35,9 @@ const EXPECTED = [
   /^Network access blocked: /,
   /^Network connection lost\.?$/,
   new RegExp(`^${FACET_DOOR_ERROR}$`),
+  new RegExp(facetChangedError('State').message),
+  // An outboundRpc of a test that refuses
+  /^no$/,
 ]
 
 const unexpected: unknown[] = []

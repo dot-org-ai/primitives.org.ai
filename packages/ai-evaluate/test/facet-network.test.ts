@@ -2,11 +2,19 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
-import { FACET_DOOR_ERROR } from '../src/facets.js'
+import { FACET_DOOR_ERROR, facetChangedError } from '../src/facets.js'
 import { createLocalRuntime, type LocalRuntime } from '../src/node.js'
 import { createReplSession } from '../src/repl.js'
 import type { EvaluateOptions } from '../src/types.js'
-import { HIDDEN, NETWORK, REFUSED, STATE_MODULE } from './fixtures/facet-attempts.js'
+import {
+  HIDDEN,
+  LEFT_OVER,
+  LOOP,
+  NETWORK,
+  REFUSED,
+  STATE_MODULE,
+  WAITING,
+} from './fixtures/facet-attempts.js'
 
 let calls = 0
 let server: Server
@@ -84,6 +92,65 @@ it('a script cannot reach another facet of the sandbox', async () => {
   expect((await run({ sandboxId, script: REFUSED })).value).toEqual(Array(5).fill(FACET_DOOR_ERROR))
   const after = { sandboxId, module, facet: { class: 'Other' }, script: 'return env.OTHER.own()' }
   expect((await run(after)).value).toBe('kept')
+})
+
+const changed = facetChangedError('State').message
+const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+it('a script without a network cannot use the facet of another evaluation that has one', async () => {
+  const sandboxId = 'at-once'
+  const strict = run({ sandboxId, fetch: false, script: `${LOOP}\nreturn loop()` })
+  await later(300)
+  const open = await run({ sandboxId, script: "return env.STATE.go('URL')" })
+  expect(open.value).toBe('reached 200')
+  expect((await strict).value).toEqual(['refused', changed])
+  expect(calls).toBe(1)
+})
+
+it('nor can a loop that it left', async () => {
+  const sandboxId = 'left-over'
+  expect((await run({ sandboxId, fetch: false, script: LEFT_OVER })).value).toBe('refused')
+  const open = await run({
+    sandboxId,
+    script: `await new Promise((resolve) => setTimeout(resolve, 500))\nreturn env.STATE.go('URL')`,
+  })
+  expect(open.value).toBe('reached 200')
+  await later(300)
+  expect(calls).toBe(1)
+})
+
+it.each([0, 5, 20, 60, 150])('nor can a call that waits (%i ms)', async (ms) => {
+  const sandboxId = `waiting-${ms}`
+  const strict = run({ sandboxId, fetch: false, script: WAITING })
+  await later(ms)
+  const open = await run({ sandboxId, script: "return env.STATE.go('URL')" })
+  const { value } = await strict
+  expect(value === undefined || !(value as string[]).includes('reached 200')).toBe(true)
+  // The strict one can also be the later one: then the open one gets the error
+  expect(calls).toBe(open.value === 'reached 200' ? 1 : 0)
+})
+
+it('evaluations with the same module and policy share the facet at the same time', async () => {
+  const script = `
+    const seen = []
+    for (let i = 0; i < 20; i++) seen.push(await env.STATE.count())
+    return seen`
+  const options = { sandboxId: 'shared', fetch: false, script } as const
+  const results = await Promise.all([run(options), run(options), run(options)])
+  const seen = results.flatMap(({ value }) => value as number[])
+  expect(seen.sort((a, b) => a - b)).toEqual(Array.from({ length: 60 }, (_, i) => i + 1))
+})
+
+it('a facet gets the env of the evaluation, and keeps running with the same one', async () => {
+  const module = `export class State {
+    constructor(ctx, env) { this.env = env }
+    look() { return [this.env.WHO, (this.n = (this.n ?? 0) + 1)] }
+  }`
+  const look = async (WHO: string) =>
+    (await run({ sandboxId: 'env', module, env: { WHO }, script: 'return env.STATE.look()' })).value
+  expect(await look('one')).toEqual(['one', 1])
+  expect(await look('one')).toEqual(['one', 2])
+  expect(await look('two')).toEqual(['two', 1])
 })
 
 it('functions go to a facet and back', async () => {

@@ -61,6 +61,11 @@ export const INTERCEPTOR_UNAVAILABLE_ERROR =
   'Network access blocked: the outboundRpc interceptor for this sandbox is not available in ' +
   'the isolate serving its outbound gateway'
 
+/** The same error for the request of a facet, which can also come after its evaluation */
+export const FACET_INTERCEPTOR_UNAVAILABLE_ERROR =
+  'Network access blocked: the outboundRpc of this facet is not available. The evaluation that set ' +
+  'it may be over, or the facet runs in another isolate than evaluate()'
+
 /**
  * Error `validateOptions` reports for `outboundRpc` with `isolation:
  * 'cached'`. The interceptor is a host function registered per evaluation
@@ -96,7 +101,7 @@ export interface OutboundGatewayProps {
   allowlist: string[] | null
   /** Registry id of the host-side `outboundRpc` interceptor, when one is set */
   interceptor?: string
-  /** The facet whose current interceptor is asked (`lendInterceptor`) */
+  /** Instead of `interceptor`, for a facet: the ID of `facetInterceptorId` */
   facet?: string
   /** `fetch: false`: only the interceptor can answer */
   off?: true
@@ -185,22 +190,33 @@ export function releaseInterceptor(id: string): void {
   interceptors.delete(id)
 }
 
-/** The interceptors of the evaluations that use a facet now, the latest last, by the ID of the facet */
-const facetInterceptors = new Map<string, string[]>()
+const functionIds = new WeakMap<OutboundInterceptor, string>()
 
 /**
- * Let a facet use the interceptor `id` until the returned function is called.
- *
- * A facet stays loaded between evaluations, so its gateway cannot name the interceptor of one of
- * them. It names the facet, and asks the interceptor of the latest evaluation that runs. Between
- * evaluations there is none, and the requests fail.
+ * The ID under which a facet finds its interceptor. A facet stays loaded between evaluations, so
+ * this is not the ID of a registration. It differs for another function, because that is another
+ * network policy, and a facet must never use the one of another evaluation.
  */
-export function lendInterceptor(facetId: string, id: string): () => void {
-  facetInterceptors.set(facetId, [...(facetInterceptors.get(facetId) ?? []), id])
+export function facetInterceptorId(
+  sandboxId: string,
+  facet: string,
+  interceptor: OutboundInterceptor
+): string {
+  const id = functionIds.get(interceptor) ?? crypto.randomUUID()
+  functionIds.set(interceptor, id)
+  return JSON.stringify([facet, sandboxId, id])
+}
+
+/** The interceptors that facets can use now, and how many evaluations use each */
+const lent = new Map<string, { interceptor: OutboundInterceptor; evaluations: number }>()
+
+/** Let a facet use the interceptor until the returned function is called */
+export function lendInterceptor(facetId: string, interceptor: OutboundInterceptor): () => void {
+  const entry = lent.get(facetId) ?? { interceptor, evaluations: 0 }
+  entry.evaluations++
+  lent.set(facetId, entry)
   return () => {
-    const rest = (facetInterceptors.get(facetId) ?? []).filter((each) => each !== id)
-    if (rest.length > 0) facetInterceptors.set(facetId, rest)
-    else facetInterceptors.delete(facetId)
+    if (--entry.evaluations === 0) lent.delete(facetId)
   }
 }
 
@@ -218,10 +234,11 @@ export function registeredInterceptorCount(): number {
  */
 export function gatewayFromProps(props: OutboundGatewayProps): OutboundGateway {
   let interceptor: OutboundInterceptor | undefined
-  const id =
-    props.facet === undefined ? props.interceptor : facetInterceptors.get(props.facet)?.at(-1)
-  if (props.facet !== undefined || id !== undefined) {
-    interceptor = id === undefined ? undefined : interceptors.get(id)
+  if (props.facet !== undefined) {
+    interceptor = lent.get(props.facet)?.interceptor
+    if (!interceptor) throw new Error(FACET_INTERCEPTOR_UNAVAILABLE_ERROR)
+  } else if (props.interceptor !== undefined) {
+    interceptor = interceptors.get(props.interceptor)
     if (!interceptor) throw new Error(INTERCEPTOR_UNAVAILABLE_ERROR)
   }
   const gateway = props.off

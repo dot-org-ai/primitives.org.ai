@@ -17,6 +17,7 @@ import {
   SANDBOX_HOST_BINDING_KEY,
   SANDBOX_JSON_MODULE,
   FACET_DOOR_PREFIX,
+  facetDoorName,
   facetBindingName,
   isIdentifier,
 } from './facets.js'
@@ -426,6 +427,11 @@ export function validateOptions(options: EvaluateOptions): void {
       throw new ValidationError(
         `bindings.${binding} collides with the facet binding; use another name`
       )
+    }
+    // The runtime does not tell an object a name that is longer than this
+    const door = facetDoorName(options.sandboxId ?? '', facet.class, `sandbox-${'0'.repeat(64)}`)
+    if (new TextEncoder().encode(door).length > 1024) {
+      throw new ValidationError('sandboxId and facet.class are too long together')
     }
     if (!options.module) {
       throw new ValidationError(`facet.class ${facet.class} needs a module that exports it`)

@@ -10,6 +10,11 @@ export class State {
   constructor(ctx, env) { this.ctx = ctx; this.env = env }
   own(value) { if (value) this.value = value; return this.value ?? 'nothing' }
   go(url) { return go(url) }
+  async slow(url) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    return go(url)
+  }
+  count() { return (this.n = (this.n ?? 0) + 1) }
   twice(fn) { return fn(2) }
   /** A facet of its own, with the only class that this worker has */
   async nested(url) {
@@ -82,3 +87,26 @@ export const NETWORK = `
     env.STATE.nested('URL'),
     socket().catch(() => 'refused'),
   ])`
+
+/** Calls the facet again and again, while another evaluation changes it */
+export const LOOP = `
+  const loop = async () => {
+    const seen = new Set()
+    for (let i = 0; i < 40; i++) {
+      seen.add(await env.STATE.go('URL').catch((error) => error.message))
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    return [...seen]
+  }`
+
+/** The same, but the script ends before. The runtime waits for the loop. */
+export const LEFT_OVER = `${LOOP}
+  const { waitUntil } = await import('cloudflare:workers')
+  waitUntil(loop())
+  return env.STATE.go('URL')`
+
+/** Calls that wait in the facet, or for it, when the other evaluation comes */
+export const WAITING = `
+  return Promise.all(
+    Array.from({ length: 20 }, () => env.STATE.slow('URL').catch((error) => error.message))
+  ).then((all) => [...new Set(all)])`

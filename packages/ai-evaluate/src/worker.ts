@@ -81,14 +81,14 @@ export class SandboxHost extends DurableObject<SandboxEnv> {
     return this.#host.attach(name, spec)
   }
 
-  /** Call `method(...args)` on the facet, starting it on first use */
-  invoke(name: string, method: string, args: unknown[]): Promise<unknown> {
-    return this.#host.invoke(name, method, args)
+  /** Call `method(...args)` on the facet, starting it on first use, if it has the worker `codeId` */
+  invoke(name: string, method: string, args: unknown[], codeId?: string): Promise<unknown> {
+    return this.#host.invoke(name, method, args, codeId)
   }
 
-  /** Send a request to the facet's `fetch` handler */
-  fetchFacet(name: string, request: Request): Promise<Response> {
-    return this.#host.fetchFacet(name, request)
+  /** Send a request to the facet's `fetch` handler, if it has the worker `codeId` */
+  fetchFacet(name: string, request: Request, codeId?: string): Promise<Response> {
+    return this.#host.fetchFacet(name, request, codeId)
   }
 
   /** Stop the facet and delete its storage */

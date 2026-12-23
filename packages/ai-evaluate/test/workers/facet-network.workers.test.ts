@@ -1,12 +1,21 @@
 /** The network policy with a facet, and the border between two sandboxes, inside workerd. */
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { env } from 'cloudflare:test'
-import { expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildWorkerCodeWithWarnings, evaluate } from '../../src/evaluate.js'
-import { FACET_DOOR_ERROR } from '../../src/facets.js'
+import { FACET_DOOR_ERROR, facetChangedError } from '../../src/facets.js'
+import { FACET_INTERCEPTOR_UNAVAILABLE_ERROR } from '../../src/outbound.js'
 import { workerCodeId } from '../../src/shared.js'
 import type { EvaluateOptions } from '../../src/types.js'
-import { HIDDEN, NETWORK, REFUSED, STATE_MODULE } from '../fixtures/facet-attempts.js'
+import {
+  HIDDEN,
+  LEFT_OVER,
+  LOOP,
+  NETWORK,
+  REFUSED,
+  STATE_MODULE,
+  WAITING,
+} from '../fixtures/facet-attempts.js'
 
 const options = (extra: EvaluateOptions): EvaluateOptions => ({
   module: STATE_MODULE,
@@ -74,15 +83,17 @@ it('outboundRpc is asked for the requests of the facet too', async () => {
   }
   expect(seen).toEqual(Array(4).fill('https://other.example/'))
 
-  // The next evaluation finds the same facet, and its own function answers
+  // With the same function the facet stays loaded, and with another one it starts again
   await run({ sandboxId, outboundRpc, script: "return env.STATE.own('hot')" })
-  const next = await run({
-    sandboxId,
-    outboundRpc: () => new Response(null, { status: 204 }),
-    script: "return [await env.STATE.own(), await env.STATE.go('URL')]",
-  })
-  expect(next.value).toEqual(['hot', 'reached 204'])
-  expect(seen).toHaveLength(4)
+  const look = "return [await env.STATE.own(), await env.STATE.go('URL')]"
+  expect((await run({ sandboxId, outboundRpc, script: look })).value).toEqual([
+    'hot',
+    'reached 203',
+  ])
+  const other = () => new Response(null, { status: 204 })
+  const next = await run({ sandboxId, outboundRpc: other, script: look })
+  expect(next.value).toEqual(['nothing', 'reached 204'])
+  expect(seen).toHaveLength(5)
 })
 
 it('a facet has no network with outboundRpc once the evaluation is over', async () => {
@@ -90,7 +101,7 @@ it('a facet has no network with outboundRpc once the evaluation is over', async 
     constructor() { this.seen = [] }
     later() {
       setTimeout(() => fetch('https://other.example/').then(
-        (r) => this.seen.push(r.status), () => this.seen.push('refused')), 300)
+        (r) => this.seen.push(r.status), (error) => this.seen.push(error.message)), 300)
     }
     look() { return this.seen }
   }`
@@ -99,5 +110,73 @@ it('a facet has no network with outboundRpc once the evaluation is over', async 
   await run({ sandboxId, module, outboundRpc, script: 'await env.STATE.later()' })
   await new Promise((resolve) => setTimeout(resolve, 600))
   const { value } = await run({ sandboxId, module, outboundRpc, script: 'return env.STATE.look()' })
-  expect(value).toEqual(['refused'])
+  expect(value).toEqual([FACET_INTERCEPTOR_UNAVAILABLE_ERROR])
+})
+
+describe('two evaluations of one sandbox', () => {
+  const changed = facetChangedError('State').message
+  const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  /** The network of the host, which the allowlist leads to */
+  const network = vi.fn(async () => new Response('hello'))
+  const allowed = { fetch: ['other.example'], script: "return env.STATE.go('URL')" }
+  const real = globalThis.fetch
+  beforeEach(() => {
+    network.mockClear()
+    globalThis.fetch = network as unknown as typeof fetch
+  })
+  afterEach(() => void (globalThis.fetch = real))
+
+  it('a script without a network cannot use the facet of another one that has one', async () => {
+    const sandboxId = crypto.randomUUID()
+    const strict = run({ sandboxId, fetch: false, script: `${LOOP}\nreturn loop()` })
+    await later(300)
+    expect((await run({ sandboxId, ...allowed })).value).toBe('reached 200')
+    expect((await strict).value).toEqual(['refused', changed])
+    expect(network).toHaveBeenCalledTimes(1)
+  })
+
+  it('nor the outboundRpc of another one', async () => {
+    const sandboxId = crypto.randomUUID()
+    const refuses = vi.fn(() => {
+      throw new Error('no')
+    })
+    const allows = vi.fn(() => new Response('yes'))
+    const script = `${LOOP}\nreturn loop()`
+    const strict = run({ sandboxId, outboundRpc: refuses, script })
+    await later(300)
+    const open = await run({ sandboxId, outboundRpc: allows, script: allowed.script })
+    expect(open.value).toBe('reached 200')
+    expect((await strict).value).toEqual(['refused', changed])
+    expect(allows).toHaveBeenCalledTimes(1)
+  })
+
+  it('nor can a loop that it left', async () => {
+    const sandboxId = crypto.randomUUID()
+    expect((await run({ sandboxId, fetch: false, script: LEFT_OVER })).value).toBe('refused')
+    const script = `await new Promise((resolve) => setTimeout(resolve, 500))\n${allowed.script}`
+    expect((await run({ sandboxId, ...allowed, script })).value).toBe('reached 200')
+    await later(300)
+    expect(network).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([0, 5, 20, 60, 150])('nor can a call that waits (%i ms)', async (ms) => {
+    const sandboxId = crypto.randomUUID()
+    const strict = run({ sandboxId, fetch: false, script: WAITING })
+    await later(ms)
+    const open = await run({ sandboxId, ...allowed })
+    const { value } = await strict
+    expect(value === undefined || !(value as string[]).includes('reached 200')).toBe(true)
+    expect(network).toHaveBeenCalledTimes(open.value === 'reached 200' ? 1 : 0)
+  })
+
+  it('share the facet with the same module and policy', async () => {
+    const script = `
+      const seen = []
+      for (let i = 0; i < 20; i++) seen.push(await env.STATE.count())
+      return seen`
+    const both = { sandboxId: crypto.randomUUID(), fetch: false, script } as const
+    const results = await Promise.all([run(both), run(both)])
+    const seen = results.flatMap(({ value }) => value as number[])
+    expect(seen.sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1))
+  })
 })

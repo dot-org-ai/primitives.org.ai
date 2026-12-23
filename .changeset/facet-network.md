@@ -2,11 +2,8 @@
 'ai-evaluate': minor
 ---
 
-**Security:** the `fetch` policy now holds for all code of a sandbox with a `facet`, and a sandbox can no longer affect another `sandboxId`. This includes REPL sessions with `allowNetwork: false`, which use a facet. The code in the sandbox now reaches only the facet of its own evaluation, and only the host decides what is loaded.
+**Security:** `outboundRpc` is also asked for the requests of a `facet`. They followed only `fetch`, and could go to the network without it.
 
-What is different:
-
-- `outboundRpc` is also asked for the requests of the facet. They went to the network without it. Between evaluations, and when the facet runs in another isolate than `evaluate()`, they fail.
-- Each call of a facet is two Durable Object requests, not one.
-- `sandboxId` must not start with `ai-evaluate:door:`.
-- `SandboxHost` no longer has the method `attached()`.
+- The requests of the facet fail between evaluations, and when the facet runs in another isolate than `evaluate()`.
+- A facet restarts when `outboundRpc` is another function, and only its SQLite storage is kept. Pass the same function each time to keep it running.
+- Evaluations of one `sandboxId` that run at the same time need the same `outboundRpc` function, as they need the same `fetch` policy. Otherwise calls of the facet fail.

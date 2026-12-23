@@ -54,7 +54,7 @@ import {
 } from './worker-template/index.js'
 import { CAPNWEB_SOURCE } from './capnweb-bundle.js'
 import { transformOptions } from './transform.js'
-import { buildSandboxEnv, validateOptions, TEST_BINDING_KEY } from './validation.js'
+import { buildSandboxEnv, isRpcStubLike, validateOptions, TEST_BINDING_KEY } from './validation.js'
 import { readOptions } from './read-options.js'
 import { assertEvaluateResult } from './type-guards.js'
 import { resolveImports, BundlerUnavailableError } from './bundler.js'
@@ -64,6 +64,7 @@ import {
   registerInterceptor,
   releaseInterceptor,
   lendInterceptor,
+  facetInterceptorId,
   OUTBOUND_JSON_MODULE,
   OUTBOUND_GATEWAY_UNAVAILABLE_ERROR,
   type OutboundGatewayProps,
@@ -76,6 +77,8 @@ import {
   SDK_BINDING_KEY,
   noteToken,
   workerCodeId,
+  sha256,
+  stableStringify,
   publicText,
   normalizeImport,
   extractPackageName,
@@ -628,6 +631,36 @@ export function planImports(options: EvaluateOptions): {
   }
 }
 
+/**
+ * A hash of the `env` and `bindings` that a facet gets. It stays loaded, so without this it would
+ * keep those of an earlier evaluation. An RPC stub counts only as such: two of them cannot be
+ * compared, and the same service has another stub in each isolate of the host.
+ */
+export function envFingerprint(env: Record<string, unknown>): string {
+  const comparable = (value: unknown): unknown => {
+    if (typeof value === 'bigint') return { $bigint: String(value) }
+    if (value === null || typeof value !== 'object') return value
+    if (value instanceof Map) return { $map: [...value].map(comparable) }
+    if (value instanceof Set) return { $set: [...value].map(comparable) }
+    if (Array.isArray(value)) return value.map(comparable)
+    const prototype: unknown = Object.getPrototypeOf(value)
+    if (prototype !== Object.prototype && prototype !== null) return value
+    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, comparable(each)]))
+  }
+  const parts = Object.keys(env)
+    .sort()
+    .map((key) => {
+      if (isRpcStubLike(env[key])) return [key, 'stub']
+      try {
+        return [key, 'value', comparable(env[key])]
+      } catch {
+        // It contains itself
+        return [key, 'other']
+      }
+    })
+  return sha256(stableStringify(parts))
+}
+
 /** A `WorkerCode` plus the host-side warnings that accompany it */
 export interface BuiltWorkerCode {
   code: WorkerCode
@@ -823,18 +856,22 @@ export async function buildWorkerCodeWithWarnings(
   let interceptor: string | undefined
   if (policy && gateway) {
     const props: OutboundGatewayProps = { allowlist: policy.allowlist }
-    // The facet outlives the evaluation, so it names itself and not the interceptor
-    const facetId = facetOptions && JSON.stringify([facetOptions.class, options.sandboxId])
+    // The facet outlives the evaluation, so it has an ID that stays the same with the same function
+    const { outboundRpc } = options
+    const facetId =
+      facetOptions && outboundRpc
+        ? facetInterceptorId(options.sandboxId ?? '', facetOptions.class, outboundRpc)
+        : undefined
     const facetProps: OutboundGatewayProps = {
       allowlist: policy.allowlist,
-      ...(options.outboundRpc && facetId !== undefined && { facet: facetId }),
+      ...(facetId !== undefined && { facet: facetId }),
     }
     facetOutbound = gateway({ props: facetProps })
     facetOutboundModule = { [OUTBOUND_JSON_MODULE]: { json: facetProps } }
-    if (options.outboundRpc) {
-      const id = registerInterceptor(options.outboundRpc)
+    if (outboundRpc) {
+      const id = registerInterceptor(outboundRpc)
       props.interceptor = interceptor = id
-      const giveBack = facetId === undefined ? undefined : lendInterceptor(facetId, id)
+      const giveBack = facetId === undefined ? undefined : lendInterceptor(facetId, outboundRpc)
       release = () => {
         giveBack?.()
         releaseInterceptor(id)
@@ -869,15 +906,6 @@ export async function buildWorkerCodeWithWarnings(
       // `sandboxId` is required with `facet` by validateOptions
       const sandboxId = options.sandboxId ?? ''
       const host = sandboxHosts.getByName(sandboxId)
-      // The script can get the stub in its env, so that leads only to a door, which attaches
-      // nothing. The name is in the spec so that no worker from before the doors is used again.
-      const door = facetDoorName(sandboxId, facetOptions.class)
-      // The sandbox identity goes into the script worker's spec: the host stub
-      // is a binding, outside the content-addressed id, and this is what keeps
-      // a 'cached' isolate from serving another sandbox (SANDBOX_JSON_MODULE).
-      sandboxModule = {
-        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class, door } },
-      }
       const facetCode: WorkerCode = {
         mainModule: facetResolved.mainModule,
         // sandbox.json here too: the facet worker is always loader.get(codeId)
@@ -890,18 +918,31 @@ export async function buildWorkerCodeWithWarnings(
           ...facetResolved.modules,
           ...packageJson,
           ...facetOutboundModule,
-          ...sandboxModule,
+          [SANDBOX_JSON_MODULE]: {
+            json: { sandboxId, facet: facetOptions.class, env: envFingerprint(env) },
+          },
         },
         ...spec,
         globalOutbound: facetOutbound,
         env,
+      }
+      const codeId = workerCodeId(facetCode)
+      // The script can get the stub in its env, so that leads only to a door, which attaches
+      // nothing. Its name has the ID of the facet worker, and so the network policy: once another
+      // evaluation gives the facet another one, this script cannot use it any more.
+      const door = facetDoorName(sandboxId, facetOptions.class, codeId)
+      // The sandbox identity goes into the script worker's spec: the host stub
+      // is a binding, outside the content-addressed id, and this is what keeps
+      // a 'cached' isolate from serving another sandbox (SANDBOX_JSON_MODULE).
+      sandboxModule = {
+        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class, door } },
       }
       built = {
         host,
         name: facetOptions.class,
         spec: {
           code: facetCode,
-          codeId: workerCodeId(facetCode),
+          codeId,
           className: facetOptions.class,
           ...(facetOptions.id !== undefined && { id: facetOptions.id }),
         },

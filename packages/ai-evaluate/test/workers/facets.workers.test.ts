@@ -8,7 +8,7 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { env } from 'cloudflare:test'
 import { describe, it, expect } from 'vitest'
-import { evaluate, buildWorkerCodeWithWarnings } from '../../src/evaluate.js'
+import { evaluate, buildWorkerCodeWithWarnings, envFingerprint } from '../../src/evaluate.js'
 import { createReplSession } from '../../src/repl.js'
 import { facetDoorName, SANDBOX_HOST_BINDING_KEY, SANDBOX_JSON_MODULE } from '../../src/facets.js'
 import { workerCodeId } from '../../src/shared.js'
@@ -284,13 +284,17 @@ describe('facets (workerd, SandboxHost Durable Object)', () => {
       buildWorkerCodeWithWarnings(counter(sandbox())),
     ])
     expect(first.code.modules[SANDBOX_JSON_MODULE]).toEqual({
-      json: { sandboxId: a, facet: 'State', door: facetDoorName(a, 'State') },
+      json: {
+        sandboxId: a,
+        facet: 'State',
+        door: facetDoorName(a, 'State', first.facet!.spec.codeId),
+      },
     })
     expect(workerCodeId(first.code)).toBe(workerCodeId(again.code))
     expect(workerCodeId(first.code)).not.toBe(workerCodeId(other.code))
     // The facet worker carries the sandbox identity too (aip-lrjh.5)
     expect(first.facet!.spec.code.modules[SANDBOX_JSON_MODULE]).toEqual({
-      json: { sandboxId: a, facet: 'State', door: facetDoorName(a, 'State') },
+      json: { sandboxId: a, facet: 'State', env: envFingerprint({}) },
     })
     expect(first.facet!.spec.codeId).toBe(again.facet!.spec.codeId)
     expect(first.facet!.spec.codeId).not.toBe(other.facet!.spec.codeId)

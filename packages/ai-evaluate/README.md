@@ -466,14 +466,25 @@ exports the whole env of the loaded worker. So it leads to a door: another
 sandbox. It loads no code, deletes nothing, and reaches no other facet or
 sandbox. Only `evaluate()` on the host attaches a facet, with the outbound
 policy of the evaluation. Each call of a facet is therefore two Durable Object
-requests. The facet keeps running across evaluations of the same
-module (in-memory state included); a changed module restarts it on the new
-class with its SQLite storage kept. Outbound policy applies to facet code
-too (`fetch: false`, an allowlist, `outboundRpc`). The facet stays loaded
-between evaluations, and `outboundRpc` belongs to one of them: the function of
-the latest evaluation that runs in this sandbox is asked, and without one the
-requests of the facet fail. They also fail if the facet runs in another isolate
-than `evaluate()`, because the function cannot go there. Both workers
+requests. The facet keeps running across evaluations
+(in-memory state included) as long as they have the same `module`, imports
+(also those of `script`), `env`, `bindings`, limits, compatibility settings,
+`fetch` policy and `outboundRpc` function. With other ones it restarts, and only its SQLite storage is kept.
+An RPC stub in `bindings` is not compared: the facet keeps the stub that it
+started with.
+
+**Evaluations of one `sandboxId` that run at the same time need the same ones
+too.** When one of them changes the facet, the calls of the others fail with
+`another evaluation of this sandboxId changed the facet`. Otherwise a script
+with `fetch: false` could use the network of another evaluation. Run them one
+after the other, or give each its own `sandboxId`.
+
+Outbound policy applies to facet code too (`fetch: false`, an allowlist,
+`outboundRpc`). `outboundRpc` answers a facet only while an evaluation that has
+it runs: between evaluations, the requests of the facet fail. They also fail if
+the facet runs in another isolate than `evaluate()`, because the function cannot
+go there. Pass the same function each time, not a new one, if the facet should
+keep running. Both workers
 carry the sandbox identity in their content-addressed spec (the
 `sandbox.json` module: `sandboxId` and the facet class). For the script
 worker that keeps a `'cached'` isolate - whose env holds one sandbox's
@@ -1006,7 +1017,8 @@ host adds them to the requests of the SDK:
   or to `rpcUrl` + `/rpc`. Headers that the script adds are not sent.
 - It follows no redirect to another host, and leaves the token out of the answer, or of an error of
   `outboundRpc`, if that repeats it.
-- A request can have up to 64 MB, and an answer up to 32 MB.
+- Each request can have up to 64 MB, and each answer up to 32 MB. The host holds both in its memory,
+  and a Worker on Cloudflare has 128 MB for all that runs in it at the same time.
 - `fetch()` of the script to the same address gets no token.
 - The `fetch` option holds for these requests too, so with an allowlist, name the host of the gateway.
   `outboundRpc` sees them with the token, because it is your code on the host.
