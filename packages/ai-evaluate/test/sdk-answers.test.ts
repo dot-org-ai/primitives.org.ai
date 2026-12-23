@@ -104,6 +104,17 @@ describe('with aiGatewayUrl', () => {
     [['fiction', 'non-fiction', 'a/b (c) [d]'], 'It is non-fiction', 'non-fiction'],
     [['fiction', 'non-fiction', 'a/b (c) [d]'], 'So: a/b (c) [d].', 'a/b (c) [d]'],
     [['in_stock', 'sold'], '_`in_stock`_', 'in_stock'],
+    [['positive', 'negative'], 'It is _positive_, I think', 'positive'],
+    [['positive', 'negative'], 'It is __positive__, I think', 'positive'],
+    [['正面', '负面'], '这段文字是正面的', '正面'],
+    [['高兴', '不高兴'], '他不高兴。', '不高兴'],
+    [['ポジティブ', 'ネガティブ'], 'これはポジティブです', 'ポジティブ'],
+    [['긍정', '부정'], '이 글은 긍정입니다', '긍정'],
+    [['OK', 'NG'], '结果是OK的', 'OK'],
+    [['İstanbul', 'Ankara'], 'It is İstanbul', 'İstanbul'],
+    [['İstanbul', 'Ankara'], 'It is İSTANBUL', 'İstanbul'],
+    [['caf\u00e9', 'bar'], 'It is a cafe\u0301', 'caf\u00e9'],
+    [['cafe\u0301', 'bar'], 'Caf\u00e9', 'cafe\u0301'],
   ])('classify() of %j with the answer %j', async (labels, text, label) => {
     const result = await ask(`return ai.classify('A text', ${JSON.stringify(labels)})`, text)
     expect(result.value).toEqual({ label })
@@ -117,6 +128,9 @@ describe('with aiGatewayUrl', () => {
     [['happy', 'sad'], 'unhappy', /none of the labels/],
     [['happy', 'sad'], 'non-happy', /none of the labels/],
     [['happy', ''], '?', /none of the labels/],
+    [['stock', 'sold'], 'It is in_stock', /none of the labels/],
+    [['cafe', 'bar'], 'It is a cafe\u0301', /none of the labels/],
+    [['正面', '负面'], '有正面也有负面', /more than one.*正面, 负面/],
   ])('classify() of %j does not guess for the answer %j', async (labels, text, error) => {
     const result = await ask(`return ai.classify('A text', ${JSON.stringify(labels)})`, text)
     expect(result.error).toMatch(error)
@@ -228,6 +242,28 @@ describe('errors in the logs', () => {
     expect(await errors(script, false)).toEqual(messages)
   })
 
+  it('a value without JSON does not fail the script', async () => {
+    const script = `
+      const loop = { name: 'a', big: 5n, twice: [1] }
+      loop.again = loop.twice
+      loop.list = [loop]
+      console.error(loop, 5n, Symbol('s'))
+      console.error({ toJSON() { throw new Error('no JSON') } }, 'next')
+      const { proxy, revoke } = Proxy.revocable({}, {})
+      revoke()
+      console.error(proxy, Object.assign(() => {}, { toString: null }))
+      return 1`
+    const text = '[a value without a text]'
+    for (const sdk of [true, false]) {
+      expect(await runtime.evaluate({ script, sdk })).toMatchObject({ success: true, value: 1 })
+      expect(await errors(script, sdk)).toEqual([
+        '{"name":"a","big":"5","twice":[1],"again":[1],"list":["[Circular]"]} 5 Symbol(s)',
+        `${text} next`,
+        `${text} ${text}`,
+      ])
+    }
+  })
+
   it('a failed handler of on and every says why', async () => {
     const script = `
       on.Order.placed(() => { throw new Error('no stock') })
@@ -249,6 +285,25 @@ describe('errors in the logs', () => {
     ],
   ])('%s reports the rejection', async (script, message) => {
     expect((await errors(script)).at(-1)).toMatch(message)
+  })
+
+  it.each([
+    ['const loop = {}; loop.self = loop; Promise.reject(loop)', '{"self":"[Circular]"}'],
+    ['Promise.reject({ big: 5n })', '{"big":"5"}'],
+    ['Promise.reject({ toJSON() { throw new Error("no JSON") } })', '[a value without a text]'],
+    ['console.error = () => { throw new Error("mine") }; Promise.reject("no")', 'no'],
+    ['originalConsole.error = () => { throw new Error("mine") }; Promise.reject("no")', 'no'],
+  ])('%s does not lose the result', async (code, text) => {
+    const script = `console.log('before'); ${code}
+      Promise.reject('last')
+      return 1`
+    const { success, value, logs } = await run(script)
+    expect({ success, value }).toEqual({ success: true, value: 1 })
+    expect(logs.map(({ message }) => message)).toEqual([
+      'before',
+      `Unhandled rejection: ${text}`,
+      'Unhandled rejection: last',
+    ])
   })
 
   it('a rejection that is handled, also later, is not reported', async () => {

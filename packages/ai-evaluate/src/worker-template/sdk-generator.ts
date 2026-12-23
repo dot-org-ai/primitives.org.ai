@@ -813,11 +813,31 @@ const __jsonIn__ = (text) => {
   return blocks.length === 1 ? blocks[0] : undefined;
 };
 
+// Letters of languages that put no space between words, or that add endings to them
+const __unspaced__ = '[\\\\p{scx=Han}\\\\p{scx=Hira}\\\\p{scx=Kana}\\\\p{scx=Hang}\\\\p{scx=Thai}\\\\p{scx=Laoo}\\\\p{scx=Khmr}\\\\p{scx=Mymr}]';
+
+// A label as a whole word. In those languages it can also be a part of the text.
+const __wordsOf__ = (label, flags) => {
+  const letter = '(?!' + __unspaced__ + ')[\\\\p{L}\\\\p{N}\\\\p{M}]';
+  const starts = new RegExp('^' + __unspaced__, 'u').test(label);
+  const ends = new RegExp(__unspaced__ + '$', 'u').test(label);
+  return new RegExp(
+    // "stock" is no word in "in_stock", but "good" is one in "_good_"
+    (starts ? '' : '(?<!' + letter + '[_-]*)') +
+      label.replace(/[\\\\^$.*+?()[\\]{}|]/g, '\\\\$&') +
+      (ends ? '' : '(?![_-]*' + letter + ')'),
+    flags
+  );
+};
+
 // The labels that an answer names: the label that is the answer, or else those in it as whole words
 const __labelsIn__ = (text, labels) => {
-  const answer = text.trim();
-  if (labels.includes(answer)) return [answer];
-  const fold = (value) => value.trim().toLowerCase();
+  // The same letter can have two forms, such as "é" and "e" with an accent
+  const form = (value) => value.trim().normalize('NFC');
+  const fold = (value) => form(value).toLowerCase().normalize('NFC');
+  const answer = form(text);
+  const equal = labels.filter((label) => form(label) === answer);
+  if (equal.length === 1) return equal;
   // Without quotes or the marks of Markdown around it
   const bare = answer.replace(/^[\\s*_\`"']+|[\\s*_\`"'.!]+$/g, '');
   const same = labels.filter((label) => [fold(answer), fold(bare)].includes(fold(label)));
@@ -828,16 +848,16 @@ const __labelsIn__ = (text, labels) => {
   for (const label of labels) {
     if (fold(label)) groups.set(fold(label), [...(groups.get(fold(label)) || []), label]);
   }
-  const wordsOf = (label, flags) =>
-    new RegExp('(?<![\\\\p{L}\\\\p{N}_-])' + label.replace(/[\\\\^$.*+?()[\\]{}|]/g, '\\\\$&') + '(?![\\\\p{L}\\\\p{N}_-])', flags);
   const found = new Set();
   let rest = answer;
+  let folded = fold(answer);
   for (const key of [...groups.keys()].sort((a, b) => b.length - a.length)) {
-    if (!wordsOf(key, 'iu').test(rest)) continue;
+    if (!__wordsOf__(key, 'u').test(folded)) continue;
     const group = groups.get(key);
-    const exact = group.filter((label) => wordsOf(label.trim(), 'u').test(rest));
+    const exact = group.filter((label) => __wordsOf__(form(label), 'u').test(rest));
     for (const label of exact.length > 0 ? exact : group) found.add(label);
-    rest = rest.replace(wordsOf(key, 'giu'), ' ');
+    folded = folded.replace(__wordsOf__(key, 'gu'), ' ');
+    for (const label of group) rest = rest.replace(__wordsOf__(form(label), 'giu'), ' ');
   }
   return labels.filter((label) => found.has(label));
 };

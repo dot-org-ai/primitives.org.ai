@@ -99,13 +99,26 @@ const __errorText__ = (error) => {
   };
   return [read('name'), read('message')].filter(Boolean).join(': ');
 };
+// Never throws: a log must not end the script
 const __logText__ = (value) => {
-  if (value instanceof Error) return __errorText__(value);
-  if (typeof value !== 'object') return String(value);
-  // Not the second argument, which is what toJSON() gave
-  return JSON.stringify(value, function (key, inner) {
-    return this[key] instanceof Error ? __errorText__(this[key]) : inner;
-  });
+  try {
+    if (value instanceof Error) return __errorText__(value);
+    if (typeof value !== 'object') return String(value);
+    // The objects that the present one is in
+    const parents = [];
+    return JSON.stringify(value, function (key, inner) {
+      // Not the second argument, which is what toJSON() gave
+      if (this[key] instanceof Error) return __errorText__(this[key]);
+      if (typeof inner === 'bigint') return String(inner);
+      if (typeof inner !== 'object' || inner === null) return inner;
+      while (parents.length > 0 && parents.at(-1) !== this) parents.pop();
+      if (parents.includes(inner)) return '[Circular]';
+      parents.push(inner);
+      return inner;
+    });
+  } catch {
+    return '[a value without a text]';
+  }
 };
 const captureConsole = (level) => (...args) => {
   logs.push({ level, message: args.map(__logText__).join(' '), timestamp: Date.now() });
