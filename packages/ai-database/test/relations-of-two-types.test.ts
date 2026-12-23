@@ -15,6 +15,8 @@ import {
   refusesAnObjectAsId,
   storesTheTypeOfAGivenId,
   tellsTypesApart,
+  unrelatesOnlyTheType,
+  unrelatesWithTheWrongType,
   updatesFromACopy,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
@@ -45,18 +47,30 @@ it('MemoryProvider accepts the wrong type of a union', () =>
   acceptsTheWrongType(createMemoryProvider()))
 
 it('the digital-objects provider accepts the wrong type of a union', async () => {
-  const provider = createDigitalObjectsProvider()
-  // related() filters by the type of the target here
-  const related = provider.related.bind(provider)
-  provider.related = (_type, id, verb) => related('Tool', id, verb)
-  await acceptsTheWrongType(provider)
+  await acceptsTheWrongType(createDigitalObjectsProvider())
+  await unrelatesWithTheWrongType(createDigitalObjectsProvider())
+})
+
+it('the digital-objects provider gives the records of a relation, whatever their type', async () => {
+  const store = createDigitalObjectsProvider()
+  const { db } = dynamicDB(
+    { Job: { name: 'string', needs: ['->Skill'] }, Skill: { name: 'string' } },
+    { provider: store }
+  )
+  await store.create('Job', 'j', { name: 'Build' })
+  await store.create('Skill', 's', { name: 'Sawing' })
+  await store.relate('Job', 'j', 'needs', 'Skill', 's')
+  expect(await (await db.Job.get('j'))!['needs']).toMatchObject([{ $id: 's', name: 'Sawing' }])
+  // A relation has a direction, as on the other providers
+  expect(await store.related('Skill', 's', 'needs')).toEqual([])
 })
 
 it('the digital-objects provider finds the Edge of a long id', () =>
   findsTheEdgeOfALongId(createDigitalObjectsProvider()))
 
 it.each([
-  updatesFromACopy,
+  unrelatesOnlyTheType,
+  unrelatesWithTheWrongType,
   followsAChangedMatch,
   followsAChangedReference,
   keepsTheTypesOnUpdate,
@@ -120,6 +134,8 @@ it('reads nothing more for a union that did not change', async () => {
 
 describe.each(rdbBackends)('RDB ($name)', ({ create }) => {
   it('accepts the wrong type of a union', () => acceptsTheWrongType(createRDBAdapter(create())))
+  it('deletes a relation by the wrong type of a union', () =>
+    unrelatesWithTheWrongType(createRDBAdapter(create())))
   it('stores the type of a given id', () => storesTheTypeOfAGivenId(createRDBAdapter(create())))
   it('follows a changed reference', () => followsAChangedReference(createRDBAdapter(create())))
   it('follows a changed match', () => followsAChangedMatch(createRDBAdapter(create())))

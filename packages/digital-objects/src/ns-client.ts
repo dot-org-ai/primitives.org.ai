@@ -51,6 +51,9 @@ export interface NSClientOptions {
   fetch?: typeof fetch
 }
 
+/** The own fields of a record, so that a name such as `toString` is absent */
+const fields = (data: unknown): Record<string, unknown> => Object.assign(Object.create(null), data)
+
 /** An address drops `.` and `..`, also if they are encoded, so a request would go to another route */
 function requireAddressable(id: string): void {
   if (id === '.' || id === '..')
@@ -66,12 +69,13 @@ function segment(id: string): string {
 }
 
 /** Older namespaces ignore some filters. Keep unrelated rows out of their responses. */
-function meets({ noun, data }: Thing<unknown>, filter: ExportFilter = {}): boolean {
+function meets(
+  { noun, data }: { noun?: string; data?: unknown },
+  filter: ExportFilter = {}
+): boolean {
   return (
     (filter.noun === undefined || noun === filter.noun) &&
-    Object.entries(filter.where ?? {}).every(
-      ([key, value]) => (data as Record<string, unknown>)[key] === value
-    )
+    Object.entries(filter.where ?? {}).every(([key, value]) => fields(data)[key] === value)
   )
 }
 
@@ -91,6 +95,15 @@ function setWhere(params: URLSearchParams, where: Record<string, unknown> = {}):
   for (const [key, value] of Object.entries(where)) {
     params.set(`where.${key}`, JSON.stringify(value) ?? '')
   }
+}
+
+function setOptions(params: URLSearchParams, options: ListOptions = {}): void {
+  const { limit, offset, orderBy, order, where } = options
+  if (limit !== undefined) params.set('limit', String(limit))
+  if (offset) params.set('offset', String(offset))
+  if (orderBy) params.set('orderBy', orderBy)
+  if (order) params.set('order', order)
+  setWhere(params, where)
 }
 
 /**
@@ -135,7 +148,7 @@ export class NSClient implements DigitalObjectsProvider {
     const params = new URLSearchParams()
     if (this.namespace !== undefined) params.set('ns', this.namespace)
     if (extraParams) {
-      extraParams.forEach((value, key) => params.set(key, value))
+      extraParams.forEach((value, key) => params.append(key, value))
     }
     const query = params.toString()
     return `${this.baseUrl}${path}${query && `?${query}`}`
@@ -264,12 +277,8 @@ export class NSClient implements DigitalObjectsProvider {
     params: URLSearchParams,
     options?: ThingSearchOptions
   ): Promise<Thing<T>[]> {
-    if (options?.limit !== undefined) params.set('limit', String(options.limit))
-    if (options?.offset) params.set('offset', String(options.offset))
-    if (options?.orderBy) params.set('orderBy', options.orderBy)
-    if (options?.order) params.set('order', options.order)
     if (options?.noun !== undefined) params.set('noun', options.noun)
-    setWhere(params, options?.where)
+    setOptions(params, options)
 
     const results = await this.request<Thing<T>[]>(path, undefined, params)
     return results.filter((thing) => meets(thing, options))
@@ -346,14 +355,23 @@ export class NSClient implements DigitalObjectsProvider {
     if (options?.verb) params.set('verb', options.verb)
     if (options?.subject) params.set('subject', options.subject)
     if (options?.object) params.set('object', options.object)
-    if (options?.limit) params.set('limit', String(options.limit))
-    if (options?.offset) params.set('offset', String(options.offset))
     if (options?.status) {
-      const status = Array.isArray(options.status) ? options.status[0] : options.status
-      if (status) params.set('status', status)
+      const statuses = [options.status].flat()
+      // Without the parameter, the namespace would answer with every status
+      if (statuses.length === 0) return []
+      for (const status of statuses) params.append('status', status)
     }
-    const actions = await this.request<ActionJSON<T>[]>('/actions', undefined, params)
-    return actions.map(decodeAction)
+    return this.requestActions('/actions', params, options)
+  }
+
+  private async requestActions<T>(
+    path: string,
+    params: URLSearchParams,
+    options?: ListOptions
+  ): Promise<Action<T>[]> {
+    setOptions(params, options)
+    const actions = await this.request<ActionJSON<T>[]>(path, undefined, params)
+    return actions.filter((action) => meets(action, { where: options?.where })).map(decodeAction)
   }
 
   async deleteAction(id: string): Promise<boolean> {
@@ -374,9 +392,7 @@ export class NSClient implements DigitalObjectsProvider {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
-    if (options?.limit !== undefined) params.set('limit', String(options.limit))
-    if (options?.offset) params.set('offset', String(options.offset))
-    return this.request(`/related/${segment(id)}`, undefined, params)
+    return this.requestThings(`/related/${segment(id)}`, params, options)
   }
 
   async edges<T>(
@@ -388,10 +404,7 @@ export class NSClient implements DigitalObjectsProvider {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
-    if (options?.limit !== undefined) params.set('limit', String(options.limit))
-    if (options?.offset) params.set('offset', String(options.offset))
-    const edges = await this.request<ActionJSON<T>[]>(`/edges/${segment(id)}`, undefined, params)
-    return edges.map(decodeAction)
+    return this.requestActions(`/edges/${segment(id)}`, params, options)
   }
 
   // ==================== Export ====================

@@ -123,6 +123,22 @@ describe('createEntityOperations().create() with given ids', () => {
   })
 })
 
+it.each(['author', 'owner', 'topic', 'about', 'readers', 'related'])(
+  'an empty text is no id for %s',
+  async (field) => {
+    const value = ['readers', 'related'].includes(field) ? ['ada', ''] : ''
+    const { db } = DB(schema)
+    const posts = db as unknown as Record<string, { create(id: string, data: Row): Promise<Row> }>
+    for (const write of [
+      create,
+      (data: Row) => posts['Post']!.create('p', { title: 'T', ...data }),
+    ]) {
+      await expect(write({ [field]: value })).rejects.toThrow(`Input.${field}: `)
+      expect(await provider.get('Post', 'p')).toBeNull()
+    }
+  }
+)
+
 describe('createEntityOperations().update() with the id of a union', () => {
   it('stores the type of the new id, also in a list', async () => {
     await create({ owner: 'ada', related: ['math'] })
