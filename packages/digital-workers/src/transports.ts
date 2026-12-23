@@ -457,6 +457,21 @@ function secretsOf(value: string, url: URL): string[] {
   ]
 }
 
+/**
+ * Finds a text in an error, with `%2f` like `%2F`. A short one such as `e=1` only at the start of a
+ * word, because it is also in `code=1`.
+ */
+function patternOf(text: string): RegExp {
+  const isShortPair = text.length < MIN_SECRET && /^[\p{L}\p{N}].*=/u.test(text)
+  const start = isShortPair ? '(?<![\\p{L}\\p{N}])' : ''
+  const pattern = text
+    .replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+    .replace(/%[\da-f]{2}/gi, (code) =>
+      code.replace(/[a-f]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`)
+    )
+  return new RegExp(start + pattern, 'gu')
+}
+
 /** The error of a transport without the addresses that can be a secret, such as in errors of fetch() */
 function withoutAddresses(
   result: DeliveryResult,
@@ -465,14 +480,18 @@ function withoutAddresses(
 ): DeliveryResult {
   let { error } = result
   if (!error) return result
+  /** Each text to replace, with what is shown for it */
+  const shown = new Map<string, string>()
   for (const value of [to].flat()) {
     const printable = value && printableAddress(transport, value)
     if (!printable || printable === value) continue
     const url = parseWebAddress(value)
-    for (const text of [value, url?.href]) if (text) error = error.replaceAll(text, printable)
-    // The longest first, so that no part of one stays
-    const secrets = url ? secretsOf(value, url).sort((a, b) => b.length - a.length) : []
-    for (const text of secrets) error = error.replaceAll(text, NOT_SHOWN)
+    for (const text of url ? secretsOf(value, url) : []) shown.set(text, NOT_SHOWN)
+    for (const text of [value, url?.href]) if (text) shown.set(text, printable)
+  }
+  // The longest of all addresses first, so that no part of one stays
+  for (const [text, printable] of [...shown].sort(([a], [b]) => b.length - a.length)) {
+    error = error.replace(patternOf(text), () => printable)
   }
   return { ...result, error }
 }

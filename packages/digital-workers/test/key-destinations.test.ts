@@ -329,6 +329,11 @@ describe('the error of a transport', () => {
     ['https://hooks.test/services/made-up%2Fsecret-1/x', 'made-up/secret-1 is refused'],
     ['hooks.test/services/made-up-secret-ä', 'made-up-secret-ä is refused'],
     ['https://hooks.test/services/made-up-secret-%E0', 'made-up-secret-%E0 is refused'],
+    ['https://hooks.test/run?pin=made-up', 'hooks.test/run/x?pin=made-up is refused'],
+    ['https://hooks.test/pin=made-up', 'hooks.test/pin=made-up is refused'],
+    ['https://hooks.test/run?sig=made%2fup', 'sig=made%2Fup is refused'],
+    ['https://hooks.test/made%2fup', '/made%2Fup is refused'],
+    ['https://hooks.test/services/made-up%2Fsecret-1/x', 'made-up%2fsecret-1 is refused'],
   ])('does not have the query or a long part of the path of %s: %s', async (to, error) => {
     const payload = { to, body: 'Down' } as never
     const transports: Transports = new Map([
@@ -343,6 +348,7 @@ describe('the error of a transport', () => {
     ['?v=1&a&api-version=2', 'status 401 after 1 try: api-version is not known'],
     ['?type=notification&env=production', 'a notification is not allowed in production'],
     ['?timeout=300000', 'no answer after 300000 ms'],
+    ['?e=1', 'refused with code=1, größe=1 and 2e=1'],
     ['?host=long-name.hooks.test', 'https://long-name.hooks.test does not answer'],
   ])('keeps the useful words of an error with the query %s', async (query, error) => {
     const to = `https://long-name.hooks.test/services/run${query}`
@@ -353,6 +359,24 @@ describe('the error of a transport', () => {
     expect(await sendViaTransport('webhook', payload, undefined, transports)).toMatchObject({
       error,
     })
+  })
+
+  it('does not have a part of one address if another one is its start', async () => {
+    const short = 'https://hooks.test/services/T0/B0'
+    const long = `${short}/made-up`
+    const error = `${long} or /services/T0/B0/made-up or ${short} is refused`
+    const transports: Transports = new Map([
+      ['webhook', async () => ({ success: false, transport: 'webhook', error })],
+    ])
+    for (const to of [
+      [short, long],
+      [long, short],
+    ]) {
+      const payload = { to, body: 'Down' } as never
+      expect(await sendViaTransport('webhook', payload, undefined, transports)).toMatchObject({
+        error: 'https://hooks.test or (not shown) or https://hooks.test is refused',
+      })
+    }
   })
 
   it('has the address of a person, and stays as it is without an address', async () => {
