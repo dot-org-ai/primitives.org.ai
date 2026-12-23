@@ -7036,3 +7036,9 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `58a1ebdd4cc9c2ded79e0055b67d18765b49d477` / unchanged P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a`: all ten held files match `83d4b13f888580fc5b1e9eda4f96456ee36cd459`. Independently archived Node/Bun **2/2** each, one native file, zero skips/no broad.
 - Exact authored strict TS5.9.3 emit and true erasure show [6,4,1,4] for formal write and [4,6,1,4] for index write at actual4, with same latest4. Formal vs argument index and own length are modeled roles, not native pointer observations. No portable admission, argument object exposure or sloppy/mapped claim.
+
+### Exact strict original actual-index read
+
+- R `24c5cbc66c583547333b34bc035fc7433050247a` / P `5c35cddec8d9873c022a976e67b4c8fd1df6a327`, inert red `d953d229`; both native cohorts byte-identical (six held files `c3359296`, ten `83d4b13f`). Independent archived Node/Bun **9/9** each across five scopes, no skips/no broad.
+- Exact typed/erased map pins `bd808d`/`b47c52` and checked /1 `803f83c7`. Actual paired snapshots seal actual [4] before independent p0 lexical cell bind/write4→6, then read original actual index0 as 4; private one-use view closes before scalar Return and publication. No Arguments object, property API, or other writable-formal authority. Inert route/arity/ownership/index/escape and changed write denials.
+- Archived strict wider indexed-write comparator stays native-only; scoped prior parameter environment and numeric generic pinned bytes remain green. Native confirms public effects only, not private vector/cell identity.
