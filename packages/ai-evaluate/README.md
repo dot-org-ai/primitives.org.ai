@@ -536,7 +536,10 @@ its warnings (an install failure, a package it could not fully resolve)
 appear in `result.logs` at `warn` level. Resolved bundles are cached per
 isolate by their input, and installed `node_modules` per set of dependencies,
 so repeated evaluations over the same packages do not touch the registry. The
-caches hold at most 48 MiB, and nothing that came with a warning.
+caches hold at most 48 MiB, and nothing that came with a warning. An install
+over 32 MiB is not cached, so each new script over it installs again. Source
+maps, Markdown and type declarations do not count: they are left out, and
+installed again only for a script that imports one.
 
 **esm.sh is the fallback, not the path.** Where the bundler cannot load -
 the local Miniflare host of `ai-evaluate/node`, which runs `evaluate()` as a
@@ -544,7 +547,8 @@ plain module graph - or when it fails on a package, or with `bundler: false`, ea
 dependency is fetched from `https://esm.sh/<name>@<version>` as a single
 bundled module and registered under its bare name, so the same `import`
 syntax keeps working. A syntax error in your own code is reported at once
-instead. The fallback is announced with a `warn` log entry
+instead, but an import that a package does not export uses the fallback,
+because the bundler can have installed another version. The fallback is announced with a `warn` log entry
 (except under an explicit `bundler: false`). Its limits: no subpath imports
 (`hono/cors`), and packages whose esm.sh bundle pulls Node polyfills
 (`/node/buffer.mjs`) will not load; on the bundler path these work.

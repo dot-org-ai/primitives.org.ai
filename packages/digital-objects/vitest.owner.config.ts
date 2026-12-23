@@ -32,6 +32,7 @@ export default defineWorkersConfig({
       'test/exporting.integration.ts',
       'test/wal.integration.ts',
       'test/unrelating.integration.ts',
+      'test/verbs.integration.ts',
     ],
   },
 })

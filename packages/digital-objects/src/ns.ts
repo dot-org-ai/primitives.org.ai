@@ -15,6 +15,8 @@ import type {
   NounDefinition,
   Verb,
   VerbDefinition,
+  VerbSource,
+  Frame,
   Thing,
   Action,
   ActionStatusType,
@@ -85,6 +87,27 @@ function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
     ...normalizeActionStatus(row['status']),
     createdAt: new Date(row['created_at'] as number),
     completedAt: row['completed_at'] == null ? undefined : new Date(row['completed_at'] as number),
+  }
+}
+
+function verbFromRow(row: Record<string, unknown>): Verb {
+  const text = (column: string) => (row[column] ?? undefined) as string | undefined
+  const frame = text('frame')
+  return {
+    name: row['name'] as string,
+    action: row['action'] as string,
+    act: row['act'] as string,
+    activity: row['activity'] as string,
+    event: row['event'] as string,
+    reverseBy: text('reverse_by'),
+    reverseAt: text('reverse_at'),
+    reverseIn: text('reverse_in'),
+    inverse: text('inverse'),
+    description: text('description'),
+    frame: frame === undefined ? undefined : (JSON.parse(frame) as Frame),
+    source: text('source') as VerbSource | undefined,
+    canonical: row['canonical'] == null ? undefined : row['canonical'] === 1,
+    createdAt: new Date(row['created_at'] as number),
   }
 }
 
@@ -296,7 +319,6 @@ export interface Env {
   NS: DurableObjectNamespace
   /** The namespace that the default handler serves. It refuses requests when this is absent. */
   NS_NAMESPACE?: string
-  STORAGE?: R2Bucket
 }
 
 /**
@@ -343,7 +365,10 @@ export class NS implements DigitalObjectsProvider {
         reverse_in TEXT,
         inverse TEXT,
         description TEXT,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        frame TEXT,
+        source TEXT,
+        canonical INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS things (
@@ -370,6 +395,15 @@ export class NS implements DigitalObjectsProvider {
       CREATE INDEX IF NOT EXISTS idx_actions_object ON actions(object);
       CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);
     `)
+
+    // Earlier versions made the table without these. They name the columns that they write, so they
+    // can still use it. Null means that the verb was stored by one of them.
+    const columns = new Set(
+      [...this.sql.exec("SELECT name FROM pragma_table_info('verbs')")].map(({ name }) => name)
+    )
+    for (const column of ['frame TEXT', 'source TEXT', 'canonical INTEGER'])
+      if (!columns.has(column.split(' ')[0]!))
+        this.sql.exec(`ALTER TABLE verbs ADD COLUMN ${column}`)
 
     this.initialized = true
   }
@@ -635,7 +669,7 @@ export class NS implements DigitalObjectsProvider {
       singular: row['singular'] as string,
       plural: row['plural'] as string,
       slug: row['slug'] as string,
-      description: row['description'] as string | undefined,
+      description: (row['description'] ?? undefined) as string | undefined,
       schema: row['schema'] ? JSON.parse(row['schema'] as string) : undefined,
       createdAt: new Date(row['created_at'] as number),
     }
@@ -657,7 +691,7 @@ export class NS implements DigitalObjectsProvider {
         singular: r['singular'] as string,
         plural: r['plural'] as string,
         slug: r['slug'] as string,
-        description: r['description'] as string | undefined,
+        description: (r['description'] ?? undefined) as string | undefined,
         schema: r['schema'] ? JSON.parse(r['schema'] as string) : undefined,
         createdAt: new Date(r['created_at'] as number),
       }
@@ -672,30 +706,8 @@ export class NS implements DigitalObjectsProvider {
     const derived = deriveVerb(def.name)
     const now = Date.now()
 
-    // SVO co-design (aip-akqb): frame/source/canonical are part of the
-    // Verb type shape, but the SQLite verbs table does not yet persist
-    // them — values are returned and cached in-memory only. A future
-    // migration will add `frame TEXT`, `source TEXT`, `canonical INTEGER`
-    // columns. Until canonical Verb registries (verbs.org.ai,
-    // process.org.ai, tasks.org.ai) publish, the registry is empty and
-    // user-defined verbs default to source='domain', canonical=false.
-    this.sql.exec(
-      `INSERT OR REPLACE INTO verbs
-       (name, action, act, activity, event, reverse_by, reverse_at, reverse_in, inverse, description, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      def.name,
-      def.action ?? derived.action,
-      def.act ?? derived.act,
-      def.activity ?? derived.activity,
-      def.event ?? derived.event,
-      def.reverseBy ?? derived.reverseBy,
-      derived.reverseAt,
-      def.reverseIn ?? derived.reverseIn,
-      def.inverse ?? null,
-      def.description ?? null,
-      now
-    )
-
+    // The canonical registries (verbs.org.ai, process.org.ai, tasks.org.ai) are not published, so
+    // none of their verbs are here from the start.
     const verb: Verb = {
       name: def.name,
       action: def.action ?? derived.action,
@@ -703,7 +715,7 @@ export class NS implements DigitalObjectsProvider {
       activity: def.activity ?? derived.activity,
       event: def.event ?? derived.event,
       reverseBy: def.reverseBy ?? derived.reverseBy,
-      reverseAt: derived.reverseAt,
+      reverseAt: def.reverseAt ?? derived.reverseAt,
       reverseIn: def.reverseIn ?? derived.reverseIn,
       inverse: def.inverse,
       description: def.description,
@@ -712,6 +724,25 @@ export class NS implements DigitalObjectsProvider {
       canonical: def.canonical ?? false,
       createdAt: new Date(now),
     }
+    this.sql.exec(
+      `INSERT OR REPLACE INTO verbs
+       (name, action, act, activity, event, reverse_by, reverse_at, reverse_in, inverse, description, created_at, frame, source, canonical)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      verb.name,
+      verb.action,
+      verb.act,
+      verb.activity,
+      verb.event,
+      verb.reverseBy,
+      verb.reverseAt,
+      verb.reverseIn,
+      verb.inverse ?? null,
+      verb.description ?? null,
+      now,
+      verb.frame ? JSON.stringify(verb.frame) : null,
+      verb.source,
+      verb.canonical ? 1 : 0
+    )
 
     // Update cache
     this.verbCache.set(def.name, verb)
@@ -729,20 +760,7 @@ export class NS implements DigitalObjectsProvider {
     const rows = [...this.sql.exec('SELECT * FROM verbs WHERE name = ?', name)]
     if (rows.length === 0) return null
 
-    const row = rows[0] as Record<string, unknown>
-    const verb: Verb = {
-      name: row['name'] as string,
-      action: row['action'] as string,
-      act: row['act'] as string,
-      activity: row['activity'] as string,
-      event: row['event'] as string,
-      reverseBy: row['reverse_by'] as string | undefined,
-      reverseAt: row['reverse_at'] as string | undefined,
-      reverseIn: row['reverse_in'] as string | undefined,
-      inverse: row['inverse'] as string | undefined,
-      description: row['description'] as string | undefined,
-      createdAt: new Date(row['created_at'] as number),
-    }
+    const verb = verbFromRow(rows[0] as Record<string, unknown>)
 
     // Populate cache
     this.verbCache.set(name, verb)
@@ -753,23 +771,7 @@ export class NS implements DigitalObjectsProvider {
   async listVerbs(): Promise<Verb[]> {
     await this.ensureInitialized()
 
-    const rows = [...this.sql.exec('SELECT * FROM verbs')]
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        name: r['name'] as string,
-        action: r['action'] as string,
-        act: r['act'] as string,
-        activity: r['activity'] as string,
-        event: r['event'] as string,
-        reverseBy: r['reverse_by'] as string | undefined,
-        reverseAt: r['reverse_at'] as string | undefined,
-        reverseIn: r['reverse_in'] as string | undefined,
-        inverse: r['inverse'] as string | undefined,
-        description: r['description'] as string | undefined,
-        createdAt: new Date(r['created_at'] as number),
-      }
-    })
+    return [...this.sql.exec('SELECT * FROM verbs')].map(verbFromRow)
   }
 
   // ==================== Things ====================

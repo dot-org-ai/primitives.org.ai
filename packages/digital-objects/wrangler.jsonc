@@ -10,8 +10,5 @@
     "bindings": [{ "name": "NS", "class_name": "NS" }]
   },
   // NS stores its data in SQLite, so new_classes would leave it unable to serve a request.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NS"] }],
-  "r2_buckets": [
-    { "binding": "STORAGE", "bucket_name": "digital-objects-storage" }
-  ]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NS"] }]
 }

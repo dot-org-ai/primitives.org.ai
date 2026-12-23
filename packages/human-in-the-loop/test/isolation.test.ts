@@ -1,5 +1,5 @@
 /** Partition checks against real review Durable Objects in the Workers runtime. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createExecutionContext, env, runInDurableObject } from 'cloudflare:test'
 import { scopeName, type Scope } from 'digital-objects/scope'
 import {
@@ -256,6 +256,18 @@ describe('a session', () => {
     await expect(comment('lost')).rejects.toThrow()
     await comment('kept')
     expect((await service.listFeedback(id)).map(({ comments }) => comments)).toEqual(['kept'])
+  })
+})
+
+describe('an owner whose first read of storage fails', () => {
+  it('reads again on the next call', async () => {
+    const { id } = await open(base).requestReview(params)
+    await runInDurableObject(owner(base), async (_, state) => {
+      vi.spyOn(state.storage, 'list').mockRejectedValueOnce(new Error('storage is down'))
+      const started = new HumanReviewStateDO(state, env)
+      await expect(started.getRequest(id)).rejects.toThrow('storage is down')
+      expect(await started.getRequest(id)).toMatchObject({ id })
+    })
   })
 })
 

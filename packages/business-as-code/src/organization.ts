@@ -107,6 +107,12 @@ export interface Organization {
   metadata?: Record<string, unknown>
 }
 
+/** Another name for {@link Organization} */
+export type Company = Organization
+
+/** Another name for {@link Organization} */
+export type Org = Organization
+
 /**
  * Organization settings
  */

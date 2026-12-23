@@ -73,10 +73,18 @@ export function createInvocationHandle<TIn, TOut>(
   const handle = new InvocationHandleImpl<TOut>(mintInvocationId())
   const terms = captureDisputeTerms(svc, opts)
 
+  // Per-invocation rendezvous shared between the cascade walker (registers
+  // pending clarification request ids) and `handle.clarify(...)` (delivers
+  // the matching response). Lives for the lifetime of this invocation.
+  const inbox = new ClarificationInbox()
+  const cancellation = new AbortController()
+  // Before the first tick, so that a caller can cancel at once
+  wireBuyerControls(handle, inbox, terms, cancellation)
+
   // Kick off on next-tick so the caller has a chance to attach a `for await`
   // consumer before any events fire.
   queueMicrotask(() => {
-    void driveInvocation(svc, input, handle, terms, opts)
+    void driveInvocation(svc, input, handle, inbox, cancellation.signal, opts)
   })
 
   return handle
@@ -108,28 +116,18 @@ function advanceDispute<TOut>(handle: InvocationHandleImpl<TOut>, to: DisputeCas
 }
 
 /**
- * Drive an invocation through the FSM happy path, delegating cascade
- * execution to {@link runCascade} for the DELIVERING phase. Settles the
- * handle's `result` Deferred via the terminal `'delivered'` / `'failed'`
- * event.
+ * Wire the buyer-control hooks. Cancel drives the FSM directly and aborts the
+ * cascade; `dispute` opens a stored case that waits for a reviewer; `clarify`
+ * delivers into the per-invocation inbox so a paused human-step walker can
+ * resume.
+ * TODO(round 9): replace the in-memory inbox with workflow-signal dispatch.
  */
-async function driveInvocation<TIn, TOut>(
-  svc: ServiceInstance<TIn, TOut>,
-  input: TIn,
+function wireBuyerControls<TOut>(
   handle: InvocationHandleImpl<TOut>,
+  inbox: ClarificationInbox,
   terms: DisputeOpening,
-  opts?: InvokeOpts
-): Promise<void> {
-  // Per-invocation rendezvous shared between the cascade walker (registers
-  // pending clarification request ids) and `handle.clarify(...)` (delivers
-  // the matching response). Lives for the lifetime of this invocation.
-  const inbox = new ClarificationInbox()
-
-  // Wire the buyer-control hooks. Cancel drives the FSM directly;
-  // `dispute` opens a stored case that waits for a reviewer;
-  // `clarify` delivers into the per-invocation inbox so a paused human-step
-  // walker can resume.
-  // TODO(round 9): replace the in-memory inbox with workflow-signal dispatch.
+  cancellation: AbortController
+): void {
   handle.onClarify = async (response: ClarificationResponse): Promise<void> => {
     // Unmatched delivery (no pending request, already resolved/timed out)
     // is silently dropped — the caller's `handle.clarify(...)` resolves
@@ -144,6 +142,7 @@ async function driveInvocation<TIn, TOut>(
         reason: 'external-failure',
         detail: reason ?? 'caller cancelled',
       })
+      cancellation.abort()
     }
   }
   handle.onDispute = async (reason: string): Promise<void> => {
@@ -152,7 +151,24 @@ async function driveInvocation<TIn, TOut>(
     followDispute(handle.id, ({ state }) => advanceDispute(handle, state))
     await openDispute(handle.id, terms, reason)
   }
+}
 
+/**
+ * Drive an invocation through the FSM happy path, delegating cascade
+ * execution to {@link runCascade} for the DELIVERING phase. Settles the
+ * handle's `result` Deferred via the terminal `'delivered'` / `'failed'`
+ * event. After `signal` aborts, `handle.cancel()` has settled the handle, so
+ * this emits nothing more.
+ */
+async function driveInvocation<TIn, TOut>(
+  svc: ServiceInstance<TIn, TOut>,
+  input: TIn,
+  handle: InvocationHandleImpl<TOut>,
+  inbox: ClarificationInbox,
+  signal: AbortSignal,
+  opts?: InvokeOpts
+): Promise<void> {
+  if (signal.aborted) return
   try {
     // Forward-progress through the onboarding/active states.
     transition(handle, 'ONBOARDING')
@@ -165,10 +181,14 @@ async function driveInvocation<TIn, TOut>(
     const payload = await runCascade<TIn, TOut>({
       service: svc,
       input,
-      emit: (event) => handle.emit(event),
+      emit: (event) => {
+        if (!signal.aborted) handle.emit(event)
+      },
       inbox,
+      signal,
       ...(opts?.tenantRef !== undefined ? { tenantRef: opts.tenantRef } : {}),
     })
+    if (signal.aborted) return
 
     // Synthetic evaluator-panel burst — one approve per persona. Real panel
     // dispatch + verdict aggregation lands in round 7+ alongside the panel
@@ -193,6 +213,7 @@ async function driveInvocation<TIn, TOut>(
     const deliveredEvent: InvocationEvent<TOut> = { kind: 'delivered', payload }
     handle.emit(deliveredEvent)
   } catch (err) {
+    if (signal.aborted) return
     // Cascade walker has already emitted a typed `'failed'` event (e.g.
     // human-step dwell-timeout); just transition the FSM and stop.
     if (err instanceof CascadeAlreadyFailedError) {
