@@ -590,6 +590,8 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
         mark?: string | undefined
       }
     | 'several'
+    /** The first `bind()` failed, so there is no storage to use */
+    | 'failed'
     | undefined
   private _memoryInstances = new Map<string, Record<string, unknown>>()
 
@@ -629,8 +631,13 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
    *
    * The definition itself also uses the storage, as long as it is the only one. After it is bound to a
    * second one, `create()`, `get()`, `put()`, `delete()`, `instances()` and `ready()` of the definition
-   * itself throw. A restarted object has a new storage, but the same `$bound` in it, so it counts as the
-   * same one. Do not copy that entry to the storage of another object.
+   * itself throw. Until then it also works after that object restarts, unless its `$bound` was lost: after
+   * `deleteAll()`, or if the constructor failed for another reason. The definition itself then throws.
+   * What `bind()` returns always works. Do not copy `$bound` to the storage of another object.
+   *
+   * What it returns is a copy. Assignments such as `Startup.$version = 5` after `bind()` do not reach it.
+   * A subclass with `#private` fields does not work with it, because the copy does not have them. Tests
+   * that bind one definition of a module to a new storage each time must use what `bind()` returns.
    *
    * Migrations run in order. The version of each is recorded after it finished. The first that fails
    * stops them, and the next start goes on with it. A migration does not run in a transaction. If it
@@ -644,10 +651,21 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   bind(storage: DOStorage): this {
     const bound = this._withStorage(storage)
     bound._context = bound._createContext()
+    const before = this._shared
     if (!this._isBound) this._share(bound, storage)
 
     const running = migrating.get(storage)
-    const done = running ? running.then(() => bound._migrate()) : bound._migrate()
+    let done: Promise<void> | undefined
+    try {
+      done = running ? running.then(() => bound._migrate()) : bound._migrate()
+    } catch (error) {
+      // A constructor that fails takes back what it wrote, also `$bound`. The next start of this object
+      // would then look like another one.
+      const hadStorage =
+        before === 'several' || (typeof before === 'object' ? before.storage : this._storage)
+      if (!this._isBound) this._shared = hadStorage ? before : 'failed'
+      throw error
+    }
     if (!done) return bound
     migrating.set(storage, done)
     const free = () => {
@@ -674,9 +692,9 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   private _share(bound: this, storage: DOStorage): void {
     if (this._shared === 'several') return
     const mark = markOf(storage)
-    const before = this._shared?.storage ?? this._storage
-    const isSame =
-      !before || before === storage || (mark !== undefined && mark === this._shared?.mark)
+    const shared = this._shared === 'failed' ? undefined : this._shared
+    const before = shared?.storage ?? this._storage
+    const isSame = !before || before === storage || (mark !== undefined && mark === shared?.mark)
     this._shared = isSame ? { bound, storage, mark } : 'several'
   }
 
@@ -687,6 +705,11 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       throw new Error(
         `${this.$type} is bound to more than one storage, so the definition itself cannot tell which ` +
           'one to use. Use what bind() returns: const bound = definition.bind(storage)'
+      )
+    }
+    if (this._shared === 'failed') {
+      throw new Error(
+        `bind() of ${this.$type} did not finish, so the definition has no storage. Bind it again first.`
       )
     }
     this._shared ??= { bound: this._withStorage(this._storage), storage: this._storage }
@@ -1143,6 +1166,10 @@ function makeCallable<T extends DODefinition>(
   // Also copy the private fields by proxying property access
   return new Proxy(callable, {
     get(target, prop, receiver) {
+      // What it returns can be extended too
+      if (prop === 'bind') {
+        return (storage: DOStorage) => makeCallable(definition.bind(storage), rawDef)
+      }
       // First check if it's on the callable function itself
       if (prop in target) {
         const value = Reflect.get(target, prop, receiver)

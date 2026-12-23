@@ -2,12 +2,13 @@
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { DO, type DOContext, type DOStorage } from '../src/do.js'
-import type { EffectWriter } from './owner.fixture.js'
+import type { EffectWriter, NoteObject } from './owner.fixture.js'
 import { keepsStoragesApart, type InObject } from './binding.suite.js'
 
 declare module 'cloudflare:test' {
   interface ProvidedEnv {
     NS: DurableObjectNamespace
+    NOTES: DurableObjectNamespace<NoteObject>
     EFFECTS: DurableObjectNamespace<EffectWriter>
   }
 }
@@ -95,4 +96,57 @@ it('repeats only the migration that failed after the object restarts', async () 
     expect(Note.instances()).toHaveLength(2)
   })
   expect(ran).toEqual([2, 3, 3, 4])
+})
+
+describe('a definition that a constructor binds', () => {
+  const newNotes = () => {
+    const id = env.NOTES.newUniqueId()
+    // A new stub for each call, because that of an object that broke stays broken
+    return () => env.NOTES.get(id)
+  }
+  /** Sets up the module. It has started before, so it is not bound to the new definition. */
+  const newDefinition = async () => {
+    const control = newNotes()
+    await control().newDefinition()
+    return control
+  }
+
+  it('goes on when a migration failed in the first start of the only object', async () => {
+    const control = await newDefinition()
+    const a = newNotes()
+    await control().failNext()
+    await expect(a().add('a1')).rejects.toThrow('disk full')
+
+    // Not in memory in silence, while no storage is bound
+    await expect(control().addShared('lost')).rejects.toThrow('did not finish')
+
+    expect(await a().add('a1')).toEqual(['a1'])
+    expect(await a().addShared('a2')).toEqual(['a1', 'a2'])
+  })
+
+  it('stays with the first object when a second fails to start, until that starts', async () => {
+    const control = await newDefinition()
+    const [a, b] = [newNotes(), newNotes()]
+    await a().add('a1')
+    await control().failNext()
+    await expect(b().add('b1')).rejects.toThrow('disk full')
+    expect(await a().addShared('a2')).toEqual(['a1', 'a2'])
+
+    expect(await b().add('b1')).toEqual(['b1'])
+    await expect(a().addShared('a3')).rejects.toThrow('more than one storage')
+    expect(await a().add('a3')).toEqual(['a1', 'a2', 'a3'])
+  })
+
+  it('goes on when the only object restarts, but not after deleteAll()', async () => {
+    await newDefinition()
+    const a = newNotes()
+    await a().add('a1')
+    await expect(a().restart()).rejects.toThrow('restarted')
+    expect(await a().addShared('a2')).toEqual(['a1', 'a2'])
+
+    await a().wipe()
+    await expect(a().restart()).rejects.toThrow('restarted')
+    await expect(a().addShared('a3')).rejects.toThrow('more than one storage')
+    expect(await a().add('a3')).toEqual(['a3'])
+  })
 })

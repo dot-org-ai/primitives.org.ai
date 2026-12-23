@@ -14,6 +14,10 @@ this.startups = Startup.bind(storage)
 this.startups.create('acme', { name: 'Acme' })
 ```
 
-Code that uses the definition itself after `bind()` still works while there is only one storage, also after that object restarts. After it is bound to a second storage, `create()`, `get()`, `put()`, `delete()`, `instances()` and `ready()` of the definition itself throw, also if you bind it again before each use.
+Code that uses the definition itself after `bind()` still works while there is only one storage. This also works after that object restarts, unless its `$bound` was lost: after `deleteAll()`, or if the constructor failed for another reason. The definition itself then throws. What `bind()` returns always works. After the definition is bound to a second storage, `create()`, `get()`, `put()`, `delete()`, `instances()` and `ready()` of the definition itself throw, also if you bind it again before each use.
 
 To recognise an object after a restart, `bind()` stores a random ID under the key `$bound`. Do not copy that entry to another object. The `$` of an event handler or a migration also stays with its own storage. Records that you made before `bind()` stay in memory, and the definition does not show them after it. This is as before.
+
+- What `bind()` returns is a copy, so assignments such as `Startup.$version = 5` after `bind()` do not reach it.
+- A subclass of `DigitalObjectDefinition` with `#private` fields does not work with `bind()`, because the copy does not have them.
+- Test suites that bind one definition of a module to a new storage for each test must use what `bind()` returns.

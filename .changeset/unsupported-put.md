@@ -6,4 +6,4 @@
 
 For `put()`, only the answer that NS gives for an unknown route counts. For `exportPage()`, any answer with the status 404 counts, also one because `baseUrl` is wrong.
 
-`NSClient` refuses the ids and names `.` and `..` with a `ValidationError`, before it sends anything. An address cannot have them, so such a request went to another route. `put()` then said that the NS Worker is too old.
+**Breaking:** `NSClient` refuses the ids and names `.` and `..` with a `ValidationError`, before it sends anything, because an address cannot have them. `create()` stored such a thing, but nothing could read, change or delete it by its ID. `put()` said that the NS Worker is too old.

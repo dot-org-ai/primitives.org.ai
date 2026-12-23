@@ -67,6 +67,33 @@ describe('bind()', () => {
     vi.restoreAllMocks()
   })
 
+  it('refuses the definition itself after a failed first bind(), also if it had records in memory', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const Note = DO({
+      $type: 'Note',
+      $version: 2,
+      'migrate.2': () => {
+        throw new Error('disk full')
+      },
+    })
+    Note.create('m1', {})
+    expect(() => Note.bind(memory())).toThrow('disk full')
+    expect(() => Note.create('m2', {})).toThrow('did not finish')
+    vi.restoreAllMocks()
+  })
+
+  it('returns a definition that can be extended, like the one it came from', () => {
+    const storage = memory()
+    const bound = DO({ $type: 'Note', title: 'Title' }).bind(storage)
+    const Memo = bound({ $type: 'Memo', due: 'Date' })
+    expect(Object.keys(Memo.fields)).toEqual(['title', 'due'])
+    expect(Memo.$extends).toBe('Note')
+    // The extension has no storage until it is bound itself
+    Memo.create('m1', {})
+    expect(storage.data.has('m1')).toBe(false)
+    expect(bound.bind(memory())({ $type: 'Again' }).$type).toBe('Again')
+  })
+
   it('leaves records in memory where they are, also for a handler that goes on after it', async () => {
     let go = () => {}
     const Note = DO({
