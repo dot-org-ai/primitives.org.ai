@@ -1,4 +1,5 @@
 /** What nothing here can do yet is refused, and is not reported as done. */
+import { inspect } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DO, type DOContext, type DOStorage } from '../src/index.js'
 
@@ -72,5 +73,56 @@ describe('a definition that was parsed from its text', () => {
     const Post = DO.parse(source)
     expect(Post.create('p', { title: 'Hello' }).data).toMatchObject({ title: 'Hello' })
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/'onPostCreated'.*not run/))
+  })
+})
+
+describe('an event handler that fails after the record is stored', () => {
+  const warnings = () => vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const define = (onPostCreated: (post: never, $: DOContext) => unknown) =>
+    DO({ $type: 'Post', onPostCreated })
+
+  it('gives a warning if it is async, and does not end the process', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    const warn = warnings()
+    const Post = define(async (post, $) => {
+      await $.cascade(post, 'author')
+    })
+    expect(Post.create('p', { title: 'Hello' }).$id).toBe('p')
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/'onPostCreated' of Post failed/),
+      expect.objectContaining({ message: expect.stringContaining('$.cascade()') })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    process.off('unhandledRejection', unhandled)
+    expect(unhandled).not.toHaveBeenCalled()
+  })
+
+  it('gives a warning without the request of an error, also for a thenable', async () => {
+    const warn = warnings()
+    const thrown = { message: 'refused', headers: { authorization: 'Bearer hidden' } }
+    const thenable = { then: (_: unknown, reject: (error: unknown) => void) => reject(thrown) }
+    for (const failing of [() => thenable, async () => Promise.reject(thrown)]) {
+      warn.mockClear()
+      define(failing).create('p', {})
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+      expect(warn.mock.calls[0]![1]).toMatchObject({ message: 'refused' })
+      expect(inspect(warn.mock.calls, { depth: 9 })).not.toContain('hidden')
+    }
+  })
+
+  it('gives a warning if it is not async and calls $.emit(), so that nobody stores it twice', () => {
+    const warn = warnings()
+    const Post = define((_, $) => $.emit('Post.read', {}))
+    expect(Post.create('p', { title: 'Hello' }).$id).toBe('p')
+    expect(warn.mock.calls[0]![1]).toMatchObject({ message: expect.stringContaining('$.emit()') })
+  })
+
+  it('still throws an error of its own if it is not async', () => {
+    const Post = define(() => {
+      throw new Error('too long')
+    })
+    expect(() => Post.create('p', {})).toThrow('too long')
   })
 })

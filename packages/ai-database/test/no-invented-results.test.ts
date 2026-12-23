@@ -1,6 +1,11 @@
 /** Search and generation report only what a model gave. */
 import { describe, expect, it, vi } from 'vitest'
-import { createMemoryProvider, DB, type EmbeddingProvider } from '../src/index.js'
+import {
+  createMemoryProvider,
+  DB,
+  PartialGenerationError,
+  type EmbeddingProvider,
+} from '../src/index.js'
 
 const asked = vi.hoisted(() => ({ embed: vi.fn(), object: vi.fn() }))
 vi.mock('ai-functions', async (original) => ({
@@ -40,6 +45,32 @@ describe('semantic search with an embedding provider', () => {
     expect(await store.getArtifact('Post/a', 'embedding')).toBeNull()
   })
 
+  for (const operator of ['~>', '<~']) {
+    it(`fails to create a record with a ${operator} field, for which it must search`, async () => {
+      const provider = createMemoryProvider({ embeddingProvider: working as EmbeddingProvider })
+      const schema = {
+        Topic: { name: 'string' },
+        Post: { title: 'string', topic: `${operator}Topic` },
+      }
+      const { db } = DB(schema, { provider, aiGeneration: { enabled: false } })
+      await provider.create('Topic', 'food', { name: 'Food' })
+      provider.setEmbeddingProvider(broken as EmbeddingProvider)
+      const post = { title: 'Pasta', topicHint: 'Cooking' }
+      await expect((db as any).Post.create(post)).rejects.toThrow('quota exceeded')
+      expect(await provider.list('Post')).toEqual([])
+    })
+  }
+
+  it('finds a record without an embedding only by its words, until it is updated', async () => {
+    const store = createMemoryProvider({ embeddingProvider: broken as EmbeddingProvider })
+    await store.create('Post', 'a', { title: 'Cooking pasta' })
+    store.setEmbeddingProvider(working as EmbeddingProvider)
+    expect(await store.semanticSearch('Post', 'pasta')).toEqual([])
+    expect(await store.hybridSearch('Post', 'pasta')).toMatchObject([{ $id: 'a' }])
+    await store.update('Post', 'a', { title: 'Cooking pasta' })
+    expect(await store.semanticSearch('Post', 'pasta')).toMatchObject([{ $id: 'a' }])
+  })
+
   it('fails when ai-functions cannot embed the query', async () => {
     asked.embed.mockRejectedValue(new Error('no key'))
     const store = createMemoryProvider({ useAiFunctions: true })
@@ -52,7 +83,7 @@ describe('semantic search with an embedding provider', () => {
 describe('db.generate()', () => {
   const open = (enabled = true) =>
     DB(
-      { Post: { title: 'An engaging title', topic: 'string?' } },
+      { Post: { title: 'An engaging title', topic: 'string?', slug: 'string' } },
       { provider: createMemoryProvider(), aiGeneration: { enabled, model: 'test' } }
     ).db
   const answer = () => asked.object.mockResolvedValue({ object: { title: 'Types that help' } })
@@ -73,6 +104,34 @@ describe('db.generate()', () => {
     const db = open()
     expect(await db.generate({ type: 'Post', count: 3 })).toHaveLength(3)
     expect(await db.Post.list()).toHaveLength(3)
+  })
+
+  it('gives the records that it made before one failed', async () => {
+    const db = open()
+    const fail = new Error('quota exceeded')
+    asked.object.mockReset()
+    asked.object.mockResolvedValueOnce({ object: { title: 'One' } })
+    asked.object.mockResolvedValueOnce({ object: { title: 'Two' } })
+    asked.object.mockRejectedValue(fail)
+    const error = await db.generate({ type: 'Post', count: 4 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(PartialGenerationError)
+    expect(error).toMatchObject({
+      code: 'PARTIAL_GENERATION',
+      message: expect.stringMatching(/2 of 4.*quota exceeded/),
+      created: [{ title: 'One' }, { title: 'Two' }],
+    })
+    expect(await db.Post.list()).toHaveLength(2)
+
+    // With nothing made, the error is the same as for one record
+    const none = await db.generate({ type: 'Post', count: 2 }).catch((e: unknown) => e)
+    expect(none).not.toBeInstanceOf(PartialGenerationError)
+  })
+
+  it('leaves a field with only a type empty', async () => {
+    answer()
+    const post = await open().generate({ type: 'Post' })
+    expect(post).not.toHaveProperty('topic')
+    expect(post).not.toHaveProperty('slug')
   })
 
   it('marks placeholders when generation is off', async () => {

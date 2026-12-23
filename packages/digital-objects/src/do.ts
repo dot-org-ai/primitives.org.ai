@@ -26,6 +26,8 @@
  * })
  */
 
+import { printableError, thrownError } from '@org.ai/types'
+
 // ============================================
 // Type Inference from Description Strings
 // ============================================
@@ -661,7 +663,9 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       },
 
       emit: (event) => {
-        throw new Error(`$.emit() is not supported yet, so '${event}' was not sent`)
+        const error = new Error(`$.emit() is not supported yet, so '${event}' was not sent`)
+        notSent.add(error)
+        throw error
       },
 
       storage: this._storage!,
@@ -858,7 +862,11 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     return true
   }
 
-  /** Run an event handler. The change is stored already, so one that cannot run only gives a warning. */
+  /**
+   * Run an event handler, without waiting for it. The change is stored already, so there is only a
+   * warning if the handler cannot run, if it is async and fails, or if it stops at `$.emit()`. Any
+   * other error of a handler that is not async reaches the caller, as before.
+   */
   private _handle(eventName: string, payload: unknown, ctx: DOContext): void {
     const handler = this._parsed.events[eventName]!
     if (textHandlers.has(handler)) {
@@ -867,7 +875,18 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       )
       return
     }
-    handler(payload, ctx)
+    const warn = (error: unknown) =>
+      console.warn(
+        `[digital-objects] '${eventName}' of ${this.$type} failed, but the change is stored:`,
+        printableError(thrownError(error, 'The handler'))
+      )
+    try {
+      // Also for any other object with a then()
+      Promise.resolve(handler(payload, ctx)).catch(warn)
+    } catch (error) {
+      if (!notSent.has(Object(error))) throw error
+      warn(error)
+    }
   }
 
   // ========================================
@@ -973,6 +992,9 @@ function isFunctionString(str: string): boolean {
     /^\w+\s*=>/.test(trimmed)
   )
 }
+
+/** The errors of `$.emit()` */
+const notSent = new WeakSet<object>()
 
 /** The functions that `parse()` read from text */
 const textHandlers = new WeakSet<object>()

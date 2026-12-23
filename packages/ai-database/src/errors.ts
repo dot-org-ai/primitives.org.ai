@@ -105,6 +105,25 @@ export function wrapDatabaseError(
 // =============================================================================
 
 /**
+ * Thrown by `db.generate()` with a `count` if a record fails after others were made. Those are stored,
+ * and `created` has them, so that a retry can ask only for the rest.
+ */
+export class PartialGenerationError extends DatabaseError {
+  public readonly code = 'PARTIAL_GENERATION'
+
+  constructor(entityType: string, public readonly created: unknown[], count: number, cause: Error) {
+    super(
+      `Only ${created.length} of ${count} records were made: ${cause.message}`,
+      'generate',
+      entityType,
+      undefined,
+      cause
+    )
+    this.name = 'PartialGenerationError'
+  }
+}
+
+/**
  * Error thrown when an entity is not found in the database.
  *
  * @example
