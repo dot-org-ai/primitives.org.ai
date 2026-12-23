@@ -39,6 +39,9 @@
   "pnpm": {
     "overrides": {
       "@cloudflare/worker-bundler>typescript": "$typescript"
+    },
+    "patchedDependencies": {
+      "miniflare@4.20250906.0": "patches/miniflare@4.20250906.0.patch"
     }
   },
   "packageManager": "pnpm@9.0.0",
