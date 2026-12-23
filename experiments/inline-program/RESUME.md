@@ -6904,3 +6904,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `d71105657534c7df51e462ff07dcef22fc59f827` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `068a09073261f5f74ac6c39eadf0039264b9234b`. Independent archive Node/Bun **3/3** each, two files, zero skips; no broad.
 - Twelve frozen paired receipts across && guard, readonly ||, ||= and ??=. Distinguishes initial predicate from guard's later branch, selected original operand and readonly install, and actual retained-reference Get/Put on assignments. No fabricated selected-value row on assignment or consume after abrupt; deny cross-role and same-scalar evidence substitutions. Evidence only, no source, decoder or runtime changes.
+
+### Native class expression inner and outer readiness
+
+- Exact R `c9a04eb476b7d533373139738c78d2581850c193` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all six held files match `daf7b90deebed32377edaf3f458307c791c9e997`. Independent archived Node/Bun **2/2** each, one native held test file, no skips/broad.
+- Actual strict emitted and exact erased rails both distinguish [1,5,6] TDZ catch from [1,2,4,6] ready-undefined at the same latest6. The held model distinguishes the inner class name/receiver, outer binding and final assignment only after normal static evaluation. Native observations are public only, no portable runtime or admission claim.
