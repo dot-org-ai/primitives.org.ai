@@ -2,6 +2,7 @@
  * Tests for ai-props generation utilities
  */
 
+import { createRequire } from 'node:module'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   generateProps,
@@ -15,6 +16,8 @@ import {
 } from '../src/generate.js'
 import { clearCache, createCacheKey, getDefaultCache } from '../src/cache.js'
 import { generateObject } from 'ai-functions/generate'
+
+const { z } = createRequire(new URL('../../ai-functions/package.json', import.meta.url))('zod')
 
 // Mock the ai-functions generateObject
 vi.mock('ai-functions/generate', () => ({
@@ -318,6 +321,31 @@ describe('the cache', () => {
       expect(asked()).toBe(1)
     }
   )
+
+  const pairs: Array<[string, object, object]> = [
+    [
+      'users whose names a short hash mixes up',
+      { context: { user: 'Aa' } },
+      { context: { user: 'BB' } },
+    ],
+    ['such prompts', { prompt: 'Aa' }, { prompt: 'BB' }],
+    ['dates', { context: { at: new Date(1) } }, { context: { at: new Date(2) } }],
+    ['maps', { context: { of: new Map([['a', 1]]) } }, { context: { of: new Map([['a', 2]]) } }],
+    ['sets', { context: { of: new Set([1]) } }, { context: { of: new Set([2]) } }],
+    ['no value and no field', { context: { a: undefined } }, { context: {} }],
+    ['functions', { context: { a: () => 1 } }, { context: { a: () => 2 } }],
+    [
+      'schemas of Zod',
+      { schema: z.object({ a: z.string() }) },
+      { schema: z.object({ b: z.string() }) },
+    ],
+  ]
+  it.each(pairs)('keeps the props for %s apart', async (_, one, two) => {
+    const ask = async (options: object) => (await generateProps({ schema, ...options })).cached
+    expect(await ask(one)).toBe(false)
+    expect(await ask(two)).toBe(false)
+    expect(await ask(one)).toBe(true)
+  })
 
   it('has the key of createCacheKey() without a model and a system prompt', async () => {
     await generateProps({ schema, model: getConfig().model! })

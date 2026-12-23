@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { stableText } from 'ai-functions/stable-text'
 import type { GeneratePropsOptions, PropsCache, PropsCacheEntry } from './types.js'
 
 /**
@@ -28,6 +29,9 @@ export type PropsCacheKeyOptions = {
 /**
  * Create a cache key from the schema, the context, and what else goes to the model
  *
+ * It has the whole content, because a short hash can be the same for two users. A function or a Zod schema in
+ * it is only equal to itself, so make it once, not for each call.
+ *
  * Does not know of `configureAIProps()`: pass a model or a system prompt from there as well.
  */
 export function createCacheKey(
@@ -35,40 +39,7 @@ export function createCacheKey(
   context?: Record<string, unknown>,
   { model = DEFAULT_MODEL, system, prompt }: PropsCacheKeyOptions = {}
 ): string {
-  const schemaStr = typeof schema === 'string' ? schema : JSON.stringify(schema)
-  const contextStr = context ? JSON.stringify(sortObject(context)) : ''
-  const key = `${hashString(schemaStr)}:${hashString(contextStr)}`
-  if (model === DEFAULT_MODEL && system === undefined && !prompt) return key
-  return `${key}:${hashString(JSON.stringify([model, system, prompt || undefined]))}`
-}
-
-/**
- * Simple string hash function
- */
-function hashString(str: string): string {
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i)
-    hash = (hash << 5) - hash + char
-    hash = hash & hash // Convert to 32-bit integer
-  }
-  return hash.toString(36)
-}
-
-/**
- * Sort object keys for consistent hashing
- */
-function sortObject(obj: Record<string, unknown>): Record<string, unknown> {
-  // Without a prototype, `__proto__` is an ordinary key and stays part of the hash
-  const sorted: Record<string, unknown> = Object.create(null)
-  for (const key of Object.keys(obj).sort()) {
-    const value = obj[key]
-    sorted[key] =
-      value && typeof value === 'object' && !Array.isArray(value)
-        ? sortObject(value as Record<string, unknown>)
-        : value
-  }
-  return sorted
+  return stableText([schema, context, model, system, prompt || undefined])
 }
 
 /**
