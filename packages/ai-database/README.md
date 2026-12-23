@@ -251,6 +251,11 @@ Required references must not lead back to where they started. With `A: { b: '->B
 `ValidationError` that names the cycle. Pass an existing record, or make one of the
 references optional (`'->A?'`) or a list (`['->A']`).
 
+There is no limit on how many records required references create. If each type requires two of
+the next, the number doubles with every level: ten levels below the record you create are 2,046
+more. With generation on, each can cost a model call. Make such references optional, or pass
+existing records.
+
 ### Backward Exact (`<-`)
 
 Creates inverse relationships for aggregation:
