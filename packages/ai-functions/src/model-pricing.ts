@@ -253,10 +253,7 @@ export function findModelPricing(model: string): ModelPricing | undefined {
 export const wholeTimesFactor = (price: ModelPricing, factor: number): ModelPricing => ({
   ...timesFactor(price, factor),
   ...(price.longPrompts && {
-    longPrompts: price.longPrompts.map((long) => ({
-      aboveTokens: long.aboveTokens,
-      ...timesFactor(long, factor),
-    })),
+    longPrompts: price.longPrompts.map((long) => timesFactor(long, factor)),
   }),
 })
 
@@ -291,16 +288,14 @@ export function batchPricing(
   return half
 }
 
-const timesFactor = (price: ModelPricing | LongPromptPricing, factor: number) => ({
-  inputPricePerMillion: price.inputPricePerMillion * factor,
-  ...(price.cachedInputPricePerMillion !== undefined && {
-    cachedInputPricePerMillion: price.cachedInputPricePerMillion * factor,
-  }),
-  ...(price.cacheWriteInputPricePerMillion !== undefined && {
-    cacheWriteInputPricePerMillion: price.cacheWriteInputPricePerMillion * factor,
-  }),
-  outputPricePerMillion: price.outputPricePerMillion * factor,
-})
+/** Every field of a price ends like this, so a new one cannot be forgotten here */
+const timesFactor = <P extends ModelPricing | LongPromptPricing>(price: P, factor: number): P =>
+  Object.fromEntries(
+    Object.entries(price).map(([field, value]) => [
+      field,
+      field.endsWith('PricePerMillion') && typeof value === 'number' ? value * factor : value,
+    ])
+  ) as unknown as P
 
 const isFree = (price: ModelPricing): boolean =>
   price.inputPricePerMillion === 0 && price.outputPricePerMillion === 0

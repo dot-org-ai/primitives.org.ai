@@ -273,3 +273,35 @@ it('asks an adapter of your own for the price before it sends anything', async (
   })
   expect(submit).not.toHaveBeenCalled()
 })
+
+it('keeps every price of an adapter of your own', async () => {
+  const cached = {
+    cachedInputTokens: 1000,
+    cacheWriteInputTokens: 3000,
+    cacheWrite1hInputTokens: 1000,
+  }
+  const usage = { promptTokens: 5000, completionTokens: 1000, totalTokens: 6000, ...cached }
+  const submit = async () => ({
+    job: { id: 'b' } as never,
+    completion: Promise.resolve([
+      { id: 'item_1', status: 'completed' as const, result: 'Hi', usage },
+    ]),
+  })
+  const prices = {
+    inputPricePerMillion: 1,
+    cachedInputPricePerMillion: 3,
+    cacheWriteInputPricePerMillion: 5,
+    cacheWrite1hInputPricePerMillion: 9,
+    outputPricePerMillion: 11,
+  }
+  const cost = 1000 * 1 + 1000 * 3 + 2000 * 5 + 1000 * 9 + 1000 * 11
+  const long = {
+    ...prices,
+    inputPricePerMillion: 100,
+    longPrompts: [{ aboveTokens: 10, ...prices }],
+  }
+  for (const price of [prices, long]) {
+    registerBatchAdapter('openai', { ...memoryAdapter, submit, pricing: () => price })
+    expect(await costOf('openai', 'gpt-4o')).toBeCloseTo(cost, 6)
+  }
+})
