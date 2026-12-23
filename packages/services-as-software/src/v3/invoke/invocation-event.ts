@@ -43,6 +43,12 @@ export interface ClarificationRequest<_TOut = unknown> {
   question: string
   /** Optional enum of choices; renders as a single-select picker. */
   choices?: string[]
+  /**
+   * The `choice` that refuses, for a question without `choices`. Any other
+   * choice or payload of the person is taken as their work, and delivered or
+   * given to the next step. So offer this to the person.
+   */
+  refuseWith?: 'reject'
   /** Optional Standard-Schema validator; renders as a typed form. */
   schema?: Schema<unknown>
   /**
@@ -67,6 +73,8 @@ export interface ClarificationResponse {
   /**
    * Selected enum value; required when the request offered `choices`. Also
    * without them, `'reject'` refuses, and `'approve'` alone changes nothing.
+   * Case and spaces around it do not matter for `'reject'`, but do for
+   * `'approve'`.
    */
   choice?: string
   /**

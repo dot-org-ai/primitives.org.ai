@@ -363,7 +363,22 @@ describe('a human step', () => {
     for (const rationale of ['physical', 'trust', 'premium']) {
       const { requests, last } = await run(define([draft, human(rationale)]), answer)
       expect(requests[0]).not.toHaveProperty('choices')
+      expect(requests[0]).toHaveProperty('refuseWith', 'reject')
       expect(last).toEqual({ kind: 'delivered', payload })
+    }
+  })
+
+  it.each(['Reject', ' REJECT\n'])('is refused with the choice %j', async (choice) => {
+    for (const step of [agent({ mode: 'manual' }), ...reasons.map((reason) => human(reason))]) {
+      const { last } = await run(define([draft, step]), { choice })
+      expect(last).toMatchObject({ kind: 'failed', reason: 'evaluator-blocked' })
+    }
+  })
+
+  it.each(['Approve', ' approve'])('is not approved with the choice %j', async (choice) => {
+    for (const step of [agent({ mode: 'manual' }), human('approval')]) {
+      const { last } = await run(define([draft, step]), { choice })
+      expect(last).toMatchObject({ kind: 'failed', reason: 'external-failure' })
     }
   })
 

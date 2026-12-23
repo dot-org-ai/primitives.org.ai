@@ -5,6 +5,7 @@
  */
 
 import type { FunctionRef, HumanFunctionRef } from 'digital-tools'
+import type { ClarificationResponse } from './invocation-event.js'
 import type { ServiceInstance } from '../service.js'
 
 /** The reviews of `signOff` that the runtime does not do yet */
@@ -12,6 +13,14 @@ const NOT_DONE = ['self', 'peer', 'panel']
 
 /** What a person can answer when a step needs a sign-off */
 export const SIGN_OFF_CHOICES = ['approve', 'reject'] as const
+
+/**
+ * Whether an answer refuses. It takes a refusal as people write it, such as `'Reject '`, because what
+ * is not a refusal can be delivered. An approval has to be exactly `'approve'`.
+ */
+export function isRefusal({ choice }: ClarificationResponse): boolean {
+  return typeof choice === 'string' && choice.trim().toLowerCase() === 'reject'
+}
 
 /**
  * Whether a person has to approve the output of this step before anything else gets it.
