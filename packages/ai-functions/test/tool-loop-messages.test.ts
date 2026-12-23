@@ -233,3 +233,35 @@ it('gives onStep the whole turn', async () => {
   expect(steps).toHaveLength(1)
   expect(steps[0]!.messages.slice(1)).toEqual(turn)
 })
+
+describe.each(['run', 'stream'] as const)('the names of tools with %s()', (method) => {
+  it('gives the model names that providers accept, and reports the own names', async () => {
+    const execute = vi.fn(async () => 'found')
+    const search = (name: string) => ({
+      name,
+      description: name,
+      parameters: z.object({}),
+      execute,
+    })
+    const generate = vi
+      .fn()
+      .mockImplementationOnce(async ({ tools }: { tools: Record<string, unknown> }) => ({
+        toolCalls: Object.keys(tools).map((name, i) => ({ id: `${i}`, name, arguments: {} })),
+        finishReason: 'tool_call',
+      }))
+      .mockResolvedValue({ text: 'done', finishReason: 'stop' })
+    const own = ['web.search', 'web:search', 'plain']
+    const { result, steps } = await run(method, { tools: own.map(search) }, { generate })
+
+    const given = Object.keys(generate.mock.calls[0]![0].tools)
+    expect(new Set(given).size).toBe(3)
+    for (const name of given) expect(name).toMatch(/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/)
+    expect(execute).toHaveBeenCalledTimes(3)
+    expect(result.toolCalls.map(({ name }) => name)).toEqual(own)
+    expect(result.toolResults.map(({ toolName }) => toolName)).toEqual(own)
+    if (method === 'run') expect(steps[0]!.toolCalls.map(({ name }) => name)).toEqual(own)
+    // The conversation has the names that the model used
+    const next = generate.mock.calls[1]![0].messages as Message[]
+    expect(next[1]!.tool_calls!.map(({ name }) => name)).toEqual(given)
+  })
+})

@@ -12,6 +12,7 @@
  */
 
 import { z, type ZodTypeAny } from 'zod'
+import { toolNamesForModel, type ToolNames } from './model-tools.js'
 
 // ============================================================================
 // Types
@@ -457,6 +458,7 @@ export class AgenticLoop {
   private options: LoopOptions
   private router: ToolRouter
   private validator: ToolValidator
+  private names: ToolNames
 
   constructor(options: LoopOptions) {
     this.options = {
@@ -472,6 +474,8 @@ export class AgenticLoop {
     this.router = new ToolRouter()
     this.validator = new ToolValidator()
 
+    this.names = toolNamesForModel(options.tools.map(({ name }) => name))
+
     // Register all tools
     for (const tool of options.tools) {
       this.router.register(tool)
@@ -482,6 +486,10 @@ export class AgenticLoop {
   /**
    * Get tools in AI SDK format, with the schema as `inputSchema` for AI SDK 5 and later, and as
    * `parameters` for the `model` of `run()`
+   *
+   * The keys are names that every provider accepts, such as `web_search` for the tool `web.search`.
+   * `run()` and `stream()` take both, and report the own name of the tool. Elsewhere,
+   * `toolNamesForModel()` gives the way back.
    */
   getToolsForSDK(): Record<
     string,
@@ -502,7 +510,7 @@ export class AgenticLoop {
       }
     > = {}
     for (const tool of this.options.tools) {
-      tools[tool.name] = {
+      tools[this.names.toModel(tool.name)] = {
         description: tool.description,
         parameters: tool.parameters,
         inputSchema: tool.parameters,
@@ -630,6 +638,11 @@ export class AgenticLoop {
     return messages
   }
 
+  /** The calls of the model, with the own names of the tools */
+  private ownNames(calls: ToolCall[]): ToolCall[] {
+    return calls.map((call) => ({ ...call, name: this.names.toOriginal(call.name) }))
+  }
+
   /** The messages of a step with tool calls: the calls first, then the result of each */
   private toolStepMessages(response: ModelResponse, results: ToolCallResult[]): Message[] {
     const calls = response.toolCalls ?? []
@@ -705,7 +718,8 @@ export class AgenticLoop {
         }
 
         // Execute tool calls
-        const toolResults = await this.executeToolCalls(response.toolCalls, abortSignal)
+        const toolCalls = this.ownNames(response.toolCalls)
+        const toolResults = await this.executeToolCalls(toolCalls, abortSignal)
 
         // Record tool calls and results
         for (const result of toolResults) {
@@ -721,7 +735,7 @@ export class AgenticLoop {
         if (onStep) {
           onStep({
             stepNumber: steps,
-            toolCalls: response.toolCalls.map((tc, i) => ({
+            toolCalls: toolCalls.map((tc, i) => ({
               ...tc,
               ...(toolResults[i]?.result !== undefined && { result: toolResults[i]?.result }),
               ...(toolResults[i]?.error !== undefined && { error: toolResults[i]?.error }),
@@ -818,14 +832,15 @@ export class AgenticLoop {
           break
         }
 
+        const toolCalls = this.ownNames(response.toolCalls)
         yield {
           type: 'tool_calls',
-          toolCalls: response.toolCalls,
+          toolCalls,
           stepNumber: steps,
           timestamp: Date.now(),
         }
 
-        const toolResults = await this.executeToolCalls(response.toolCalls, abortSignal)
+        const toolResults = await this.executeToolCalls(toolCalls, abortSignal)
 
         for (const result of toolResults) {
           allToolCalls.push(result)
