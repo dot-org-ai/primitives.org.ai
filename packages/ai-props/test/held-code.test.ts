@@ -54,7 +54,7 @@ describe('code in the children of a component is no tag, if the renderer', () =>
       'takes it out of its marks',
       '<A>`<B/>` <B a/></A>',
       (p) => childrenOf(p).replace(/`(.*?)`/g, '<code>$1</code>'),
-      '<code><B/></code> <B a/>',
+      '<code><B/></code> [B]',
     ],
     ['returns an escaped one', '<A>\\<B/> <B/></A>', childrenOf, '\\<B/> [B]'],
     [
@@ -113,6 +113,95 @@ describe('a prop is no tag, if it', () => {
   })
 })
 
+const escape = (text: string) => text.replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+/** The usual page of docs: Markdown to HTML, with `show` for the text of the code */
+const toHTML = (text: string, show: (code: string) => string) =>
+  `<p>${text
+    .replace(/```\w*\n([^]*?)\n```/g, (_, code: string) => `<pre>${show(code)}</pre>`)
+    .replace(/`([^`]+)`/g, (_, code: string) => `<code>${show(code)}</code>`)}</p>`
+
+describe.each<[string, (code: string) => string]>([
+  ['escapes it', escape],
+  ['escapes it with numbers', (code) => code.replaceAll('<', '&#60;').replaceAll('>', '&#x3e;')],
+  ['colors it', (code) => escape(code).replace(/[A-Z]\w*/g, '<b>$&</b>')],
+  ['drops it', () => ''],
+])('tags beside code are rendered, if the renderer %s', (_, show) => {
+  it.each([
+    'Use `<B/>`: <B/>',
+    'Use `<B/>`: <B>x</B>',
+    `${F}tsx\n<B a="1" />\n${F}\n\n<B a="1" />`,
+    'Use `<B a="1"/>`: <B b="2" />',
+    '`<B/>` `<B/>` <B/> <B/> <B/>',
+    '`<B/>` <B a="1"/> <B/>',
+  ])('%s', async (children) => {
+    const live = toHTML(children, () => '\0').replace(/<B[^>]*>x<\/B>|<B[^>]*>/g, '[B]')
+    const codes = [...children.matchAll(/```\w*\n([^]*?)\n```|`([^`]+)`/g)]
+    const expected = codes.reduce(
+      (html, code) => html.replace('\0', () => show(code[1] ?? code[2]!)),
+      live
+    )
+    expect(await render(`<A>\n${children}\n</A>`, (p) => toHTML(childrenOf(p).trim(), show))).toBe(
+      expected
+    )
+  })
+})
+
+it('renders no more tags than the children have, if the code is there both escaped and raw', async () => {
+  const both: Renderer = (p) => toHTML(childrenOf(p), (code) => `${escape(code)}|${code}`)
+  expect(await render('<A>`<B a/>` <B/></A>', both)).toBe(
+    '<p><code>&lt;B a/&gt;|<B a/></code> [B]</p>'
+  )
+  expect(await render('<A>`<B a/>`</A>', both)).toBe('<p><code>&lt;B a/&gt;|<B a/></code></p>')
+})
+
+describe('a prop that is not in the page is no tag', () => {
+  const given = async (body: string, props: Record<string, unknown>, A: Renderer) => {
+    const components = { A, B: () => '[B]' }
+    const rendered = await renderMDXWithProps(`${body} <B/>`, { A: props }, { components })
+    expect((await compileMDX(`${body} <B/>`, { components }))({ A: props })).toBe(rendered)
+    return String(rendered).slice(0, -4)
+  }
+  const both: Renderer = (p) => `<h1>${p['t']}</h1>${childrenOf(p)}`
+
+  it.each<[string, string, unknown, Renderer, string]>([
+    ['alone', '<A/>', '<B/>', both, '<h1><B/></h1>'],
+    ['in an element', '<A>x</A>', 'a <B>b</B>', both, '<h1>a <B>b</B></h1>x'],
+    ['beside a tag in the children', '<A>x <B/></A>', '<B/>', both, '<h1><B/></h1>x [B]'],
+    ['with the text of the children', '<A><B/></A>', 'a <B/> ', both, '<h1>a <B/> </h1><B/>'],
+    ['trimmed', '<A><B/></A>', 'a <B/> ', (p) => `${p['t']}`.trim() + childrenOf(p), 'a <B/><B/>'],
+    ['not returned', '<A><B/></A>', '<B/>', childrenOf, '[B]'],
+    [
+      'escaped, beside children as HTML',
+      '<A>*x* <B/></A>',
+      '<B/>',
+      (p) => `${escape(`${p['t']}`)}${childrenOf(p).replace(/\*(.*?)\*/g, '<i>$1</i>')}`,
+      '&lt;B/&gt;<i>x</i> [B]',
+    ],
+    ['in a list', '<A/>', [{ a: '<B/>' }], (p) => (p['t'] as [{ a: string }])[0].a, '<B/>'],
+    [
+      'in a map',
+      '<A/>',
+      new Map([['a', '<B/>']]),
+      (p) => [...(p['t'] as Map<string, string>).values()].join(),
+      '<B/>',
+    ],
+  ])('%s', async (_, body, t, A, expected) => {
+    expect(await given(body, { t }, A)).toBe(expected)
+  })
+
+  it('except for the children', async () => {
+    expect(await given('<A/>', { children: 'x <B/>', t: '<B/>' }, both)).toBe('<h1><B/></h1>x [B]')
+    expect(await render('<A children="<B/>" />', childrenOf)).toBe('<B/>')
+  })
+
+  it('and may have a loop or a getter that throws', async () => {
+    const t: Record<string, unknown> = { a: '<B/>', b: null, c: undefined }
+    t['t'] = t
+    Object.defineProperty(t, 'd', { enumerable: true, get: () => expect.unreachable() })
+    expect(await given('<A/>', { t }, (p) => `${(p['t'] as typeof t)['a']}`)).toBe('<B/>')
+  })
+})
+
 it('fills in a key with the character of a mark', async () => {
   const mdx = '---\n"\uE000k": v\n---\n{\uE000k} `{\uE000k}` {k} <L x={\uE000k} y="{\uE000k}">'
   expect(
@@ -125,6 +214,12 @@ it.each([
   ['a\n- - 2) ', false],
   ['a\n> 2. ', false],
   ['a\n1. 2. - ', false],
+  ['- a\n  - 2. ', false],
+  ['- a\n  2. ', false],
+  ['1. a\n\n   b\n   2. ', false],
+  ['> a\n> - 2. ', false],
+  ['- a\n2. ', true],
+  ['- - a\n  2. ', true],
   ['a\n- 1. ', true],
   ['a\n- * ', true],
   ['a\n\n- 2. ', true],

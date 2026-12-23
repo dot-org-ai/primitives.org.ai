@@ -168,6 +168,11 @@ it.each<[string, (length: number) => string, (props: Record<string, unknown>) =>
     () => '<B/>',
   ],
   [
+    'props and children with the same tags',
+    (n) => `<A x="${'<B/> '.repeat(n / 10)}" />${parts(n / 2, (i) => `<A><B/> ${i}</A>`)}`,
+    ({ children }) => `${children}!`,
+  ],
+  [
     'a long prop with starts of itself',
     (n) => `<A x="${'<B '.repeat(n / 6)}" />`,
     () => `${'<B '.repeat(30_000)}/>`,

@@ -2,13 +2,14 @@
 'ai-props': minor
 ---
 
-Code in the children or props of a component is not rendered as a tag, whatever its renderer returns.
+A tag in the code of a component's children, or in its props, stays text, also if its renderer returns it twice, cut, in another order or without the backticks. A renderer that builds or decodes a tag itself, such as from `&lt;Hero />`, is not covered.
 
-- A renderer can return its children twice, in another order, or without the backticks. The tags in their code stay text. The tags of the second copy were rendered.
+- The tags in the code of a second copy of the children were rendered. The real tags in the children are rendered as before, also if the renderer turns Markdown into HTML with escaped code.
 - `\<Hero />` in the children of a component stays text, as it does outside of them.
 - A tag in a list or an object in a prop stays text, and so does one in a prop that the renderer trims.
-- **Breaking:** a renderer that returns a tag of its own, such as `<Icon />`, gets it as text if its children have `<Icon` in code, or a prop of it has it in a text. It could be that code. Return the output of the component instead of its tag.
+- **Breaking:** a tag in a prop that is not in the page stays text too: in the props that you pass to `renderMDXWithProps()`, `streamMDXWithProps()` or a compiled page, and in those that a model generated. It was rendered. Only the prop `children` that you pass is content, and its tags are rendered. So do not pass the text of a stranger as `children`.
+- **Breaking:** a renderer that returns a tag of its own, such as `<Icon />`, gets it as text if its children have `<Icon` in code, or a prop has it in a text. It could be that code. Return the output of the component instead of its tag.
 - A page with thousands of props that hold tags is rendered in linear time.
 - A key of the frontmatter with the character U+E000 in its name is filled in.
-- As in MDX, only a list that starts with the number 1 can start directly below a paragraph, also inside another list or a quote. In the line ` - 2. ``` ` there, the backticks start no fence.
+- As in MDX, only a list that starts with the number 1 can start directly below a paragraph, also in a list or a quote. In the line ` - 2. ``` ` there, the backticks start no fence.
 - As in MDX, a list can start with any number directly below a heading, a `---`, a quote or a tag on its own line. In ` 2. ``` ` there, the backticks start a fence. A tag in it was rendered.

@@ -750,8 +750,9 @@ function renderComponents(
 
     if (renderer) {
       // Use custom renderer
-      // The text of a string in the page is not rendered again
-      const strings = findStrings(parsed.componentProps[name])
+      // The text of a prop is not rendered again
+      const inPage = parsed.componentProps[name]?.['children']
+      const strings = findStrings(props, inPage !== undefined && inPage === props['children'])
       output = replaceSelfClosing(output, name, () => page.holdResult(renderer(props), strings))
       output = replaceElements(output, name, (held) => {
         const result = renderer({ ...props, children: page.restore(held) })

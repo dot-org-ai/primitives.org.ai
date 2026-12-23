@@ -379,7 +379,12 @@ As in MDX, a tag or a `{name}` in code is only text. It stays as it is written, 
 
 A `\<` or `\{` starts no tag or place either.
 
-This is so for what a renderer returns too. It can return its children twice, in another order or without the backticks: a tag in their code, or in the text of a prop, stays text. A renderer that returns a tag of its own, such as `<Icon />`, gets it as text if its children have `<Icon` in code or a prop has it in a text, because it could be that code. Return the output of the component there, not its tag.
+A tag in the code of a component's children stays text in what its renderer returns too, also if it returns them twice, cut, in another order or without the backticks. So does a tag in a prop, and in the lists and objects in it. That holds for the props in the page, for those that you pass and for those that a model generated. Two things are not covered:
+
+- the prop `children` that you pass. It is content, and its tags are rendered. Do not pass the text of a stranger there.
+- a renderer that builds or decodes a tag itself, such as from `&lt;Icon />`
+
+A tag that could be code or the text of a prop stays text. So a mention of `<Icon` in the code of the children, or in a prop, also switches off an `<Icon />` that the renderer adds itself. Return the output of the component there, not its tag. If a prop has the same tag as the children, and the renderer returns both and changes the children, that tag is text in both.
 
 Rare mixes of empty list items or single backticks directly below a line of text are not read as in MDX. Put a blank line before a list with code, so that its code is read as such.
 

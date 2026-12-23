@@ -91,12 +91,12 @@ class CodeFinder {
     }
   }
 
-  /** In how many quotes the last paragraph is, or -1 below other lines and in a list item */
+  /** In how many quotes the last paragraph is, or -1 below other lines */
   private textQuotes = -1
 
   find(): CodePart[] {
     for (let start = this.from; start < this.text.length; ) {
-      const line = this.line(start, this.textQuotes === 0 && this.lists.length === 0)
+      const line = this.line(start, true)
       const isBlank = this.isBlank(line.content)
       const fence = this.match(FENCE, line.content)
       const isInNewQuote = line.quotes > 0 && line.quotes !== this.quotes
@@ -147,9 +147,9 @@ class CodeFinder {
     return /^\r?(?:\n|$)/.test(this.text.slice(at, at + 2))
   }
 
-  private line(start: number, isBelowText = false): Line {
+  private line(start: number, isNext = false): Line {
     let containers = this.match(CONTAINERS, start)!
-    const number = isBelowText ? containers.search(LATER_NUMBER) : -1
+    const number = isNext && this.isInText(containers) ? containers.search(LATER_NUMBER) : -1
     if (number >= 0) {
       containers = containers.slice(0, number)
     }
@@ -160,6 +160,17 @@ class CodeFinder {
     const length = isBreak ? last + 1 : containers.length
     const column = columnAfter(containers.slice(0, last + 1), 0)
     return { quotes, marks: containers.slice(last + 1, length), content: start + length, column }
+  }
+
+  /** Whether a line with these marks is in the quotes and the list item of the paragraph above it */
+  private isInText(marks: string): boolean {
+    const [quotes] = /^(?:[ \t]*>)*/.exec(marks)!
+    const parts = quotes.split('>')
+    if (this.textQuotes < 0 || parts.length <= this.textQuotes) return false
+    const start = parts.slice(0, this.textQuotes).join('>').length + (this.textQuotes > 0 ? 1 : 0)
+    const column = columnAfter(marks.slice(0, start), 0)
+    const [blanks] = /^[ \t]*/.exec(marks.slice(start))!
+    return columnAfter(blanks, column) - column >= (this.lists.at(-1) ?? 0)
   }
 
   /** Leaves the lists that ended before this line, and enters those that start in it */
@@ -202,14 +213,14 @@ class CodeFinder {
   }
 
   /** Reads the text that starts in this line. Returns the start of the line after it. */
-  private inline({ content, quotes, marks }: Line): number {
+  private inline({ content, quotes }: Line): number {
     // A tag or braces at the start of a line can go on after a blank line
     let at = this.flow(content, true)
     const isMarkup = at > content && this.match(BLANK, at) !== undefined
     const isText =
       !isMarkup &&
       ![HEADING, BREAK, PARAGRAPH_END].some((line) => this.match(line, content) !== undefined)
-    if (isText && !/[^ \t]/.test(marks)) this.textQuotes = quotes
+    if (isText) this.textQuotes = quotes
     let end = isText ? this.paragraphEnd(at) : this.lineEnd(at)
     for (;;) {
       const place = this.nextSpecial(at)
@@ -262,13 +273,11 @@ class CodeFinder {
     while (end < this.text.length) {
       const { quotes, marks, content } = this.line(end + 1)
       const isItem = /[^ \t]/.test(marks)
-      const start = this.text.slice(end + 1, content)
-      const isInItem = /[^ \t>]/.test(start.slice(0, start.lastIndexOf('>') + 1))
       // Outside of a list, only an item with a text can interrupt a paragraph, and only from 1 on
       const isText =
-        this.lists.length === 0 &&
+        this.isInText(this.text.slice(end + 1, content)) &&
         (/^[ \t]*(?!1[.)])\d/.test(marks) || (/[+*\d]/.test(marks) && this.isBlank(content)))
-      if (isItem && isText && quotes === this.textQuotes && !isInItem) {
+      if (isItem && isText && quotes === this.textQuotes) {
         end = this.lineEnd(content)
         continue
       }
@@ -482,11 +491,12 @@ export class HeldPage {
    * Holds the code and strings in what a renderer returned, so that no component is read from them
    *
    * @param result - What the renderer returned
-   * @param strings - Those in the props that the page has for the component, from `findStrings()`
-   * @param children - The children of the component, with the marks for their code
+   * @param strings - Those in the props of the component, from `findStrings()`
+   * @param held - The children of the component, with the marks for their code
    */
-  holdResult(result: unknown, strings: PropStrings, children = ''): string {
+  holdResult(result: unknown, strings: PropStrings, held?: string): string {
     const source = String(result)
+    const children = held ?? this.withoutMarks(strings.children)
     let text = ''
     let position = 0
     for (const { start, end } of this.textRanges(source, strings, children)) {
@@ -497,20 +507,22 @@ export class HeldPage {
   }
 
   /**
-   * Where the code of the children and the strings of the props are in what a renderer returned,
-   * however often, in any order and also if the renderer changed them
+   * Where the code of the children and the tags in the props are in what a renderer returned, however
+   * often, in any order and also if the renderer changed them
    */
   private textRanges(source: string, strings: PropStrings, held: string): TextRange[] {
     const { children, code, parts } = this.readChildren(held)
-    const ranges = strings.finder.find(source)
-    if (code.length === 0 && strings.names.size === 0) return ranges
+    if (code.length === 0 && strings.names.size === 0) return []
+    const before = countTags(findTags(children, code))
 
     // In the children as they were, it is known what is code and what is not
+    const ranges: TextRange[] = []
     const others: TextRange[] = []
     const text = children.trim()
     const blanks = children.length - children.trimStart().length
+    const isKnown = text !== '' && !isInStrings(text, before, strings)
     let from = 0
-    for (let at = text ? source.indexOf(text) : -1; at >= 0; at = source.indexOf(text, from)) {
+    for (let at = isKnown ? source.indexOf(text) : -1; at >= 0; at = source.indexOf(text, from)) {
       others.push({ start: from, end: at })
       for (const { start, end } of code) {
         ranges.push({ start: at + start - blanks, end: at + end - blanks })
@@ -518,32 +530,37 @@ export class HeldPage {
       from = at + text.length
     }
     others.push({ start: from, end: source.length })
-
-    if (!others.some(({ start, end }) => source.slice(start, end).includes('<')))
+    if (!others.some(({ start, end }) => source.slice(start, end).includes('<'))) {
       return joinRanges(ranges)
+    }
 
     // Elsewhere, the code is found by its text
     const finder = new TextFinder(parts)
+    const escaped = new Map<string, number>()
     for (const { start, end } of others) {
-      for (const found of finder.find(source.slice(start, end))) {
+      const other = source.slice(start, end)
+      for (const found of finder.find(other)) {
         ranges.push({ start: start + found.start, end: start + found.end })
       }
+      countEscaped(other, escaped, 1)
     }
+    if (from === 0) countEscaped(children, escaped, -1)
 
-    // Tags that are left can be changed code, if there are more of a name than the children had
-    const before = countTags(findTags(children, code))
+    // Of the other tags, those that the children have outside of code are real, but not more of them
     let other = 0
     const tags = findTags(source, joinRanges(ranges)).filter(({ start }) => {
       while (others[other]!.end <= start) other++
       return others[other]!.start <= start
     })
     const after = countTags(tags)
-    for (const { name, start, end, isText } of tags) {
-      if (isText) continue
-      const had = before.get(name) ?? { text: 0, tags: 0 }
+    for (const { name, key, start, end, isText } of tags) {
+      const had = before.get(name)
       const has = after.get(name)!
-      const isCode = had.text > 0 && has.tags * had.text > had.tags * has.text
-      if (isCode || (strings.names.has(name) && has.tags > had.tags)) ranges.push({ start, end })
+      if (isText || (!had?.codes && !strings.names.has(name))) continue
+      // The code that is there, also as HTML, says how often the renderer returned the children
+      const codes = has.codes + Math.max(0, escaped.get(name) ?? 0)
+      const times = Math.max(from === 0 ? 1 : 0, had?.codes ? codes / had.codes : 0)
+      if (has.tags.get(key)! > (had?.tags.get(key) ?? 0) * times) ranges.push({ start, end })
     }
     return joinRanges(ranges)
   }
@@ -572,50 +589,94 @@ export class HeldPage {
 
 interface Tag extends TextRange {
   name: string
-  /** Whether it starts in code or in a string */
+  /** Its text without blanks and quotes, which a renderer can change */
+  key: string
+  /** Whether it starts in code */
   isText: boolean
 }
 
 /** Finds what looks like a tag of a component */
-function findTags(source: string, texts: TextRange[]): Tag[] {
+function findTags(source: string, code: TextRange[] = []): Tag[] {
   let i = 0
   return Array.from(source.matchAll(/<\/?([A-Z][\w$.-]*)[^<>]*>?/g), (match) => {
     const start = match.index
-    while (i < texts.length && texts[i]!.end <= start) i++
-    const isText = i < texts.length && texts[i]!.start <= start
-    return { name: match[1]!, start, end: start + match[0].length, isText }
+    while (i < code.length && code[i]!.end <= start) i++
+    const isText = i < code.length && code[i]!.start <= start
+    const key = match[0].replace(/[^\p{L}\p{N}/]+/gu, '')
+    return { name: match[1]!, key, start, end: start + match[0].length, isText }
   })
 }
 
-/** Counts, for each name, the tags in texts and the other ones */
-function countTags(tags: Tag[]): Map<string, { text: number; tags: number }> {
-  const counts = new Map<string, { text: number; tags: number }>()
-  for (const { name, isText } of tags) {
-    const count = counts.get(name) ?? { text: 0, tags: 0 }
-    count[isText ? 'text' : 'tags']++
-    counts.set(name, count)
+interface TagCount {
+  /** How many tags are in code */
+  codes: number
+  /** How many other ones there are of each key */
+  tags: Map<string, number>
+}
+
+function countTags(tags: Tag[]): Map<string, TagCount> {
+  const counts = new Map<string, TagCount>()
+  for (const { name, key, isText } of tags) {
+    let count = counts.get(name)
+    if (!count) counts.set(name, (count = { codes: 0, tags: new Map() }))
+    if (isText) count.codes++
+    else count.tags.set(key, (count.tags.get(key) ?? 0) + 1)
   }
   return counts
 }
 
-/** The strings in the props of a component that a tag could be read from */
-export interface PropStrings {
-  finder: TextFinder
-  /** The names in their tags */
-  names: Set<string>
+/** Counts the tags of each name that are escaped, as in HTML */
+function countEscaped(source: string, counts: Map<string, number>, step: 1 | -1): void {
+  for (const [, name] of source.matchAll(/&(?:lt|#0*60|#[xX]0*3[cC]);\/?([A-Z][\w$.-]*)/g)) {
+    counts.set(name!, (counts.get(name!) ?? 0) + step)
+  }
 }
 
-/** Finds the strings in the props of a page that a tag could be read from, also in lists */
-export function findStrings(props: Record<string, unknown> = {}): PropStrings {
+/** The tags in the props of a component */
+export interface PropStrings {
+  /** The strings that have one */
+  text: string
+  names: Set<string>
+  /** The children that the caller gave as a prop. They are content, not a string. */
+  children: string
+}
+
+/**
+ * Finds the strings in props that a tag could be read from, also in lists and objects
+ *
+ * @param props - All props of the component, also those that the caller gave
+ * @param isInPage - Whether the page has a prop `children`, which is a string like the other ones
+ */
+export function findStrings(props: Record<string, unknown>, isInPage: boolean): PropStrings {
+  const { children, ...others } = props
   const strings: string[] = []
-  const values: unknown[] = Object.values(props)
+  const values = new Set<unknown>(isInPage ? [props] : [others])
+  // A set also goes on with the values that are added, and takes a loop only once
   for (const value of values) {
-    if (typeof value === 'object' && value !== null) {
-      for (const [key, inner] of Object.entries(value)) values.push(key, inner)
-    } else if (typeof value === 'string' && /<\/?[A-Z]/.test(value)) {
-      strings.push(value, JSON.stringify(value).slice(1, -1))
+    if (typeof value === 'string') {
+      if (/<\/?[A-Z]/.test(value)) strings.push(value)
+    } else if (value instanceof Map || value instanceof Set) {
+      for (const entry of value.entries()) values.add(entry[0]).add(entry[1])
+    } else if (typeof value === 'object' && value !== null && !ArrayBuffer.isView(value)) {
+      // A getter is not called
+      for (const [key, inner] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
+        values.add(key).add(inner.value)
+      }
     }
   }
-  const names = strings.flatMap((string) => findTags(string, []).map(({ name }) => name))
-  return { finder: new TextFinder(strings), names: new Set(names) }
+  return {
+    text: withoutBlanks(strings.join('\0')),
+    names: new Set(strings.flatMap((string) => findTags(string).map(({ name }) => name))),
+    children: !isInPage && typeof children === 'string' ? children : '',
+  }
+}
+
+const withoutBlanks = (text: string) => text.replace(/\s+/g, '')
+
+/** Whether a prop has the whole children in its text, so that they cannot be told from it */
+function isInStrings(children: string, tags: Map<string, TagCount>, strings: PropStrings): boolean {
+  return (
+    [...tags.keys()].some((name) => strings.names.has(name)) &&
+    strings.text.includes(withoutBlanks(children))
+  )
 }

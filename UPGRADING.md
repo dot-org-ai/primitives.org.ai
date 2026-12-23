@@ -442,6 +442,7 @@ Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
 | `getPropsSync(` for props with their own `model`, `system` or `prompt`                         | **Next:** Pass these as the third argument, or it throws `Props not in cache`. It also throws for props that were removed, because a cache in memory keeps at most 1000. Set another limit with `configureCache(ttl, maxSize)`. |
 | `loading`, `error`, `suspense`, `progressive`, `strategy` (`ai-props`)                         | **Next:** Types only: they are gone, because they had no effect. For `loading` and `error`, use `fallback` or catch the error.                                                                                                  |
 | a renderer that returns the tag of another component (`ai-props`)                              | **Next:** The tag stays text if the children have a tag of that name in code, or a prop has one in a text. Return the output of the component, not its tag.                                                                     |
+| tags in props for `renderMDXWithProps()`, `streamMDXWithProps()` or a compiled page            | **Next:** They stay text, also in props that a model generated. To have one rendered, pass it as `children`, but never with the text of a stranger.                                                                             |
 
 ### digital-tasks
 
