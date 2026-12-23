@@ -741,9 +741,9 @@ export class SlackTransport {
    */
   async lookupUserByEmail(email: string): Promise<string | null> {
     try {
-      const response = await this.callApi<SlackUserInfoResponse>('users.lookupByEmail', {
-        email,
-      })
+      // Slack ignores JSON for the methods that only read
+      const form = new URLSearchParams({ email })
+      const response = await this.callApi<SlackUserInfoResponse>('users.lookupByEmail', form)
 
       if (!response.ok) {
         return null
@@ -1123,16 +1123,18 @@ export class SlackTransport {
    */
   private async callApi<T extends SlackApiResponse = SlackApiResponse>(
     method: string,
-    body: Record<string, unknown>
+    body: Record<string, unknown> | URLSearchParams
   ): Promise<T> {
+    const isForm = body instanceof URLSearchParams
     const request = () =>
       fetch(`${this.apiBaseUrl}/${method}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.config.botToken}`,
-          'Content-Type': 'application/json; charset=utf-8',
+          // fetch() names the type of a form itself
+          ...(!isForm && { 'Content-Type': 'application/json; charset=utf-8' }),
         },
-        body: JSON.stringify(body),
+        body: isForm ? body : JSON.stringify(body),
       })
 
     let response = await request()

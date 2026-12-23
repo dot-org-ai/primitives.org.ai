@@ -463,6 +463,19 @@ describe('SlackTransport', () => {
       expect(userId).toBe('U123456')
     })
 
+    it('sends a form, because Slack ignores JSON for this method', async () => {
+      mockFetch.mockImplementationOnce(async (url: string, init: RequestInit) => {
+        const email = new URLSearchParams(await new Request(url, init).text()).get('email')
+        const isForm = new Request(url, init).headers
+          .get('Content-Type')
+          ?.startsWith('application/x-www-form-urlencoded')
+        return isForm && email === 'ann+x@company.com'
+          ? Response.json({ ok: true, user: { id: 'U1' } })
+          : Response.json({ ok: false, error: 'invalid_arguments' })
+      })
+      expect(await transport.lookupUserByEmail('ann+x@company.com')).toBe('U1')
+    })
+
     it('should return null when not found', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
