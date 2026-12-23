@@ -28,6 +28,22 @@ import { urlAt } from '../key-hosts.js'
 /** Shopify serves a version for about a year, and then answers with its oldest one: this until October 2027 */
 const API_VERSION = '2026-10'
 
+const MAX_REDIRECTS = 5
+
+/** The shop answers from another host, which must not get the token. No call can work until the setting changes. */
+class ShopMovedError extends Error {
+  constructor(from: string, to: string) {
+    super(
+      `The Shopify shopDomain ${from} redirects to ${to}, which must not get the access token. ${
+        to.endsWith('.myshopify.com')
+          ? `If ${to} is your shop, set shopDomain to it.`
+          : 'Set shopDomain to the permanent myshopify.com name of the shop.'
+      }`
+    )
+    this.name = 'ShopMovedError'
+  }
+}
+
 // =============================================================================
 // Shopify API Response Types
 // =============================================================================
@@ -195,11 +211,33 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
   }
 
   async function send(endpoint: string, method: string, body?: unknown): Promise<Response> {
-    const response = await fetch(`${baseUrl}${endpoint}`, {
-      method,
-      headers: getHeaders(),
-      ...(body !== undefined && { body: JSON.stringify(body) }),
-    })
+    let url = `${baseUrl}${endpoint}`
+    const request = () =>
+      fetch(url, {
+        method,
+        // fetch() would send the token on to another host
+        redirect: 'manual',
+        headers: getHeaders(),
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      })
+
+    let response = await request()
+    for (let count = 0; count < MAX_REDIRECTS; count++) {
+      const { status } = response
+      const location =
+        [301, 302, 303, 307, 308].includes(status) && response.headers.get('location')
+      if (!location) break
+      const from = new URL(url)
+      const to = new URL(location, url)
+      if (to.origin !== from.origin) throw new ShopMovedError(from.host, to.host)
+      url = to.href
+      // As fetch() does
+      if (status === 303 || (status < 307 && method === 'POST')) {
+        method = 'GET'
+        body = undefined
+      }
+      response = await request()
+    }
 
     if (!response.ok) {
       const errorData = (await response.json().catch(() => ({}))) as ShopifyErrorResponse
@@ -383,7 +421,8 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       try {
         await makeRequest(`/products/${productId}.json`, 'DELETE')
         return true
-      } catch {
+      } catch (error) {
+        if (error instanceof ShopMovedError) throw error
         return false
       }
     },
@@ -511,7 +550,8 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         })
 
         return true
-      } catch {
+      } catch (error) {
+        if (error instanceof ShopMovedError) throw error
         return false
       }
     },

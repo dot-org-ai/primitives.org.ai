@@ -254,6 +254,15 @@ export function checkAnswer(
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
 }
 
+/** Throws for a gateway token of only blanks, which ai-providers refuses too */
+export function checkGatewayToken(token: string | undefined): void {
+  if (token && !token.trim()) {
+    throw new Error(
+      'The gateway token has only blanks, so no request was sent. Set `gatewayToken` or AI_GATEWAY_TOKEN.'
+    )
+  }
+}
+
 // ============================================================================
 // LocalJobStore — in-memory job tracking shared by google/bedrock/cloudflare
 // ============================================================================

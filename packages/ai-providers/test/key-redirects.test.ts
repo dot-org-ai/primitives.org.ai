@@ -364,7 +364,22 @@ describe('Cloudflare with a gateway token', () => {
   const CF_GATEWAY = 'https://gateway.ai.cloudflare.com/v1/account/name'
 
   it.each([
-    ['gets the token of a gateway at Cloudflare', CF_GATEWAY, `Bearer ${TOKEN}`],
+    ['gets the token of a gateway of the same account', CF_GATEWAY, `Bearer ${TOKEN}`],
+    [
+      'gets the token of another gateway of the account',
+      CF_GATEWAY.replace('name', 'other'),
+      `Bearer ${TOKEN}`,
+    ],
+    [
+      'does not get the token of another account',
+      CF_GATEWAY.replace('/account/', '/account-2/'),
+      undefined,
+    ],
+    [
+      'does not get the token of an address without an account',
+      'https://gateway.ai.cloudflare.com/v1',
+      undefined,
+    ],
     ['does not get the token of a gateway elsewhere', GATEWAY, undefined],
   ])('CLOUDFLARE_AI_GATEWAY %s', async (_, gatewayUrl, expected) => {
     vi.stubEnv('CLOUDFLARE_AI_GATEWAY', 'name')

@@ -414,11 +414,14 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
 
   return {
     languageModel: async (modelId: string) => {
-      // It goes through CLOUDFLARE_AI_GATEWAY, not `gatewayUrl`, whose token may be for another host
-      const isSameHost = config.gatewayUrl && sameOrigin(config.gatewayUrl, CLOUDFLARE_GATEWAY)
+      // It goes through CLOUDFLARE_AI_GATEWAY, not `gatewayUrl`, whose token may be for another
+      // host or account
+      const isSameAccount = config.gatewayUrl?.startsWith(
+        `${CLOUDFLARE_GATEWAY}/v1/${config.cloudflareAccountId}/`
+      )
       return cloudflareLanguageModel(modelId, {
         ...cloudflareConfig,
-        ...(isSameHost && { gatewayToken: config.gatewayToken }),
+        ...(isSameAccount && { gatewayToken: config.gatewayToken }),
       })
     },
     textEmbeddingModel: (modelId: string) => {
