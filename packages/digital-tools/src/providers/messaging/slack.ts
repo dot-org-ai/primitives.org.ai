@@ -30,6 +30,9 @@ import { refuseOptions } from '../refuse-options.js'
 
 const SLACK_API_URL = 'https://slack.com/api'
 
+/** How long one call waits in all, if Slack answers that there were too many */
+const MAX_WAIT_SECONDS = 30
+
 // =============================================================================
 // Slack API Response Types
 // =============================================================================
@@ -251,19 +254,32 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     body?: Record<string, unknown>
   ): Promise<T> {
     const asForm = FORM_METHODS.has(method)
-    const response = await fetch(`${SLACK_API_URL}/${method}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': asForm
-          ? 'application/x-www-form-urlencoded'
-          : 'application/json; charset=utf-8',
-        Authorization: `Bearer ${token}`,
-      },
-      ...(body !== undefined && { body: asForm ? toForm(body) : JSON.stringify(body) }),
-    })
+    const request = () =>
+      fetch(`${SLACK_API_URL}/${method}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': asForm
+            ? 'application/x-www-form-urlencoded'
+            : 'application/json; charset=utf-8',
+          Authorization: `Bearer ${token}`,
+        },
+        ...(body !== undefined && { body: asForm ? toForm(body) : JSON.stringify(body) }),
+      })
 
-    const data = (await response.json()) as T
-    return data
+    let response = await request()
+    let waited = 0
+    // Slack did nothing with a request that it refused with 429
+    while (response.status === 429) {
+      const seconds = Number(response.headers.get('Retry-After'))
+      waited += seconds
+      if (!(seconds > 0) || waited > MAX_WAIT_SECONDS) {
+        const wait = seconds > 0 ? `. Slack asks to wait ${seconds} seconds.` : ''
+        throw new Error(`Slack API error: 429 Too Many Requests${wait}`)
+      }
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+      response = await request()
+    }
+    return (await response.json()) as T
   }
 
   return {

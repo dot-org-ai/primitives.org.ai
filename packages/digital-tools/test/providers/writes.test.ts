@@ -228,6 +228,26 @@ describe('Slack', () => {
     expect(await provider.archiveChannel!('C1')).toBe(true)
   })
 
+  it('waits as long as Slack says, and 30 seconds at most', async () => {
+    const provider = await slack()
+    const limited = (wait?: string) =>
+      new Response('Too many', { status: 429, headers: wait ? { 'Retry-After': wait } : {} })
+    fetch.mockResolvedValueOnce(limited('0.05')).mockResolvedValueOnce(limited('0.05'))
+    fetch.mockResolvedValueOnce(Response.json({ ok: true, ts: '1.1', channel: 'C1' }))
+    const start = Date.now()
+    expect(await provider.send({ channel: 'C1', text: 'a' })).toMatchObject({ success: true })
+    expect(Date.now() - start).toBeGreaterThanOrEqual(90)
+    expect(fetch.mock.calls.map(([, init]) => init!.body)).toEqual(
+      Array(3).fill('{"text":"a","channel":"C1"}')
+    )
+    for (const wait of ['31', undefined]) {
+      fetch.mockClear()
+      fetch.mockImplementation(async () => limited(wait))
+      await expect(provider.listChannels!()).rejects.toThrow(wait ? /429.*31 seconds/ : '429')
+      expect(fetch).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it('throws for a list that it does not give', async () => {
     const provider = await slack()
     answer({ ok: false, error: 'missing_scope' })
