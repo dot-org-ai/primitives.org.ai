@@ -774,6 +774,18 @@ export type SystemToolHandlers = {
   [K in keyof typeof byName]?: (typeof byName)[K]['handler']
 }
 
+/** The fields of an input that the tool describes. Throws if there is no input but it needs one. */
+function describedFields(tool: AnyTool, input: unknown): Record<string, unknown> {
+  const isObject = typeof input === 'object' && input !== null
+  const needed = tool.parameters.filter(({ required }) => required).map(({ name }) => name)
+  if (!isObject && (needed.length > 0 || input !== undefined)) {
+    const fields = needed.length > 0 ? ` with ${needed.join(', ')}` : ''
+    throw new Error(`${tool.id}: the input must be an object${fields}. Nothing was done.`)
+  }
+  const described = new Set(tool.parameters.map(({ name }) => name))
+  return Object.fromEntries(Object.entries(input ?? {}).filter(([key]) => described.has(key)))
+}
+
 /**
  * The system tools of one host. A tool without a handler throws a `ToolNotConfiguredError`.
  * A handler gets only the fields that the tool describes. It decides what may run: these tools
@@ -789,14 +801,10 @@ export function createSystemTools(handlers: SystemToolHandlers = {}): AnyTool[] 
     ([name, tool]) => {
       const handler = handlers[name] as AnyTool['handler'] | undefined
       if (!handler) return tool
-      const described = new Set(tool.parameters.map((parameter) => parameter.name))
       return {
         ...tool,
-        handler: async (input: object, ...context) =>
-          handler(
-            Object.fromEntries(Object.entries(input).filter(([key]) => described.has(key))),
-            ...context
-          ),
+        handler: async (input: unknown, ...context) =>
+          handler(describedFields(tool, input), ...context),
       }
     }
   )
