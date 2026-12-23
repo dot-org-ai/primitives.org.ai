@@ -503,6 +503,17 @@ describe('AgentServiceCore via connect()', () => {
           async () => ({ response: '{"steps":[{"description":"Go"}]}' }),
           /no valid plan/,
         ],
+        ...[
+          '"description":5',
+          '"description":{"a":1}',
+          '"dependencies":"step-1"',
+          '"dependencies":{}',
+          '"dependencies":[1]',
+        ].map((field): [string, () => Promise<unknown>, RegExp] => [
+          `a step has ${field}`,
+          async () => ({ response: `{"steps":[{"action":"go",${field}}]}` }),
+          /no valid plan/,
+        ]),
       ])('throws and keeps the old plan when %s', async (_name, run, error) => {
         const { AgentServiceCore } = await import('../src/worker.js')
         const scope = { tenant: 'p', env: 'live', ns: 'x', branch: 'main', variant: 'control' }

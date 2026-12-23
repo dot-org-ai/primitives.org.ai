@@ -50,12 +50,12 @@ export function startInterval(
 export async function withinTime<T>(
   promise: Promise<T>,
   ms: number | undefined,
-  message: string
+  message: string | Error
 ): Promise<T> {
   if (!ms) return promise
   let timer: ReturnType<typeof setTimeout> | undefined
   const limit = new Promise<never>((_, reject) => {
-    timer = startTimer(() => reject(new Error(message)), ms)
+    timer = startTimer(() => reject(typeof message === 'string' ? new Error(message) : message), ms)
   })
   try {
     return await Promise.race([promise, limit])

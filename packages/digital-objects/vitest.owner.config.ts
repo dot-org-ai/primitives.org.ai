@@ -38,6 +38,7 @@ export default defineWorkersConfig({
       'test/searching.integration.ts',
       'test/limits.integration.ts',
       'test/deep.integration.ts',
+      'test/naming-errors.test.ts',
     ],
   },
 })
