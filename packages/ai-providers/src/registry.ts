@@ -15,7 +15,6 @@
  */
 
 import { errorText } from './error-text.js'
-import { CLOUDFLARE_GATEWAY, cloudflareGateway, isOfSameGateway } from './gateway-address.js'
 import { BLANK_TOKEN, firstKey, firstToken, isBlankToken, NO_KEY_HINT } from './keys.js'
 import {
   createProviderRegistry,
@@ -25,7 +24,13 @@ import {
   type LanguageModel,
   type EmbeddingModel,
 } from 'ai'
-import { checkAddress, checkModelName } from 'language-models/addresses'
+import {
+  checkAddress,
+  checkModelName,
+  cloudflareGateway,
+  isCloudflareGateway,
+  isOfSameGateway,
+} from 'language-models/addresses'
 import { workersAIName } from 'language-models/workers-ai'
 import { openRouterUsage } from './openrouter-usage.js'
 import { fetchUnder, sameHostFetch } from './same-host-fetch.js'
@@ -426,9 +431,8 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
     languageModel: async (modelId: string) => {
       // It goes through CLOUDFLARE_AI_GATEWAY, not `gatewayUrl`, whose token may be for another
       // host or account
-      const isSameAccount = config.gatewayUrl?.startsWith(
-        `${CLOUDFLARE_GATEWAY}/v1/${config.cloudflareAccountId}/`
-      )
+      const gateway = cloudflareGateway(config.gatewayUrl)
+      const isSameAccount = gateway && gateway.accountId === config.cloudflareAccountId
       return cloudflareLanguageModel(modelId, {
         ...cloudflareConfig,
         ...(isSameAccount && { gatewayToken: config.gatewayToken }),
@@ -436,10 +440,9 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
     },
     textEmbeddingModel: (modelId: string) => {
       // The gateway of another account must not get the token of this one
-      const gateway = cloudflareGateway(config.gatewayUrl)
       if (
-        gateway &&
-        gateway.accountId !== config.cloudflareAccountId &&
+        isCloudflareGateway(config.gatewayUrl) &&
+        cloudflareGateway(config.gatewayUrl)?.accountId !== config.cloudflareAccountId &&
         !config.baseUrls?.cloudflare
       ) {
         return cloudflare.embedding(modelId, cloudflareConfig)

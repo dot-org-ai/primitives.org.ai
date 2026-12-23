@@ -397,6 +397,47 @@ describe('with a gateway', () => {
       expect(destinations()).toEqual([expected])
     })
 
+    // Other ways to write the same host
+    it.each([
+      'http://gateway.ai.cloudflare.com',
+      'https://gateway.ai.cloudflare.com.',
+      'https://gateway.ai.cloudflare.com:8443',
+      'https://GATEWAY.ai.cloudflare.com',
+    ])('the token stays in its account at %s', async (origin) => {
+      const { host } = new URL(origin)
+      const config = { gatewayUrl: `${origin}/v1/account-2/name`, gatewayToken: GATEWAY_TOKEN }
+      const ask = async (account: string) => {
+        sent = []
+        const openai = `${origin}/v1/${account}/other/openai`
+        await call('openai', 'chat', { ...config, baseUrls: { openai } })
+        return destinations()
+      }
+      expect(await ask('account-3')).toEqual([`OPENAI_API_KEY > ${host}`])
+      expect(await ask('account-2')).toEqual([`GATEWAY_TOKEN > ${host}`])
+
+      sent = []
+      await call('cloudflare', 'embedding', config)
+      expect(destinations()).toEqual(['CLOUDFLARE_API_TOKEN > api.cloudflare.com'])
+    })
+
+    it.each([
+      ['http://gateway.ai.cloudflare.com', 'https://gateway.ai.cloudflare.com'],
+      ['https://gateway.ai.cloudflare.com:8443', 'https://gateway.ai.cloudflare.com'],
+    ])('the token goes to no other port or scheme: %s', async (origin, gateway) => {
+      await call('openai', 'chat', {
+        gatewayUrl: `${gateway}/v1/account/name`,
+        gatewayToken: GATEWAY_TOKEN,
+        baseUrls: { openai: `${origin}/v1/account/name/openai` },
+      })
+      expect(destinations()).toEqual([`OPENAI_API_KEY > ${new URL(origin).host}`])
+    })
+
+    it('an embedding of Workers AI does not go to a gateway without a readable account', async () => {
+      const gatewayUrl = 'https://gateway.ai.cloudflare.com//v1/account-2/name'
+      await call('cloudflare', 'embedding', { gatewayUrl, gatewayToken: GATEWAY_TOKEN })
+      expect(destinations()).toEqual(['CLOUDFLARE_API_TOKEN > api.cloudflare.com'])
+    })
+
     it('an embedding of Workers AI does not go to the gateway of another account', async () => {
       const gateway = (gatewayUrl: string) => ({ gatewayUrl, gatewayToken: GATEWAY_TOKEN })
       await call('cloudflare', 'embedding', gateway(gatewayOf('account-2')))

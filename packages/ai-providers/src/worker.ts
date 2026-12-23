@@ -17,7 +17,7 @@ import {
 } from './registry.js'
 import { workersAIName } from 'language-models/workers-ai'
 import { cloudflareEmbedding, cloudflareLanguageModel } from './providers/cloudflare.js'
-import { cloudflareGateway } from './gateway-address.js'
+import { cloudflareGateway } from 'language-models/addresses'
 import { firstToken } from './keys.js'
 
 /**

@@ -13,11 +13,11 @@
 import type { EmbeddingModel, LanguageModel } from 'ai'
 import { checkAddress, checkModelName } from 'language-models/addresses'
 import { workersAIName } from 'language-models/workers-ai'
-import { CLOUDFLARE_GATEWAY } from '../gateway-address.js'
 import { BLANK_TOKEN, isBlankToken, NO_KEY_HINT } from '../keys.js'
 import { fetchUnder, sameHostFetch } from '../same-host-fetch.js'
 
-export { CLOUDFLARE_GATEWAY }
+/** The address of the AI Gateway of Cloudflare, which all accounts share */
+export const CLOUDFLARE_GATEWAY = 'https://gateway.ai.cloudflare.com'
 
 /**
  * Default Cloudflare embedding model
