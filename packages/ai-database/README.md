@@ -1161,6 +1161,8 @@ const provider = createMemoryProvider({
 setProvider(provider)
 ```
 
+`ClickHouseProvider` keeps vectors in the table `embeddings`, for `vectorSearch()`. Fill it with `upsertEmbedding(type, id, vector)`. If you insert rows yourself, `type` must be the type of the record and `thing_id` its id. A row with another type, or an empty one, is never found.
+
 ---
 
 ### Configuring Embedding Generation

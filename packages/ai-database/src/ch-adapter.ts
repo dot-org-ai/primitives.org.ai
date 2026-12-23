@@ -1475,6 +1475,10 @@ export async function bootstrapClickHouseSchema(
   // vectors, which keeps the schema portable across embedding models. The
   // adapter validates dimension against `vectorDimensions` at the API
   // surface; CH itself does not pin the dimension.
+  //
+  // `type` must be the type of the record in `things`. vectorSearch() joins by
+  // type and id, because two types can have a record with the same id, so a row
+  // with another type or an empty one is never found.
   await fetcher(
     `CREATE TABLE IF NOT EXISTS ${database}.embeddings (
       ns         String,
