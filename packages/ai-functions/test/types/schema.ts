@@ -1,6 +1,6 @@
-/** Only for the compiler: see define-types.test.ts */
+/** Only for the compiler: see schema-types.test.ts */
 import { z } from 'zod'
-import { define, defineFunction } from '../../src/index.js'
+import { AI, ai, define, defineFunction, generateObject } from '../../src/index.js'
 import type { DefinedFunction, FunctionDefinition } from '../../src/index.js'
 
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
@@ -30,13 +30,13 @@ same<
     amount: number
     count: number
     day: string
-    kind: string
+    kind: 'one' | 'two (number)'
     items: string[]
     deep: { on: boolean }[]
   }
 >(true)
 // @ts-expect-error a text for a number
-tax.call({ amount: '1', count: 1, day: '', kind: '', items: [], deep: [] })
+tax.call({ amount: '1', count: 1, day: '', kind: 'one', items: [], deep: [] })
 
 const zod = define.human({
   name: 'zod',
@@ -97,3 +97,29 @@ define.code({
 declare const definition: FunctionDefinition
 const defined = defineFunction(definition)
 same<typeof defined, DefinedFunction>(true)
+
+// AI(), generateObject() and ai
+const schema = {
+  type: 'food | drink',
+  servings: 'Servings (number)',
+  steps: [{ text: 'Step' }],
+} as const
+type Recipe = { type: 'food' | 'drink'; servings: number; steps: { text: string }[] }
+const recipes = AI({
+  recipe: { type: 'food | drink', servings: 'Servings (number)', steps: [{ text: 'Step' }] },
+})
+same<Awaited<ReturnType<typeof recipes.recipe>>, Recipe>(true)
+const { object } = await generateObject({ model: 'sonnet', prompt: 'x', schema })
+same<typeof object, Recipe>(true)
+const typed = await generateObject({
+  model: 'sonnet',
+  prompt: 'x',
+  schema: z.object({ n: z.number() }),
+})
+same<typeof typed.object, { n: number }>(true)
+
+const { result } = await ai`x`
+const email: string = await ai`x`.user.email.address
+// @ts-expect-error an object, not a text
+const text: string = await ai`x`
+void [result, email, text]

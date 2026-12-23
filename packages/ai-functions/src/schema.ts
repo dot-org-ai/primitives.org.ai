@@ -125,35 +125,29 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
 }
 
 /**
- * Type helper to infer the output type from a simple schema
- */
-export type InferSimpleSchema<T> = T extends string
-  ? string
-  : T extends [string]
-  ? string[]
-  : T extends [number]
-  ? number[]
-  : T extends { [K in keyof T]: SimpleSchema }
-  ? { [K in keyof T]: InferSimpleSchema<T[K]> }
-  : unknown
-
-/**
  * The type of the values that `schema()` accepts for a schema, with the type hints `(number)`, `(integer)` and
- * `(boolean)`. A text that TypeScript does not know, such as that of a variable, is a `string`.
+ * `(boolean)`, and with `'low | high'` as these two texts. A text that TypeScript does not know, such as that of a variable, is a `string`.
  */
 export type ValueOfSchema<T> = T extends ZodType<infer Value>
   ? Value
   : T extends string
-  ? ValueOfHint<Lowercase<T>>
+  ? T extends `${string} | ${string}`
+    ? OptionsOf<T>
+    : ValueOfHint<Lowercase<T>>
   : T extends readonly [infer Item]
   ? (Item extends string ? string : Item extends number ? number : ValueOfSchema<Item>)[]
   : T extends object
   ? { -readonly [K in keyof T]: ValueOfSchema<T[K]> }
   : unknown
 
-type ValueOfHint<T extends string> = T extends `${string} | ${string}`
-  ? string
-  : T extends `${infer _First}${string}(${'number' | 'integer'})`
+/** `'low | high'` as `'low' | 'high'` */
+type OptionsOf<T extends string> = T extends `${infer Option} | ${infer Rest}`
+  ? Trimmed<Option> | OptionsOf<Rest>
+  : Trimmed<T>
+
+type Trimmed<T extends string> = T extends ` ${infer Rest}` | `${infer Rest} ` ? Trimmed<Rest> : T
+
+type ValueOfHint<T extends string> = T extends `${infer _First}${string}(${'number' | 'integer'})`
   ? number
   : T extends `${infer _First}${string}(boolean)`
   ? boolean

@@ -1,10 +1,10 @@
-/** The types of defineFunction() and define.*(): TypeScript checks test/types/define.ts */
+/** The types that come from schemas: TypeScript checks test/types/schema.ts */
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { expect, it } from 'vitest'
 
 it('derives the types from the schemas', () => {
-  const file = fileURLToPath(new URL('./types/define.ts', import.meta.url))
+  const file = fileURLToPath(new URL('./types/schema.ts', import.meta.url))
   const program = ts.createProgram([file], {
     strict: true,
     noEmit: true,

@@ -6,7 +6,7 @@
  */
 
 import { generateObject } from './generate.js'
-import type { SimpleSchema } from './schema.js'
+import type { SimpleSchema, ValueOfSchema } from './schema.js'
 import type { LanguageModel } from 'ai'
 
 /**
@@ -52,13 +52,7 @@ export type SchemaFunctions<T extends Record<string, SimpleSchema>> = {
 /**
  * Infer result type from simple schema
  */
-export type InferSimpleSchemaResult<T> = T extends string
-  ? string
-  : T extends [string]
-  ? string[]
-  : T extends { [K: string]: SimpleSchema }
-  ? { [K in keyof T]: InferSimpleSchemaResult<T[K]> }
-  : unknown
+export type InferSimpleSchemaResult<T> = ValueOfSchema<T>
 
 /**
  * Build a prompt by extracting descriptions from the schema

@@ -43,7 +43,7 @@ Process arrays in one call:
 const qualified = await list`leads`.map(lead => ({
   lead,
   fit: is`${lead} matches ${icp}?`,
-  action: ai`next step for ${lead}`,
+  action: write`next step for ${lead}`,
 }))
 ```
 

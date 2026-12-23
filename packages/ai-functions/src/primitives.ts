@@ -364,7 +364,10 @@ async function generateSlidesContent(
  * const improved = ai`improve ${conclusion}`
  * ```
  */
-export const ai = createAITemplateFunction<unknown>('object') as FieldsFunction<unknown, any>
+export const ai = createAITemplateFunction<Record<string, any>>('object') as FieldsFunction<
+  Record<string, any>,
+  any
+>
 
 /**
  * Generate text content
