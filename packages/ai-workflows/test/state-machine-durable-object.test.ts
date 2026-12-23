@@ -179,6 +179,35 @@ describe('StateMachineDurableObject recovery', () => {
     expect(await storage.getAlarm()).toBe(1050)
   })
 
+  it.each<[string, (snapshot: unknown) => object]>([
+    ['in the place of today', (snapshot) => ({ form: 2, snapshot, timers: [] })],
+    ['without anything else', () => ({ form: 2 })],
+    ['beside a status', () => ({ form: 2, status: 'active' })],
+  ])('refuses the state of a later form %s, and writes nothing', async (_, create) => {
+    const { storage, state, send, alarm, restart, adapter } = setup()
+    await send('KEEP')
+    const key = 'sm:test:snapshot'
+    const stored = create(await adapter.getSnapshot('test'))
+    await storage.put({ [key]: stored })
+    restart()
+    const put = vi.spyOn(storage, 'put')
+    const transaction = vi.spyOn(storage, 'transaction')
+    const message = /machine test .* form 2.* Update ai-workflows/
+    for (const call of [
+      state,
+      () => send('CANCEL'),
+      alarm,
+      () => adapter.getSnapshot('test'),
+      () => adapter.getEvents('test'),
+      () => adapter.setSnapshot('test', { status: 'active' } as never),
+      () => adapter.appendEvent('test', { type: 'KEEP' }),
+    ])
+      await expect(call()).rejects.toThrow(message)
+    expect(put).not.toHaveBeenCalled()
+    expect(transaction).not.toHaveBeenCalled()
+    expect((await storage.get([key])).get(key)).toEqual(stored)
+  })
+
   it('repairs a stale alarm after an interrupted reentry on the same host', async () => {
     const { clock, storage, state, send } = setup()
     await state()

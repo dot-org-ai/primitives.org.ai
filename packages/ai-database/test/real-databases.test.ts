@@ -88,16 +88,21 @@ async function psqlOutput(sql: string, url = pgUrl!): Promise<string> {
 }
 
 /** Saves a driver dependency. PREPARE keeps the parameters apart from the SQL, as a driver does. */
-const psql: PgExecutor = async (sql, params = []) => {
-  // commitBatch() writes in a WITH, which cannot be wrapped. Its counts are not needed here
-  const rows = /^\s*select|returning/i.test(sql) && !/^\s*with/i.test(sql)
-  const query = rows ? `WITH rows AS (${sql}) SELECT coalesce(json_agg(rows), '[]') FROM rows` : sql
-  const command = params.length
-    ? `PREPARE query AS ${query}; EXECUTE query(${params.map(literal).join(', ')})`
-    : query
-  const stdout = await psqlOutput(command)
-  return rows ? JSON.parse(stdout) : []
-}
+const psqlAs =
+  (role?: string): PgExecutor =>
+  async (sql, params = []) => {
+    // commitBatch() writes in a WITH, which cannot be wrapped. Its counts are not needed here
+    const rows = /^\s*select|returning/i.test(sql) && !/^\s*with/i.test(sql)
+    const query = rows
+      ? `WITH rows AS (${sql}) SELECT coalesce(json_agg(rows), '[]') FROM rows`
+      : sql
+    const command = params.length
+      ? `PREPARE query AS ${query}; EXECUTE query(${params.map(literal).join(', ')})`
+      : query
+    const stdout = await psqlOutput(role ? `SET ROLE ${role}; ${command}` : command)
+    return rows ? JSON.parse(stdout) : []
+  }
+const psql = psqlAs()
 
 /** The memory provider is the reference for filters, order and paging */
 function createQueryParitySuite(
@@ -425,6 +430,53 @@ describe.runIf(pgUrl)('Postgres', () => {
     expect(await provider.get('Post', 'b')).toBeNull()
     expect(await provider.get('Post', 'c')).not.toBeNull()
     expect(await embedded()).toEqual(['other a', 'other b', 'other c', 'test c'])
+
+    // The same provider goes on when the table is gone
+    await psql(`DROP TABLE ${NAME}.embeddings`)
+    expect(await provider.delete('Post', 'c')).toBe(true)
+  })
+
+  it('leaves another table with the name embeddings alone', async () => {
+    const provider = open()
+    await psql(`CREATE TABLE ${NAME}.embeddings (id text, vector text)`)
+    await psql(`INSERT INTO ${NAME}.embeddings VALUES ('a', '[1]')`)
+    await provider.create('Post', 'a', {})
+    expect(await provider.delete('Post', 'a')).toBe(true)
+    expect(await psql(`SELECT id FROM ${NAME}.embeddings`)).toEqual([{ id: 'a' }])
+  })
+
+  it('needs SELECT and DELETE on the table of embeddings to delete', async () => {
+    await psql(`CREATE TABLE ${NAME}.embeddings (ns text, thing_id text)`)
+    const role = `${NAME}_role`
+    await psql(`DROP ROLE IF EXISTS ${role}`)
+    await psql(`CREATE ROLE ${role}`)
+    try {
+      await psql(`GRANT USAGE ON SCHEMA ${NAME} TO ${role}`)
+      await psql(`GRANT ALL ON ALL TABLES IN SCHEMA ${NAME} TO ${role}`)
+      const allowed = async (rights: string) => {
+        await psql(`REVOKE ALL ON ${NAME}.embeddings FROM ${role}`)
+        await psql(`GRANT ${rights} ON ${NAME}.embeddings TO ${role}`)
+        const id = rights.replace(/\W+/g, '-')
+        await open().create('Post', id, {})
+        const provider = createPostgresProvider({
+          executor: psqlAs(role),
+          namespace: 'test',
+          schema: NAME,
+        })
+        const error = await provider.delete('Post', id).then(
+          () => undefined,
+          (thrown: Error) => thrown.message
+        )
+        return { error, stays: (await open().get('Post', id)) !== null }
+      }
+      const denied = expect.stringContaining('permission denied for table embeddings')
+      expect(await allowed('SELECT')).toEqual({ error: denied, stays: true })
+      expect(await allowed('DELETE')).toEqual({ error: denied, stays: true })
+      expect(await allowed('SELECT, DELETE')).toEqual({ error: undefined, stays: false })
+    } finally {
+      await psql(`DROP OWNED BY ${role}`)
+      await psql(`DROP ROLE ${role}`)
+    }
   })
 
   it('lets one of several concurrent creates win', async () => {
@@ -536,6 +588,20 @@ describe.runIf(chUrl)('ClickHouse', () => {
 
     await provider.create('Post', 'a', { title: 'new' })
     expect(await provider.vectorSearch('Post', [1, 0], { limit: 5 })).toHaveLength(1)
+  })
+
+  it('commits many actions with long ids once', async () => {
+    const actions = Array.from({ length: 300 }, (_, n) => ({
+      id: `${n}`.padEnd(1000, "'"),
+      verb: 'sent',
+      subject: `${n}`.padEnd(1000, 'é'),
+    }))
+    const provider = open()
+    expect((await provider.commitBatch({ actions })).actionsInserted).toBe(300)
+    expect((await provider.commitBatch({ actions })).actionsInserted).toBe(0)
+    // Too long for a query, so it is stored without a look at what is there
+    const huge = { id: 'huge', verb: 'sent', subject: 'x'.repeat(300_000) }
+    expect((await provider.commitBatch({ actions: [huge] })).actionsInserted).toBe(1)
   })
 
   it('deletes from a database of an older version, without the table of embeddings', async () => {
