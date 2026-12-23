@@ -23,7 +23,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 |---------|--------|-------|
 | `Worker` interface | Implemented | Core abstraction for workers |
 | `Team` type | Implemented | Team composition with contacts |
-| `approve()` | Implemented | Routes approval requests with AI fallback |
+| `approve()` | Implemented | Sends approval requests, and returns `pending` if nobody has decided yet. A worker with its own `approve` decides directly |
 | `approve.any()` / `approve.all()` | Implemented | Multi-approver workflows |
 | `ask()` | Implemented | Question routing with channels |
 | `decide()` | Implemented | Multi-criteria decision framework |
@@ -55,7 +55,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 
 ### Technical Debt
 
-1. **AI Fallback in approve.ts:** When no transport is registered, falls back to AI simulation. Should fail explicitly or require transport registration.
+1. **No transport:** When none is registered for the channel, `approve()` returns `pending` with a note that says so. Nobody is told, and the AI never decides in place of a person.
 2. **Webhook completion loop:** `sendApprovalRequest` returns pending state but doesn't integrate with response callback system.
 3. **Transport registration:** No automatic transport discovery or configuration.
 

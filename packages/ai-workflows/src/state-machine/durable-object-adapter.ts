@@ -112,6 +112,13 @@ const oldKeys = (machineId: string) => [`sm:${machineId}:timers`, `sm:${machineI
 /** One call reads or writes at most this many entries. */
 const BATCH = 128
 
+/**
+ * The form of the stored state. The entries of this form have no mark. If a change means that this
+ * version could no longer read them, raise it, and store it as `form` in the value under
+ * `snapshotKey()`, whatever else changes: a version from before the change then refuses the state.
+ */
+const FORM = 1
+
 interface MachineCheckpoint {
   snapshot: PersistedMachineSnapshot | undefined
   timers: ScheduledTimer[] | undefined
@@ -138,6 +145,13 @@ async function readCheckpoint(
     | (MachineCheckpoint & { events?: MachineEventLogEntry[] })
     | PersistedMachineSnapshot
     | undefined
+  const { form = FORM } = (stored ?? {}) as { form?: unknown }
+  if (form !== FORM) {
+    const name = `The state of machine ${machineId} has form ${String(form)}`
+    throw new Error(
+      `${name}, which this version does not know. Nothing was changed. Update ai-workflows.`
+    )
+  }
   // Older hosts stored events separately, and the earliest also split out timers.
   // The last ones before the log had its own entries kept all three in one value.
   const { snapshot, timers, events } =

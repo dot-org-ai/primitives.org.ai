@@ -412,11 +412,12 @@ Lines of a type that this version does not know are skipped, and counted in the 
 `skipped: { later: 2 }`. With `{ strict: true }` as the last argument, the import checks every line
 before it writes anything. It refuses the whole file if a line is not valid, has an unknown type, or
 lacks a field that it needs, such as the noun of a thing. The lines of a stream are then held in
-memory. The provider can still refuse a record later, for example because it is too large. Then the
-records before it stay imported.
+memory. The provider can still refuse a record later, for example because it is too large, or with
+`NSClient` because its data is no object. Then the records before it stay imported.
 
 `importFromR2()` and `restoreSnapshot()` take the same option. A strict restore also refuses a
-snapshot of a newer version.
+snapshot of a newer version. Without `strict`, the result of `restoreSnapshot()` has its version as
+`newerVersion`, because something new in it can be lost.
 
 ### Export to R2
 
