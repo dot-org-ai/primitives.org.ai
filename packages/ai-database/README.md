@@ -460,7 +460,7 @@ Character: {
 }
 ```
 
-Template variables resolve against the fields of the record and of the records that it references. The model sees no other data of the record:
+Template variables resolve against the fields of the record and of the records that it references. Of the record itself, the model sees no other data:
 
 ```typescript
 Problem: {
@@ -475,15 +475,45 @@ Problem: {
 
 ### `$context`
 
-> Not supported yet: what `$context` names does not reach the model. Reference the record, and name its fields in `$instructions`:
+Related records that the model should see. They are read before generation, and go into the prompt as data, not as instructions:
 
 ```typescript
 Ad: {
   startup: '->Startup',
+  $context: ['Startup', 'Startup.icp'],
   $instructions: 'Generate ad for {startup.name} targeting {startup.icp.as}',
   headline: 'A headline of at most 30 characters',
 }
 ```
+
+Each entry is a path of single references, by the name of the field or by its type. `Startup.icp` sends only the ICP, and `Startup.name` only the name. A list of references, or a record that does not exist, adds nothing.
+
+For a reference to one of several types, such as `->Company|Person`, the stored type counts (`owner$matchedType`), or else the first one. If the first type has no record with this id, nothing is sent. If you name the reference by a type, as `Company` or `Person`, only a record of that type is sent.
+
+**These records go to your model provider.** For each one, the model gets the fields of the schema, except:
+
+- Those that start with `$` or `_`, references and embeddings.
+- The login in a URL, see [below](#logins-in-urls). A password in any other place is sent, so name single fields of a record that has one.
+- What is over about 8,000 characters of a record. The longest fields are cut. If even the names of the fields are too long, the last ones are left out. The prompt says so.
+
+What the model gets of `$context` depends on how a record is made:
+
+| Record | Records in the prompt |
+|--------|-----------------------|
+| `create()` and `generate()`, also of `createEntityOperations()` | Those that its `$context` names |
+| Generated with `cascade: true`, except those in the next row | Those of the `$context` of its parent, and of its own. A cascade reads no more records for this, so its own can name the parent and what the parents named. |
+| Generated for a `~>` or a required `->` field, also by `resolve()` and in a cascade | Only its parent, if its own `$context` names it |
+| `generateCascade()`, search and questions in natural language | None. They do not read `$context`. |
+
+A generated related record also gets the text fields of its parent, with or without `$context`.
+
+#### Logins in URLs
+
+ai-database takes the login out of a URL, such as `user:password@`, before a value of a record goes to a model. So `https://user:password@acme.com` is `https://acme.com` in the prompt. The stored record keeps it. This counts for `$context`, `{field}` in `$instructions`, the fields of a parent, `generateCascade()`, and the texts and searches that are embedded.
+
+A question in natural language, such as ``db.Lead`…` ``, is sent as you write it, and so is a login that you write in `$instructions` yourself. Your own `generator` and `validator` of `generateCascade()` get the values as they are.
+
+It does not find a password with an unencoded `/`, `?`, `#`, `"`, `<`, `>` or space, a user name with an unencoded `,`, `;`, `|`, `)` or `'`, a login without `://`, or one in an encoded URL.
 
 ---
 
