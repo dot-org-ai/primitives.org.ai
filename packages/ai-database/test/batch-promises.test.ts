@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClickHouseDurableProvider } from '../src/durable-clickhouse.js'
 import { DurablePromise, getCurrentContext, withContext } from '../src/durable-promise.js'
-import { createExecutionQueue, type BatchProvider } from '../src/execution-queue.js'
+import { createExecutionQueue } from '../src/execution-queue.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 
 const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -104,34 +104,20 @@ describe('batch promises in an ExecutionQueue', () => {
     expect(order).toEqual(['free', 'after', 'after'])
   })
 
-  it('runs them itself if the batch provider refuses them or has no batches', async () => {
+  it('does the work itself for a provider without batches', async () => {
     queue = open()
-    const provider = (name: string, supportsBatch: boolean): BatchProvider => ({
-      name,
-      supportsBatch,
+    queue.registerProvider({
+      name: 'test',
+      supportsBatch: false,
       supportsFlex: false,
-      submitBatch: async () => {
-        throw new Error('refused')
-      },
-      getBatchStatus: async () => {
-        throw new Error('not used')
-      },
+      submitBatch: () => Promise.reject(new Error('not used')),
+      getBatchStatus: () => Promise.reject(new Error('not used')),
       async *streamResults() {},
     })
-    queue.registerProvider(provider('refuses', true))
-    queue.registerProvider(provider('none', false))
-    const promises = ['refuses.a', 'none.a'].map(
-      (method) =>
-        new DurablePromise({
-          method,
-          priority: 'batch',
-          provider: createMemoryProvider(),
-          executor: async () => method,
-        })
-    )
+    const promise = make()
     await later(5)
     await queue.flush()
-    expect(await Promise.all(promises)).toEqual(['refuses.a', 'none.a'])
+    expect(await promise).toBe(1)
   })
 })
 

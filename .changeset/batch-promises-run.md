@@ -7,4 +7,4 @@ A `DurablePromise` with the priority `batch` does its work when an `ExecutionQue
 - **`flush()` returns when the work is done**, so it can take longer than before. This also holds for `close()` of `ClickHouseDurableProvider`, and for the flush at the end of the process.
 - **A scheduler of your own** must call the new `promise.run()` when the promise is due.
 - With `ClickHouseDurableProvider` as the store, a promise is in the batch of that provider, not of the one that was made last. The row of its action keeps all its columns when the batch is recorded.
-- Not changed: if you register a `BatchProvider` and it accepts the batch, the queue does not read the results back, and these promises stay pending.
+- **Breaking: `registerProvider()` refuses a `BatchProvider` with `supportsBatch: true`.** The queue sent its requests without their arguments and never read the results, so these promises stayed pending. Do not register it, and the queue does the work of each promise itself, without the discount of a batch. One with `supportsBatch: false` is still accepted.

@@ -23,7 +23,8 @@ export { getCurrentContext, setDefaultContext, withContext } from './execution-c
  * - priority: Pay more for immediate execution (fastest, highest cost)
  * - standard: Normal price/latency tradeoff (default)
  * - flex: Discount for variable latency (cost savings)
- * - batch: Maximum discount, 24h SLA (50% savings)
+ * - batch: Wait for the batch of the scheduler, and then do the work. The discount of a provider for
+ *   batches is not supported yet.
  */
 export type ExecutionPriority = 'priority' | 'standard' | 'flex' | 'batch'
 

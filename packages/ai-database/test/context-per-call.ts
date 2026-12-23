@@ -90,19 +90,11 @@ export function keepsOverlappingCallsApart(): void {
     const stores = { a: createMemoryProvider(), b: createMemoryProvider() }
     const queue = createExecutionQueue({ batchWindow: 40, flushOnExit: false })
     const sent: unknown[] = []
-    queue.registerProvider({
-      name: 'of',
-      supportsBatch: true,
-      supportsFlex: false,
-      submitBatch: async (requests) => {
-        sent.push([requests.length, getCurrentContext()])
-        return { batchId: 'x', count: requests.length }
-      },
-      getBatchStatus: async () => {
-        throw new Error('not used')
-      },
-      async *streamResults() {},
-    })
+    const { flush } = queue
+    queue.flush = () => {
+      sent.push([queue.pending, getCurrentContext()])
+      return flush.call(queue)
+    }
 
     for (const who of ['a', 'b'] as const) {
       await withContext({ provider: stores[who], actor: who, priority: 'batch' }, async () => {
