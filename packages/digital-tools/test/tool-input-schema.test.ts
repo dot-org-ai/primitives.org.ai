@@ -266,8 +266,18 @@ describe('an input without properties of its own', () => {
       ['id', 'note'],
     ],
     [
-      'a reference to an object with more names',
-      { $ref: '#/$defs/order', $defs: { order: { ...order, additionalProperties: id } } },
+      'more names, as they were lost before too',
+      { ...order, additionalProperties: id },
+      ['id!', 'note'],
+    ],
+    [
+      'a reference in draft 7, which ignores what stands beside it',
+      {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        $ref: '#/definitions/order',
+        additionalProperties: false,
+        definitions: { order },
+      },
       ['id!', 'note'],
     ],
     [
@@ -305,6 +315,21 @@ describe('an input without properties of its own', () => {
       'a choice with a dictionary',
       { anyOf: [order, { type: 'object', additionalProperties: id }] },
     ],
+    ['more names and no type', { properties: { id }, additionalProperties: { type: 'number' } }],
+    ['more names and a type in a list', { ...order, type: ['object'], additionalProperties: id }],
+    [
+      'a reference to an object with more names',
+      { $ref: '#/$defs/order', $defs: { order: { ...order, patternProperties: { '^x-': id } } } },
+    ],
+    [
+      'a reference to a dictionary in draft 7',
+      {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        $ref: '#/definitions/any',
+        additionalProperties: false,
+        definitions: { any: { type: 'object', additionalProperties: id } },
+      },
+    ],
     ['a choice with any object', { anyOf: [order, { type: 'object' }] }],
     ['a choice of objects with a part that says nothing', { type: 'object', anyOf: [order, {}] }],
     [
@@ -322,6 +347,16 @@ describe('an input without properties of its own', () => {
     ['a part that is any object', { allOf: [order, { type: 'object' }] }],
     ['a choice in a part', { allOf: [{ anyOf: [order, { type: 'object' }] }] }],
   ])('is the parameter `input` for %s', (_, input) => expect(names(input)).toEqual(['input!']))
+
+  it('keeps the parameters of a tool of MCP that has more names and no type', () => {
+    const inputSchema = { properties: { id }, additionalProperties: id }
+    const tool = new ToolServiceCore().fromMCP(
+      { name: 'a.b', description: 'A', inputSchema: inputSchema as never },
+      async () => 0
+    )
+    expect(tool.parameters.map(({ name }) => name)).toEqual(['id'])
+    expect(toMCP(tool).inputSchema).toMatchObject(inputSchema)
+  })
 
   it('gives the handler a dictionary that is one of the choices', async () => {
     const tool = define(z.union([z.object({ a: z.string() }), z.record(z.number())]))
