@@ -100,8 +100,12 @@ export interface OperationSource {
   accept: (generated: unknown) => unknown
   /** Leaves the promise without a value, so that nobody asks the model again */
   acceptNothing: (error: unknown) => void
-  /** Whether the callback asked the model itself, with `await` or `.then()` */
+  /** Whether an earlier run has the answer */
+  hasAnswer: () => boolean
+  /** Whether the callback asked the model itself, such as with `await` or `.then()` */
   isAsked: () => boolean
+  /** The map asks for it, unless the callback did. The callback did if it asks before this. */
+  reserve: () => void
   /** From now on, who needs the answer waits for this map to accept one */
   claim: () => void
   /** The map is done. Who still waits gets the error, and a new run asks again. */
@@ -153,10 +157,15 @@ function checkedAnswer(
   schema?: SimpleSchema
 ): unknown {
   if (type === 'text') return generated
+  const checked = (answer: unknown): unknown => {
+    const missing = schema && source?.needsFields() ? missingField(schema, answer) : undefined
+    if (missing === undefined) return answer
+    throw new Error(`The answer of the model has no "${missing}": ${describe(generated)}`)
+  }
   if (type === 'object') {
-    const field = schema && source?.needsFields() ? missingField(schema, generated) : undefined
-    if (field === undefined) return generated
-    throw new Error(`The answer of the model has no "${field}": ${describe(generated)}`)
+    const isPlainList =
+      Array.isArray(generated) && isObject(schema) && Object.keys(schema).join() === 'items'
+    return checked(isPlainList ? { items: generated } : generated)
   }
   const field = type === 'boolean' ? 'answer' : 'items'
   let value = typeof generated === 'string' ? tryParseJson(generated, true) : generated
@@ -170,7 +179,9 @@ function checkedAnswer(
     const word = value.replace(/^[\s"'`*]+|[\s"'`*.!]+$/g, '').toLowerCase()
     value = Object.hasOwn(BOOLEANS, word) ? BOOLEANS[word] : undefined
   }
-  if (type === 'list' ? Array.isArray(value) : typeof value === 'boolean') return { [field]: value }
+  if (type === 'list' ? Array.isArray(value) : typeof value === 'boolean') {
+    return type === 'list' ? checked({ [field]: value }) : { [field]: value }
+  }
   throw new Error(`The answer of the model is no ${type}: ${describe(generated)}`)
 }
 
@@ -181,6 +192,15 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 function missingField(schema: SimpleSchema, value: unknown, path = ''): string | undefined {
   // A Zod schema may have optional fields
   if (isZodSchema(schema)) return undefined
+  const [item] = Array.isArray(schema) ? (schema as SimpleSchema[]) : []
+  if (isObject(item)) {
+    if (!Array.isArray(value)) return path
+    for (const [i, each] of value.entries()) {
+      const missing = missingField(item, each, `${path}[${i}]`)
+      if (missing !== undefined) return missing
+    }
+    return undefined
+  }
   if (!isObject(schema)) return value === undefined ? path : undefined
   for (const [key, inner] of Object.entries(schema)) {
     const field = path ? `${path}.${key}` : key
@@ -214,6 +234,8 @@ interface Filling {
   startsMaps: boolean
   /** The copy of each object, also of one in itself */
   copies: Map<unknown, unknown>
+  /** Gets the maps in it that failed */
+  failedMaps: Set<BatchMapPromise<unknown>>
 }
 
 /**
@@ -232,6 +254,7 @@ async function withAnswers(value: unknown, filling: Filling): Promise<unknown> {
       settled = await (value as PromiseLike<unknown>)
     } catch (error) {
       failures.push(error)
+      if (isMap) filling.failedMaps.add(value)
       return isMap ? resultsOf(error) : undefined
     }
     return withAnswers(settled, filling)
@@ -295,6 +318,12 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   /** Cached resolver promise */
   private _resolver: Promise<T[]> | null = null
 
+  /** The run that goes on now */
+  private _run: Promise<T[]> | null = null
+
+  /** The maps in this one that failed, and run again when this one does */
+  private _failedMaps = new Set<BatchMapPromise<unknown>>()
+
   /** Whether it warned of an `await` in the callback */
   private _hasWarned = false
 
@@ -323,9 +352,19 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 
   /**
-   * Resolve the batch
+   * Resolve the batch. After a failure, this asks again for what failed, and only for that. What the
+   * callback itself waited for stays failed, because its own promise has the error for good.
    */
   async resolve(): Promise<T[]> {
+    this._run ??= this._runOnce().finally(() => {
+      this._run = null
+    })
+    return this._run
+  }
+
+  private async _runOnce(): Promise<T[]> {
+    for (const map of this._failedMaps) map._resolver = null
+    this._failedMaps.clear()
     let failure: unknown = new Error('The map ended without this answer')
     try {
       return await this._resolve()
@@ -454,7 +493,12 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     items: Iterable<number> = this._items.keys()
   ): Promise<PreparedOperation[]> {
     const prepared: PreparedOperation[] = []
-    for (const itemIndex of items) {
+    const indexes = [...items]
+    // Those before an answer that another prompt needs, which also asks for it
+    for (const index of indexes) {
+      for (const op of this._operations[index] ?? []) if (op.isNeeded) op.source?.reserve()
+    }
+    for (const itemIndex of indexes) {
       for (const [opIndex, op] of (this._operations[itemIndex] ?? []).entries()) {
         const id = `item_${itemIndex}_op_${opIndex}`
         prepared.push({ id, itemIndex, opIndex, op, ...(await this._prepareOne(op, itemIndex)) })
@@ -476,7 +520,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     this._hasWarned = true
     getLogger().warn(
       `${count} of ${operations.length} requests of .map() were sent on their own, at the full price, ` +
-        'because the callback uses await, .then() or Promise.all(). Return the promises instead.'
+        'because the callback uses await, .then(), Promise.all() or .stream(). Return the promises instead.'
     )
   }
 
@@ -492,7 +536,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     op: CapturedOperation,
     itemIndex: number
   ): Promise<Omit<PreparedOperation, 'id' | 'itemIndex' | 'opIndex' | 'op'>> {
-    if (op.isNeeded && op.source) {
+    if (op.source && (op.isNeeded || op.source.hasAnswer())) {
       return { prompt: op.prompt, answer: { value: await op.source.resolve() } }
     }
     const text = op.source ? await op.source.fillPrompt() : op.prompt
@@ -662,7 +706,9 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
     if (failed.length > 0) {
       const reason = failed[0]!.error ?? 'The provider returned no result'
-      const message = `${failed.length} of ${prepared.length} requests failed: ${reason}`
+      // The other promises in the result are no requests of this map
+      const count = `${failed.length} of ${prepared.length} requests failed`
+      const message = `${prepared.length > 0 ? count : 'A promise in the result failed'}: ${reason}`
       throw withResults(new Error(message, { cause: failed[0]!.cause }), results)
     }
     return results as T[]
@@ -678,7 +724,12 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     answers: unknown[],
     startsMaps: boolean
   ): Promise<{ result: T; failures: unknown[] }> {
-    const filling: Filling = { failures: [], startsMaps, copies: new Map() }
+    const filling: Filling = {
+      failures: [],
+      startsMaps,
+      copies: new Map(),
+      failedMaps: this._failedMaps,
+    }
     const returned = this._returned[itemIndex]
     let result: unknown
     if (returned !== undefined) result = await withAnswers(returned, filling)

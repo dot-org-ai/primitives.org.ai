@@ -3,11 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBatchMap } from '../src/batch-map.js'
 import { configureMemoryAdapter } from '../src/batch/memory.js'
 import { registerFlexAdapter } from '../src/batch-queue.js'
-import { ai, configure, is, write } from '../src/index.js'
-import { generateObject, generateText } from '../src/generate.js'
+import { ai, configure, is, list, write } from '../src/index.js'
+import { generateObject, generateText, streamObject, streamText } from '../src/generate.js'
 import { configureLogger, resetLogger } from '../src/logger.js'
 
-vi.mock('../src/generate.js', () => ({ generateObject: vi.fn(), generateText: vi.fn() }))
+vi.mock('../src/generate.js', () => ({
+  generateObject: vi.fn(),
+  generateText: vi.fn(),
+  streamObject: vi.fn(),
+  streamText: vi.fn(),
+}))
 
 let asked: string[]
 const warn = vi.fn()
@@ -16,7 +21,7 @@ const later = () => new Promise((resolve) => setTimeout(resolve, 2))
 const answer = async (prompt: string, schema?: object) => {
   asked.push(prompt)
   await later()
-  if (prompt.includes('fail')) throw new Error('overloaded')
+  if (prompt.includes('fail') || (isDown && prompt.includes('down'))) throw new Error('overloaded')
   return schema ? Object.fromEntries(Object.keys(schema).map((key) => [key, answers[key]])) : 'T'
 }
 beforeEach(() => {
@@ -44,6 +49,29 @@ beforeEach(() => {
   )
 })
 
+/** What the map gets while the provider is down, and then */
+let isDown = false
+beforeEach(() => {
+  isDown = false
+  vi.mocked(streamText).mockImplementation(async ({ prompt }) => {
+    const text = (await answer(prompt!)) as string
+    return {
+      textStream: (async function* () {
+        yield text
+        yield '!'
+      })(),
+    } as never
+  })
+  vi.mocked(streamObject).mockImplementation(async ({ prompt, schema }) => {
+    const object = await answer(prompt!, schema as object)
+    return {
+      partialObjectStream: (async function* () {
+        yield {}
+        yield object
+      })(),
+    } as never
+  })
+})
 afterEach(() => resetLogger())
 
 describe.each(['immediate', 'flex', 'deferred'] as const)('%s', (batchMode) => {
@@ -142,6 +170,146 @@ describe.each(['immediate', 'flex', 'deferred'] as const)('%s', (batchMode) => {
     )
     expect(error.results).toEqual([{ n: 'one', text: undefined, other: 'T', result: undefined }])
     once()
+  })
+
+  describe('a second run', () => {
+    const start = <T>(callback: (n: string) => T) => {
+      isDown = true
+      return createBatchMap(['one'], callback)
+    }
+    /** Runs until the provider is up again */
+    const runAgain = async (run: { resolve(): Promise<unknown> }) => {
+      await expect(run.resolve()).rejects.toThrow('overloaded')
+      await expect(run.resolve()).rejects.toThrow('overloaded')
+      isDown = false
+      asked = []
+      return run.resolve()
+    }
+
+    it('has the new answers, and asks only for what failed', async () => {
+      const run = start((n) => {
+        const { summary } = ai`down ${n}` as unknown as { summary: string }
+        return { n, good: is`${n}`, summary, all: [summary], text: write`w ${n}` }
+      })
+      expect(await runAgain(run)).toEqual([
+        { n: 'one', good: true, summary: 'S', all: ['S'], text: 'T' },
+      ])
+      expect(asked).toEqual(['down one'])
+      expect(await run.resolve()).toMatchObject([{ summary: 'S' }])
+      expect(asked).toHaveLength(1)
+    })
+
+    it('has the new answer that another prompt needs', async () => {
+      const run = start((n) => {
+        const good = is`down ${n}`
+        return { good, text: write`w ${good}` }
+      })
+      expect(await runAgain(run)).toEqual([{ good: true, text: 'T' }])
+      expect(asked).toEqual(['down one', 'w true'])
+    })
+
+    it('runs the map in it again', async () => {
+      const run = start((n) => ({ n, inner: createBatchMap(['a', 'down'], (m) => write`w ${m}`) }))
+      expect(await runAgain(run)).toEqual([{ n: 'one', inner: ['T', 'T'] }])
+      expect(asked).toEqual(['w down'])
+    })
+
+    it('has the numbered answers', async () => {
+      const run = start((n): unknown => {
+        void is`down ${n}`
+        void write`w ${n}`
+        return undefined
+      })
+      expect(await runAgain(run)).toEqual([{ op_0: true, op_1: 'T' }])
+    })
+
+    it.each([0, 1])(
+      'fails without a request when the callback awaited it, late: %s',
+      async (late) => {
+        const run = start(async (n) => {
+          const good = is`down ${n}`
+          if (late) await new Promise((resolve) => setTimeout(resolve, 1))
+          return { good: await good }
+        })
+        await expect(run.resolve()).rejects.toThrow('overloaded')
+        isDown = false
+        asked = []
+        // The promise of the callback has failed for good
+        await expect(run.resolve()).rejects.toThrow('overloaded')
+        expect(asked).toEqual([])
+      }
+    )
+
+    it('goes on after the list and what it has', async () => {
+      isDown = true
+      vi.mocked(generateObject).mockImplementation(async ({ prompt, schema }) => {
+        const object = await answer(prompt!, schema as object)
+        return { object: prompt === 'names' ? { items: ['one', 'down'] } : object } as never
+      })
+      const run = list`names`.map((n) => ({ n, text: write`w ${n}` }))
+      expect(await runAgain(run)).toEqual([
+        { n: 'one', text: 'T' },
+        { n: 'down', text: 'T' },
+      ])
+      expect(asked).toEqual(['w down'])
+    })
+
+    it('is the same run when two ask at once', async () => {
+      const run = createBatchMap(names, (n) => write`w ${n}`)
+      expect(await Promise.all([run.resolve(), run.resolve()])).toEqual([
+        ['T', 'T'],
+        ['T', 'T'],
+      ])
+      once()
+    })
+  })
+
+  it.each<[string, (n: string) => unknown, unknown]>([
+    ['a stream', (n) => ({ text: write`${n}`.stream() }), { text: 'T!' }],
+    [
+      'a stream that the callback reads',
+      async (n) => {
+        const chunks: string[] = []
+        for await (const chunk of write`${n}`.stream()) chunks.push(chunk)
+        return { chunks }
+      },
+      { chunks: ['T', '!'] },
+    ],
+    [
+      'a stream and its promise',
+      (n) => {
+        const text = write`${n}`
+        return { text, stream: text.stream() }
+      },
+      { text: 'T!', stream: 'T!' },
+    ],
+    [
+      'the stream of a field',
+      (n) => {
+        const { summary, count } = ai`${n}` as unknown as Record<string, ReturnType<typeof ai>>
+        void count
+        return { summary, stream: summary!.stream() }
+      },
+      { summary: 'S', stream: 'S' },
+    ],
+  ])('asks once with %s', async (_name, callback, result) => {
+    const results = await createBatchMap(names, callback).resolve()
+    expect(results[1]).toEqual(result)
+    once()
+  })
+
+  it('fails when the callback stops a stream whose text the result needs', async () => {
+    const run = createBatchMap(['one'], (n) => {
+      const text = write`${n}`
+      const first = (async () => {
+        for await (const chunk of text.stream()) return chunk
+        return undefined
+      })()
+      return { text, first }
+    })
+    const error = await run.resolve().catch((error) => error)
+    expect(error.message).toMatch(/stopped/)
+    expect(error.results).toEqual([{ text: undefined, first: 'T' }])
   })
 
   it('warns once that this is not in the batch', async () => {

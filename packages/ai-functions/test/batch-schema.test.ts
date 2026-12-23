@@ -6,7 +6,7 @@ import { configureAWSBedrock } from '../src/batch/bedrock.js'
 import { configureCloudflare } from '../src/batch/cloudflare.js'
 import { configureGoogleGenAI } from '../src/batch/google.js'
 import { configureOpenAI } from '../src/batch/openai.js'
-import { ai, configure, is, list, resetContext } from '../src/index.js'
+import { ai, configure, extract, is, list, resetContext } from '../src/index.js'
 
 type Body = Record<string, any>
 let sent: Array<{ url: string; headers: Headers; body: Body }>
@@ -26,6 +26,8 @@ beforeEach(() => {
       content: [{ type: 'text', text: answer }],
       stop_reason: 'end_turn',
       candidates: [{ content: { parts: [{ text: answer }] }, finishReason: 'STOP' }],
+      output: { message: { content: [{ text: answer }] } },
+      stopReason: 'end_turn',
       results: [{ outputText: answer, completionReason: 'FINISH' }],
     })
   })
@@ -48,6 +50,7 @@ const PROVIDERS = [
   ['cloudflare', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', true],
   ['bedrock', 'anthropic.claude-sonnet-4-5-v1:0', true],
   ['bedrock', 'amazon.titan-text-express-v1', true],
+  ['bedrock', 'us.amazon.nova-lite-v1:0', true],
 ] as const
 
 describe.each(PROVIDERS)('%s, %s', (provider, model, deferred) => {
@@ -106,12 +109,38 @@ describe.each(PROVIDERS)('%s, %s', (provider, model, deferred) => {
     expect(await map((n) => is`${n}`)).toEqual([true])
   })
 
+  it.each<[string, () => unknown, string]>([
+    ['{"items":[{"name":"x"},{"title":"x"}]}', () => (list`x` as any)[0].name, 'items[1].name'],
+    ['{"steps":[{"title":"x"}]}', () => (ai`x` as any).steps[0].name, 'steps[0].name'],
+    ['{"steps":"x"}', () => (ai`x` as any).steps[0].name, 'steps'],
+  ])('fails for the items of %s', async (text, callback, field) => {
+    answer = text
+    expect((await failure(map(callback)))?.message).toContain(`has no "${field}": ${text}`)
+  })
+
+  it.each<[string, () => unknown, unknown]>([
+    ['{"items":[]}', () => (list`x` as any)[0].name, undefined],
+    ['{"steps":[]}', () => (ai`x` as any).steps[0].name, undefined],
+    ['{"status":"ok"}', () => (ai`x` as any).status, 'ok'],
+    ['["a"]', () => extract`x`[0], 'a'],
+    ['[{"name":"a"}]', () => (extract`x` as any)[0].name, 'a'],
+    ['["a"]', () => list`x`[0], 'a'],
+  ])('takes %s', async (text, callback, value) => {
+    answer = text
+    expect(await map(callback)).toEqual([value])
+  })
+
   it.each(['No', '```\nfalse\n```', '{"answer":false}'])('takes %s for a false', async (text) => {
     answer = text
     expect(await map((n) => is`${n}`)).toEqual([false])
   })
 
-  it.each(['Yes and no', 'constructor', '{"answer":"maybe"}'])('fails for %s', async (text) => {
+  it.each([
+    'Yes and no',
+    'constructor',
+    'Example: ```false``` but the answer is yes',
+    '{"answer":"maybe"}',
+  ])('fails for %s', async (text) => {
     answer = text
     expect((await failure(map((n) => is`${n}`)))?.message).toMatch(/is no boolean/)
   })

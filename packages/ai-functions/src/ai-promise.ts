@@ -40,6 +40,7 @@ import {
   createBatchMap,
   BatchMapPromise,
   type Answers,
+  type BatchMapOptions,
 } from './batch-map.js'
 import {
   createPlaceholder,
@@ -188,6 +189,15 @@ export class AIPromise<T> implements PromiseLike<T> {
   /** Whether a failure stays until the map is done, so that nobody asks again meanwhile */
   private _keepsFailure = false
 
+  /** Whether somebody waits for the value with then(), and so gets a failure for good */
+  private _isAwaited = false
+
+  /** The promises of the fields that were read of an operation of `.map()` */
+  private _fieldPromises: AIPromise<unknown>[] = []
+
+  /** The stream of an operation of `.map()`, whose answer is the value */
+  private _stream: PromiseLike<unknown> | undefined
+
   constructor(prompt: string, options: AIPromiseOptions = {}) {
     this._prompt = prompt
     this._options = options
@@ -261,6 +271,11 @@ export class AIPromise<T> implements PromiseLike<T> {
       this._resolvedValue = value as T
       this._isResolved = true
       return this._resolvedValue
+    }
+
+    if (this._stream) {
+      await this._stream
+      return this._resolvedValue as T
     }
 
     const finalPrompt = await this._fillPrompt()
@@ -407,25 +422,27 @@ export class AIPromise<T> implements PromiseLike<T> {
   map<U>(
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
   ): BatchMapPromise<Answers<U>> {
+    return this._mapWith(callback, {})
+  }
+
+  private _mapWith<U>(
+    callback: (item: T extends (infer I)[] ? I : T, index: number) => U,
+    options: BatchMapOptions
+  ): BatchMapPromise<Answers<U>> {
     // Create a wrapper that resolves this promise first, then maps
-    const mapPromise = new BatchMapPromise<Answers<U>>([], [], {})
+    const mapPromise = new BatchMapPromise<Answers<U>>([], [], options)
+    /** The map of the list, which a second run goes on with */
+    let actual: BatchMapPromise<Answers<U>> | undefined
 
     // Override the resolve to first get the list items
-    // Type assertion: BatchMapPromise.resolve is a public method that we're replacing
-    // with a compatible async function returning Promise<U[]>
     Object.defineProperty(mapPromise, 'resolve', {
       value: async (): Promise<Answers<U>[]> => {
-        // First, resolve the list
         const items = await this.resolve()
-
         if (!Array.isArray(items)) {
           throw new Error('Cannot map over non-array result')
         }
-
-        // Now create the actual batch map with the resolved items
-        const actualBatchMap = createBatchMap(items as (T extends (infer I)[] ? I : T)[], callback)
-
-        return actualBatchMap.resolve()
+        actual ??= createBatchMap(items as (T extends (infer I)[] ? I : T)[], callback, options)
+        return actual.resolve()
       },
       writable: true,
       configurable: true,
@@ -449,51 +466,13 @@ export class AIPromise<T> implements PromiseLike<T> {
   mapImmediate<U>(
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
   ): BatchMapPromise<Answers<U>> {
-    const mapPromise = new BatchMapPromise<Answers<U>>([], [], { immediate: true })
-
-    Object.defineProperty(mapPromise, 'resolve', {
-      value: async (): Promise<Answers<U>[]> => {
-        const items = await this.resolve()
-        if (!Array.isArray(items)) {
-          throw new Error('Cannot map over non-array result')
-        }
-        const actualBatchMap = createBatchMap(
-          items as (T extends (infer I)[] ? I : T)[],
-          callback,
-          { immediate: true }
-        )
-        return actualBatchMap.resolve()
-      },
-      writable: true,
-      configurable: true,
-    })
-
-    return mapPromise
+    return this._mapWith(callback, { immediate: true })
   }
 
   mapDeferred<U>(
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
   ): BatchMapPromise<Answers<U>> {
-    const mapPromise = new BatchMapPromise<Answers<U>>([], [], { deferred: true })
-
-    Object.defineProperty(mapPromise, 'resolve', {
-      value: async (): Promise<Answers<U>[]> => {
-        const items = await this.resolve()
-        if (!Array.isArray(items)) {
-          throw new Error('Cannot map over non-array result')
-        }
-        const actualBatchMap = createBatchMap(
-          items as (T extends (infer I)[] ? I : T)[],
-          callback,
-          { deferred: true }
-        )
-        return actualBatchMap.resolve()
-      },
-      writable: true,
-      configurable: true,
-    })
-
-    return mapPromise
+    return this._mapWith(callback, { deferred: true })
   }
 
   /**
@@ -574,7 +553,11 @@ export class AIPromise<T> implements PromiseLike<T> {
   ): Promise<TResult1 | TResult2> {
     if (!this._resolver) {
       // Before the next microtask, when a map may already collect what to ask
-      getRoot(this as AIPromise<unknown>)['_asker'] ??= 'callback'
+      const root = getRoot(this as AIPromise<unknown>)
+      if (!root._isResolved) {
+        root._asker ??= 'callback'
+        root._isAwaited = true
+      }
       // Schedule batch resolution on next microtask
       this._resolver = new Promise<T>((resolve, reject) => {
         queueMicrotask(async () => {
@@ -699,6 +682,8 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
       propertyPath: [...target.path, prop],
     })
     getRawPromise(field)['_fields'] = fields
+    const root = getRoot(target)
+    if (root['_keepsFailure']) root['_fieldPromises'].push(getRawPromise(field))
     return field
   },
 
@@ -926,6 +911,8 @@ export function createPromptPromise<T>(
     raw['_keepsFailure'] = true
     /** Settles the resolution that waits for the map */
     let waiting: { resolve: (value: T) => void; reject: (error: unknown) => void } | undefined
+    /** Why there is no answer. It has the value `undefined` until the map is done. */
+    let failure: { error: unknown } | undefined
     captureOperation({
       prompt,
       type: type === 'text' || type === 'boolean' || type === 'list' ? type : 'object',
@@ -942,10 +929,14 @@ export function createPromptPromise<T>(
         resolve: () => raw.resolve(),
         schema: () => raw['_buildSchema'](),
         needsFields: () => !rules && raw['_accessedProps'].size > 0,
+        hasAnswer: () => raw['_isResolved'],
         isAsked: () => raw['_asker'] === 'callback',
+        reserve: () => {
+          raw['_asker'] ??= 'map'
+        },
         claim: () => {
           // Again when a run falls back to another way to ask
-          if (raw['_asker'] === 'map') return
+          if (waiting) return
           raw['_asker'] = 'map'
           const resolution = new Promise<T>((resolve, reject) => {
             waiting = { resolve, reject }
@@ -960,16 +951,31 @@ export function createPromptPromise<T>(
           return value
         },
         acceptNothing: (error) => {
+          failure = { error }
           raw['_isResolved'] = true
           waiting?.reject(error)
         },
         release: (error) => {
-          waiting?.reject(error)
+          const isFailed = failure !== undefined || (waiting !== undefined && !raw['_isResolved'])
+          const reason = failure ? failure.error : error
+          waiting?.reject(reason)
           waiting = undefined
-          raw['_keepsFailure'] = false
-          if (raw['_asker'] === 'callback' && raw['_isResolved']) return
-          raw['_asker'] = undefined
-          raw['_resolution'] = null
+          failure = undefined
+          // There is an answer, or the callback has its own failure
+          if (!isFailed && (raw['_isResolved'] || raw['_asker'] === 'callback')) return
+
+          // Forget the failure, also in the fields
+          for (const each of [raw, ...raw['_fieldPromises']]) {
+            each['_isResolved'] = false
+            each['_resolver'] = null
+            each['_resolution'] = null
+          }
+          if (isFailed && raw['_isAwaited']) {
+            // The promise of the callback failed for good, so another answer would be of no use
+            raw['_asker'] = 'callback'
+            raw['_resolution'] = Promise.reject(reason)
+            raw['_resolution'].catch(() => {})
+          } else raw['_asker'] = undefined
         },
       },
     })
@@ -1046,6 +1052,8 @@ function createStreamingAIPromise<T>(
   const { path } = rawPromise
   const promiseOptions = root['_options']
   const isText = promiseOptions.type === 'text' && path.length === 0
+  /** Not if somebody asked already, or for a second stream */
+  const isOfMap = root['_keepsFailure'] && root['_asker'] === undefined
 
   // Result promise state
   let resultResolve: (value: T) => void
@@ -1145,11 +1153,15 @@ function createStreamingAIPromise<T>(
 
       completeText({ text: fullText, ...(await streamEnd(result)) }, promiseOptions.maxTokens)
       finalValue = finish(fullText, true) as T
+      if (isOfMap) root['_accept']({ text: fullText })
       resultResolve!(finalValue)
     } catch (error) {
       streamError = error
       resultReject!(error)
       throw error
+    } finally {
+      // Without an effect after the end
+      resultReject!(new Error('The stream was stopped before the end of the answer'))
     }
   }
 
@@ -1197,11 +1209,15 @@ function createStreamingAIPromise<T>(
       }
 
       finalValue = extractFinalValue(lastPartial)
+      if (isOfMap) root['_accept'](lastPartial)
       resultResolve!(finalValue)
     } catch (error) {
       streamError = error
       resultReject!(error)
       throw error
+    } finally {
+      // Without an effect after the end
+      resultReject!(new Error('The stream was stopped before the end of the answer'))
     }
   }
 
@@ -1305,5 +1321,10 @@ function createStreamingAIPromise<T>(
     },
   }
 
+  // In the callback of a map, the stream asks instead of the map
+  if (isOfMap) {
+    root['_asker'] = 'callback'
+    root['_stream'] = lazyResult
+  }
   return streamingPromise
 }

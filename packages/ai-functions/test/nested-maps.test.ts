@@ -52,6 +52,11 @@ describe.each(['immediate', 'flex', 'deferred'] as const)('%s', (batchMode) => {
     expect(error.cause.results).toEqual(inner)
   })
 
+  it('does not count requests that it did not send', async () => {
+    const run = createBatchMap(['one'], () => createBatchMap(['fail'], (m) => write`${m}`))
+    expect((await errorOf(run)).message).not.toMatch(/of 0/)
+  })
+
   it('asks for the functions before and after the inner map in the batch of the outer one', async () => {
     const results = await createBatchMap(['one'], (n) => ({
       before: write`before ${n}`,

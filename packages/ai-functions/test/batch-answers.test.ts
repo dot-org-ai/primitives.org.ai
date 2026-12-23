@@ -91,6 +91,9 @@ describe.each(['flex', 'deferred'] as const)('%s', (batchMode) => {
 
 it('asks for the fields of the items of a list, without a batch too', async () => {
   configure({ batchMode: 'immediate' })
+  vi.mocked(generateObject)
+    .mockResolvedValueOnce({ object: { items: ['one'] } } as never)
+    .mockResolvedValueOnce({ object: { items: [{ name: 'Ann' }] } } as never)
   await list`numbers`.map((n) => {
     const names = list`${n}` as unknown as Array<{ name: string }>
     void names[0]!.name

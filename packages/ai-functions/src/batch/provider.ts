@@ -336,11 +336,14 @@ export function tryParseJson(text: string | undefined, expectJson = false): unkn
   const trimmed = text.trim()
   const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[')
   if (!expectJson && !looksLikeJson) return text
-  // Many models put JSON into a code block
-  const fenced = expectJson ? /```(?:json)?\s*([\s\S]*?)```/i.exec(text)?.[1] : undefined
-  for (const json of [text, fenced]) {
+  // Many models put JSON into a code block. Before it there can be a sentence, but only for an object
+  // or an array: a single word in a block can be an example, not the answer.
+  const [, before, block] =
+    (expectJson && /^([^`]*)```(?:json)?\s*([^`]*)```\s*$/i.exec(text)) || []
+  const isAnswer = block !== undefined && (!before!.trim() || /^[{[]/.test(block))
+  for (const json of isAnswer ? [text, block] : [text]) {
     try {
-      if (json) return JSON.parse(json)
+      return JSON.parse(json)
     } catch {
       // Not this one
     }
