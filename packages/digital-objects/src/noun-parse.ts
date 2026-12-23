@@ -20,8 +20,23 @@ const PASCAL_CASE_REGEX = /^[A-Z][a-zA-Z]+$/
 const EXPLICIT_ENUM_REGEX = /^enum\(([^)]+)\)/
 
 const KNOWN_TYPES = new Set([
-  'string', 'number', 'boolean', 'date', 'datetime', 'json', 'url', 'email', 'id',
-  'text', 'int', 'decimal', 'timestamp', 'markdown', 'float', 'uuid', 'ulid',
+  'string',
+  'number',
+  'boolean',
+  'date',
+  'datetime',
+  'json',
+  'url',
+  'email',
+  'id',
+  'text',
+  'int',
+  'decimal',
+  'timestamp',
+  'markdown',
+  'float',
+  'uuid',
+  'ulid',
 ])
 
 const CRUD_VERBS = new Set(['create', 'update', 'delete'])

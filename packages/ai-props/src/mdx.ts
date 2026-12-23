@@ -17,6 +17,8 @@
 import { generateObject } from 'ai-functions/generate'
 import { DEFAULT_MODEL, getDefaultCache } from './cache.js'
 import {
+  COMPONENT_NAME,
+  fillFrontmatter,
   parseYAML,
   extractComponents,
   extractComponentProps,
@@ -529,7 +531,7 @@ export function extractComponentSchemas(mdx: string): ComponentSchemas {
   const schemas: ComponentSchemas = {}
 
   // Match full component tags (including multi-line)
-  const tagRegex = /<([A-Z][a-zA-Z0-9]*)([\s\S]*?)(?:\/>|>)/g
+  const tagRegex = new RegExp(`<(${COMPONENT_NAME})([^]*?)/?>`, 'gu')
   let match
 
   // After the last `>` no tag ends, so nothing needs to look for the end of one
@@ -777,13 +779,7 @@ export async function renderMDXWithProps(
   }
 
   // Simple renderer that replaces components with their rendered output
-  let output = parsed.body
-
-  // Replace frontmatter variables: {varName}
-  for (const [key, value] of Object.entries(parsed.frontmatter)) {
-    const regex = new RegExp(`\\{${key}\\}`, 'g')
-    output = output.replace(regex, String(value))
-  }
+  let output = fillFrontmatter(parsed.body, parsed.frontmatter)
 
   // Render components
   for (const componentName of parsed.components) {
@@ -940,13 +936,7 @@ export async function compileMDX(
   const compiled: CompiledMDXFunction = (props: Record<string, Record<string, unknown>>) => {
     // Parse is cached, so this is fast
     const parsed = parseMDX(cleanMdx)
-    let output = parsed.body
-
-    // Replace frontmatter variables
-    for (const [key, value] of Object.entries(parsed.frontmatter)) {
-      const regex = new RegExp(`\\{${key}\\}`, 'g')
-      output = output.replace(regex, String(value))
-    }
+    let output = fillFrontmatter(parsed.body, parsed.frontmatter)
 
     // Render components
     for (const componentName of parsed.components) {

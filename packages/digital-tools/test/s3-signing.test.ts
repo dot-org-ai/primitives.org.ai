@@ -229,6 +229,23 @@ describe('S3 requests', () => {
     expect(nextCursor).toBe('1+2')
   })
 
+  it('list each folder with its own name', async () => {
+    send.mockResolvedValueOnce(
+      new Response(
+        '<R><Prefix>a/</Prefix><CommonPrefixes></CommonPrefixes>' +
+          '<CommonPrefixes>\n<Prefix>a/b/</Prefix>\n</CommonPrefixes>' +
+          '<CommonPrefixes><Prefix>a/c/</Prefix></CommonPrefixes>' +
+          '<Contents>\n<Key>a/d</Key>\n<Size>5</Size></Contents></R>'
+      )
+    )
+    const { items } = await (await s3()).list()
+    expect(items.map(({ path, size }) => [path, size])).toEqual([
+      ['a/d', 5],
+      ['a/b/', 0],
+      ['a/c/', 0],
+    ])
+  })
+
   it.each([
     'http://localhost:9000/a+b/my-bucket',
     'http://localhost:9000/a%2Bb/my-bucket/',

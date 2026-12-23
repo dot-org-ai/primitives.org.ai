@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { expectFast } from '../../digital-workers/test/support/speed.js'
+import { createS3Provider } from '../src/providers/storage/s3.js'
 import { bodyOf, titleOf, withoutElements, withoutTags } from '../src/tools/html.js'
 
 it.each<[string, (length: number) => string, (html: string) => unknown]>([
@@ -23,4 +24,25 @@ it('reads the parts of a page', () => {
   expect(withoutElements('a<SCRIPT b>c</script>d<script>e', 'script')).toBe('ad<script>e')
   expect(withoutTags('a<b>c<d')).toBe('a c<d')
   expect(titleOf('<title></title>') ?? bodyOf('<body>')).toBeUndefined()
+})
+
+it.each<[string, (length: number) => string]>([
+  ['<Contents>', (n) => '<Contents>'.repeat(n / 10)],
+  ['<Key>', (n) => `<Contents>${'<Key>'.repeat(n / 5)}</Contents>`],
+  ['<CommonPrefixes>', (n) => '<CommonPrefixes>'.repeat(n / 16)],
+  ['<Prefix>', (n) => `<CommonPrefixes>${'<Prefix></Prefix>'.repeat(n / 17)}`],
+  ['<NextContinuationToken>', (n) => '<NextContinuationToken>'.repeat(n / 23)],
+])('reads a list of S3 with many %s without an end in linear time', async (label, fill) => {
+  const config = { accessKeyId: 'a', secretAccessKey: 'b', bucket: 'c', region: 'eu-west-1' }
+  const provider = createS3Provider(config)
+  await provider.initialize(config)
+  const send = vi.spyOn(globalThis, 'fetch')
+  try {
+    await expectFast(label, 200_000, fill, async (xml) => {
+      send.mockResolvedValueOnce(new Response(xml))
+      expect((await provider.list()).items).toEqual([])
+    })
+  } finally {
+    send.mockRestore()
+  }
 })

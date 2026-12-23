@@ -1,7 +1,7 @@
 /**
  * PostgresProvider and ClickHouseProvider over real servers. Skipped unless named:
  *
- *   PG_TEST_URL=postgresql://user@localhost/db   (needs psql on the PATH)
+ *   PG_TEST_URL=postgresql://user@localhost/db   (needs psql on the PATH, and a UTF-8 database)
  *   CLICKHOUSE_TEST_URL=http://localhost:8123   (or http://user:password@localhost:8123)
  *
  * With REQUIRE_DATABASES, as in CI, a missing name is an error.
@@ -381,6 +381,16 @@ function createQueryParitySuite(
 describe.runIf(pgUrl)('Postgres', () => {
   const open = (namespace = 'test') =>
     createPostgresProvider({ executor: psql, namespace, schema: NAME })
+
+  beforeAll(async () => {
+    // In any other, psql counts and compares the bytes of the texts that these tests send
+    const encoding = (await psqlOutput('SHOW server_encoding')).trim()
+    if (encoding !== 'UTF8') {
+      throw new Error(
+        `PG_TEST_URL needs a database with the encoding UTF8, and this one has ${encoding}`
+      )
+    }
+  })
 
   beforeEach(async () => {
     await psql(`DROP SCHEMA IF EXISTS ${NAME} CASCADE`)

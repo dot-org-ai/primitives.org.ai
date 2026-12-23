@@ -1032,16 +1032,10 @@ describe('Regex Bypass: FAILING - Validation Gaps', () => {
   })
 
   describe('union type validation gaps', () => {
-    it('FAILS: union types allow duplicates', () => {
-      // Duplicate types in union should be rejected or deduplicated
+    it('counts a type once that a union names twice', () => {
       const field = parseField('ref', '->User|User|User')
-
-      // Current: Accepts duplicates
-      // Expected: Should reject or deduplicate
-      expect(field.unionTypes?.length).toBe(3) // This test expects the current buggy behavior
-
-      // What we want is for this to fail:
-      // expect(field.unionTypes?.length).toBeLessThan(3) // Deduplicated
+      expect(field.relatedType).toBe('User')
+      expect(field.unionTypes).toBeUndefined()
     })
 
     it('FAILS: empty strings between pipes in union types', () => {
