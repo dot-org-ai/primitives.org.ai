@@ -1,5 +1,80 @@
 # ai-evaluate
 
+## 3.1.0
+
+### Minor Changes
+
+- 6c7b586: `openai`, `ai`, `@anthropic-ai/sdk`, `ethers` and similar packages now fit in the install cache, so a new script over them does not install them again. The cache leaves out source maps, Markdown and type declarations. A script that imports such a file gets a new install, which keeps it. An install that is still over 32 MiB is not cached. That is so for `three`, `typescript` 5 and some versions of `effect`; `effect` 3.12.0 is cached.
+
+  An import that a package does not export now uses the esm.sh fallback, because the bundler installs one version of each package and it can be the wrong one.
+
+- 3448d0e: `workerCodeId()` and `dependenciesHash()` return a SHA-256 instead of a 53-bit hash that someone could make collide. Two different programs can no longer share an isolate under `isolation: 'cached'`. All ids change once with this release, so every cached isolate starts anew. A large binary module no longer fails in `workerCodeId()`.
+- d5a5f3b: The esm.sh fallback for `dependencies` fetches from esm.sh and its subdomains only. A package could make the host fetch any other URL, through a redirect or a re-export.
+
+  - **Versions:** a version in `dependencies` or `imports` may be a version, a range or a tag. One with `/`, `?`, `#` or similar characters is refused, because it selected another file.
+  - **Syntax errors:** a mistake in your own `script`, `module` or `tests` is reported as a `SyntaxError` when they use packages. The packages are no longer fetched from esm.sh first.
+
+- 9520904: `evaluate()` says why it could not install a package. Before, an npm answer of 404 or 503 gave only `No such module "lodash"`, with empty `logs`.
+
+  - **`error`:** has the reason below the name of the missing module, such as `Failed to install lodash: Registry returned 503`.
+  - **`logs`:** has the warnings about packages also when the evaluation fails, so a failed evaluation can now have entries there.
+  - **Addresses in these warnings:** come without query and fragment. If there is an `@` in an address or after it, there can be a password up to there, so the warning shows `(address)` for all of that. Only addresses at `https://registry.npmjs.org/` and `https://esm.sh/` are shown with an `@` in the path. Local addresses, which start with `file:` or `virtual:`, are shown as they are. A secret in the path of an address without an `@` stays, because nothing marks it. Line breaks and control characters become spaces.
+  - **Length:** each of these warnings has at most about 2,000 characters.
+
+- 397abde: Stop one evaluation from changing the npm packages of the next. On one host, `modules` named `node_modules/<package>/...` were kept as the installed copy of that package, so later evaluations with the same `dependencies` ran them, including those of other callers. Such files now apply only to the evaluation that passes them. A package install that had a warning, such as a failed download, is no longer cached, so one failure does not repeat for later evaluations. The package caches use a SHA-256 of the whole input instead of a short hash, and hold at most 48 MiB together, so a set of packages over 32 MiB is installed anew each time.
+- 12d3158: `ai-evaluate/node` no longer counts the time before the script starts as time of the script. A download of packages that took longer than `timeout` ended the evaluation with `Timeout: Script execution exceeded …` and replaced the local runtime, which also failed the other evaluations on it.
+
+  - **New limits:** the start of the local runtime may take 60 seconds, and so may what the runtime does before each script. After that, the downloads end, the script does not start, and `evaluate()` says so. A runtime that does not say so within a few seconds is replaced. The script may then have run, and the error says that. Before, a runtime that did not start made `evaluate()` wait for ever.
+  - **`timeout`:** has the same limit for the script itself. An evaluation can now take longer than `timeout` in total.
+
+- c770190: Declarations now type-check for users who turn `skipLibCheck` off.
+
+  - `getDefaultEmbeddingModel()` in `ai-functions` returns the model object of `ai` 6, whose `EmbeddingModel` type takes no type argument. `.modelId` still works on it.
+  - `ai-functions` and `ai-providers` install `@types/json-schema`, which the declarations of the AI SDK need. `ai-tests` installs `@types/chai`.
+  - `ai-evaluate` describes the bundler with its own types, so its main entry point no longer needs the global types of Cloudflare Workers. `CreateWorker` now names only the options that `ai-evaluate` passes and the results that it reads. A function written for the full types of `@cloudflare/worker-bundler` still fits.
+
+- 1ea342e: Add `open()` to every `WorkerEntrypoint` service. Call it over a service binding: `const db = env.AI_DATABASE.open('my-namespace')`. The documented `env.SERVICE.connect()` never worked there, because `connect` is a service binding's built-in method for opening a TCP socket. `connect()` remains as a deprecated alias for code that holds a direct instance.
+
+  `ai-evaluate` now uses `open()` on its `test` binding.
+
+- 517d65d: The `ai` of the sandbox no longer cuts answers off without a word.
+
+  - `generate()`, `chat()`, `complete()`, `extract()`, `classify()` and `summarize()` set no limit of their own (it was 1024, 50 or 256 tokens). Without `maxTokens`, the default of the model counts. `classify()` now follows `maxTokens` too.
+  - **Breaking:** they throw if the model stopped before the end of the answer, at its limit or because its context window is full.
+
+- 78bcbc9: The tool `mdxdb_delete` of `ai.createDatabaseTools()` in the sandbox answers `{ "deleted": false }` when there was nothing to delete. It always answered `true`.
+- 402e132: Fixes in the sandbox:
+
+  - An `Error` in the `logs` is its name and message, also inside an object. It was `{}`, so a failed handler of `on` or `every` gave no reason.
+  - Logging an object that contains itself, a `BigInt` in an object, or an object whose `toJSON()` throws no longer fails the script.
+  - With `sdk`, a promise that is rejected and that nobody handles is an error in the `logs`, if that happens before the script ends. One in the code of `module` is not reported. A call such as `ai('hi')` without `await` failed without a trace.
+  - **Breaking:** the methods of `ai` throw when the AI Gateway gives no usable answer, such as `{}` or a page of HTML. They returned an empty text or an object, or threw a `TypeError`. `ai.embed()` throws when the embedding is not a list of numbers.
+  - The answer of a model that also gives its reasoning is its text. It was empty.
+  - **Breaking:** `ai.classify()` takes the label that is the answer, or else a label that is in it as a whole word. In a language without spaces between words, such as Chinese or Japanese, any place in the text counts. With the labels "happy" and "unhappy", the answer "unhappy" gave "happy". It throws when more than one label fits.
+  - `ai.extract()` finds the JSON in a code block with text around it, or with the language `JSON` in capitals. It throws when more than one block is JSON.
+  - **Breaking:** an `sdk.aiGatewayUrl` that is not an http(s) URL is a `ValidationError`. The error does not repeat it.
+  - A quote or a backslash in an option of `sdk` no longer breaks the script.
+  - A semantic search compares the present content of a thing. After a change it compared the old content.
+  - `unsubscribe()` of `events.subscribe()` and `off()` of `on.once()` work. They did nothing. `off()` of `on` removes only its own listener when the same function listens twice.
+  - `stop()` and `cancel()` of a job of `every` remove the job. For `every.hour`, `every.Monday.at9am` and the like they did nothing. Such a job is only registered, and never runs.
+
+- 391cd0f: **Breaking:** the SDK in the sandbox (`sdk: true`) no longer makes up answers. These now throw an error that says what is missing:
+
+  - `ai` and all of its methods without `sdk: { aiGatewayUrl }`. They returned "Mock AI response to: …", or random numbers as an embedding.
+  - `db.search({ semantic: true })` without `aiGatewayUrl`, or when the gateway fails. It searched the text for parts of words instead.
+  - `ai.embed()` when the gateway returns no embedding. It returned `[]`.
+  - `ai.classify()` when the model names none of the labels. It returned the first label.
+  - `ai.extract()` when the answer is not JSON. It returned `{ _extracted: true, raw }`. JSON in a code block works now.
+  - `db.generate()` and `db.get(id, { generate: true })`. They stored a thing without content.
+  - `actor().send()`. It returned `{ delivered: true }`, although nothing received the message.
+
+  `ai.classify()` no longer returns `confidence`, which was always 0.9. `next()` of a job with a cron expression is `null`, because such a job is only registered. It was one minute from now.
+
+### Patch Changes
+
+- 40c62a1: Fix the published static templates. `ai-evaluate/static/index.mjs`, `static/capnweb.mjs` and `static/scaffold.mjs` were cut off at the first escaped backtick of their source and did not parse.
+- 6cfb42b: Make the ai-tests service work over RPC. The runner keeps callbacks that a caller passes over a service binding, and `describe()` waits for a suite whose callback is asynchronous. In `ai-evaluate`, sandboxed tests that run on the `test` binding keep their suite names and hooks, and an assertion fails its test even when the test does not await it.
+
 ## 3.0.0
 
 ### Major Changes
