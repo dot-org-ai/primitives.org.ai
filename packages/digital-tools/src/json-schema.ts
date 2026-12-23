@@ -87,12 +87,22 @@ export function fullInputSchema(
  * here. Declare `z.toJSONSchema(schema, { io: 'input' })` to keep its type.
  *
  * A choice between whole inputs, such as an `anyOf` beside the properties, is left out, because some
- * providers refuse it. Say it in the description of the tool. `toMCP()` keeps it.
+ * providers refuse it. Say it in the description of the tool. So is what allows fields that are no
+ * parameter, such as `patternProperties`: `toolInputForModel()` of `ai-functions` drops these fields.
+ * `toMCP()` keeps both.
  */
 export function toolInputSchema(
   tool: Pick<AnyTool, 'id' | 'parameters' | 'inputRules'>
 ): JSONSchema {
+  const full = fullInputSchema(tool)
+  const refused = Object.keys(full).filter((key) => REFUSED_AT_TOP.includes(key))
   return Object.fromEntries(
-    Object.entries(fullInputSchema(tool)).filter(([key]) => !REFUSED_AT_TOP.includes(key))
+    Object.entries(full).filter(([key, rule]) => {
+      if (key === 'patternProperties') return false
+      if (key === 'additionalProperties') return rule === false
+      // It would forbid the fields that one of the refused rules declares
+      if (key === 'unevaluatedProperties') return rule === false && refused.length === 0
+      return !refused.includes(key)
+    })
   )
 }

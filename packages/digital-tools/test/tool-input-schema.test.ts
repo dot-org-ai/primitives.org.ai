@@ -1,6 +1,7 @@
 /** The input of a tool as JSON Schema, for a model or MCP. */
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
+import { toolInputForModel } from 'ai-functions'
 import { defineTool, toMCP, toolInputSchema, type AnyTool, type MCPTool } from '../src/index.js'
 import { ToolServiceCore } from '../src/worker.js'
 
@@ -101,5 +102,30 @@ describe('what a schema says beside its properties', () => {
   it('adds nothing for a Zod object', () => {
     const { inputSchema } = toMCP(define(z.object({ x: z.number() })))
     expect(Object.keys(inputSchema)).toEqual(['type', 'properties', 'required'])
+  })
+
+  it('tells a model only of fields that arrive', async () => {
+    const open = {
+      ...contact,
+      additionalProperties: { type: 'string' },
+      patternProperties: { '^x-': { type: 'string' } },
+      allOf: [{ properties: { fax: { type: 'string' } } }],
+      unevaluatedProperties: false,
+    }
+    const input = toolInputSchema(define(open))
+    for (const field of ['additionalProperties', 'patternProperties', 'unevaluatedProperties']) {
+      expect(input).not.toHaveProperty(field)
+      expect(toMCP(define(open)).inputSchema).toHaveProperty(field)
+    }
+    expect(toolInputSchema(define({ ...contact, additionalProperties: true }))).not.toHaveProperty(
+      'additionalProperties'
+    )
+    // As services-as-software gives it to a model
+    const forModel = toolInputForModel(input)
+    expect(forModel.jsonSchema).toMatchObject({ additionalProperties: false })
+    expect(await forModel.validate!({ email: 'a', phone: 'b' })).toEqual({
+      success: true,
+      value: { email: 'a', phone: 'b' },
+    })
   })
 })
