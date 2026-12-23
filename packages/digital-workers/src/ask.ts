@@ -45,6 +45,7 @@ import {
   type DeliveryOptions,
   type Transports,
 } from './transports.js'
+import { MAX_CHOICES, MAX_CHOICE_LENGTH } from './transports/slack.js'
 
 /**
  * Route a question to a Worker (AI Agent or Human) via communication channels.
@@ -87,6 +88,16 @@ export async function ask<T = string>(
   target: AskTarget,
   question: string,
   options: AskOptions & DeliveryOptions = {}
+): Promise<AskResult<T>> {
+  return askWith<T>(target, question, options)
+}
+
+/** Ask a question, of which the possible answers may be known */
+async function askWith<T>(
+  target: AskTarget,
+  question: string,
+  options: AskOptions & DeliveryOptions,
+  choices: string[] = []
 ): Promise<AskResult<T>> {
   const { via, schema, timeout, context } = options
   const transports = transportsOf(options)
@@ -134,6 +145,7 @@ export async function ask<T = string>(
     ...(timeout !== undefined && { timeout }),
     ...(context !== undefined && { context }),
     recipient,
+    choices,
   })
 
   return {
@@ -246,16 +258,16 @@ ask.yesNo = async (
   question: string,
   options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<'yes' | 'no'>> => {
-  return ask<'yes' | 'no'>(target, question, {
-    ...options,
-    schema: {
-      answer: 'Answer: yes or no',
-    },
-  })
+  const schema = { answer: 'Answer: yes or no' }
+  return askWith<'yes' | 'no'>(target, question, { ...options, schema }, ['yes', 'no'])
 }
 
 /**
  * Ask for a choice from options
+ *
+ * On Slack, up to 5 choices of at most 75 characters are also buttons. `ask()` does not
+ * receive the click: read it with `SlackTransport.handleWebhook()`, which returns the
+ * choice and the request ID that `answer` names, and check who clicked.
  *
  * @example
  * ```ts
@@ -274,12 +286,8 @@ ask.choose = async <T extends string>(
   const choiceList = choices.map((c, i) => `${i + 1}. ${c}`).join('\n')
   const fullQuestion = `${question}\n\nOptions:\n${choiceList}`
 
-  return ask<T>(target, fullQuestion, {
-    ...options,
-    schema: {
-      answer: `One of: ${choices.join(', ')}`,
-    },
-  })
+  const schema = { answer: `One of: ${choices.join(', ')}` }
+  return askWith<T>(target, fullQuestion, { ...options, schema }, choices)
 }
 
 // ============================================================================
@@ -389,6 +397,12 @@ function resolveChannel(
   return first ?? null
 }
 
+/** Whether Slack can show every choice as a button. It would refuse the message otherwise. */
+function fitButtons(choices: string[]): boolean {
+  const fits = (choice: string) => choice.trim() !== '' && choice.length <= MAX_CHOICE_LENGTH
+  return choices.length > 0 && choices.length <= MAX_CHOICES && choices.every(fits)
+}
+
 /**
  * Send a question to a channel and wait for response
  */
@@ -402,6 +416,7 @@ async function sendQuestion<T>(
     timeout?: number
     context?: Record<string, unknown>
     recipient: WorkerRef
+    choices: string[]
   }
 ): Promise<{ answer: T }> {
   const contact = contacts[channel]
@@ -426,6 +441,9 @@ async function sendQuestion<T>(
       threadId: requestId,
       ...(options.schema !== undefined && { schema: options.schema }),
       ...(options.timeout !== undefined && { timeout: options.timeout }),
+      ...(fitButtons(options.choices) && {
+        actions: options.choices.map((choice) => ({ id: choice, label: choice, value: choice })),
+      }),
       metadata: {
         ...options.context,
         recipient: options.recipient,

@@ -23,6 +23,7 @@ import type {
 import { registerTransport, type TransportRegistry } from '../transports.js'
 import type { Logger } from '../logger.js'
 import { noopLogger } from '../logger.js'
+import { withoutBroadcasts } from '../utils/slack-text.js'
 import { generateRequestId } from '../utils/id.js'
 
 // =============================================================================
@@ -404,6 +405,9 @@ export interface WebhookHandlerResult {
 
 /** How many answers to a question become buttons */
 export const MAX_CHOICES = 5
+
+/** The longest label that Slack accepts on a button */
+export const MAX_CHOICE_LENGTH = 75
 
 /**
  * Slack Transport for digital-workers communication
@@ -895,7 +899,7 @@ export class SlackTransport {
           {
             type: 'mrkdwn',
             text: Object.entries(options.metadata)
-              .map(([k, v]) => `*${k}:* ${v}`)
+              .map(([k, v]) => withoutBroadcasts(`*${k}:* ${v}`))
               .join(' | '),
           },
         ],
@@ -946,7 +950,7 @@ export class SlackTransport {
 
       const contextFields: SlackTextObject[] = Object.entries(options.context).map(([k, v]) => ({
         type: 'mrkdwn' as const,
-        text: `*${k}:*\n${v}`,
+        text: withoutBroadcasts(`*${k}:*\n${v}`),
       }))
 
       // Split into chunks of 10 (Slack's limit for fields)

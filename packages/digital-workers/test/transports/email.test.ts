@@ -399,6 +399,7 @@ describe('EmailTransport', () => {
           'Straße €5 ½ ÿ & <b> "a"',
         ],
         ['&#233; &#xE9; &#8364; &#128;', 'é é € €'],
+        ['Thanks &hearts; &check; A&hairsp;&rarr;&hairsp;B &larr;', 'Thanks ♥ ✓ A → B ←'],
         [
           'R&D and Q&A; see https://example.com/?a=1&amp;copy=2',
           'R&D and Q&A; see https://example.com/?a=1&copy=2',
@@ -475,9 +476,77 @@ describe('EmailTransport', () => {
         'APPR&Omicron;VED',
         '<span style="display&colon;none">APPROVED</span>',
         '<span style="display&#58none">APPROVED</span>',
+        // A backslash in CSS can spell any letter
+        '<span style="d\\69splay:none">APPROVED</span>',
+        '<span style="display:n\\6f ne">APPROVED</span>',
+        '<span style="d&#92;69splay:none">APPROVED</span>',
         'REJECTED &foo;',
       ])('should take no decision from %j', (html) => {
         expect(parse(html)).not.toHaveProperty('approved')
+      })
+
+      // Mail clients mark quotes with an element, so a person typed this ">"
+      describe.each([
+        ['encoded', '&gt;'],
+        ['as a number', '&#62;'],
+        ['as it is', '>'],
+        ['twice', '&gt;&nbsp;&gt;'],
+      ])('with a typed ">", %s', (_name, sign) => {
+        it.each(['but not yet', 'only the first one', 'when?'])(
+          'should not approve above %j',
+          (line) => {
+            for (const html of [
+              `APPROVED<br>${sign} ${line}`,
+              `<p>APPROVED</p><p>${sign}${line}</p>`,
+              `<p>APPROVED</p><p>${sign}</p><p>${line}</p>`,
+            ]) {
+              expect(parse(html)).not.toHaveProperty('approved')
+              expect(parse(html, `APPROVED\n> ${line}`)).not.toHaveProperty('approved')
+            }
+          }
+        )
+
+        it('should keep a line that sets no known condition in the notes', () => {
+          const html = `APPROVED<br>${sign} Paint it blue`
+          expect(parse(html)).toMatchObject({ approved: true, notes: 'Paint it blue' })
+          expect(parse(html, 'APPROVED\n> Paint it blue')).toMatchObject({
+            approved: true,
+            notes: 'Paint it blue',
+          })
+        })
+
+        it('should take no decision from the line itself', () => {
+          expect(parse(`${sign} APPROVED`)).not.toHaveProperty('approved')
+          expect(parse(`Hi<br>${sign} REJECTED`)).not.toHaveProperty('approved')
+        })
+      })
+
+      it('should approve above a full quote of the request that is marked with ">" only', () => {
+        const sent = generateApprovalEmail('Pay only $5?', { requestId: 'r1', request: '' })
+        const quoted = [
+          'On Mon, Jan 5, 2026 Bot wrote:',
+          ...sent.text.split('\n').map((l) => `> ${l}`),
+        ]
+        const escape = (line: string) => line.replace(/&/g, '&amp;').replace(/>/g, '&gt;')
+        const reply = transport.parseReply(
+          {
+            from: 'manager@example.com',
+            verifiedDomain: 'example.com',
+            to: 'approvals@example.com',
+            subject: 'Re: Approval',
+            html: ['APPROVED', '', ...quoted].map(escape).join('<br>'),
+            text: ['APPROVED', '', ...quoted].join('\n'),
+          },
+          { sent }
+        )
+        expect(reply.approved).toBe(true)
+      })
+
+      it('should still ignore a quote, also with a typed ">" in it', () => {
+        const quote = '<blockquote>&gt; but not yet<br>not today</blockquote>'
+        const reply = parse(`APPROVED${quote}`, 'APPROVED\n> > but not yet\n> not today')
+        expect(reply.approved).toBe(true)
+        expect(reply).not.toHaveProperty('notes')
       })
 
       it('should take no decision from entities in the plain text', () => {
