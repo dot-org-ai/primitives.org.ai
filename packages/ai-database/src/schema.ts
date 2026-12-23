@@ -42,8 +42,8 @@ import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
-import { logWarn } from './logger.js'
-import { printableError, thrownError } from '@org.ai/types'
+import { logError, logWarn } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 // =============================================================================
 // Re-exports from modular files
@@ -1177,6 +1177,8 @@ export type DBResult<TSchema extends DatabaseSchema> = TypedDB<TSchema> & {
 // DB Factory
 // =============================================================================
 
+let hasWarnedOfEmbeddings = false
+
 /**
  * Create a typed database from a schema definition
  *
@@ -1277,7 +1279,9 @@ export function DB<TSchema extends DatabaseSchema>(
       .then((provider) => {
         if (hasEmbeddingsConfig(provider)) {
           provider.setEmbeddingsConfig(embeddingsConfig)
-        } else {
+        } else if (!hasWarnedOfEmbeddings) {
+          // Once, because an app can call DB() for each request
+          hasWarnedOfEmbeddings = true
           // Warn that embeddings configuration was provided but provider doesn't support it
           logWarn(
             'Embeddings configuration provided but current provider does not support semantic search. ' +
@@ -1286,10 +1290,7 @@ export function DB<TSchema extends DatabaseSchema>(
         }
       })
       .catch((error) => {
-        console.error(
-          'Failed to configure embeddings on provider:',
-          printableError(thrownError(error, 'The provider'))
-        )
+        logError('Failed to configure embeddings on provider:', thrownError(error, 'The provider'))
       })
   }
 
@@ -1329,10 +1330,7 @@ export function DB<TSchema extends DatabaseSchema>(
         try {
           handler(data)
         } catch (e) {
-          console.error(
-            `Error in event handler for ${eventType}:`,
-            printableError(thrownError(e, 'The handler'))
-          )
+          logError(`Error in event handler for ${eventType}:`, thrownError(e, 'The handler'))
         }
       }
     }

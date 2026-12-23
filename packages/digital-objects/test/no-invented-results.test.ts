@@ -65,7 +65,8 @@ describe('a definition that was parsed from its text', () => {
   it('does not record a migration that did not run', () => {
     const storage = memory()
     expect(() => DO.parse(source).bind(storage)).toThrow(/'migrate\.2'.*not supported/)
-    expect(storage.data.size).toBe(0)
+    // Only the ID of the storage, see bind()
+    expect([...storage.data.keys()]).toEqual(['$bound'])
   })
 
   it('stores a record and warns that its event handler did not run', () => {

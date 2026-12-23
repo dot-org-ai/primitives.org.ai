@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { sha256 } from '../content-hash.js'
 import type { DatabaseSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { upsertEntity } from './upsert.js'
@@ -55,6 +56,10 @@ const SCHEMA_VERSION_ID = 'current'
  * This ensures the same schema always produces the same hash,
  * regardless of property insertion order in the original object.
  *
+ * It has only 32 bits, so two schemas can have the same one: `{ User: { xaf: 'string' } }` and
+ * `{ User: { xbE: 'string' } }` do. Store the `currentHash` of `hasSchemaChanged()` instead, which has
+ * 256. This one stays as it is, because databases have it stored.
+ *
  * @param schema - The database schema to hash
  * @returns A hex string hash of the schema
  *
@@ -68,7 +73,21 @@ const SCHEMA_VERSION_ID = 'current'
  * ```
  */
 export function computeSchemaHash(schema: DatabaseSchema): string {
-  // Create a normalized representation with sorted keys
+  const jsonString = normalizedSchema(schema)
+
+  // Simple hash function (djb2 algorithm)
+  let hash = 5381
+  for (let i = 0; i < jsonString.length; i++) {
+    const char = jsonString.charCodeAt(i)
+    hash = ((hash << 5) + hash) ^ char
+  }
+
+  // Convert to positive hex string
+  return Math.abs(hash).toString(16).padStart(8, '0')
+}
+
+/** The schema as JSON with sorted keys */
+function normalizedSchema(schema: DatabaseSchema): string {
   const normalized: Record<string, Record<string, unknown>> = {}
 
   // Sort entity names
@@ -94,18 +113,7 @@ export function computeSchemaHash(schema: DatabaseSchema): string {
     normalized[entityName] = normalizedEntity
   }
 
-  // Create JSON string and compute hash
-  const jsonString = JSON.stringify(normalized)
-
-  // Simple hash function (djb2 algorithm)
-  let hash = 5381
-  for (let i = 0; i < jsonString.length; i++) {
-    const char = jsonString.charCodeAt(i)
-    hash = ((hash << 5) + hash) ^ char
-  }
-
-  // Convert to positive hex string
-  return Math.abs(hash).toString(16).padStart(8, '0')
+  return JSON.stringify(normalized)
 }
 
 // =============================================================================
@@ -202,7 +210,10 @@ export async function setSchemaVersion(
 /**
  * Check if the schema has changed since the last recorded version
  *
- * Compares the current schema hash with the stored hash to detect changes.
+ * Compares the current schema hash with the stored hash to detect changes. After a change, or if none
+ * is stored, `currentHash` is a SHA-256: pass it to `setSchemaVersion()`. A database that has the short
+ * hash of `computeSchemaHash()` is compared with that, and `currentHash` is the short one while it
+ * matches.
  *
  * @param provider - The database provider
  * @param schema - The current schema definition
@@ -210,9 +221,10 @@ export async function setSchemaVersion(
  *
  * @example
  * ```ts
- * const { changed, currentHash, storedHash } = await hasSchemaChanged(provider, schema)
+ * const { changed, currentHash, storedVersion } = await hasSchemaChanged(provider, schema)
  * if (changed) {
  *   console.log('Schema has changed, migration may be needed')
+ *   await setSchemaVersion(provider, (storedVersion ?? 0) + 1, currentHash)
  * }
  * ```
  */
@@ -225,8 +237,10 @@ export async function hasSchemaChanged(
   storedHash: string | null
   storedVersion: number | null
 }> {
-  const currentHash = computeSchemaHash(schema)
   const versionInfo = await getSchemaVersion(provider)
+  const shortHash = computeSchemaHash(schema)
+  const currentHash =
+    versionInfo?.schemaHash === shortHash ? shortHash : await sha256(normalizedSchema(schema))
 
   return {
     changed: versionInfo === null || versionInfo.schemaHash !== currentHash,

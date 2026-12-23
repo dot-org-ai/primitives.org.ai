@@ -331,17 +331,18 @@ Many functions reported a success or an answer that did not exist. They now thro
 
 ### ai-evaluate
 
-These calls are for code in the sandbox with `sdk`.
+Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
 
-| Search for                                         | Now                                                                                                                                |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `sdk: true`                                        | `ai`, and `db.search({ semantic: true })`, throw without `sdk: { aiGatewayUrl }`. They made up answers.                            |
-| `aiGatewayUrl`                                     | It must be an http(s) URL. Otherwise the result has `success: false`.                                                              |
-| `ai` and its methods                               | They throw when the gateway fails, or gives no usable answer or only a part of one. Catch this where you accepted an empty answer. |
-| `ai.classify(`                                     | It takes only a whole label, and throws when none or more than one fits. It no longer returns `confidence`.                        |
-| `ai.extract(`                                      | It throws when the answer is not JSON, or has more than one block of JSON.                                                         |
-| `db.generate(`, `generate: true`, `actor(…).send(` | They always throw.                                                                                                                 |
-| `getDomainCheckCode`                               | It is gone. Use the `fetch` option.                                                                                                |
+| Search for                                         | Now                                                                                                                                            |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sdk: true`                                        | `ai`, and `db.search({ semantic: true })`, throw without `sdk: { aiGatewayUrl }`. They made up answers.                                        |
+| `aiGatewayUrl`                                     | It must be an http(s) URL without a login, which was left out of the request. Otherwise the result has `success: false`. Use `aiGatewayToken`. |
+| `ai` and its methods                               | They throw when the gateway fails, or gives no usable answer or only a part of one. Catch this where you accepted an empty answer.             |
+| `ai.classify(`                                     | It takes only a whole label, and throws when none or more than one fits. It no longer returns `confidence`.                                    |
+| `ai.extract(`                                      | It throws when the answer is not JSON, or has more than one block of JSON.                                                                     |
+| `db.generate(`, `generate: true`, `actor(…).send(` | They always throw.                                                                                                                             |
+| `getDomainCheckCode`                               | It is gone. Use the `fetch` option.                                                                                                            |
+| `allowNetwork`                                     | `createReplSession()` and `quickEval()` throw unless it is a boolean. `0`, `null` and `'false'` left the network open.                         |
 
 ### ai-database
 
@@ -381,6 +382,7 @@ These calls are for code in the sandbox with `sdk`.
 | the `STORAGE` binding                                        | The Worker no longer needs the bucket `digital-objects-storage`.                                                                                                                                                                                    |
 | `$.cascade(`, `$.search(`, `$.emit(` in a `DO()`             | They throw, because they only wrote to the console. In an event handler, that gives a warning, and the rest of the handler does not run.                                                                                                            |
 | `call(` on a generative function of a `DO()`                 | It throws. Give the definition in `functions[name]` to a model yourself.                                                                                                                                                                            |
+| `.bind(` of a `DO()`                                         | Use what it returns: `this.startups = Startup.bind(storage)`. The definition itself throws once it is bound to a second storage. Before, it used the storage that was bound last.                                                                   |
 | async `migrate.N` of a `DO()`                                | Wait for `ready()` after `bind()`. It rejects if a migration fails, and the next start runs that one again. An earlier version recorded a failed one as done: check your data, and run it again yourself.                                           |
 | `DO.parse(`                                                  | Functions and migrations that it reads throw when they run, and event handlers are skipped with a warning. Define them in code. If an earlier version bound a parsed definition, its migrations are recorded but never ran. Run them once yourself. |
 
@@ -433,6 +435,7 @@ These calls are for code in the sandbox with `sdk`.
 | `new HumanReviewServiceCore(`         | It needs a grant as the second argument.                                                 |
 | `updateStatus(` of the review service | It refuses `completed` and `rejected`. Call `approve()` or `reject()`, with `decidedBy`. |
 | `completeRequest(`, `rejectRequest(`  | They throw when the request is closed or its time has passed.                            |
+| `overridesOnly`                       | Remove it. `overrideDecisions` of the report never had other decisions.                  |
 | `notify(`                             | It returns `sent: false`, because it only makes a record.                                |
 
 ### autonomous-agents
@@ -441,6 +444,7 @@ These calls are for code in the sandbox with `sdk`.
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `new AgentServiceCore(`                            | It needs a grant as the second argument.                                                                            |
 | `plan(`, `execute(`, `coordinate(`                 | Without an answer of the model, `plan()` throws, `execute()` returns `failure` and `coordinate()` returns `failed`. |
+| `team:` in the config of an agent                  | Remove it. It had no effect. Put what the agent has to know into `system`.                                          |
 | `getProgress(` of a KPI                            | It returns `null` without a target.                                                                                 |
 | `agent.notify(`, `team.broadcast(`, `team.sendTo(` | They return `sent: false`, because they only write to the console.                                                  |
 
@@ -483,6 +487,8 @@ This is for you if you use version 0.1.0.
 | `Human` steps, `clarify(`                                               | `choice: 'reject'` ends the invocation. With the `rationale` `'approval'` or `'regulatory'`, only `choice: 'approve'` goes on, and the next step gets what was approved and not the answer. For data from a person, use another `rationale` and send a `payload`. Offer `request.refuseWith` as a choice there.                                                  |
 | Output that a person approves                                           | It must be plain data: no functions or instances of classes. Otherwise the invocation fails before it asks.                                                                                                                                                                                                                                                      |
 | `handle.events`                                                         | The invocation fails if nobody reads the events within five seconds after a question. Start to read right after `invoke()`. A later reader gets the open question first.                                                                                                                                                                                         |
+| `invoke(` with `idempotencyKey`, `budget` or `priority`                 | It throws. They had no effect.                                                                                                                                                                                                                                                                                                                                   |
+| `killThreshold`                                                         | `panel.run()` throws. It had no effect.                                                                                                                                                                                                                                                                                                                          |
 | `dispute(`                                                              | The dispute stays open until somebody decides. Call `configureDisputeAuthority()` and `decideDispute()`, and wait for `CLOSED` or `REFUNDED`, not for `failed`.                                                                                                                                                                                                  |
 | a `Code` step with the name of an action as `handler`                   | The invocation fails. Pass a function.                                                                                                                                                                                                                                                                                                                           |
 | `Agentic` steps                                                         | The step and the invocation fail when the model still asks for tools after 10 calls, or ends without a text or with only a part of one.                                                                                                                                                                                                                          |
