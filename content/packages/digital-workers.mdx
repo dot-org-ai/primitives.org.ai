@@ -7,32 +7,53 @@ description: Worker abstractions for task execution
 npm install digital-workers
 ```
 
-Define workers that process tasks from queues.
+One interface for people and agents: send them messages, questions, approvals, tasks and decisions.
 
 ```typescript
-import { worker, pool } from 'digital-workers'
+import { notify, ask, approve, decide, type Worker } from 'digital-workers'
 
-const reviewWorker = worker({
-  name: 'document-reviewer',
-  capabilities: [reviewDocument, extractData],
-  concurrency: 5,
+const manager: Worker = {
+  id: 'alice',
+  name: 'Alice',
+  type: 'human',
+  status: 'available',
+  contacts: { slack: '@alice', email: 'alice@example.com' },
+}
+
+await notify(manager, 'Deployment complete', { via: 'slack' })
+
+const approval = await approve('Deploy v2.0 to production', manager, { via: 'slack' })
+if (approval.pending) {
+  // Nobody has decided yet. The answer comes later, with this ID
+  await saveRequest(approval.pending.requestId)
+}
+
+const choice = await decide({
+  options: ['canary', 'rolling'],
+  context: 'How to deploy a risky change',
 })
-
-const workerPool = pool({
-  workers: [reviewWorker, summaryWorker],
-  scaling: { min: 1, max: 10 },
-})
-
-await workerPool.start()
 ```
+
+Messages need a transport for the channel, such as one from `registerSlackTransport()`. Without it, `notify()` returns `sent: false`.
+
+## Load balancing
+
+```typescript
+import { createLeastBusyBalancer, createCapabilityRouter } from 'digital-workers'
+
+const balancer = createLeastBusyBalancer(agents)
+const router = createCapabilityRouter(agents)
+```
+
+A balancer only chooses an agent for a task. It starts nothing: this package has no worker pools and no scaling. For tasks that wait for a worker, use [digital-tasks](/packages/digital-tasks).
 
 ## Features
 
-- Capability-based task matching
-- Concurrency control
-- Auto-scaling pools
-- Health monitoring
-- Graceful shutdown
+- Slack and email transports, and your own
+- Approvals by one or several people with `approve.any()` and `approve.all()`
+- Agents as workers, and people with [human-in-the-loop](/packages/human-in-the-loop)
+- Load balancing by capability, load or priority
+- Error escalation and messages between agents
 
 ## Related
 

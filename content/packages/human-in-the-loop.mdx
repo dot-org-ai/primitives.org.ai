@@ -38,7 +38,7 @@ if (review.approved) {
 }
 ```
 
-The result is an object, so check `approved` and not the result itself. Each call waits until somebody answers with `human.completeRequest()`. It does not send the request to the assignee: for that, use [digital-workers](/packages/digital-workers).
+The result is an object, so check `approved` and not the result itself. Each call waits until somebody answers with `human.completeRequest()`. It does not send the request to the assignee: for that, give your own function as `Human({ onRequest })`, or use [digital-workers](/packages/digital-workers).
 
 The calls do not return the ID of the request while they wait. The part of your application that shows the requests gets it from `getQueue()`, with the same `human` or the same `store`:
 
