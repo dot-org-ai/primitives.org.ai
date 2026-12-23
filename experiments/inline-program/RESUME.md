@@ -7047,3 +7047,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `edca48f6f2dc6c39075b0df095b69084965a1bc5` / P `31dd465bba11367c7d51aaa4b531eefffe982502`, inert red `cd82d3be`; all 14 held files match `7d6a967f88dfbdd5c9af5a61899265800ad58b9c`. Independent archived Node/Bun **7/7** each across four files, zero skips/no broad.
 - Three authored typed/erased pins `c29bb1e1`/`bba2e5c3`/`54360401`. Actual paired parent p0 write4→6 preserves original vector; arrow takes single exact live-parent loan (reads original4), ordinary child seals own distinct actual2/3, and all read own formal x for second add operand. Child aperture closes before parent view/publish. Equal public6 at arrow and ordinary foil cannot attest selected source ownership. No Arguments object, writable index, callee, escape, generic lookup or hoisting timing claim. Foils inert, preceding strict index and parameter carrier pins checked independently.
+
+### Contextual arguments broad provenance
+
+- Exact R `edca48f6f2dc6c39075b0df095b69084965a1bc5` / P `31dd465bba11367c7d51aaa4b531eefffe982502` scoped broad **1767/1768** across 736 files (485.60s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Native pre-super returns and abstract Construct selector
+
+- Native R `bea699a7e949fe8109645e329655c110bac7b485` / unchanged P `31dd465bba11367c7d51aaa4b531eefffe982502`, exact held files match `33967f9d29287f78f196032317bc00282fc349fa`. Independent Node/Bun **2/2** each one file, no skips. Exact fixed native imports only, scalar observations: replacement6 both with base field effect only, pre-super primitive TypeError, bare return ReferenceError. No runtime object or private binding exported, no portable.
+- Abstract R `61e3fb8cd6ae7ef4ee774e3e3d0f4b070b11e99d` / same P, both files match `de8ce237d0af2354424df68d1d03e469f8ecc78d`. Independent Node/Bun **3/3** each two files, no skips/broad. All 15 rows compare Rust and independent JS: field premise separate, object/Throw bypass binding, derived nonundefined primitive TypeError before any binding read, normal/undefined use binding where applicable, unbound ReferenceError, base explicit primitive/undefined retains receiver. No guest inputs or ownership proof beyond symbolic tokens. Native fixture observations remain separate.
