@@ -56,7 +56,8 @@ export const FUNCTION_VERBS = {
 } as const
 
 /**
- * Stored function definition shape
+ * Stored function definition shape. In the storage, an optional field can be `null`: a newer definition of
+ * the function left it out.
  */
 export interface StoredFunctionDefinition {
   name: string
@@ -190,10 +191,46 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
   }
 }
 
+/** What a definition can leave out. `fetch` has its own word for that, `'default'`. */
+const OPTIONAL_FIELDS = [
+  'description',
+  'returnType',
+  'code',
+  'language',
+  'instructions',
+  'output',
+  'system',
+  'promptTemplate',
+  'model',
+  'temperature',
+  'tools',
+  'maxIterations',
+  'stream',
+  'channel',
+  'timeout',
+  'assignee',
+] as const satisfies ReadonlyArray<keyof StoredFunctionDefinition>
+
+/**
+ * The update that leaves only `data`. An update merges, so each optional field that is stored but not in
+ * `data` becomes `null`: `undefined` gets lost on the way to a provider in another process.
+ */
+function replacing(
+  stored: StoredFunctionDefinition,
+  data: StoredFunctionDefinition
+): StoredFunctionDefinition {
+  const gone = OPTIONAL_FIELDS.filter((key) => stored[key] != null && data[key] === undefined)
+  return { ...data, ...Object.fromEntries(gone.map((key) => [key, null])) }
+}
+
 /**
  * Convert stored data back to a FunctionDefinition
  */
-function dataToDefinition(data: StoredFunctionDefinition): FunctionDefinition {
+function dataToDefinition(stored: StoredFunctionDefinition): FunctionDefinition {
+  // `null` says that a newer definition left the field out
+  const data = { ...stored }
+  for (const key of OPTIONAL_FIELDS) if (data[key] === null) delete data[key]
+
   switch (data.type) {
     case 'code': {
       const def = {
@@ -511,7 +548,10 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
     let thing: Thing<StoredFunctionDefinition>
     if (existingThing) {
       // Update existing
-      thing = await this.provider.update<StoredFunctionDefinition>(existingThing.id, data)
+      thing = await this.provider.update<StoredFunctionDefinition>(
+        existingThing.id,
+        replacing(existingThing.data, data)
+      )
     } else {
       // Create new
       thing = await this.provider.create<StoredFunctionDefinition>(noun, data)

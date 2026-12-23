@@ -763,6 +763,19 @@ describe('batches', () => {
     })
   })
 
+  it('stop at maxCost, with the price of their model', async () => {
+    registerBatchAdapter('openai', provider)
+    const run = async () => (await createBatchOf('One', 'Two').submit()).completion
+    // 20 tokens in at $2.50 and 10 out at $10 for a million
+    const cost = 0.00015
+    await withBudget({ maxCost: cost * 1.5 }, async (tracker) => {
+      await run()
+      expect(tracker.getTotalCost()).toBeCloseTo(cost, 10)
+      await run()
+      await expect(run()).rejects.toMatchObject({ name: 'BudgetExceededError', type: 'cost' })
+    })
+  })
+
   it('in memory count the calls that they make, and give their usage', async () => {
     const run = async () => (await createBatchOf('One', 'Two').submit()).completion
     expect(await tokensOf(run)).toBe(30)
@@ -790,6 +803,10 @@ describe('batches', () => {
     expect(await tokensOf(run)).toBe(45)
     expect(submitFlex).toHaveBeenCalledTimes(batchMode === 'immediate' ? 0 : 1)
     await expect(withBudget({ maxTokens: 15 }, run)).rejects.toThrow(BudgetExceededError)
+    // The list alone costs more
+    await expect(withBudget({ maxCost: 0.00001 }, run)).rejects.toMatchObject({ type: 'cost' })
+    const cost = await withBudget({}, async (tracker) => (await run(), tracker.getTotalCost()))
+    expect(cost).toBeCloseTo(0.000225, 10)
   })
 })
 

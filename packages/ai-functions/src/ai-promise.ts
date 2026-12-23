@@ -541,8 +541,8 @@ export class AIPromise<T> implements PromiseLike<T> {
    * const finalResult = await stream.result
    *
    * // Read a stream as often as you like: each reader gets all of it, from one request. It stops when
-   * // all readers stopped. Then the result and later readers get an error.
-   * // The model can go on after that: only an `abortSignal` stops its request.
+   * // all readers stopped, and so does the request to the model. Then the result and later readers get
+   * // an error.
    * ```
    */
   stream(options?: StreamOptions): StreamingAIPromise<T> {
@@ -1116,6 +1116,10 @@ function createStreamingAIPromise<T>(
     return getNestedValue(finish(value, true), path) as T
   }
 
+  // When all readers stopped, `unread` is aborted. The stream then ends in either way, with a part of the
+  // answer or an error. The readers and the result have their error already, and the other stream can
+  // still ask for itself, so both streams below only return.
+
   /** An aborted stream ends without an error, but what a map got of it is no answer */
   const assertNotAborted = (): void => {
     const signal = options?.abortSignal
@@ -1124,7 +1128,10 @@ function createStreamingAIPromise<T>(
   }
 
   // Create text stream that collects chunks for result
-  async function* createTextStream(): AsyncGenerator<string> {
+  async function* createTextStream(
+    abortSignal: AbortSignal,
+    unread: AbortSignal
+  ): AsyncGenerator<string> {
     // Of the other stream
     if (streamError) throw streamError.error
 
@@ -1139,7 +1146,7 @@ function createStreamingAIPromise<T>(
           temperature: promiseOptions.temperature,
         }),
         ...(promiseOptions.maxTokens !== undefined && { maxTokens: promiseOptions.maxTokens }),
-        ...(options?.abortSignal !== undefined && { abortSignal: options.abortSignal }),
+        abortSignal,
       })
 
       let fullText = ''
@@ -1148,12 +1155,16 @@ function createStreamingAIPromise<T>(
         yield chunk
       }
 
+      // An abort while this waits hides why the text ended, so look for one after it
+      const end = await streamEnd(result)
+      if (unread.aborted) return
       assertNotAborted()
-      completeText({ text: fullText, ...(await streamEnd(result)) }, promiseOptions.maxTokens)
+      completeText({ text: fullText, ...end }, promiseOptions.maxTokens)
       finalValue = finish(fullText, true) as T
       if (isOfMap) root['_accept']({ text: fullText })
       resultResolve!(finalValue)
     } catch (error) {
+      if (unread.aborted) return
       streamError = { error }
       resultReject!(error)
       throw error
@@ -1161,7 +1172,10 @@ function createStreamingAIPromise<T>(
   }
 
   // Create partial object stream that collects objects for result
-  async function* createPartialObjectStream(): AsyncGenerator<Partial<T>> {
+  async function* createPartialObjectStream(
+    abortSignal: AbortSignal,
+    unread: AbortSignal
+  ): AsyncGenerator<Partial<T>> {
     // Of the other stream
     if (streamError) throw streamError.error
 
@@ -1178,7 +1192,7 @@ function createStreamingAIPromise<T>(
           temperature: promiseOptions.temperature,
         }),
         ...(promiseOptions.maxTokens !== undefined && { maxTokens: promiseOptions.maxTokens }),
-        ...(options?.abortSignal !== undefined && { abortSignal: options.abortSignal }),
+        abortSignal,
       })
 
       let lastPartial: Partial<T> = {} as Partial<T>
@@ -1189,11 +1203,13 @@ function createStreamingAIPromise<T>(
         yield part
       }
 
+      if (unread.aborted) return
       assertNotAborted()
       finalValue = extractFinalValue(lastPartial)
       if (isOfMap) root['_accept'](lastPartial)
       resultResolve!(finalValue)
     } catch (error) {
+      if (unread.aborted) return
       streamError = { error }
       resultReject!(error)
       throw error
@@ -1201,14 +1217,25 @@ function createStreamingAIPromise<T>(
   }
 
   /** The first reader of either stream decides which one the result comes from */
-  const share = <C>(start: () => AsyncGenerator<C>): (() => AsyncGenerator<C>) => {
+  const share = <C>(
+    start: (abortSignal: AbortSignal, unread: AbortSignal) => AsyncGenerator<C>
+  ): (() => AsyncGenerator<C>) => {
+    // Stops the request when nobody reads its answer any more, so that no more tokens are paid for
+    const unread = new AbortController()
+    const signals = [unread.signal, ...(options?.abortSignal ? [options.abortSignal] : [])]
     const read = shareStream(
       () => {
         readStarted ??= read
-        return start()
+        return start(AbortSignal.any(signals), unread.signal)
       },
       // The result of a map can need the answer although the callback leaves the stream open
-      { isEager: isOfMap, onStop: (error) => resultReject(error) }
+      {
+        isEager: isOfMap,
+        onStop: (error) => {
+          resultReject(error)
+          unread.abort()
+        },
+      }
     )
     return read
   }
