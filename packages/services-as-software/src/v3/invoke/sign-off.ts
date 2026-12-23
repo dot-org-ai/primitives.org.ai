@@ -54,6 +54,15 @@ export function isApproval({ rationale }: HumanFunctionRef): boolean {
   return !['physical', 'trust', 'premium'].includes(rationale)
 }
 
+/** Whether this step asks a person to approve an output */
+export function asksApproval(
+  fn: FunctionRef,
+  service: Pick<ServiceInstance<unknown, unknown>, 'oversight'>
+): boolean {
+  if (fn.kind !== 'human') return needsSignOff(fn, service)
+  return isApproval(fn) && fn.oversight?.mode !== 'autonomous'
+}
+
 /** Whether this step names a review by the agent itself, another agent or a panel. Nothing does it. */
 export function hasSkippedReview(fn: FunctionRef): boolean {
   return fn.kind === 'agentic' && fn.signOff !== undefined && NOT_DONE.includes(fn.signOff)

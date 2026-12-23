@@ -297,6 +297,38 @@ describe('what is approved is what is delivered', () => {
     expect(await handle.result).toEqual(total())
   })
 
+  it.each<[string, FunctionRef[]]>([
+    ['a step that needs a sign-off', [work(total)]],
+    ['a human step', [Code({ name: 'work', handler: total }), human]],
+    ['an earlier step', [work(() => 'plan'), Code({ name: 'last', handler: total })]],
+  ])('if a reader changes the delivered output of %s', async (_, cascade) => {
+    const handle = define(cascade).invoke('42')
+    const other = (async () => {
+      for await (const event of handle.events) if (event.kind === 'delivered') return event.payload
+      return undefined
+    })()
+    for await (const event of handle.events) {
+      if (event.kind === 'clarification-needed') {
+        await handle.clarify({ requestId: event.request.id, ...approve })
+      }
+      if (event.kind === 'delivered') spoil(event.payload)
+    }
+    expect(await other).toEqual(total())
+    expect(await handle.result).toEqual(total())
+  })
+
+  it('and otherwise every reader gets the output itself', async () => {
+    const output = { send: () => 1 }
+    const last = Code({ name: 'last', handler: () => output })
+    const skipped = Human({ ...human, oversight: { mode: 'autonomous' } } as never)
+    for (const cascade of [[last], [last, skipped], [work(() => 'plan'), last]]) {
+      const { handle, last: delivered } = await run(define(cascade), approve)
+      expect(delivered).toMatchObject({ kind: 'delivered' })
+      expect((delivered as { payload: unknown }).payload).toBe(output)
+      expect(await handle.result).toBe(output)
+    }
+  })
+
   it('and fails without a question if the output cannot be copied', async () => {
     const { requests, last } = await run(define([work(() => ({ send: () => 1 }))]), approve)
     expect(requests).toEqual([])

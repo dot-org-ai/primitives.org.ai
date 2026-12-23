@@ -74,3 +74,15 @@ it.each<[string, unknown, string]>([
 ])('refuses %s', (_, value, message) => {
   expect(() => copyOutput(value)).toThrow(message)
 })
+
+it('refuses very deep data with a clear error', () => {
+  const nest = (levels: number) => {
+    let value: unknown = 1
+    for (let i = 0; i < levels; i++) value = i % 2 ? [value] : { a: value }
+    return value
+  }
+  expect(copyOutput(nest(1_000))).toEqual(nest(1_000))
+  for (const levels of [1_001, 100_000]) {
+    expect(() => copyOutput(nest(levels))).toThrow(/^the output is nested too deeply$/)
+  }
+})
