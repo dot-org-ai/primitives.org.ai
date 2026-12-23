@@ -6,6 +6,6 @@
     "noUncheckedIndexedAccess": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["test/dollar.types.ts"],
+  "include": ["test/*.types.ts"],
   "exclude": ["node_modules", "dist"]
 }
