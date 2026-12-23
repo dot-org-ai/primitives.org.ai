@@ -2,8 +2,6 @@
 'ai-workflows': minor
 ---
 
-No bindings, migrations or variables change.
-
 **`sleep()` and `waitForEvent()` in a Cloudflare Workflow now wait as long as a short duration says.**
 Workflows does not understand forms such as `'500ms'`, `'30s'` or `'1h'`. With the version of
 Miniflare that we tested, an instance that slept for `'500ms'` stopped and never finished. This

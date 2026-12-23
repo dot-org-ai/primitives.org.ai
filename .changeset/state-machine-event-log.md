@@ -2,8 +2,7 @@
 'ai-workflows': minor
 ---
 
-No bindings, migrations or variables change. A `StateMachineDurableObject` on a Durable Object needs
-no change.
+A `StateMachineDurableObject` on a Durable Object needs no change.
 
 **Breaking: `DurableObjectStorageLike` has more methods.** This concerns you only if you pass an object
 of your own instead of the storage of a Durable Object. It now needs `get()` with a list of keys, and
@@ -17,9 +16,9 @@ failed. Each event now has its own entry, and `getEvents()` still returns all of
 
 An existing machine moves its log the first time that it starts, in one transaction, and keeps its
 state and timer deadlines. This also frees a machine whose log is already full. In our tests a log of
-120,000 small events moved in about a second. Code that reads
-`sm:<id>:snapshot` from storage no longer finds `events` there: call `getEvents()` instead.
+120,000 small events moved in about a second. Code that
+reads storage itself no longer finds `sm:<id>:events` and `sm:<id>:timers`, and `sm:<id>:snapshot` has
+another form: call `getEvents()`, `getTimers()` and `getSnapshot()` instead.
 
-If you deploy the previous version again, machines keep their state and timers, but that version sees
-an empty event log and numbers new events from 0. Nothing is lost: when this version runs again, it
-adds those events to the end of the log and renumbers them.
+**Do not go back to an earlier release once a machine has started with this one.** An earlier release
+cannot read the new form. It replaces the stored state by an error, and the machine loses its state.

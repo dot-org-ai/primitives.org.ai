@@ -7,9 +7,6 @@
 'digital-workers': minor
 ---
 
-Hosts change nothing: no bindings, migrations or variables. A host that does not update keeps the
-error texts of the storage.
-
 **Breaking: errors about size have new texts.** Code that looks for `SQLITE_TOOBIG` in them has to look
 for the texts below.
 
