@@ -111,18 +111,19 @@ export async function resolveInstructions(
 }
 
 /**
- * Find the field in the entity that references a given type
+ * Find the field in the entity that references a given type. One whose only or first type it is comes
+ * before one that has it as another type of a union.
  */
 function findFieldByRelatedType(
   entityDef: ParsedEntity,
   relatedType: string
 ): { fieldName: string; field: ParsedField } | undefined {
-  for (const [fieldName, field] of entityDef.fields) {
-    if (field.isRelation && field.relatedType === relatedType) {
-      return { fieldName, field }
-    }
-  }
-  return undefined
+  const relations = [...entityDef.fields].filter(([, field]) => field.isRelation)
+  const [fieldName, field] =
+    relations.find(([, { relatedType: first }]) => first === relatedType) ??
+    relations.find(([, { unionTypes }]) => unionTypes?.includes(relatedType)) ??
+    []
+  return fieldName && field ? { fieldName, field } : undefined
 }
 
 /**
@@ -215,7 +216,7 @@ export async function loadContext(
       const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType!]
       const type = matchedType(current.record, fieldName, types) ?? types[0]!
       // The path names the type, and this is a record of another one
-      if (fieldInfo.field !== directField && type !== part) break
+      if (part !== fieldName && types.includes(part) && type !== part) break
       const key = knownKey(type, id)
       const record = known.get(key) ?? (await provider?.get(type, id))
       if (!record) break

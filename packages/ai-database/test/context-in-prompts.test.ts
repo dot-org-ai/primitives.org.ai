@@ -208,6 +208,8 @@ describe('$context in the prompt', () => {
         Ad: { owner, deal: '->Deal?', $context: ['Ad.owner', 'owner', 'Deal.owner'], headline },
         // By the name of a type, only a record of that type is meant
         Memo: { owner, $context: ['Company'], headline },
+        Note: { company: owner, $context: ['Company'], headline },
+        Card: { owner, $context: ['Person'], headline },
         Company: { name: 'string' },
         Person: { name: 'string', ssn: 'string?' },
       },
@@ -219,7 +221,7 @@ describe('$context in the prompt', () => {
     await provider.create('Deal', 'c', { owner: 'x', owner$matchedType: 'Company' })
     await provider.create('Deal', 'p', { owner: 'x', owner$matchedType: 'Person' })
     await provider.create('Deal', 'old', { owner: 'only' })
-    const promptOf = async (type: 'Ad' | 'Memo', data: object) => {
+    const promptOf = async (type: 'Ad' | 'Memo' | 'Note' | 'Card', data: object) => {
       generate.mockClear()
       await db[type]!.create(data as never)
       return prompts()[0]!
@@ -241,6 +243,67 @@ describe('$context in the prompt', () => {
     expect(await promptOf('Memo', { owner: 'x', owner$matchedType: 'Person' })).not.toMatch(
       /Ann|Acme|<data>/
     )
+    // Also if the field has the name of the first type, and by the name of another type
+    const company = { company: 'x', company$matchedType: 'Company' }
+    expect(await promptOf('Note', company)).toContain('company (Company): {"name":"Acme"}')
+    expect(await promptOf('Note', { ...company, company$matchedType: 'Person' })).not.toMatch(
+      /Ann|Acme|<data>/
+    )
+    const card = await promptOf('Card', { owner: 'x', owner$matchedType: 'Person' })
+    expect(card).toContain('owner (Person): {"name":"Ann","ssn":"123"}')
+    expect(await promptOf('Card', { owner: 'x', owner$matchedType: 'Company' })).not.toMatch(
+      /Ann|Acme|<data>/
+    )
+  })
+
+  it('cascades into the records that a union refers to, and not into others with their id', async () => {
+    const provider = createMemoryProvider()
+    const of = { name: 'string', notes: ['->Note'] }
+    const { db } = dynamicDB(
+      {
+        Ad: { title: 'string', owner: '->Company|Person?', readers: ['->Company|Person'] },
+        ...{ Company: of, Person: of, Note: { text: 'The text' } },
+      },
+      { provider, aiGeneration: { enabled: true } }
+    )
+    for (const id of ['x', 'y']) {
+      await provider.create('Company', id, { name: `Company ${id}` })
+      await provider.create('Person', id, { name: `Person ${id}` })
+    }
+    const data = {
+      ...{ title: 'a', owner: 'x', owner$matchedType: 'Person' },
+      ...{ readers: ['x', 'y'], readers$matchedTypes: ['Company', 'Person'] },
+    }
+    await db['Ad']!.create('one', data as never, { cascade: true })
+    const sent = prompts().map((prompt) => /name: (\w+ \w)/.exec(prompt)?.[1])
+    expect(sent.sort()).toEqual(['Company x', 'Person x', 'Person y'])
+    expect((await provider.get('Company', 'y'))?.['notes']).toBeUndefined()
+    generate.mockClear()
+
+    // The filter is for the type of the record too
+    for (const id of ['x', 'y']) await provider.update('Person', id, { notes: [] })
+    const options = { cascade: true, cascadeTypes: ['Person', 'Note'] }
+    await db['Ad']!.create('two', data as never, options)
+    expect(prompts().map((prompt) => /name: (\w+ \w)/.exec(prompt)?.[1])).toEqual([
+      'Person x',
+      'Person y',
+    ])
+  })
+
+  it('sends only the parent for a required reference that a stored record lacks', async () => {
+    const more = {
+      Banner: { text: 'string', note: '->Note', $context: ['Ad'] },
+      Note: { banner: '<-Banner', words: 'The words', $context: ['Banner', 'Banner.ad.startup'] },
+    }
+    const banner = { ad: '->Ad?', ...more.Banner, $context: ['Ad', 'Ad.startup'] }
+    const test = open({ $context: ['Startup'], banners: ['->Banner'] }, { ...more, Banner: banner })
+    await seed(test)
+    await test.provider.create('Banner', 'old', { text: 'Sale', ad: 'ad' })
+    const data = { startup: 'acme', banners: ['old'] }
+    await test.db.Ad.create('ad', data, { cascade: true })
+    const note = prompts().find((prompt) => prompt.includes('Generate a Note '))
+    expect(note).toContain('banner (Banner): {"text":"Sale"}')
+    expect(note).not.toContain('Acme')
   })
 
   it('sends less for what a generated record needs or matches', async () => {
@@ -286,6 +349,7 @@ describe('$context in the prompt', () => {
       expect(line.length).toBeLessThan(8_100)
       expect(line).toContain('(cut: ')
     }
+    expect(lines.join()).toMatch(/without the last \d\d+ fields\)/)
     expect(lines.join()).toContain('"a_field_with_a_long_name_0":"v"')
     expect(lines.join()).toContain('"size":12')
   })

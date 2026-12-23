@@ -488,7 +488,7 @@ Ad: {
 
 Each entry is a path of single references, by the name of the field or by its type. `Startup.icp` sends only the ICP, and `Startup.name` only the name. A list of references, or a record that does not exist, adds nothing.
 
-For a reference to one of several types, such as `->Company|Person`, the stored type counts (`owner$matchedType`), or else the first one. If the first type has no record with this id, nothing is sent. If you name the reference by a type, as `Company`, only a record of that type is sent.
+For a reference to one of several types, such as `->Company|Person`, the stored type counts (`owner$matchedType`), or else the first one. If the first type has no record with this id, nothing is sent. If you name the reference by a type, as `Company` or `Person`, only a record of that type is sent.
 
 **These records go to your model provider.** For each one, the model gets the fields of the schema, except:
 

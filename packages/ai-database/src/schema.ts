@@ -209,6 +209,7 @@ import {
   createVerbEntityOperations,
 } from './schema/entity-operations.js'
 import { relationsOfGivenIds } from './schema/union-types.js'
+import { lookupReference, matchedType } from './dataloader.js'
 
 import {
   providerFor,
@@ -1806,9 +1807,17 @@ async function cascadeGenerate(
     if (!isGeneratableRelation) continue
 
     // Check if this type should be cascaded (if cascadeTypes filter is set)
-    if (options.cascadeTypes && !options.cascadeTypes.includes(field.relatedType!)) {
-      continue
-    }
+    const isIncluded = (type: string) =>
+      !options.cascadeTypes || options.cascadeTypes.includes(type)
+    const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType!]
+    const value = entity[fieldName]
+    const given: string[] = Array.isArray(value)
+      ? value
+      : typeof value === 'string' && value
+      ? [value]
+      : []
+    // What is generated has the first type of a union
+    if (!(given.length > 0 ? types : [field.relatedType!]).some(isIncluded)) continue
 
     // Report progress for this type
     progress.currentDepth = depth
@@ -1821,56 +1830,35 @@ async function cascadeGenerate(
     const { provider, undo } = recordWrites(store)
     const existing = entity[fieldName]
     try {
+      // Cascade into the records that are there already
+      for (const [index, childId] of given.entries()) {
+        const match = matchedType(entity, fieldName, types, field.isArray ? index : undefined)
+        const found = await lookupReference(childId, types, match, provider.get.bind(provider))
+        const definition = found && schema.entities.get(found.type)
+        if (!definition || !isIncluded(found.type)) continue
+        await cascadeGenerate(
+          found.row,
+          definition,
+          schema,
+          provider,
+          options,
+          depth + 1,
+          progress,
+          errors,
+          known,
+          generation
+        )
+      }
+      if (given.length > 0) continue
+
       const relatedEntityDef = schema.entities.get(field.relatedType!)
       if (!relatedEntityDef) continue
-
-      // Check if field already has values (from existing resolution)
-      const existingValue = entity[fieldName]
-      if (existingValue && Array.isArray(existingValue) && existingValue.length > 0) {
-        // Already has values, cascade into each child
-        for (const childId of existingValue) {
-          const childData = await provider.get(field.relatedType!, childId as string)
-          if (childData) {
-            await cascadeGenerate(
-              childData,
-              relatedEntityDef,
-              schema,
-              provider,
-              options,
-              depth + 1,
-              progress,
-              errors,
-              known,
-              generation
-            )
-          }
-        }
-        continue
-      } else if (existingValue && typeof existingValue === 'string') {
-        // Single reference already populated, cascade into it
-        const childData = await provider.get(field.relatedType!, existingValue)
-        if (childData) {
-          await cascadeGenerate(
-            childData,
-            relatedEntityDef,
-            schema,
-            provider,
-            options,
-            depth + 1,
-            progress,
-            errors,
-            known,
-            generation
-          )
-        }
-        continue
-      }
 
       // Generate new related entities
       const parentContext = {
         ...{ parent: entityDef.name, parentData: entity, parentId: entityId },
-        // One for a `~>` gets only its parent, as outside of a cascade
-        ...(field.operator === '->' && { known }),
+        // One for a `~>` or a required `->` gets only its parent, as outside of a cascade
+        ...(field.operator === '->' && (field.isArray || field.isOptional) && { known }),
       }
       if (field.isArray) {
         countGenerated(provider, field.relatedType!, schema)

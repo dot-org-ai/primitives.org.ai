@@ -118,7 +118,7 @@ function recordText(fields: Array<[string, unknown]>): string {
   const dropped = all.length - kept.length
   return (
     `{${kept.map(({ text }) => text).join(',')}} (cut: ${MOST_CHARACTERS} of ${total} characters` +
-    `${dropped ? `, without the last ${dropped} fields` : ''})`
+    `${dropped ? `, without the last ${dropped === 1 ? 'field' : `${dropped} fields`}` : ''})`
   )
 }
 
