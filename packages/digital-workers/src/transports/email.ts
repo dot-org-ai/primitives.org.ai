@@ -323,10 +323,13 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
 // Email Templates
 // =============================================================================
 
-/** The color, unless it could end its declaration or the style sheet */
+/** The color, unless it could end its declaration or the style sheet, or load an image */
 function safeColor(primaryColor = '#0066cc'): string {
-  if (!/[<>{};]/.test(primaryColor)) return primaryColor
-  throw new Error('primaryColor of the email templates must be a CSS color, without < > { } or ;')
+  // A backslash can spell url( in another way
+  if (!/[<>{};\\]|url\(|image/i.test(primaryColor)) return primaryColor
+  throw new Error(
+    'primaryColor of the email templates must be a CSS color, without < > { } ; \\ and any image or url()'
+  )
 }
 
 /**
