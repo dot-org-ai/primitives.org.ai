@@ -256,6 +256,45 @@ describe('decide() - Decision Making Primitive', () => {
     })
   })
 
+  describe('The choice of the model', () => {
+    const plans = [
+      { id: 'a', price: 10 },
+      { id: 'b', price: 25 },
+    ]
+    const choose = async (options: unknown[], choice: unknown) => {
+      const { generateObject } = await import('ai-functions')
+      const alternatives = [
+        { option: choice, score: 1 },
+        { option: 'Never offered', score: 2 },
+      ]
+      const object = { choice, reasoning: 'Because', confidence: 0.9, alternatives }
+      vi.mocked(generateObject).mockResolvedValueOnce({ object } as never)
+      return decide({ options })
+    }
+
+    it.each<[string, unknown[], unknown, unknown]>([
+      ['the same text', ['A', 'B'], 'B', 'B'],
+      ['text with another case', ['yes', 'no'], ' Yes ', 'yes'],
+      ['text with its number in the list', ['A', 'B'], '2. B', 'B'],
+      ['a number as text', [1, 2], '2', 2],
+      ['an object', plans, { price: 25, id: 'b' }, plans[1]],
+      ['an object as text', plans, '{ "id": "b", "price": 25 }', plans[1]],
+    ])('is the option itself, given %s', async (_name, options, answer, option) => {
+      const { choice, alternatives } = await choose(options, answer)
+      expect(choice).toBe(option)
+      expect(alternatives).toEqual([{ option, score: 1 }])
+    })
+
+    it.each<[string, unknown[], unknown]>([
+      ['was not offered', ['A', 'B'], 'C'],
+      ['has the number of another option', ['A', 'B'], '1. B'],
+      ['fits two options', ['go', 'GO'], 'Go'],
+      ['is not there', ['A', 'B'], undefined],
+    ])('is refused if it %s', async (_name, options, answer) => {
+      await expect(choose(options, answer)).rejects.toThrow(/not one of the options/)
+    })
+  })
+
   describe('Decision with Approval', () => {
     it('should have withApproval method that requires approver', async () => {
       // Just verify the signature - actual approval routing is tested in approve.test.ts
