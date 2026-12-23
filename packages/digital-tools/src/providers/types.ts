@@ -1876,8 +1876,10 @@ export interface AnalyticsReportData {
   description?: string
   query: AnalyticsQueryOptions
   result?: AnalyticsQueryResult
-  createdAt: Date
-  updatedAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
+  /** Missing if the provider does not give it */
+  updatedAt?: Date
 }
 
 // =============================================================================
