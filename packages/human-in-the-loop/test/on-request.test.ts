@@ -128,6 +128,45 @@ describe('what the callback gets', () => {
     expect(stored).toMatchObject({ nested: { amount: 7 } })
   })
 
+  it('is a copy when the store returns an instance of a class', async () => {
+    class Row {
+      constructor(request: HumanRequest) {
+        Object.assign(this, request)
+      }
+    }
+    class RowStore extends InMemoryHumanStore {
+      override create: InMemoryHumanStore['create'] = async (request) =>
+        new Row(await super.create(request)) as never
+    }
+    const store = new RowStore()
+    let created: HumanRequest | undefined
+    const create = store.create
+    store.create = async (request) => (created = (await create(request)) as never) as never
+    const human = Human({
+      store,
+      onRequest: (request) => {
+        request.title = 'Changed'
+        ;(request.input as { amount: number }).amount = 7000
+      },
+    })
+    const input = { amount: 7 }
+    const answer = human.approve({ ...base, description: 'Pay 7', subject: 'Invoice', input })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(created).toMatchObject({ title: 'Pay', input: { amount: 7 } })
+    await human.completeRequest(created!.id, { approved: true })
+    await vi.advanceTimersByTimeAsync(1000)
+    await answer
+  })
+
+  it('is a copy of a very deep input', async () => {
+    let input: { inner?: unknown } = {}
+    for (let i = 0; i < 100_000; i++) input = { inner: i % 2 ? [input] : new Map([[i, input]]) }
+    const { got } = await announce(input)
+    // Vitest itself cannot compare values this deep
+    expect(Object.keys(got)).toEqual(['inner'])
+    expect(got === input).toBe(false)
+  })
+
   it('keeps circular and repeated references', async () => {
     const line = { price: 7 }
     const input = { lines: [line, line], send: () => {}, self: null as unknown }

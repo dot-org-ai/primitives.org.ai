@@ -45,7 +45,9 @@
     "src/docs-rels/migrations/*.sql",
     "README.md",
     "CHANGELOG.md",
-    "!**/.*"
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "repository": {
     "type": "git",

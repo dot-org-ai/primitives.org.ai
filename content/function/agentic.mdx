@@ -5,9 +5,13 @@ description: Functions that take autonomous action
 
 When `ai.doSomething()` needs to take action in the world—browsing, researching, executing multi-step tasks—it becomes an Agentic Function.
 
+> A function that `ai` defines by itself has no tools, so it can only write what the model knows: it does not browse, book or deploy. The results below are what such a function gives once it has [your tools](#options).
+
 ## Examples
 
 ```typescript
+import { aiProxy as ai } from 'ai-functions'
+
 // Research a topic across the web
 const research = await ai.researchCompetitor({
   company: 'Acme Corp',
@@ -91,37 +95,31 @@ const onboarding = await ai.onboardNewCustomer({
 When you call `ai.researchCompetitor(params)`, here's what happens:
 
 ```typescript
-// 1. define() is called with inferred schema
-const researchCompetitor = define('researchCompetitor', {
-  args: {
-    company: 'Company name to research',
-    aspects: ['Aspects to investigate'],
-  },
-  returns: {
+import { define } from 'ai-functions'
+
+// 1. A model looks at the name and the arguments, and chooses the type `agentic`,
+//    the instructions and the return type, as if you had written:
+const researchCompetitor = define.agentic({
+  name: 'researchCompetitor',
+  args: { company: 'The company', aspects: ['List of aspects'] },
+  returnType: {
     sources: ['URLs visited'],
     pricing: 'Pricing information',
     features: ['Product features'],
     reviews: 'Review aggregation',
     funding: 'Funding information',
   },
-  type: 'agentic',  // Agentic Function indicator
+  instructions: 'Research the competitor',
+  tools: [], // Give it yours: see Options
 })
 
-// 2. The function is classified as Agentic because:
-//    - Name contains "research" (action pattern)
-//    - Requires external data fetching
-//    - Has side effects (network requests)
-
-// 3. Agentic execution runs:
-//    - Tool selection (browse, read, search)
-//    - Multi-step planning
-//    - Result aggregation
-//    - Source tracking
+// 2. The function runs. The model works step by step, and calls your tools until it has the result
+const research = await researchCompetitor.call({ company: 'Acme Corp', aspects: ['pricing'] })
 ```
 
 ## Classification Signals
 
-A function becomes an Agentic Function when:
+A model decides the type of the function, by signals such as these:
 
 | Signal | Examples |
 |--------|----------|

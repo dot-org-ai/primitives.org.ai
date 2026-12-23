@@ -573,7 +573,7 @@ describe('createWorkerProvider', () => {
     expect(unhandled).toEqual([])
   })
 
-  it('writes to the console without onError, or when onError fails', async () => {
+  it('writes to the logger without onError, or when onError fails', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const service = new DatabaseServiceCore({ namespace: 'refused', authorize: () => false })
     createWorkerProvider(service).on('*', () => {})

@@ -693,7 +693,8 @@ export class HumanManager {
   /** Call `onRequest`. Its error is logged, and is the `cause` if the request then times out. */
   private async announce(request: HumanRequest, timedOut: Error): Promise<void> {
     try {
-      await this.options.onRequest?.(deepCopy(request))
+      // Spread, because a store may return an instance of a class, which `deepCopy()` shares
+      await this.options.onRequest?.(deepCopy({ ...request }))
     } catch (error) {
       timedOut.cause = error
       console.error(

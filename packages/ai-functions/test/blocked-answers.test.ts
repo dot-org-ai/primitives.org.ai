@@ -369,3 +369,16 @@ it.each([
   }
   expect([doGenerate.mock.calls.length, doStream.mock.calls.length]).toEqual([2, 2])
 })
+
+it('fails the body of toTextStreamResponse() after the text that there is', async () => {
+  const init = { status: 201, headers: { 'x-a': 'b' } }
+  const blocked = (await streamText({ model: mock('SAFETY'), prompt })).toTextStreamResponse(init)
+  expect([blocked.status, blocked.headers.get('x-a')]).toEqual([201, 'b'])
+  expect(blocked.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+  const { chunks, error } = await read(blocked.body!)
+  expect(chunks.map((chunk) => new TextDecoder().decode(chunk as Uint8Array))).toEqual([TEXT])
+  expect(error).toMatchObject({ name: 'BlockedAnswerError', reason: 'SAFETY' })
+
+  const complete = await streamText({ model: mock('stop', { unified: 'stop' }), prompt })
+  expect(await complete.toTextStreamResponse().text()).toBe(TEXT)
+})

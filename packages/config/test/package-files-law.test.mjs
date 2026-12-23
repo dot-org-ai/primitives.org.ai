@@ -89,6 +89,20 @@ test('every published package lists its files', () => {
   )
 })
 
+test('every list ends with what is never published', () => {
+  // `npm publish` in a package takes a log in `dist`, and `pnpm pack` a file in a folder with a dot,
+  // without the last two.
+  const never = ['!**/.*', '!**/.*/**', '!**/*.log']
+  assert.deepEqual(
+    getPackageDirs()
+      .map(readPackageJson)
+      .filter(({ private: isPrivate, files }) => files && !isPrivate)
+      .filter(({ files }) => files.slice(-3).join() !== never.join())
+      .map(({ name }) => name),
+    []
+  )
+})
+
 test('no test, log or local file is published', () => {
   assert.deepEqual(
     problems(({ packed }) =>

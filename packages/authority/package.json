@@ -19,7 +19,9 @@
     "scripts/*.mjs",
     "README.md",
     "CHANGELOG.md",
-    "!**/.*"
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "sideEffects": false,
   "scripts": {

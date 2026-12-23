@@ -50,6 +50,6 @@ interface HumanResult {
   pending: true       // Nobody was asked
   requestId: string   // To match an answer with this request
   text?: string       // The request
-  artifacts?: { slackBlocks?, emailHtml?, webComponent?, smsText? }
+  artifacts?: { slackBlocks?: unknown[]; emailHtml?: string; webComponent?: string; smsText?: string }
 }
 ```

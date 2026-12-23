@@ -17,10 +17,11 @@ import {
   updatesFromACopy,
 } from '../relations-of-two-types.js'
 import { followsIds } from '../follows-ids.suite.js'
+import { findsRelationsOfOlderVersions, storesRelationsOnce } from '../repeated-cascade.js'
 import { sortsRecords } from '../sort-order.js'
 import { doJSON, doRequest } from './test-helpers.js'
 
-function open(defaultCascadeId = crypto.randomUUID()) {
+function open(defaultCascadeId: string = crypto.randomUUID()) {
   return createDOSqliteAdapter({ namespace: env.DATABASE, defaultCascadeId } as never)
 }
 
@@ -55,6 +56,18 @@ it('follows a changed match', () => followsAChangedMatch(open()), 60_000)
 it('updates from a copy', () => updatesFromACopy(open()), 60_000)
 
 it.each(followsIds)('%s', (_name, check) => check(async () => open()), 120_000)
+
+it(
+  'stores the relations of a repeated cascade once',
+  () => storesRelationsOnce(open('once')),
+  60_000
+)
+
+it(
+  'finds the relations that an older version stored',
+  () => findsRelationsOfOlderVersions(open('c')),
+  60_000
+)
 
 it.each([acceptsTheWrongType, findsRelationsWithTheWrongType, unrelatesWithTheWrongType])(
   '%o',
