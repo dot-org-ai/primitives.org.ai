@@ -26,6 +26,8 @@
  * })
  */
 
+import { printableError, thrownError } from '@org.ai/types'
+
 // ============================================
 // Type Inference from Description Strings
 // ============================================
@@ -545,6 +547,12 @@ function parseDefinition(def: DODefinition): ParsedDefinition {
 // DigitalObjectDefinition Class
 // ============================================
 
+/** The migrations that run now. A second start of the same storage waits for them. */
+const migrating = new WeakMap<DOStorage, Promise<void>>()
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as PromiseLike<unknown> | null | undefined)?.then === 'function'
+
 export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   readonly $type: string
   readonly $id?: string | undefined
@@ -556,6 +564,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   private _parsed: ParsedDefinition
   private _storage?: DOStorage | undefined
   private _context?: DOContext | undefined
+  private _ready?: Promise<void> | undefined
   private _memoryInstances = new Map<string, Record<string, unknown>>()
 
   constructor(definition: T, storage?: DOStorage) {
@@ -573,19 +582,54 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   // Storage Binding
   // ========================================
 
-  /** Bind to DO storage for persistence */
+  /**
+   * Bind to DO storage for persistence, and run the migrations that the storage has not had yet.
+   *
+   * They run in order. The version of each is recorded after it finished. The first that fails stops
+   * them, and the next start goes on with it. A crash can leave a migration half done, so write each
+   * one so that it can run again.
+   *
+   * If none is async, they are done when this returns, and it throws if one fails. Otherwise wait for
+   * {@link ready} before you use the object:
+   *
+   * @example
+   * ```ts
+   * // storage: the DOStorage of this object, the same one for each start
+   * ctx.blockConcurrencyWhile(() => Startup.bind(storage).ready())
+   * ```
+   */
   bind(storage: DOStorage): this {
+    this._ready = undefined
     this._storage = storage
     this._context = this._createContext()
 
-    // Check for version upgrade and run migrations
-    this._checkMigrations()
+    // One definition can start several objects. What waits must stay with its own storage.
+    const start: DigitalObjectDefinition<T> = Object.create(this)
+    start._storage = storage
+    start._context = start._createContext()
 
-    // Store/update definition
-    storage.put('$', this.toJSON())
-    storage.put('$version', this.$version)
-
+    const running = migrating.get(storage)
+    const done = running ? running.then(() => start._migrate()) : start._migrate()
+    if (!done) return this
+    migrating.set(storage, done)
+    const free = () => {
+      if (migrating.get(storage) === done) migrating.delete(storage)
+    }
+    done.then(free, free)
+    // A promise of its own, so that a failure is reported if nobody waits for it
+    this._ready = done.then(() => {})
     return this
+  }
+
+  /**
+   * Resolves when the migrations that {@link bind} started are done. Rejects if one failed, also if
+   * that was in another start of the same storage, for which this one waited.
+   *
+   * It has no time limit: a migration that never ends cannot be stopped, and to go on without it
+   * could run two at once. Set a limit where you wait, and restart the object then.
+   */
+  async ready(): Promise<void> {
+    await this._ready
   }
 
   private _createContext(): DOContext {
@@ -619,36 +663,43 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       },
 
       emit: (event) => {
-        throw new Error(`$.emit() is not supported yet, so '${event}' was not sent`)
+        const error = new Error(`$.emit() is not supported yet, so '${event}' was not sent`)
+        notSent.add(error)
+        throw error
       },
 
       storage: this._storage!,
     }
   }
 
-  private _checkMigrations(): void {
-    if (!this._storage || !this._context) return
+  /** Runs the migrations that are due. Returns a promise only if one of them does. */
+  private _migrate(): Promise<void> | undefined {
+    const storage = this._storage!
+    const stored = storage.get<number>('$version') || 0
+    const due = Object.keys(this._parsed.migrations)
+      .map(Number)
+      .filter((version) => version > stored && version <= this.$version)
+      .sort((a, b) => a - b)
 
-    const storedVersion = this._storage.get<number>('$version') || 0
-
-    if (storedVersion < this.$version) {
-      // Run migrations in order
-      const versions = Object.keys(this._parsed.migrations)
-        .map(Number)
-        .filter((v) => v > storedVersion && v <= this.$version)
-        .sort((a, b) => a - b)
-
-      for (const version of versions) {
-        const migrate = this._parsed.migrations[version]
-        if (migrate) {
-          console.log(`Running migration to version ${version}`)
-          migrate(this._context)
+    const next = (): Promise<void> | undefined => {
+      for (let version = due.shift(); version !== undefined; version = due.shift()) {
+        const done = version
+        console.log(`Running migration to version ${done}`)
+        const result: unknown = this._parsed.migrations[done]!(this._context!)
+        if (isPromiseLike(result)) {
+          return Promise.resolve(result).then(() => {
+            storage.put('$version', done)
+            return next()
+          })
         }
+        storage.put('$version', done)
       }
-
-      // Update stored version
-      this._storage.put('$version', this.$version)
+      // Store/update definition
+      storage.put('$', this.toJSON())
+      storage.put('$version', this.$version)
+      return undefined
     }
+    return next()
   }
 
   // ========================================
@@ -811,7 +862,11 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     return true
   }
 
-  /** Run an event handler. The change is stored already, so one that cannot run only gives a warning. */
+  /**
+   * Run an event handler, without waiting for it. The change is stored already, so there is only a
+   * warning if the handler cannot run, if it is async and fails, or if it stops at `$.emit()`. Any
+   * other error of a handler that is not async reaches the caller, as before.
+   */
   private _handle(eventName: string, payload: unknown, ctx: DOContext): void {
     const handler = this._parsed.events[eventName]!
     if (textHandlers.has(handler)) {
@@ -820,7 +875,18 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       )
       return
     }
-    handler(payload, ctx)
+    const warn = (error: unknown) =>
+      console.warn(
+        `[digital-objects] '${eventName}' of ${this.$type} failed, but the change is stored:`,
+        printableError(thrownError(error, 'The handler'))
+      )
+    try {
+      // Also for any other object with a then()
+      Promise.resolve(handler(payload, ctx)).catch(warn)
+    } catch (error) {
+      if (!notSent.has(Object(error))) throw error
+      warn(error)
+    }
   }
 
   // ========================================
@@ -926,6 +992,9 @@ function isFunctionString(str: string): boolean {
     /^\w+\s*=>/.test(trimmed)
   )
 }
+
+/** The errors of `$.emit()` */
+const notSent = new WeakSet<object>()
 
 /** The functions that `parse()` read from text */
 const textHandlers = new WeakSet<object>()

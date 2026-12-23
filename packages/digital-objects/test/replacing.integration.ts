@@ -71,6 +71,28 @@ describe('NS routes', () => {
     return (work) => work(things)
   })
 
+  it('tells an NS without the route apart, which has changed nothing', async () => {
+    const stub = await open()
+    const old = new NSClient({
+      baseUrl: 'https://ns.test',
+      // The answer of NS itself to a route that it does not have
+      fetch: ((url: string, init?: RequestInit) =>
+        stub.fetch(
+          init?.method === 'PUT' ? url.replace('/things/', '/none/') : url,
+          init
+        )) as never,
+    })
+    await old.create('Code', { name: 'f' }, 'f')
+    await old.perform('call', undefined, 'f')
+    const before = [await old.get('f'), await old.listActions()]
+    await expect(old.put('Human', { name: 'f' }, 'f')).rejects.toMatchObject({
+      name: 'UnsupportedError',
+      code: 'UNSUPPORTED',
+    })
+    expect([await old.get('f'), await old.listActions()]).toEqual(before)
+    expect(await old.list('Human')).toEqual([])
+  })
+
   it('refuses an empty id', async () => {
     const things = client(await open())
     await expect(things.put!('Post', {}, '')).rejects.toMatchObject({ statusCode: 400 })

@@ -39,13 +39,8 @@ import {
 
 interface BedrockBatchRequest {
   recordId: string
-  modelInput: {
-    anthropic_version?: string
-    max_tokens: number
-    messages: Array<{ role: string; content: string }>
-    system?: string
-    temperature?: number
-  }
+  /** The same as the body of a single call */
+  modelInput: Record<string, unknown>
 }
 
 // ============================================================================
@@ -551,15 +546,7 @@ export async function createBedrockBatchJob(
   const jsonlLines = items.map((item) => {
     const request: BedrockBatchRequest = {
       recordId: item.id,
-      modelInput: {
-        anthropic_version: 'bedrock-2023-05-31',
-        max_tokens: item.options?.maxTokens || 4096,
-        messages: [{ role: 'user', content: promptWithSchema(item) }],
-        ...(item.options?.system !== undefined && { system: item.options.system }),
-        ...(item.options?.temperature !== undefined && {
-          temperature: item.options.temperature,
-        }),
-      },
+      modelInput: buildBedrockRequestBody(item, model),
     }
     return JSON.stringify(request)
   })

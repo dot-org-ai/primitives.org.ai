@@ -761,6 +761,8 @@ const __aiGateway__ = {
       method: 'POST',
       headers,
       body: JSON.stringify(body)
+    }).catch((error) => {
+      throw new Error('AI Gateway: no answer from ' + new URL(url).origin + ': ' + error.message, { cause: error });
     });
     if (!response.ok) {
       const error = await response.text();
@@ -2330,8 +2332,9 @@ const $ = {
     __workflow_history__.push({ type: 'action', name: 'log', data: { message, data }, timestamp: Date.now() });
     console.log('[sdk] ' + message, data ?? '');
   },
-  error: console.error,
-  warn: console.warn,
+  // Looked up at the call: this code runs before the console is copied to the logs
+  error: (...args) => console.error(...args),
+  warn: (...args) => console.warn(...args),
   async scope(overrides, fn) {
     const prev = { ns: $.ns, user: $.user, state: { ...$.state } };
     Object.assign($, overrides);

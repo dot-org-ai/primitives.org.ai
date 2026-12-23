@@ -48,6 +48,30 @@ export function getPackageDirs(): string[] {
   return [...dirs, join(rootDir, 'examples')]
 }
 
+/**
+ * The directories in the order to publish them: each package after the packages of this repository
+ * that it needs. Publishing stops at the first failure, so npm then never has a package without
+ * its dependencies. Otherwise the order stays. A cycle has no such order and throws.
+ */
+export function inDependencyOrder(dirs: string[]): string[] {
+  const packages = new Map(dirs.map((dir) => [readPackageJson(dir).name, dir]))
+  const ordered = new Set<string>()
+  const visit = (name: string, path: string[]): void => {
+    const dir = packages.get(name)
+    if (dir === undefined || ordered.has(dir)) return
+    if (path.includes(name)) {
+      throw new Error(`Packages depend on each other: ${[...path, name].join(' -> ')}`)
+    }
+    // npm does not install the devDependencies of a dependency
+    const { dependencies, optionalDependencies, peerDependencies } = readPackageJson(dir)
+    const needed = { ...dependencies, ...optionalDependencies, ...peerDependencies }
+    for (const dependency of Object.keys(needed)) visit(dependency, [...path, name])
+    ordered.add(dir)
+  }
+  for (const name of packages.keys()) visit(name, [])
+  return [...ordered]
+}
+
 export function readPackageJson(pkgDir: string): PackageJson {
   return JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf-8'))
 }

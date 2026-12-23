@@ -11,9 +11,10 @@
  * shapes:
  *
  *   - `events: AsyncIterable<InvocationEvent<TOut>>` — pull-based stream a
- *     `for await` loop consumes. Backed by an internal queue so events emitted
- *     before a consumer attaches are not lost; multiple concurrent iterators
- *     are supported (each gets the full subsequent stream).
+ *     `for await` loop consumes. Each iterator has its own queue from its
+ *     creation on, so concurrent iterators each get all later events. Events
+ *     from before that are lost for it, except a question that is still open:
+ *     the iterator begins with that.
  *   - `result: Promise<TOut>` — Deferred resolved on `'delivered'`, rejected
  *     on `'failed'`. `await handle.result` is the one-shot consumer pattern.
  *
@@ -26,6 +27,7 @@
  * @packageDocumentation
  */
 
+import { copyOutput } from './copy-output.js'
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import type { InvocationState } from './invocation-state.js'
 
@@ -48,10 +50,19 @@ export interface InvocationHandle<TOut> {
    * Iterator detach (consumer abandons the `for await`) is
    * **subscription-teardown only** — the underlying workflow keeps running.
    *
-   * A stream has the events from its start on. It ends with a failure, a
+   * A stream has the events from its start on. If a question
+   * (`'clarification-needed'`) is open then, the stream begins with it. It ends with a failure, a
    * cancellation, the acceptance or a settled dispute, and one that starts
    * after that is empty. A dispute after the acceptance has events again, for
    * the streams that start after it.
+   *
+   * A question waits five seconds for a reader, and then the invocation fails,
+   * whatever `clarificationTimeout` is. Reading means calling `next()`, which
+   * `for await` does; an iterator alone is no reader. After somebody got the
+   * question, only `clarificationTimeout` limits the wait, also when all readers
+   * have left. The same holds for a reader who takes no further events without
+   * leaving, because a slow reader looks the same. With the limit `0`, call
+   * `cancel()` to end such a wait.
    */
   readonly events: AsyncIterable<InvocationEvent<TOut>>
   /**
@@ -63,7 +74,10 @@ export interface InvocationHandle<TOut> {
 
   /**
    * Reply to the most recent {@link ClarificationRequest}. Resumes the
-   * cascade from `NEEDS_CLARIFICATION`.
+   * cascade from `NEEDS_CLARIFICATION`. A step that needs a sign-off, and a human
+   * step with the rationale `'approval'` or `'regulatory'`, goes on only with
+   * the choice `'approve'`. In each step, `'reject'` ends the invocation.
+   * Nothing here checks who answers.
    */
   clarify(response: ClarificationResponse): Promise<void>
   /**
@@ -129,6 +143,27 @@ interface Subscription<TOut> {
   waiters: Array<(value: IteratorResult<InvocationEvent<TOut>>) => void>
   /** True once the producer has emitted `'delivered'` or `'failed'`. */
   done: boolean
+  /** Whether `next()` was called. An iterator that nobody reads is no reader. */
+  reading: boolean
+}
+
+/** How long a question waits for somebody who reads the events */
+export const READER_WAIT_MS = 5_000
+
+type QuestionEvent<TOut> = Extract<InvocationEvent<TOut>, { kind: 'clarification-needed' }>
+
+/** The event for one reader. What a reader changes in a question, no other reader gets. */
+function forReader<TOut>(event: InvocationEvent<TOut>): InvocationEvent<TOut> {
+  if (event.kind !== 'clarification-needed') return event
+  const { request } = event
+  return {
+    ...event,
+    request: {
+      ...request,
+      ...(request.choices && { choices: [...request.choices] }),
+      ...('output' in request && { output: copyOutput(request.output) }),
+    },
+  }
 }
 
 /**
@@ -157,6 +192,10 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
   /** Whether no event can follow, so that a stream which starts now ends at once */
   private ended = false
 
+  /** The question that waits for an answer, and whether any reader got it */
+  private question?: { event: QuestionEvent<TOut>; taken: boolean } | undefined
+  private readerTimer?: ReturnType<typeof setTimeout> | undefined
+
   /** Backing Deferred for `handle.result`. */
   private readonly resultDeferred = deferred<TOut>()
 
@@ -168,6 +207,8 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
   onClarify?: (response: ClarificationResponse) => Promise<void>
   onCancel?: (reason?: string) => Promise<void>
   onDispute?: (reason: string) => Promise<void>
+  /** Called when nobody read the events for {@link READER_WAIT_MS} while a question was open */
+  onNoReader?: (requestId: string) => void
 
   constructor(id: string) {
     this.id = id
@@ -179,21 +220,31 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
    * Push an event into every active subscription and (when terminal) settle
    * the result Deferred. Idempotent on terminal events: a second
    * `'delivered'` / `'failed'` after settlement is dropped.
+   *
+   * A question stays open until `clarify()` answers it or another event
+   * follows. Until then, a stream that starts gets it first. Each reader of a question gets its own copy of the `output`.
+   *
+   * @throws If that `output` is not plain data
    */
   emit(event: InvocationEvent<TOut>): void {
     if (event.kind === 'state-changed') {
       this.state = event.state
     }
 
+    this.closeQuestion()
+    if (event.kind === 'clarification-needed') this.question = { event, taken: false }
+
     // Fan out to every subscription.
     for (const sub of this.subs) {
       const waiter = sub.waiters.shift()
       if (waiter) {
-        waiter({ value: event, done: false })
+        waiter({ value: this.take(forReader(event)), done: false })
       } else {
-        sub.queue.push(event)
+        sub.queue.push(forReader(event))
       }
     }
+
+    this.watchForReader()
 
     // Settle the result Deferred on terminal events.
     if (event.kind === 'delivered') {
@@ -227,6 +278,39 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
     }
   }
 
+  private closeQuestion(): void {
+    this.question = undefined
+    this.watchForReader()
+  }
+
+  /** Note that a reader gets this event */
+  private take(event: InvocationEvent<TOut>): InvocationEvent<TOut> {
+    if (
+      event.kind === 'clarification-needed' &&
+      event.request.id === this.question?.event.request.id
+    ) {
+      this.question.taken = true
+      this.watchForReader()
+    }
+    return event
+  }
+
+  /** Run the timer exactly while a question is open that nobody got, and nobody reads */
+  private watchForReader(): void {
+    const { question } = this
+    const waits =
+      question && !question.taken && ![...this.subs].some((sub) => sub.reading && !sub.done)
+    if (!waits) {
+      clearTimeout(this.readerTimer)
+      this.readerTimer = undefined
+    } else {
+      this.readerTimer ??= setTimeout(
+        () => this.onNoReader?.(question.event.request.id),
+        READER_WAIT_MS
+      )
+    }
+  }
+
   // ---- consumer side (InvocationHandle surface) --------------------------
 
   get events(): AsyncIterable<InvocationEvent<TOut>> {
@@ -240,6 +324,7 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
   }
 
   async clarify(response: ClarificationResponse): Promise<void> {
+    if (response.requestId === this.question?.event.request.id) this.closeQuestion()
     if (this.onClarify) await this.onClarify(response)
   }
 
@@ -256,13 +341,22 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
   // ---- iterator factory --------------------------------------------------
 
   private createIterator(): AsyncIterator<InvocationEvent<TOut>> {
-    const sub: Subscription<TOut> = { queue: [], waiters: [], done: this.ended }
+    const sub: Subscription<TOut> = {
+      queue: this.question ? [forReader(this.question.event)] : [],
+      waiters: [],
+      done: this.ended,
+      reading: false,
+    }
     if (!sub.done) this.subs.add(sub)
 
     return {
       next: (): Promise<IteratorResult<InvocationEvent<TOut>>> => {
+        if (!sub.reading) {
+          sub.reading = true
+          this.watchForReader()
+        }
         if (sub.queue.length > 0) {
-          const value = sub.queue.shift()!
+          const value = this.take(sub.queue.shift()!)
           return Promise.resolve({ value, done: false })
         }
         if (sub.done) {
@@ -277,6 +371,8 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
         // The underlying workflow KEEPS RUNNING per v3 §1 changelog.
         this.subs.delete(sub)
         sub.done = true
+        sub.queue = []
+        this.watchForReader()
         while (sub.waiters.length > 0) {
           const w = sub.waiters.shift()!
           w({ value: undefined, done: true })

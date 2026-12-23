@@ -4,6 +4,8 @@
  * @packageDocumentation
  */
 
+import type { LanguageModel } from 'ai'
+
 /** A field of an unknown value. A getter that throws counts as no field. */
 function fieldOf(value: unknown, key: string): unknown {
   try {
@@ -40,6 +42,49 @@ export class BrokenStreamError extends Error {
     const statusCode = fieldOf(cause, 'statusCode') ?? fieldOf(cause, 'status')
     if (typeof statusCode === 'number') this.status = statusCode
   }
+}
+
+interface Model {
+  doStream(options: {
+    abortSignal?: AbortSignal
+  }): PromiseLike<{ stream: ReadableStream<StreamPart> }>
+}
+
+/**
+ * The model, whose streams have an error if they close before the model said that it is done. The AI SDK
+ * takes such a part as a whole answer. If the model said so without a reason, that is no error.
+ */
+export function requireFinish(model: LanguageModel): LanguageModel {
+  if (typeof model === 'string') return model
+  const target = model as unknown as Model
+  const doStream: Model['doStream'] = async (options) => {
+    const result = await target.doStream(options)
+    const reader = result.stream.getReader()
+    let hasEnd = false
+    const stream = new ReadableStream<StreamPart>(
+      {
+        async pull(controller) {
+          const { done, value } = await reader.read()
+          if (!done) {
+            if (value.type === 'finish' || value.type === 'error') hasEnd = true
+            controller.enqueue(value)
+            return
+          }
+          if (!hasEnd && !options.abortSignal?.aborted) {
+            const error = new Error('The connection was closed before the end of the answer')
+            controller.enqueue({ type: 'error', error })
+          }
+          controller.close()
+        },
+        cancel: (reason) => reader.cancel(reason),
+      },
+      { highWaterMark: 0 }
+    )
+    return { ...result, stream }
+  }
+  return new Proxy(model, {
+    get: (object, key) => (key === 'doStream' ? doStream : Reflect.get(object, key, object)),
+  })
 }
 
 type StreamPart = { type: string; text?: string; error?: unknown; reason?: string }

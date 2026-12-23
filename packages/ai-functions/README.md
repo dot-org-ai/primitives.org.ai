@@ -277,7 +277,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 
 - **When it stops:** the limit is checked before each request to a model, also between the steps of a call with tools. Once nothing is left, the call throws a `BudgetExceededError` and sends nothing. The request that passes the limit still gives its answer, and so do requests that are already on their way, so the total can end above the limit.
 - **In `.map()`**, the `BudgetExceededError` has the `results` that there are. With a new budget, `resolve()` on the same map asks only for the rest. What the callback itself awaited or streamed stays failed, although nothing was sent for it: call `.map()` again for those items.
-- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, and for an answer of a batch or an `AgenticLoop` step without token counts, an estimate counts. A stream that the callback of `.map()` starts and leaves open is read to its end, so its real usage counts. An answer from `cacheMiddleware()` counts nothing.
+- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. When all readers of a `.stream()` stop and nobody waits for its `result`, its request is cancelled. For a stream that is not read to its end, and for an answer of a batch or an `AgenticLoop` step without token counts, an estimate counts. A stream that the callback of `.map()` starts and leaves open is read to its end, so its real usage counts. An answer from `cacheMiddleware()` counts nothing.
 - **Nested budgets** each count what is inside them, and the limit of each one stops it.
 - **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`, as below.
 - **`recordUsage()` always counts**, so do not use it for the calls that `withBudget()` counts. They would count twice, and the first time there is a warning. With `budgetMiddleware()` for the same budget, a call still counts once. Both throw as soon as a limit is passed.
@@ -351,6 +351,8 @@ const research = defineFunction({
 const { answer } = await research.call({ question: 'How many people live in Tokyo?' })
 ```
 
+A result counts only when the model asks for no other tool in the same answer. If it still asks for one in the last call, the function throws, and that tool does not run. An error that a tool throws ends the function too. To let the model go on, return the error from the `handler`.
+
 ### Limits: `maxTokens` and `maxSteps`
 
 ```typescript
@@ -373,7 +375,7 @@ const { text, totalUsage } = await generateText({
 
 - **The thinking of a model counts too**, so leave room for it in `maxTokens`.
 - **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
-- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost. It has the `text` until then. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
+- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost, or closes before the model said that it is done. It has the `text` until then. The packages for OpenAI, Google and Bedrock say in any case that it is done. If they give no reason for the end, you get the text with a warning, because it may not be complete. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
 - **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
 - **For costs, use `totalUsage`.** `usage` has only the last call of the model.
 
@@ -532,7 +534,9 @@ const { value } = await generateAndRunCode(
 )
 ```
 
-`define(name, args)` can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
+`define(name, args)` lets a model choose the kind. It can choose wrongly: if it takes `approveRefund` for `generative`, a model writes the approval. Define a function that needs a person with `define.human()`.
+
+It can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
 
 ```typescript
 const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
@@ -543,6 +547,8 @@ If `addTax` is already defined as a code function with another `fetch`, this thr
 A `handler` is your own function: it does not run in the sandbox, and `fetch` has no effect on it.
 
 `createDigitalObjectsRegistry()` stores `fetch` with the function. When you store a function again, the new definition counts, also after a restart: without `fetch`, the code can reach the network, even if the older definition had `fetch: false`.
+
+A name has one function there. When you store it as another kind, such as `human` instead of `code`, the new one replaces the old one, also after a restart.
 
 ## API Reference
 

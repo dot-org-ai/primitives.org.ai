@@ -27,7 +27,7 @@
 
 import { checkDelay } from 'digital-workers/delay'
 import type { ServiceInstance } from '../service.js'
-import { CascadeAlreadyFailedError, runCascade } from './cascade-walker.js'
+import { CascadeFailedError, runCascade } from './cascade-walker.js'
 import { ClarificationInbox } from './clarification-inbox.js'
 import {
   captureDisputeTerms,
@@ -39,6 +39,7 @@ import {
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
 import type { InvokeOpts } from './invoke-opts.js'
+import { hasSkippedReview } from './sign-off.js'
 import { canTransition, type InvocationState } from './invocation-state.js'
 
 // ============================================================================
@@ -139,6 +140,7 @@ function wireBuyerControls<TOut>(
     // either way.
     inbox.deliver(response)
   }
+  handle.onNoReader = (requestId) => inbox.rejectUnread(requestId)
   handle.onCancel = async (reason?: string): Promise<void> => {
     if (canTransition(handle.state, 'CANCELLED')) {
       transition(handle, 'CANCELLED')
@@ -202,10 +204,10 @@ async function driveInvocation<TIn, TOut>(
     transition(handle, 'QUALITY_REVIEW')
     transition(handle, 'DELIVERED')
 
-    // Neither `svc.evaluators` nor a supervisor is asked here, so there is no `evaluator-signoff`
+    // A person has approved what needed one. Neither `svc.evaluators` nor another agent is asked
+    // here, so there is no `evaluator-signoff`.
     const reviewExpected =
-      svc.evaluators !== undefined ||
-      svc.binding.cascade.some((fn) => fn.kind === 'agentic' && fn.mode === 'supervised')
+      svc.evaluators !== undefined || svc.binding.cascade.some(hasSkippedReview)
     const deliveredEvent: InvocationEvent<TOut> = {
       kind: 'delivered',
       payload,
@@ -214,19 +216,11 @@ async function driveInvocation<TIn, TOut>(
     handle.emit(deliveredEvent)
   } catch (err) {
     if (signal.aborted) return
-    // Cascade walker has already emitted a typed `'failed'` event (e.g.
-    // human-step dwell-timeout); just transition the FSM and stop.
-    if (err instanceof CascadeAlreadyFailedError) {
-      if (canTransition(handle.state, 'FAILED')) {
-        handle.emit({ kind: 'state-changed', state: 'FAILED', at: new Date() })
-      }
-      return
-    }
-    // Any other thrown error during cascade execution → emit a typed failure.
     const detail = err instanceof Error ? err.message : String(err)
     if (canTransition(handle.state, 'FAILED')) {
       handle.emit({ kind: 'state-changed', state: 'FAILED', at: new Date() })
     }
-    handle.emit({ kind: 'failed', reason: 'external-failure', detail })
+    const reason = err instanceof CascadeFailedError ? err.reason : 'external-failure'
+    handle.emit({ kind: 'failed', reason, detail })
   }
 }
