@@ -118,3 +118,5 @@ if (!(await db.Product.get('mug'))) {
 await db.Product.delete('mug')
 await db.Product.create('mug', { name: 'Mug', price: 12 })
 ```
+
+> Not supported yet: the option `onConflict`. The plan is `db.Post.upsert('hello', data, { onConflict: 'replace' })`, with `'replace'` for the whole record, `'merge'` for a deep merge and `'skip'` to keep the existing one.

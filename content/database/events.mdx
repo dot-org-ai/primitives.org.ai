@@ -116,6 +116,8 @@ await events.replay({
 | `Action.retried` | Failed action set to pending again |
 | `Action.cancelled` | Action cancelled |
 
+> Not supported yet: the event `{Type}.generated`, for an entity that a model wrote.
+
 Each change of an entity also emits `entity:created`, `entity:updated` or `entity:deleted`, for code that follows every type.
 
 ## Event Structure

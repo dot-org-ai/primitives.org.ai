@@ -50,7 +50,9 @@ const author = await post?.author  // resolves relationship
 const tags = await post?.tags      // resolves array relationship
 ```
 
-`get()` reads a relationship when you await it. It has no option that loads them in advance.
+`get()` reads a relationship when you await it.
+
+> Not supported yet: the option `include`, which loads relationships in advance, such as `db.Post.get('hello-world', { include: ['author', 'tags'] })`. It is planned for `list()` too.
 
 ## Type Safety
 

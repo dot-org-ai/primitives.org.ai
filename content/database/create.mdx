@@ -129,3 +129,10 @@ await db.Post.create({ title: 'Hello' })
 ```
 
 To refuse such a record, check the data before you call `create()`.
+
+> Not supported yet: a check at runtime. The plan:
+
+```typescript
+await db.Post.create({ content: '...' }) // Error: Missing required field 'title'
+await db.Post.create({ title: 123 })     // Error: Expected string for 'title', got number
+```
