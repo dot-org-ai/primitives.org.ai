@@ -6506,3 +6506,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact P `5ff2828ea602d68dcd99adc16509a2737248cc13` / R `1a9371fd28d3ab34f93937a41b36602ef9aed158`; three held paths byte-identical to `e569397e7401a7502dc87dc16be78e7c3f19a9f3`. Independent scoped Node/Bun **3/3** same two archived files, no skips; no broad.
 - Exact source/emit/erased narrow capsule only. Two actual lexical token keys drive real object equality and separate frozen cooked/raw pair cache, with immutable nonenumerable own raw property. Repeated same realm reuses objects; separate freshly opened realm does not. Prior tag comparator resets independently. Wire neutral/socketless scalar phases only; altered role/raw ordering denied, no generic Call/evaluation/registration or user template object surface.
+
+### Tagged-template terminal and independent native late-lock hold
+
+- Exact tagged P `5ff2828ea602d68dcd99adc16509a2737248cc13` / R `1a9371fd28d3ab34f93937a41b36602ef9aed158` scoped terminal **1504/1505**, sole historical authored-mock provenance. No duplicate.
+- Native late-lock peer `a1c5eae9d5c39d98afbe396525ebb4bd539f91e0` Node/Bun **2/2**. Failed shrink partially deletes indices3 and2 while blocked at 1 and restores length2; observable lock policy distinguishes growth, not existing index update. Native establishes final descriptors and presence, not internal deletion schedule. Independent held descending phase and wrong-order/persistence controls await exact actual owned heap adapter to attest identity/growth/descriptor behavior. No runtime/admission claim here.
