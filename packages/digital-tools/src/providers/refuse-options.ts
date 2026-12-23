@@ -1,6 +1,8 @@
-/** Whether an option asks for something. An offset of 0 and an empty list do not. */
-function isGiven(value: unknown): boolean {
-  return value != null && value !== 0 && !(Array.isArray(value) && value.length === 0)
+/** Whether an option asks for something. An offset of 0, an empty list and an empty object do not. */
+function isGiven(name: string, value: unknown): boolean {
+  if (value == null || (name === 'offset' && value === 0)) return false
+  const isPlain = Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype
+  return !isPlain || Object.keys(value).length > 0
 }
 
 /**
@@ -14,7 +16,7 @@ export function refuseOptions<T extends object>(
   options: T | undefined,
   unsupported: readonly (keyof T & string)[]
 ): void {
-  const given = unsupported.filter((name) => isGiven(options?.[name]))
+  const given = unsupported.filter((name) => isGiven(name, options?.[name]))
   if (given.length === 0) return
   throw new Error(`${method}() does not support ${given.join(', ')}, so nothing was done.`)
 }

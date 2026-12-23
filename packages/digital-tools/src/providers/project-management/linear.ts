@@ -421,6 +421,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
     },
 
     async updateIssue(issueId: string, updates: Partial<CreateIssueOptions>): Promise<IssueData> {
+      refuseOptions('linear.updateIssue', updates, ['type'])
       const query = `
         mutation($id: String!, $input: IssueUpdateInput!) {
           issueUpdate(id: $id, input: $input) {
@@ -461,6 +462,9 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
       if (updates.priority) input.priority = parsePriority(updates.priority)
       if (updates.assigneeId) input.assigneeId = updates.assigneeId
       if (updates.estimate !== undefined) input.estimate = updates.estimate
+      if (updates.labels) input.labelIds = updates.labels
+      if (updates.parentId) input.parentId = updates.parentId
+      if (updates.sprintId) input.cycleId = updates.sprintId
 
       const data = await graphqlRequest<{
         issueUpdate: { success: boolean; issue: LinearIssue }

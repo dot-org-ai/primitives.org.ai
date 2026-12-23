@@ -333,6 +333,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       invoiceId: string,
       updates: Partial<CreateInvoiceOptions>
     ): Promise<InvoiceData> {
+      refuseOptions('stripe.updateInvoice', updates, ['customerId', 'lineItems', 'currency'])
       const data: Record<string, unknown> = {}
 
       if (updates.dueDate) {

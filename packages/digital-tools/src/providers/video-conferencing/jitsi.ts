@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { refuseOptions } from '../refuse-options.js'
 import type {
   VideoConferencingProvider,
   ProviderConfig,
@@ -193,6 +194,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async createMeeting(meeting: CreateMeetingOptions): Promise<MeetingData> {
+      refuseOptions('jitsi.createMeeting', meeting, ['settings'])
       const id = `jitsi-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
       const roomName = generateRoomName(meeting.topic)
       const joinUrl = await buildJoinUrl(roomName, meeting)
@@ -226,6 +228,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
       meetingId: string,
       updates: Partial<CreateMeetingOptions>
     ): Promise<MeetingData> {
+      refuseOptions('jitsi.updateMeeting', updates, ['settings'])
       const meeting = meetings.get(meetingId)
       if (!meeting) {
         throw new Error(`Meeting ${meetingId} not found`)
@@ -273,7 +276,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
       })
 
       // Apply pagination
-      const offset = options.offset ?? parseInt(options.cursor || '0', 10)
+      const offset = options.offset || parseInt(options.cursor || '0', 10)
       const limit = options.limit || 50
       const paginatedItems = items.slice(offset, offset + limit)
 

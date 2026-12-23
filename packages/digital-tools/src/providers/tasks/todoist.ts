@@ -274,6 +274,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async updateTask(taskId: string, updates: Partial<CreateTaskOptions>): Promise<TaskData> {
+      refuseOptions('todoist.updateTask', updates, ['projectId', 'parentId'])
       const body: Record<string, unknown> = {}
 
       if (updates.content !== undefined) {

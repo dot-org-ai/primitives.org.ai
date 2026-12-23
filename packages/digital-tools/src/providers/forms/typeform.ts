@@ -405,7 +405,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
       const params = new URLSearchParams()
       const pageSize = options?.limit || 10
       // The cursor is the offset of the next page
-      const page = Math.floor((options?.offset ?? Number(options?.cursor ?? 0)) / pageSize) + 1
+      const page = Math.floor((options?.offset || Number(options?.cursor ?? 0)) / pageSize) + 1
 
       params.set('page_size', pageSize.toString())
       params.set('page', page.toString())

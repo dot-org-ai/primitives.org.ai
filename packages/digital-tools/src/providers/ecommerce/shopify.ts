@@ -171,6 +171,27 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     method: string = 'GET',
     body?: unknown
   ): Promise<T> {
+    return (await send(endpoint, method, body)).json() as Promise<T>
+  }
+
+  /** Request a page of a list. Shopify names the next one in a header. */
+  async function requestPage<T>(
+    path: string,
+    params: URLSearchParams,
+    options: PaginationOptions = {}
+  ): Promise<{ data: T; hasMore: boolean; nextCursor?: string }> {
+    // The cursor has the filters of the first page, and Shopify refuses to get them again
+    const query = options.cursor ? new URLSearchParams({ page_info: options.cursor }) : params
+    if (options.limit) query.set('limit', String(options.limit))
+    const text = query.toString()
+    const response = await send(`${path}${text && `?${text}`}`, 'GET')
+    const next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1]
+    const nextCursor = next && new URL(next).searchParams.get('page_info')
+    const data = (await response.json()) as T
+    return { data, hasMore: !!nextCursor, ...(nextCursor && { nextCursor }) }
+  }
+
+  async function send(endpoint: string, method: string, body?: unknown): Promise<Response> {
     const response = await fetch(`${baseUrl}${endpoint}`, {
       method,
       headers: getHeaders(),
@@ -188,7 +209,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       throw new Error(`Shopify API error: ${response.status} - ${errorMessage}`)
     }
 
-    return response.json() as Promise<T>
+    return response
   }
 
   return {
@@ -318,6 +339,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       productId: string,
       updates: Partial<CreateProductOptions>
     ): Promise<EcommerceProductData> {
+      refuseOptions('shopify.updateProduct', updates, [
+        'price',
+        'compareAtPrice',
+        'sku',
+        'inventory',
+        'variants',
+      ])
       const shopifyUpdates: {
         title?: string
         body_html?: string
@@ -362,21 +390,16 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       refuseOptions('shopify.listProducts', options, ['offset'])
       const params = new URLSearchParams()
 
-      if (options?.limit) params.append('limit', options.limit.toString())
       if (options?.status) params.append('status', options.status)
       if (options?.vendor) params.append('vendor', options.vendor)
       if (options?.collection) params.append('collection_id', options.collection)
-      if (options?.cursor) params.append('page_info', options.cursor)
 
-      const queryString = params.toString()
-      const endpoint = `/products.json${queryString ? `?${queryString}` : ''}`
-
-      const response = await makeRequest<{ products: ShopifyProduct[] }>(endpoint, 'GET')
-
-      return {
-        items: response.products.map(mapShopifyProduct),
-        hasMore: response.products.length === (options?.limit || 50),
-      }
+      const { data, ...next } = await requestPage<{ products: ShopifyProduct[] }>(
+        '/products.json',
+        params,
+        options
+      )
+      return { items: data.products.map(mapShopifyProduct), ...next }
     },
 
     async getOrder(orderId: string): Promise<OrderData | null> {
@@ -395,24 +418,19 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       refuseOptions('shopify.listOrders', options, ['offset'])
       const params = new URLSearchParams()
 
-      if (options?.limit) params.append('limit', options.limit.toString())
       if (options?.status) params.append('status', options.status)
       if (options?.financialStatus) params.append('financial_status', options.financialStatus)
       if (options?.fulfillmentStatus) params.append('fulfillment_status', options.fulfillmentStatus)
       if (options?.customerId) params.append('customer_id', options.customerId)
       if (options?.since) params.append('created_at_min', options.since.toISOString())
       if (options?.until) params.append('created_at_max', options.until.toISOString())
-      if (options?.cursor) params.append('page_info', options.cursor)
 
-      const queryString = params.toString()
-      const endpoint = `/orders.json${queryString ? `?${queryString}` : ''}`
-
-      const response = await makeRequest<{ orders: ShopifyOrder[] }>(endpoint, 'GET')
-
-      return {
-        items: response.orders.map(mapShopifyOrder),
-        hasMore: response.orders.length === (options?.limit || 50),
-      }
+      const { data, ...next } = await requestPage<{ orders: ShopifyOrder[] }>(
+        '/orders.json',
+        params,
+        options
+      )
+      return { items: data.orders.map(mapShopifyOrder), ...next }
     },
 
     async updateOrderStatus(orderId: string, status: string): Promise<OrderData> {
@@ -448,18 +466,12 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       refuseOptions('shopify.listEcommerceCustomers', options, ['offset'])
       const params = new URLSearchParams()
 
-      if (options?.limit) params.append('limit', options.limit.toString())
-      if (options?.cursor) params.append('page_info', options.cursor)
-
-      const queryString = params.toString()
-      const endpoint = `/customers.json${queryString ? `?${queryString}` : ''}`
-
-      const response = await makeRequest<{ customers: ShopifyCustomer[] }>(endpoint, 'GET')
-
-      return {
-        items: response.customers.map(mapShopifyCustomer),
-        hasMore: response.customers.length === (options?.limit || 50),
-      }
+      const { data, ...next } = await requestPage<{ customers: ShopifyCustomer[] }>(
+        '/customers.json',
+        params,
+        options
+      )
+      return { items: data.customers.map(mapShopifyCustomer), ...next }
     },
 
     async updateInventory(

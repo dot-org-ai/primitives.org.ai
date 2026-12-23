@@ -300,9 +300,19 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       eventId: string,
       updates: Partial<CreateEventOptions>
     ): Promise<EventData> {
+      refuseOptions('cal-com.updateEvent', updates, [
+        'location',
+        'attendees',
+        'reminders',
+        'recurrence',
+        'conferenceData',
+      ])
       // Cal.com bookings are typically rescheduled rather than updated
       const body: any = {}
 
+      if (!updates.start !== !updates.end) {
+        throw new Error('cal-com.updateEvent() needs start and end together, so nothing was done.')
+      }
       if (updates.start && updates.end) {
         body.start = updates.start.toISOString()
         body.end = updates.end.toISOString()
