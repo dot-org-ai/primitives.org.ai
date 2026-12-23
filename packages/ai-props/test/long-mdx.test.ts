@@ -1,12 +1,15 @@
 import { expect, it } from 'vitest'
 import { expectFast } from '../../digital-workers/test/support/speed.js'
-import { renderMDXWithProps } from '../src/mdx.js'
+import { extractComponentSchemas, renderMDXWithProps } from '../src/mdx.js'
 import { extractMetadata, findThrowInExpression } from '../src/mdx-metadata.js'
 import { removeStatements } from '../src/mdx-statements.js'
 import { extractComponentProps, parseYAML, validateMDX } from '../src/mdx-utils.js'
 
 const LENGTH = 200_000
 const blanks = (length: number) => ' '.repeat(length)
+/** Different parts, up to a length of about `length` */
+const parts = (length: number, part: (index: number) => string) =>
+  Array.from({ length: length / part(length).length }, (_, index) => part(index)).join('')
 
 it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['list items with blanks', (n) => `a:\n  - b\n  -${blanks(n)}c\u2028d`, parseYAML],
@@ -19,6 +22,26 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['blanks after the metadata', (n) => `export const metadata = {}${blanks(n)}x`, extractMetadata],
   ['blanks after a function', (n) => `export function${blanks(n)}!`, removeStatements],
   ['many backticks', (n) => `${'`'.repeat(n / 2)}${'!'.repeat(n / 2)}\``, findThrowInExpression],
+  ['a long enum', (n) => `export enum ${'a'.repeat(n)}`, removeStatements],
+  ['a long interface', (n) => `export interface ${'a'.repeat(n)}`, removeStatements],
+  ['a long type', (n) => `export type ${'a'.repeat(n)}`, removeStatements],
+  ['blanks after extends', (n) => `export class A extends${blanks(n)}!`, removeStatements],
+  ['quotes in a string', (n) => `export const a = "${'\\"'.repeat(n / 2)}`, removeStatements],
+  [
+    'a string in each statement',
+    (n) => 'export const a = \\"\\\n'.repeat(n / 21),
+    removeStatements,
+  ],
+  ['regular expressions', (n) => `export const a = ${'/['.repeat(n / 2)}`, removeStatements],
+  [
+    'slashes in a regular expression',
+    (n) => `export const a = /${'\\/'.repeat(n / 2)}`,
+    removeStatements,
+  ],
+  ['line breaks', (n) => `export const a = 1${'\n'.repeat(n)}.b`, removeStatements],
+  ['quotes in an expression', (n) => `{"${'\\"'.repeat(n / 2)}`, findThrowInExpression],
+  ['values in a schema', (n) => `<A ${'a={'.repeat(n / 3)}>`, extractComponentSchemas],
+  ['many tags of one name', (n) => parts(n, (i) => `<A a${i}/>`), extractComponentProps],
 ])('reads %s in linear time', async (label, fill, read) => {
   await expectFast(label, LENGTH, fill, (text) => {
     try {
@@ -38,4 +61,18 @@ it('finds an error behind code in backticks', () => {
   const mdx = '``{throw Error()}`` {throw Error()}'
   expect(findThrowInExpression(mdx)).toBe(mdx.lastIndexOf('throw'))
   expect(findThrowInExpression('```{ `` {throw Error()}')).toBe('```{ `` {'.length)
+})
+
+it('reads the same statements as before', () => {
+  for (const statement of [
+    'export enum a1 {\n  b\n}',
+    'export class A extends B  {\n}',
+    'export class A extends   {\n}',
+    'export type a = 1 |\n  2',
+    'export const a = 1\n\n\n  .b',
+    'export const a = "\\";" + \'\\\';\' + /[/;"]\\/;/g; // c',
+    'export const a = /[/;/]/g',
+  ]) {
+    expect(removeStatements(`${statement}\n\nText`), statement).toBe('\nText')
+  }
 })

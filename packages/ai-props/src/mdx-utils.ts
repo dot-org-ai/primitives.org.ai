@@ -294,10 +294,7 @@ export function extractComponentProps(content: string): Record<string, Record<st
 
     if (Object.keys(props).length > 0) {
       // Merge with existing props for this component
-      componentProps[componentName] = {
-        ...componentProps[componentName],
-        ...props,
-      }
+      Object.assign((componentProps[componentName] ??= {}), props)
     }
   }
 

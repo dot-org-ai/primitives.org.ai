@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { Strings } from './literals.js'
 import { createParseError } from './mdx-utils.js'
 
 /** Limits recursion, so hostile input gives a parse error and not a stack overflow */
@@ -317,7 +318,8 @@ function blankCodeSpans(text: string): string {
  */
 export function findThrowInExpression(mdx: string): number | undefined {
   const text = blankCodeSpans(blankNonCode(mdx))
-  const token = /[{}]|\bthrow\s+(?:new\s+)?Error\b|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\*/g
+  const token = /[{}"']|\bthrow\s+(?:new\s+)?Error\b|\/\*/g
+  const strings = new Strings(text, /(?:"(?:[^"\\\n]|\\.)*|'(?:[^'\\\n]|\\.)*)((?:"|')?)/y)
   let depth = 0
   let found: number | undefined
   let commentsClose = true
@@ -333,6 +335,8 @@ export function findThrowInExpression(mdx: string): number | undefined {
     } else if (depth === 0) {
       // Quotes in prose are often apostrophes, so do not skip what is between them
       token.lastIndex = match.index + 1
+    } else if (value === '"' || value === "'") {
+      token.lastIndex = strings.endAt(match.index) ?? token.lastIndex
     } else if (value === '/*') {
       const end = commentsClose ? text.indexOf('*/', token.lastIndex) : -1
       if (end === -1) commentsClose = false

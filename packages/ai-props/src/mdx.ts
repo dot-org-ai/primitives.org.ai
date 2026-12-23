@@ -545,13 +545,22 @@ export function extractComponentSchemas(mdx: string): ComponentSchemas {
     }
 
     // Extract prop names and infer types
-    const propRegex = /(\w+)(?:=(?:"([^"]*)"|{([^}]*)}))?/g
+    const propRegex = /(\w+)(?:=(?:"([^"]*)"|(\{)))?/g
+    const lastBrace = propsStr.lastIndexOf('}')
     let propMatch
 
     while ((propMatch = propRegex.exec(propsStr)) !== null) {
       const propName = propMatch[1]
       const stringValue = propMatch[2]
-      const exprValue = propMatch[3]
+      let exprValue: string | undefined
+      if (propMatch[3]) {
+        const start = propRegex.lastIndex
+        const end = start <= lastBrace ? propsStr.indexOf('}', start) : -1
+        if (end >= 0) {
+          exprValue = propsStr.slice(start, end)
+          propRegex.lastIndex = end + 1
+        }
+      }
 
       // Skip if prop name doesn't start with lowercase (likely a tag attribute)
       if (!propName || !propName.match(/^[a-z]/)) continue
