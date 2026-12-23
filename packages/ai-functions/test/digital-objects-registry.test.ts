@@ -650,6 +650,19 @@ describe('DigitalObjectsFunctionRegistry - Action Tracking', () => {
       const recent = await registry.getRecentCalls()
       expect(recent.length).toBe(10)
     })
+
+    it('returns the latest calls, the newest first', async () => {
+      const fn = defineFunction({ type: 'generative', name: 'busy', args: {}, output: 'string' })
+      await registry.setAsync('busy', fn)
+      for (let i = 0; i < 1005; i++) await registry.trackCall('busy', { index: i })
+
+      const indexes = async (limit?: number) =>
+        (await registry.getRecentCalls(limit)).map(({ data }) => data?.args)
+      expect(await indexes(3)).toEqual([{ index: 1004 }, { index: 1003 }, { index: 1002 }])
+      expect((await indexes()).at(-1)).toEqual({ index: 995 })
+      expect(await indexes(0)).toEqual([])
+      expect(await indexes(2000)).toHaveLength(1005)
+    })
   })
 
   describe('getProvider()', () => {

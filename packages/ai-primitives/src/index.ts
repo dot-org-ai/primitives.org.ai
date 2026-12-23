@@ -208,6 +208,7 @@ export {
   BudgetExceededError,
   createRequestContext,
   withBudget,
+  findModelPricing,
 } from 'ai-functions'
 export type {
   BudgetConfig,

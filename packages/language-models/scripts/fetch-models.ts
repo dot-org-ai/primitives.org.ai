@@ -1,117 +1,147 @@
 #!/usr/bin/env npx tsx
 /**
- * Fetch models from OpenRouter API and save to data/models.js
+ * Fetch models from OpenRouter and save to data/models.js
  *
  * Fetches from both:
  * - /api/v1/models - Basic model info
- * - /api/frontend/models - Provider routing info (provider_model_id, endpoint)
+ * - /api/frontend/v1/catalog/models - The host that serves each model, and its native model ID there.
+ *   This address is public but not documented, so it can change without notice.
  *
- * Usage: npx tsx scripts/fetch-models.ts
+ * Writes nothing if the native IDs cannot be read, or if a model would lose the one it has.
+ * `--allow-lost` accepts the latter.
+ *
+ * Usage: npx tsx scripts/fetch-models.ts [--allow-lost]
  */
 
-import { writeFileSync } from 'fs'
-import { dirname, join } from 'path'
-import { fileURLToPath } from 'url'
+import { writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const OUTPUT_PATH = join(__dirname, '..', 'data', 'models.js')
+const MODELS_URL = 'https://openrouter.ai/api/v1/models'
+const CATALOG_URL = 'https://openrouter.ai/api/frontend/v1/catalog/models'
+const OUTPUT_PATH = fileURLToPath(new URL('../data/models.js', import.meta.url))
 const HEADER =
   '// Written by scripts/fetch-models.ts. A module and not JSON, because every runtime and bundler can import it.'
 
-interface FrontendModel {
+export interface Model {
+  id: string
+  created?: number
+  pricing: Record<string, unknown>
+  provider?: string
+  provider_model_id?: string
+  endpoint?: { baseUrl: string; modelId: string }
+}
+
+/** A model, or one of its variants: both have the same slug */
+export interface CatalogEntry {
   slug: string
   endpoint?: {
-    provider_model_id?: string
+    /** `standard`, or for example `free`, `batch` or `extended` */
+    variant?: string
+    provider_model_id?: string | null
+    /** The host with a plan, region or precision, such as `openai/zdr` */
     provider_slug?: string
-    provider_info?: {
-      baseUrl?: string
-    }
-  }
+    provider_info?: { slug?: string; baseUrl?: string }
+  } | null
 }
 
-async function fetchModels() {
-  console.log('Fetching models from OpenRouter API...')
+async function fetchList<Item>(url: string): Promise<Item[]> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`${url} answered ${response.status} ${response.statusText}`)
+  const { data } = (await response.json()) as { data?: Item[] }
+  if (!Array.isArray(data)) throw new Error(`${url} has no list of models`)
+  return data
+}
 
-  // Fetch basic model info
-  const modelsResponse = await fetch('https://openrouter.ai/api/v1/models')
-  if (!modelsResponse.ok) {
-    throw new Error(`Failed to fetch models: ${modelsResponse.status} ${modelsResponse.statusText}`)
-  }
-  const modelsData = await modelsResponse.json()
-  const models = modelsData.data || modelsData
+function removeNativeId(model: Model): void {
+  delete model.provider_model_id
+  delete model.endpoint
+}
 
-  console.log(`Found ${models.length} models from v1 API`)
-
-  // Fetch frontend models for provider routing info
-  console.log('Fetching provider routing info from frontend API...')
-  let frontendModels: FrontendModel[] = []
-  try {
-    const frontendResponse = await fetch('https://openrouter.ai/api/frontend/models')
-    if (frontendResponse.ok) {
-      const frontendData = await frontendResponse.json()
-      frontendModels = Array.isArray(frontendData) ? frontendData : (frontendData.data || [])
-      console.log(`Found ${frontendModels.length} models from frontend API`)
-    }
-  } catch {
-    console.warn('Could not fetch frontend models, continuing without provider routing info')
-  }
-
-  // Create a map of frontend models by slug for quick lookup
-  const frontendMap = new Map<string, FrontendModel>()
-  for (const fm of frontendModels) {
-    if (fm.slug) {
-      frontendMap.set(fm.slug, fm)
-    }
-  }
-
-  // Merge frontend data into models
-  let enrichedCount = 0
+/** Adds the host and the native ID of each model. A variant never stands in for its model. */
+function addRouting(models: Model[], catalog: CatalogEntry[]): void {
+  const standard = new Map(
+    catalog
+      .filter(({ endpoint }) => endpoint?.variant === 'standard')
+      .map(({ slug, endpoint }) => [slug, endpoint!])
+  )
+  const sharing = new Map<string, Model[]>()
   for (const model of models) {
-    const frontend = frontendMap.get(model.id)
-    if (frontend?.endpoint) {
-      // Add provider routing info from nested endpoint
-      if (frontend.endpoint.provider_model_id) {
-        model.provider_model_id = frontend.endpoint.provider_model_id
-      }
-      if (frontend.endpoint.provider_slug) {
-        model.provider = frontend.endpoint.provider_slug
-      }
-      if (frontend.endpoint.provider_info?.baseUrl) {
-        model.endpoint = {
-          baseUrl: frontend.endpoint.provider_info.baseUrl,
-          modelId: frontend.endpoint.provider_model_id || model.id.split('/')[1]
-        }
-      }
-      enrichedCount++
-    } else {
-      // Extract provider from ID as fallback
-      const slashIndex = model.id.indexOf('/')
-      if (slashIndex > 0) {
-        model.provider = model.id.substring(0, slashIndex)
-      }
-    }
+    const endpoint = standard.get(model.id)
+    const host = endpoint?.provider_info?.slug ?? endpoint?.provider_slug?.split('/')[0]
+    model.provider = host ?? model.id.split('/')[0]!
+
+    const nativeId = endpoint?.provider_model_id
+    if (!nativeId) continue
+    model.provider_model_id = nativeId
+    const baseUrl = endpoint.provider_info?.baseUrl
+    if (baseUrl) model.endpoint = { baseUrl, modelId: nativeId }
+
+    const key = `${host} ${nativeId}`
+    sharing.set(key, [...(sharing.get(key) ?? []), model])
   }
 
-  console.log(`Enriched ${enrichedCount} models with provider routing info`)
-
-  // Sort by created date (newest first)
-  models.sort((a: any, b: any) => (b.created || 0) - (a.created || 0))
-
-  writeFileSync(OUTPUT_PATH, `${HEADER}\nexport default ${JSON.stringify(models, null, 2)}\n`)
-  console.log(`Saved to ${OUTPUT_PATH}`)
-
-  // Print some stats
-  const providers = new Set(models.map((m: any) => m.id.split('/')[0]))
-  console.log(`\nProviders: ${[...providers].join(', ')}`)
-
-  // Show which direct providers have routing info
-  const directProviders = ['openai', 'anthropic', 'google']
-  for (const provider of directProviders) {
-    const withRouting = models.filter((m: any) =>
-      m.id.startsWith(`${provider}/`) && m.provider_model_id
+  // Models with different prices are not the same model, whatever the catalog says. The native ID
+  // belongs to the one with that name.
+  for (const group of sharing.values()) {
+    const prices = new Set(
+      group.map(({ pricing }) => JSON.stringify(Object.entries(pricing).sort()))
     )
-    console.log(`${provider}: ${withRouting.length} models with provider_model_id`)
+    if (prices.size === 1) continue
+    for (const model of group) {
+      const name = model.provider_model_id!.replace(/-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/, '')
+      if (name !== model.id.slice(model.id.indexOf('/') + 1)) removeNativeId(model)
+    }
   }
 }
 
-fetchModels().catch(console.error)
+export async function fetchModels(options: {
+  output: string
+  /** The models that the output has now */
+  current: Model[]
+  allowLost?: boolean
+}): Promise<void> {
+  const [models, catalog] = await Promise.all([
+    fetchList<Model>(MODELS_URL),
+    fetchList<CatalogEntry>(CATALOG_URL),
+  ])
+  addRouting(models, catalog)
+
+  const native = new Set(models.filter((m) => m.provider_model_id).map(({ id }) => id))
+  if (native.size === 0) throw new Error(`${CATALOG_URL} has no native IDs of these models`)
+
+  const offered = new Set(models.map(({ id }) => id))
+  const lost = options.current
+    .filter(({ id, provider_model_id }) => provider_model_id && offered.has(id) && !native.has(id))
+    .map(({ id }) => id)
+  if (lost.length > 0 && !options.allowLost) {
+    throw new Error(
+      `${lost.length} models would lose their native ID: ${lost.join(', ')}. ` +
+        'Run again with --allow-lost if that is right.'
+    )
+  }
+
+  // Newest first
+  models.sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+  writeFileSync(options.output, `${HEADER}\nexport default ${JSON.stringify(models, null, 2)}\n`)
+
+  console.log(`Saved ${models.length} models to ${options.output}, ${native.size} with a native ID`)
+  // `ai-providers` calls these providers directly, if they are the host of the model
+  for (const provider of ['openai', 'anthropic']) {
+    const direct = (list: Model[]) =>
+      list.filter(
+        (m) => m.provider_model_id && m.id.startsWith(`${provider}/`) && m.provider === provider
+      ).length
+    console.log(
+      `${provider} hosts ${direct(models)} of its models, ${direct(options.current)} before`
+    )
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { default: current } = (await import('../data/models.js')) as { default: Model[] }
+  await fetchModels({
+    output: OUTPUT_PATH,
+    current,
+    allowLost: process.argv.includes('--allow-lost'),
+  })
+}

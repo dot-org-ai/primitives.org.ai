@@ -852,9 +852,9 @@ export class NS implements DigitalObjectsProvider {
           { field: 'orderBy', message: 'Expected a field name' },
         ])
       }
-      sql += ` ORDER BY json_extract(data, '$.${options.orderBy}')`
-      sql += options.order === 'desc' ? ' DESC' : ' ASC'
-      sql += ', rowid'
+      // The order of sort-order.ts
+      const nulls = options.order === 'desc' ? 'DESC NULLS FIRST' : 'ASC NULLS LAST'
+      sql += ` ORDER BY json_extract(data, '$.${options.orderBy}') ${nulls}, rowid`
     } else {
       sql += ' ORDER BY rowid'
     }

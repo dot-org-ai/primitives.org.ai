@@ -23,6 +23,34 @@ const inObject = <T>(use: (storage: DurableObjectStorage, object: WorkflowStateD
     use(state.storage, object)
   )
 
+/** A store that records the prefixes and keys it reads */
+const watch = (storage: DurableObjectStorage) => {
+  const reads: string[] = []
+  /** The keys, and how many reads came before each */
+  const writes: [key: string, reads: number][] = []
+  /** Keys that cannot be written */
+  const full = new Set<string>()
+  const { kv } = storage
+  const watched = {
+    kv: {
+      get: (key: string) => (reads.push(key), kv.get(key)),
+      list: (options: SyncKvListOptions) => (reads.push(options.prefix ?? ''), kv.list(options)),
+      put: (key: string, value: unknown) => {
+        if (full.has(key)) throw new Error('no room')
+        writes.push([key, reads.length])
+        kv.put(key, value)
+      },
+      delete: kv.delete.bind(kv),
+    },
+    transactionSync: storage.transactionSync.bind(storage),
+    setAlarm: storage.setAlarm.bind(storage),
+    deleteAlarm: storage.deleteAlarm.bind(storage),
+  }
+  const opened = open(watched as unknown as DurableObjectStorage)
+  reads.length = 0
+  return { ...opened, reads, writes, full }
+}
+
 /** Close to the 2 MB limit of a stored value */
 const LARGE = 'x'.repeat(1_900_000)
 const names = (history: readonly { name: string }[]) => history.map(({ name }) => name)
@@ -92,6 +120,67 @@ describe('a change', () => {
       expect(open(storage).service.getErrors(id)).toMatchObject([{ resolved: true }])
       expect(await storage.getAlarm()).toBeGreaterThan(Date.now())
     }))
+})
+
+describe('a retry that waits for the converter', () => {
+  const failed = async (storage: DurableObjectStorage) => {
+    const { workflows, service } = open(storage)
+    setCronConverter(() => Promise.reject(new Error('offline')))
+    const definition = {
+      name: 'report',
+      schedules: [{ type: 'natural' as const, description: 'at the end of the quarter' }],
+    }
+    const { id } = await workflows.change(() => service.createFromDefinition(definition))
+    await workflows.change(() => service.start(id))
+    await workflows.runDue()
+    let settle!: { resolve: (cron: string) => void; reject: (error: Error) => void }
+    setCronConverter(() => new Promise((resolve, reject) => (settle = { resolve, reject })))
+    const retry = () => workflows.change(() => service.retry(id))
+    return { workflows, service, id, retry, settle: () => settle }
+  }
+
+  it('can be repeated if it cannot be stored', () =>
+    inObject(async (storage) => {
+      const { workflows, service, id, retry, settle } = await failed(storage)
+      const first = retry()
+      await workflows.change(() => service.setState(id, 'other', 1))
+      // Another process ends here and starts again: the failure is still there
+      setCronConverter(async () => '0 0 1 1 *')
+      const later = open(storage)
+      expect(await later.service.retry(id)).toEqual({ success: true })
+
+      vi.spyOn(storage, 'transactionSync').mockImplementationOnce(() => {
+        throw new Error('disk full')
+      })
+      settle().resolve('0 0 1 */3 *')
+      await expect(first).rejects.toThrow('disk full')
+      expect(service.getErrors(id)).toMatchObject([{ resolved: false }])
+      expect(await retry()).toEqual({ success: true })
+      expect(open(storage).service.getErrors(id)).toMatchObject([{ resolved: true }])
+      expect(await retry()).toMatchObject({ success: false })
+    }))
+
+  it.each([true, false])('is recorded when another call is refused, success %j', (success) =>
+    inObject(async (storage) => {
+      const { workflows, service, id, retry, settle } = await failed(storage)
+      const first = retry()
+      const refused = workflows.change(() => service.setState(id, 'callback', () => {}))
+      await expect(refused).rejects.toThrow()
+      // It still runs, so there is nothing else to retry
+      expect(await retry()).toMatchObject({ success: false, error: 'No failed operation to retry' })
+      if (success) settle().resolve('0 0 1 */3 *')
+      else settle().reject(new Error('still offline'))
+      expect(await first).toMatchObject({ success })
+      const errors = open(storage).service.getErrors(id)
+      if (success) expect(errors).toMatchObject([{ resolved: true }])
+      else {
+        expect(errors).toHaveLength(2)
+        expect(service.getMetrics(id).errorCount).toBe(2)
+        setCronConverter(async () => '0 0 1 1 *')
+        expect(await retry()).toEqual({ success: true })
+      }
+    })
+  )
 })
 
 describe('a refused operation', () => {
@@ -191,26 +280,6 @@ describe('history', () => {
 })
 
 describe('memory', () => {
-  /** A store that records the prefixes and keys it reads */
-  const watch = (storage: DurableObjectStorage) => {
-    const reads: string[] = []
-    const { kv } = storage
-    const watched = {
-      kv: {
-        get: (key: string) => (reads.push(key), kv.get(key)),
-        list: (options: SyncKvListOptions) => (reads.push(options.prefix ?? ''), kv.list(options)),
-        put: kv.put.bind(kv),
-        delete: kv.delete.bind(kv),
-      },
-      transactionSync: storage.transactionSync.bind(storage),
-      setAlarm: storage.setAlarm.bind(storage),
-      deleteAlarm: storage.deleteAlarm.bind(storage),
-    }
-    const opened = open(watched as unknown as DurableObjectStorage)
-    reads.length = 0
-    return { ...opened, reads }
-  }
-
   it('keeps less history when its entries are large', () =>
     inObject(async (storage) => {
       const { workflows, service } = open(storage)
@@ -283,6 +352,86 @@ describe('memory', () => {
       for (const id of ids) {
         expect(names(later.getState(id).history).slice(-2)).toEqual(['Order.n4', 'Order.all'])
       }
+    }))
+})
+
+describe('a scope with a lot of history', () => {
+  /** Workflows of about 9.5 MB each */
+  const fill = async (storage: DurableObjectStorage, count = 5) => {
+    const { workflows, service } = open(storage)
+    const ids: string[] = []
+    for (let n = 0; n < count; n++) {
+      const { id } = await workflows.change(() => service.create(`large-${n}`))
+      ids.push(id)
+      for (let i = 0; i < 5; i++)
+        await workflows.change(() => service.emit(id, `Order.n${i}`, LARGE))
+    }
+    return ids
+  }
+
+  it('gets an event one workflow at a time', () =>
+    inObject(async (storage) => {
+      const ids = await fill(storage)
+      const { workflows, service, reads, writes } = watch(storage)
+      const heard: string[] = []
+      service.subscribeToEvents(ids[0]!, (name) => void heard.push(name))
+      reads.length = 0
+      const { eventIds } = await workflows.change(() => service.emitToAll('Order.all', 1))
+      expect(new Set(eventIds).size).toBe(5)
+      const written = writes.find(([key]) => key === `workflow:${ids[0]}`)![1]
+      expect(written).toBeLessThan(reads.indexOf(`history:${ids[1]}:`))
+      expect(heard).toEqual(['Order.all'])
+      for (const id of ids)
+        expect(names(open(storage).service.getState(id).history).at(-1)).toBe('Order.all')
+    }))
+
+  it('gets it nowhere if one workflow cannot store it', () =>
+    inObject(async (storage) => {
+      const ids = await fill(storage)
+      const { workflows, service, full } = watch(storage)
+      const heard: string[] = []
+      service.subscribeToEvents(ids[0]!, (name) => void heard.push(name))
+      full.add(`workflow:${ids[4]}`)
+      await expect(workflows.change(() => service.emitToAll('Order.all', 1))).rejects.toThrow(
+        'no room'
+      )
+      expect(heard).toEqual([])
+      for (const from of [service, open(storage).service])
+        for (const id of ids) {
+          expect(names(from.getState(id).history).at(-1)).toBe('Order.n4')
+          expect(from.getMetrics(id).eventsEmitted).toBe(5)
+        }
+      // The next change is stored as usual
+      full.clear()
+      await workflows.change(() => service.emitToAll('Order.next', 1))
+      expect(names(open(storage).service.getState(ids[0]!).history).at(-1)).toBe('Order.next')
+    }))
+
+  it('is searched a part at a time', () =>
+    inObject(async (storage) => {
+      const ids = await fill(storage)
+      const { service } = open(storage)
+      let [now, most] = [0, 0]
+      const found = await service.find(async ({ name }) => {
+        most = Math.max(most, ++now)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        now--
+        return name === 'large-1' || name === 'large-3'
+      })
+      expect(found.map(({ id }) => id)).toEqual([ids[1], ids[3]])
+      expect(most).toBe(1)
+      expect(service.find(({ name }) => name === 'large-4').map(({ id }) => id)).toEqual([ids[4]])
+    }))
+
+  it('is listed by page', () =>
+    inObject(async (storage) => {
+      const ids = await fill(storage, 3)
+      const { service, reads } = watch(storage)
+      expect(service.getAll({ limit: 1, offset: 1 }).map(({ id }) => id)).toEqual([ids[1]])
+      expect(reads.filter((key) => key.startsWith('history:'))).toEqual([`history:${ids[1]}:`])
+      expect(service.getAll({ offset: 2 }).map(({ id }) => id)).toEqual([ids[2]])
+      expect(service.getAll({ limit: 5, offset: 3 })).toEqual([])
+      expect(service.getAll()).toHaveLength(3)
     }))
 })
 

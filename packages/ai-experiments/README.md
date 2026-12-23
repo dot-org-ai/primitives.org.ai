@@ -87,7 +87,7 @@ const variants = combinations.map((config, i) => ({
 
 **Related functions:**
 - `cartesianFilter()` - Filter invalid combinations
-- `cartesianSample()` - Random sample when full product is too large
+- `cartesianSample()` - Random sample when full product is too large. `seed` makes it repeatable; `unique: false` lets a combination occur again
 - `cartesianCount()` - Count combinations without generating them
 - `cartesianWithLabels()` - Include dimension indices
 

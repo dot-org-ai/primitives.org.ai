@@ -310,6 +310,10 @@ export interface ListOptions {
   limit?: number | undefined
   offset?: number | undefined
   where?: Record<string, unknown> | undefined
+  /**
+   * A field of the data. Numbers come first, with true and false as 1 and 0, then text by code
+   * point, then things without the field or with null in it. `desc` is the reverse.
+   */
   orderBy?: string | undefined
   order?: 'asc' | 'desc' | undefined
 }
