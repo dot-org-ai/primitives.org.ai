@@ -367,7 +367,7 @@ Startup: {
 
 **Threshold values:**
 - `0.9` - Very strict: Only near-exact semantic matches
-- `0.7` - Default: Balanced matching
+- `0.75` - Default: Balanced matching
 - `0.5` - Lenient: Accept loosely related matches
 
 ---
@@ -1397,8 +1397,8 @@ const { db } = DB(schema, {
 
 When AI is disabled:
 - Generated fields hold deterministic placeholder text, and `$placeholderFields` on the record lists them
-- Fuzzy operators (`~>`, `<~`) fall back to text search
-- No API calls are made to AI providers
+- Fuzzy operators (`~>`, `<~`) search as before: by meaning, or by text if the provider has no semantic search. A search by meaning can call an embedding model
+- No model is asked to generate anything
 - Tests run faster and don't require API keys
 
 This is the only way to get placeholder values. With generation on, a missing model or a failed call
