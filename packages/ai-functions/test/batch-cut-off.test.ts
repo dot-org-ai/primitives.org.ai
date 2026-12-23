@@ -124,6 +124,13 @@ const cases: Array<
     bedrock('amazon.titan'),
   ],
   [
+    'Bedrock Nova',
+    'max_tokens',
+    'end_turn',
+    (stopReason) => [{ output: { message: { content: [{ text }] } }, stopReason }],
+    bedrock('amazon.nova'),
+  ],
+  [
     'Bedrock Llama',
     'length',
     'stop',
@@ -206,6 +213,17 @@ it.each([
 ])('an empty text of Titan that ends with %s is %s', async (completionReason, status) => {
   answers({ results: [{ outputText: '', tokenCount: 0, completionReason }] })
   expect(await bedrock('amazon.titan')()).toMatchObject([{ status, result: '' }])
+})
+
+it('reads the text of Nova after its reasoning, and its usage', async () => {
+  answers({
+    output: { message: { content: [{ reasoningContent: {} }, { text }] } },
+    stopReason: 'end_turn',
+    usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+  })
+  expect(await bedrock('amazon.nova')()).toMatchObject([
+    { result: text, usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 } },
+  ])
 })
 
 it('fails an empty answer when there is a schema', async () => {

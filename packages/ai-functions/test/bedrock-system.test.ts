@@ -30,6 +30,14 @@ const cases = [
     { prompt: '<s>[INST] Be brief\n\nHi [/INST]' },
     { prompt: '<s>[INST] Hi [/INST]' },
   ],
+  ...['amazon.nova-pro-v1:0', 'us.amazon.nova-2-lite-v1:0'].map((model) => {
+    const body = {
+      schemaVersion: 'messages-v1',
+      messages: [{ role: 'user', content: [{ text: 'Hi' }] }],
+      inferenceConfig: { maxTokens: 4096 },
+    }
+    return [model, { ...body, system: [{ text: 'Be brief' }] }, body] as const
+  }),
   ...['anthropic.claude-sonnet-4-5-v1:0', 'arn:aws:bedrock:us-east-1:1:inference-profile/x'].map(
     (model) =>
       [

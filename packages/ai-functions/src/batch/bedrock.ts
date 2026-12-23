@@ -376,6 +376,15 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
 
   // Before the other families, because an id can have the names of two
   if (!model.includes('anthropic')) {
+    // @see https://docs.aws.amazon.com/nova/latest/userguide/complete-request-schema.html
+    if (model.includes('amazon.nova')) {
+      return {
+        schemaVersion: 'messages-v1',
+        messages: [{ role: 'user', content: [{ text: prompt }] }],
+        ...(system && { system: [{ text: system }] }),
+        inferenceConfig: { maxTokens, ...(temperature !== undefined && { temperature }) },
+      }
+    }
     if (model.includes('amazon')) {
       return {
         inputText: together,
@@ -411,7 +420,15 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
 function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
   const data = raw as {
     content?: Array<{ type: string; text?: string }>
-    usage?: { input_tokens: number; output_tokens: number }
+    usage?: {
+      input_tokens: number
+      output_tokens: number
+      inputTokens?: number
+      outputTokens?: number
+    }
+    /** Nova */
+    output?: { message?: { content?: Array<{ text?: string }> } }
+    stopReason?: string
     results?: Array<{ outputText: string; tokenCount: number; completionReason?: string }>
     stop_reason?: string
     outputs?: Array<{ text: string; stop_reason?: string }>
@@ -435,6 +452,17 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
         promptTokens: data.usage.input_tokens,
         completionTokens: data.usage.output_tokens,
         totalTokens: data.usage.input_tokens + data.usage.output_tokens,
+      }
+    }
+  } else if (data.output) {
+    // The reasoning, if any, is in a part without a text
+    content = data.output.message?.content?.find((part) => part.text !== undefined)?.text
+    const { inputTokens = 0, outputTokens = 0 } = data.usage ?? {}
+    if (data.usage) {
+      usage = {
+        promptTokens: inputTokens,
+        completionTokens: outputTokens,
+        totalTokens: inputTokens + outputTokens,
       }
     }
   } else if (data.results?.[0]) {
@@ -463,12 +491,14 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
 
   const stopReason =
     data.stop_reason ??
+    data.stopReason ??
     data.outputs?.[0]?.stop_reason ??
     data.choices?.[0]?.stop_reason ??
     data.choices?.[0]?.finish_reason ??
     data.results?.[0]?.completionReason
   const isThere = !!(
     data.content ??
+    data.output?.message ??
     data.results?.[0] ??
     data.outputs?.[0] ??
     data.choices?.[0]?.message
