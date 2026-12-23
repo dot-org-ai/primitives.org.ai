@@ -14,6 +14,7 @@ const OTHER_PRICING: Record<string, ModelPricing> = {
   'gpt-4o-mini': { inputPricePerMillion: 0.15, outputPricePerMillion: 0.6 },
   'gpt-4-turbo': { inputPricePerMillion: 10, outputPricePerMillion: 30 },
   'gpt-4': { inputPricePerMillion: 30, outputPricePerMillion: 60 },
+  'gpt-4-0613': { inputPricePerMillion: 30, outputPricePerMillion: 60 },
   'gpt-3.5-turbo': { inputPricePerMillion: 0.5, outputPricePerMillion: 1.5 },
   o1: { inputPricePerMillion: 15, outputPricePerMillion: 60 },
   'o1-mini': { inputPricePerMillion: 3, outputPricePerMillion: 12 },
@@ -35,24 +36,39 @@ const OTHER_PRICING: Record<string, ModelPricing> = {
   'gemini-1.5-flash': { inputPricePerMillion: 0.075, outputPricePerMillion: 0.3 },
 }
 
+/** `Claude-Opus-4.5` -> `claude-opus-4-5` */
+const spell = (model: string): string => model.trim().toLowerCase().replace(/[.@]/g, '-')
+
 /** One spelling for all forms of a model name: `Anthropic:claude-opus-4.5` -> `anthropic/claude-opus-4-5` */
-function normalize(model: string): string {
-  return model
-    .trim()
-    .toLowerCase()
-    .replace(/^([^/:]+):/, '$1/')
-    .replace(/[.@]/g, '-')
+const normalize = (model: string): string => spell(model).replace(/^([^/:]+):/, '$1/')
+
+/**
+ * The name of a Claude or Nova model that has a Bedrock ID:
+ * `us.anthropic.claude-opus-4-5-20251101-v1:0` -> `anthropic/claude-opus-4-5-20251101`.
+ * Other vendors have different prices on Bedrock than in the catalog.
+ */
+function fromBedrock(model: string): string {
+  const [, vendor, id] =
+    /^(?:(?:amazon-)?bedrock[/:])?(?:[a-z-]+\.)?(anthropic|amazon)\.([^:]+)(?::\w+)?$/i.exec(
+      model.trim()
+    ) ?? []
+  if (!vendor || !id) return model
+  return `${vendor}/${vendor.toLowerCase() === 'anthropic' ? id.replace(/(\d)-v\d+$/i, '$1') : id}`
 }
 
 /** `anthropic/claude-opus-4-5` -> `claude-opus-4-5` */
 const withoutProvider = (name: string): string => name.slice(name.indexOf('/') + 1)
 
-/** Catalog prices by normalized id, with and without the provider. */
+/** Vendors whose list price is the catalog price of every model that they host */
+const SOLE_HOSTS = new Set(['openai', 'anthropic'])
+
+/** Catalog prices by normalized id and by the ID that the provider itself uses, with and without the provider. */
 let catalog: Map<string, ModelPricing> | undefined
 
 function readCatalog(): Map<string, ModelPricing> {
   const prices = new Map<string, ModelPricing>()
-  for (const { id, pricing } of list()) {
+  const native = new Map<string, ModelPricing[]>()
+  for (const { id, pricing, provider, provider_model_id: nativeId } of list()) {
     const prompt = Number(pricing.prompt)
     const completion = Number(pricing.completion)
     // A router has the price -1, because its price depends on the model it picks
@@ -65,6 +81,18 @@ function readCatalog(): Map<string, ModelPricing> {
     const name = normalize(id)
     prices.set(name, price)
     if (!prices.has(withoutProvider(name))) prices.set(withoutProvider(name), price)
+
+    // The models of other vendors have several hosts, so this price may not be that of the vendor
+    const vendor = id.slice(0, id.indexOf('/'))
+    if (nativeId && SOLE_HOSTS.has(vendor) && provider?.split('/')[0] === vendor) {
+      const key = `${vendor}/${spell(nativeId)}`
+      native.set(key, [...(native.get(key) ?? []), price])
+    }
+  }
+  for (const [name, [price, ...others]] of native) {
+    // An ID that models with different prices share says nothing about the price
+    if (others.some((other) => JSON.stringify(other) !== JSON.stringify(price))) continue
+    for (const key of [name, withoutProvider(name)]) if (!prices.has(key)) prices.set(key, price!)
   }
   return prices
 }
@@ -90,16 +118,22 @@ function catalogPricing(name: string): ModelPricing | undefined {
  *
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
- * and a release date at the end (`'claude-opus-4-5-20251101'`) do not matter. A few older models
- * outside the catalog are known too.
+ * and a release date at the end (`'claude-opus-4-5-20251101'`) do not matter. The ID that OpenAI or
+ * Anthropic itself uses, `-latest` after a Claude version and the Bedrock IDs of Claude and Nova are known, and
+ * so are a few older models outside the catalog.
  */
 export function findModelPricing(model: string): ModelPricing | undefined {
+  model = fromBedrock(model)
   const name = normalize(model)
-  const found = catalogPricing(name)
+  // A colon can also start a variant without a provider, such as `gpt-4o:extended`
+  const found = catalogPricing(spell(model)) ?? catalogPricing(name)
   if (found) return found
 
   const other = withoutProvider(model.trim().toLowerCase().replace(':', '/'))
   if (Object.hasOwn(OTHER_PRICING, other)) return OTHER_PRICING[other]
 
-  return catalogPricing(name.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, ''))
+  const isClaude = withoutProvider(name).startsWith('claude-')
+  return catalogPricing(
+    name.replace(isClaude ? /-(\d{8}|latest)$/ : /-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
+  )
 }

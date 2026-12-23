@@ -16,7 +16,7 @@ import type {
   AnalyticsQueryResult,
   AnalyticsReportData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const MIXPANEL_TRACK_URL = 'https://api.mixpanel.com/track'
 const MIXPANEL_ENGAGE_URL = 'https://api.mixpanel.com/engage'
@@ -39,7 +39,7 @@ export const mixpanelInfo: ProviderInfo = {
 /**
  * Create Mixpanel analytics provider
  */
-export function createMixpanelProvider(_config: ProviderConfig): AnalyticsProvider {
+export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvider {
   let projectToken: string
   let apiSecret: string | undefined
 
@@ -47,6 +47,7 @@ export function createMixpanelProvider(_config: ProviderConfig): AnalyticsProvid
     info: mixpanelInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       projectToken = cfg['projectToken'] as string
       apiSecret = cfg['apiSecret'] as string | undefined
 

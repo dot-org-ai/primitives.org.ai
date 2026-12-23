@@ -199,6 +199,22 @@ export interface BatchQueueOptions {
 // BatchQueue Implementation
 // ============================================================================
 
+/** The result of each item. Items with the same ID get the results with that ID in their order. */
+function matchResults(items: BatchItem[], results: BatchResult[]): Map<BatchItem, BatchResult> {
+  const byId = new Map<string, BatchResult[]>()
+  for (const result of results) {
+    const sameId = byId.get(result.id)
+    if (sameId) sameId.push(result)
+    else byId.set(result.id, [result])
+  }
+  const matched = new Map<BatchItem, BatchResult>()
+  for (const item of items) {
+    const result = byId.get(item.id)?.shift()
+    if (result) matched.set(item, result)
+  }
+  return matched
+}
+
 /**
  * Event handler type for BatchQueue events
  */
@@ -452,16 +468,13 @@ export class BatchQueue {
     result.completion.then((results) => {
       const failedResults: BatchResult[] = []
 
-      for (const r of results) {
-        const item = this.items.find((i) => i.id === r.id)
-        if (item) {
-          item.status = r.status
-          if (r.result !== undefined) item.result = r.result
-          if (r.error !== undefined) item.error = r.error
+      for (const [item, r] of matchResults(this.items, results)) {
+        item.status = r.status
+        if (r.result !== undefined) item.result = r.result
+        if (r.error !== undefined) item.error = r.error
 
-          if (r.status === 'failed') {
-            failedResults.push(r)
-          }
+        if (r.status === 'failed') {
+          failedResults.push(r)
         }
       }
 
@@ -745,9 +758,14 @@ export async function withBatch(
 
   const selected = Array.isArray(returned) ? (returned as BatchItem[]) : []
   if (selected.length === 0 || !selected.every((item) => items.includes(item))) return results
-  const byId = new Map(results.map((result) => [result.id, result]))
+  const byItem = matchResults(items, results)
   return selected.map(
-    ({ id }) => byId.get(id) ?? { id, status: 'failed', error: 'The batch returned no result' }
+    (item) =>
+      byItem.get(item) ?? {
+        id: item.id,
+        status: 'failed',
+        error: 'The batch returned no result',
+      }
   )
 }
 

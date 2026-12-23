@@ -1,6 +1,9 @@
 import { ChildProcess } from 'node:child_process'
 import { basename } from 'node:path'
 
+/** On `process`, because each load of a Vitest config in watch mode has its own copy of this file */
+const LISTENING = Symbol.for('primitives.endWorkerdOnExit')
+
 /**
  * Ends the workerd processes of a Vitest run together with Vitest, however it ends. Call it in
  * the Vitest config of a Workers suite.
@@ -14,6 +17,10 @@ import { basename } from 'node:path'
  * Nothing can act on SIGKILL.
  */
 export function endWorkerdOnExit(): void {
+  const state = process as { [LISTENING]?: true }
+  if (state[LISTENING]) return
+  state[LISTENING] = true
+
   process.prependOnceListener('exit', () => {
     // Not in the types of Node.js, but in each version that we support
     const { _getActiveHandles } = process as { _getActiveHandles?: () => unknown[] }

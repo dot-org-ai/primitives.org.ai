@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { COMPATIBILITY_DATE } from '../src/shared.js'
-import nodeConfig from '../vitest.config.ts' // vitest.config.js is an old build of it
+import nodeConfig from '../vitest.config.js'
 import workersConfig, {
   WRANGLER_TEST_CONFIG_PATH,
   WORKERS_TEST_INCLUDE,

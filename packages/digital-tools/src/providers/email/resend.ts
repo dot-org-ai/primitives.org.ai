@@ -17,7 +17,7 @@ import type {
   DomainVerification,
   DomainInfo,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const RESEND_API_URL = 'https://api.resend.com'
 
@@ -104,7 +104,7 @@ export const resendInfo: ProviderInfo = {
 /**
  * Create Resend email provider
  */
-export function createResendProvider(_config: ProviderConfig): EmailProvider {
+export function createResendProvider(config: ProviderConfig): EmailProvider {
   let apiKey: string
   let defaultFrom: string | undefined
 
@@ -112,6 +112,7 @@ export function createResendProvider(_config: ProviderConfig): EmailProvider {
     info: resendInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
       defaultFrom = cfg['defaultFrom'] as string | undefined
 
