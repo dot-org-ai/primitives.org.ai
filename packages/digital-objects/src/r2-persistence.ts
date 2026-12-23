@@ -9,7 +9,16 @@ import { findAction, listed, removeRelation, sameRelation } from './every-page.j
 import type { Relation } from './every-page.js'
 import { putThing } from './put-thing.js'
 import { DigitalObjectsError, ReplayGapError, ValidationError } from './errors.js'
-import type { DigitalObjectsProvider, ExportPage, Noun, Verb, Thing, Action } from './types.js'
+import type {
+  Action,
+  DigitalObjectsProvider,
+  ExportPage,
+  Noun,
+  NounDefinition,
+  Thing,
+  Verb,
+  VerbDefinition,
+} from './types.js'
 
 // The root entry point also serves ordinary Node consumers. Expose only
 // the operations used here so it works without ambient Worker declarations.
@@ -89,6 +98,16 @@ export interface SnapshotResult {
 }
 
 type Kinds = { things: Thing<unknown>; actions: Action<unknown> }
+
+/** Without the fields that are null: NS gave null for an absent field, but does not accept it */
+const present = <T extends object>(value: T): T =>
+  Object.fromEntries(Object.entries(value).filter(([, field]) => field != null)) as T
+
+const nounDefinition = ({ name, singular, plural, description, schema }: Noun): NounDefinition =>
+  present({ name, singular, plural, description, schema })
+
+const verbDefinition = ({ createdAt: _, ...definition }: Verb): VerbDefinition =>
+  present(definition)
 
 /** All things or all actions, a page at a time */
 async function* everything<Kind extends keyof Kinds>(
@@ -291,27 +310,12 @@ export async function restoreSnapshot(
 
   // Restore nouns
   for (const noun of snapshot.nouns) {
-    await provider.defineNoun({
-      name: noun.name,
-      singular: noun.singular,
-      plural: noun.plural,
-      description: noun.description,
-      schema: noun.schema,
-    })
+    await provider.defineNoun(nounDefinition(noun))
   }
 
   // Restore verbs
   for (const verb of snapshot.verbs) {
-    await provider.defineVerb({
-      name: verb.name,
-      action: verb.action,
-      act: verb.act,
-      activity: verb.activity,
-      event: verb.event,
-      reverseBy: verb.reverseBy,
-      inverse: verb.inverse,
-      description: verb.description,
-    })
+    await provider.defineVerb(verbDefinition(verb))
   }
 
   // Restore things
@@ -484,10 +488,10 @@ export async function replayWAL(
 
     switch (entry.type) {
       case 'defineNoun':
-        await provider.defineNoun(entry.data)
+        await provider.defineNoun(nounDefinition(entry.data))
         break
       case 'defineVerb':
-        await provider.defineVerb(entry.data)
+        await provider.defineVerb(verbDefinition(entry.data))
         break
       case 'create':
         await putThing(provider, entry.noun, entry.data, entry.id)
@@ -640,29 +644,12 @@ export async function importJSONL(
 
     switch (entry.type) {
       case 'noun': {
-        const noun = entry.data as Noun
-        await provider.defineNoun({
-          name: noun.name,
-          singular: noun.singular,
-          plural: noun.plural,
-          description: noun.description,
-          schema: noun.schema,
-        })
+        await provider.defineNoun(nounDefinition(entry.data as Noun))
         stats.nouns++
         break
       }
       case 'verb': {
-        const verb = entry.data as Verb
-        await provider.defineVerb({
-          name: verb.name,
-          action: verb.action,
-          act: verb.act,
-          activity: verb.activity,
-          event: verb.event,
-          reverseBy: verb.reverseBy,
-          inverse: verb.inverse,
-          description: verb.description,
-        })
+        await provider.defineVerb(verbDefinition(entry.data as Verb))
         stats.verbs++
         break
       }

@@ -510,10 +510,33 @@ test('a denial that races a start never reports a started effect as refused', as
       return 'denied'
     },
   })
-  expect(await late.run(request)).toMatchObject({ status: 'active', reason: 'awaiting-evidence' })
+  expect(await late.run(request)).toMatchObject({ status: 'active', reason: null })
   expect(await w.provider.calls()).toBe(1)
   await expectOneOutcome(w, await recover(w))
 })
+
+test.each(['is cut off', 'completes it'])(
+  'a denial that races a start leaves the effect to the caller that %s',
+  async (ending) => {
+    const w = await world('dedupes')
+    await w.runner({ authorize: () => 'waiting' }).run(request)
+    // Cut off after the call, and before it records the receipt
+    const cut = new Process({ at: 3, side: 'after', mode: 'crash' })
+    const late = w.runner({
+      async authorize(): Promise<EffectGrant> {
+        const other = w.runner({}, ending === 'is cut off' ? cut : undefined).run(request)
+        await other.catch(() => {})
+        expect(await w.provider.calls()).toBe(1)
+        return 'denied'
+      },
+    })
+    const status = ending === 'is cut off' ? 'active' : 'completed'
+    expect(await late.run(request)).toMatchObject({ status, reason: null })
+    // It can still repeat the call, without evidence from outside
+    expect(await w.runner().run(request)).toMatchObject({ status: 'completed' })
+    expect(await w.provider.payments()).toHaveLength(1)
+  }
+)
 
 test('a denied effect is refused even if its provider is gone', async () => {
   const w = await world('dedupes')
@@ -531,6 +554,25 @@ test('an expired deduplication window ends blind retries', async () => {
     .catch(() => {})
   const late = w.runner({ now: () => CLOCK + 86_400_000 })
   expect((await late.run(request)).reason).toBe('awaiting-evidence')
+  expect(await w.provider.calls()).toBe(1)
+  await expectOneOutcome(w, await recover(w))
+})
+
+test('a deduplication window that ends during the check of the grant ends them too', async () => {
+  const w = await world('dedupes')
+  await w
+    .runner({}, new Process({ at: 5, side: 'after', mode: 'crash' }))
+    .run(request)
+    .catch(() => {})
+  let time = CLOCK + 86_399_999
+  const slow = w.runner({
+    now: () => time,
+    async authorize(): Promise<EffectGrant> {
+      time++
+      return 'granted'
+    },
+  })
+  expect((await slow.run(request)).reason).toBe('awaiting-evidence')
   expect(await w.provider.calls()).toBe(1)
   await expectOneOutcome(w, await recover(w))
 })

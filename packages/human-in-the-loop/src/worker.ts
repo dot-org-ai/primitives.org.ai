@@ -11,6 +11,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { dateAfter } from 'digital-workers/delay'
 import { bindOwner, type Scope, type ScopeGrant } from 'digital-objects/scope'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -238,11 +239,20 @@ function undecidable(record: ReviewRecord, decidedBy: string): Denied | undefine
  */
 export class HumanReviewStateDO extends DurableObject<Env> {
   readonly #reviews = new Map<string, ReviewRecord>()
-  readonly #ready: Promise<void>
+  #restored: Promise<void> | undefined
 
   constructor(state: DurableObjectState, env: Env) {
     super(state, env)
-    this.#ready = this.#restore()
+    // The first call reports a failure
+    this.#ready.catch(() => {})
+  }
+
+  /** Reads storage once. If that fails, the next call tries again. */
+  get #ready(): Promise<void> {
+    return (this.#restored ??= this.#restore().catch((error: unknown) => {
+      this.#restored = undefined
+      throw error
+    }))
   }
 
   async #restore(): Promise<void> {
@@ -291,8 +301,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
     if (refused) return refused
     const now = new Date()
     const timeout = params.timeout ?? 0
-    const expiresAt = new Date(now.getTime() + timeout)
-    if (typeof timeout !== 'number' || !(timeout >= 0) || Number.isNaN(expiresAt.getTime())) {
+    if (typeof timeout !== 'number' || !(timeout >= 0)) {
       return { denied: `Invalid timeout: ${timeout}. Must be a number of milliseconds` }
     }
     const request: ReviewRequest = {
@@ -309,7 +318,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
       ...(role !== undefined && { role }),
       ...(team !== undefined && { team }),
       ...(metadata !== undefined && { metadata }),
-      ...(timeout > 0 && { expiresAt }),
+      ...(timeout > 0 && timeout !== Infinity && { expiresAt: dateAfter(now, timeout) }),
     }
     await this.#save({
       request,

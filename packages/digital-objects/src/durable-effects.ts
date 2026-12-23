@@ -367,6 +367,9 @@ export function createEffectRunner(options: EffectRunnerOptions): EffectRunner {
     for (let turn = 0; turn < TURNS; turn++) {
       const at = await load(known.key, known.reserve?.budget)
       const effect = at.effect ?? fail('unknown_effect')
+      // Another caller started it while this one was denied. It is too late to refuse, and what
+      // happens next is up to that caller. The next retry checks the grant again.
+      if (change.status === 'refused' && effect.status !== 'pending') return effect
       if (isTerminalActionStatus(effect.status)) {
         const { receipt } = change
         if (receipt ? sameReceipt(effect.receipt, receipt) : effect.status === change.status)
@@ -377,8 +380,6 @@ export function createEffectRunner(options: EffectRunnerOptions): EffectRunner {
         }
         fail('outcome_conflict')
       }
-      // Another caller started it after this one was denied. It is too late to refuse.
-      if (change.status === 'refused' && effect.status !== 'pending') return hold(effect.key)
       const { reserve } = effect
       let budget: EffectBudget | undefined
       if (reserve) {
@@ -453,9 +454,11 @@ export function createEffectRunner(options: EffectRunnerOptions): EffectRunner {
     const found = await provider.lookup?.(callOf(effect))
     if (found) return settle(effect, found)
     if (effect.reason) return effect
-    if (!(now() < effect.startedAt! + provider.idempotentForMs)) return hold(effect.key)
+    const expired = () => !(now() < effect.startedAt! + provider.idempotentForMs)
+    if (expired()) return hold(effect.key)
     const grant = await options.authorize(effect)
-    if (grant === 'denied') return hold(effect.key)
+    // The check can take long, for example when a person answers it
+    if (grant === 'denied' || expired()) return hold(effect.key)
     return grant === 'granted' ? perform(effect, provider) : effect
   }
 

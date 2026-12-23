@@ -121,7 +121,8 @@ describe.each(stores)('%s', (_name, create) => {
   })
 
   it('reports one timeout', async () => {
-    const { store, id, respond, onTimeout } = await setup(create(), 0)
+    const { store, id, respond, onTimeout } = await setup(create(), 100)
+    await new Promise((resolve) => setTimeout(resolve, 110))
     await Promise.all([respond('UANN', true), respond('UBOB', false)])
     expect((await recorded(store, id)).status).toBe('expired')
     expect(onTimeout).toHaveBeenCalledOnce()

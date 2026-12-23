@@ -226,7 +226,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
       activity: def.activity ?? derived.activity,
       event: def.event ?? derived.event,
       reverseBy: def.reverseBy ?? derived.reverseBy,
-      reverseAt: derived.reverseAt,
+      reverseAt: def.reverseAt ?? derived.reverseAt,
       reverseIn: def.reverseIn ?? derived.reverseIn,
       inverse: def.inverse,
       description: def.description,

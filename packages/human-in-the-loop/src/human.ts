@@ -25,6 +25,7 @@ import type {
   CircuitBreakerOptions,
   SLAOptions,
 } from './types.js'
+import { limitOrZero, MAX_DELAY_MS } from 'digital-workers/delay'
 import { assertDecidable, assertEscalatable, closedBetween, sameTime } from './decidable.js'
 import { InMemoryHumanStore } from './store.js'
 import { HumanRetryPolicy, HumanCircuitBreaker, SLATracker } from './timeout-retry.js'
@@ -78,7 +79,7 @@ export class HumanManager {
     this.store = options.store || new InMemoryHumanStore()
     this.options = {
       store: this.store,
-      defaultTimeout: options.defaultTimeout || 0, // No timeout by default
+      defaultTimeout: limitOrZero('defaultTimeout', options.defaultTimeout), // No timeout by default
       defaultPriority: options.defaultPriority || 'normal',
       escalationPolicies: options.escalationPolicies || [],
       autoEscalate: options.autoEscalate ?? false,
@@ -249,7 +250,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.escalatesTo !== undefined && { escalatesTo: params.escalatesTo }),
       requiresApproval: params.requiresApproval ?? true,
       ...(params.approvers !== undefined && { approvers: params.approvers }),
@@ -305,7 +306,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
@@ -349,7 +350,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.tools !== undefined && { tools: params.tools }),
       ...(params.estimatedEffort !== undefined && { estimatedEffort: params.estimatedEffort }),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
@@ -397,7 +398,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
@@ -444,7 +445,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
@@ -640,6 +641,12 @@ export class HumanManager {
     return this.workflows.get(id)
   }
 
+  /** The timeout to store with a request, where 0 means none. The default replaces 0. */
+  private timeoutFor(timeout: number | undefined): number {
+    const limit = limitOrZero('timeout', timeout)
+    return timeout === Infinity ? 0 : limit || this.options.defaultTimeout
+  }
+
   private async find(id: string): Promise<HumanRequest> {
     const request = await this.store.get(id)
     if (!request) throw new Error(`Request not found: ${id}`)
@@ -716,9 +723,6 @@ const POLL_INTERVAL_MS = 1000
 
 /** How long each use of the store may take after the timeout, before the caller hears of it */
 const LAST_LOOK_MS = 1000
-
-/** The longest delay that setTimeout accepts */
-const MAX_DELAY_MS = 2 ** 31 - 1
 
 /** Wait for a promise until a time, and throw the error if it takes longer */
 async function noLaterThan<T>(time: number, promise: Promise<T>, error: Error): Promise<T> {
