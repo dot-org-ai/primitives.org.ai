@@ -71,9 +71,26 @@ describe('an error in the console', () => {
     expect(text).not.toContain(secret)
   })
 
+  it('has the inner errors of an AggregateError, and the status that the AI SDK gives', () => {
+    const call = Object.assign(new Error('Overloaded'), {
+      statusCode: 529,
+      requestBodyValues: config,
+    })
+    const error = new AggregateError(
+      [call, { message: 'refused', config }, 'offline'],
+      'All failed'
+    )
+    const { text } = printed(() => getLogger().error('failed:', error))
+    for (const part of ['All failed', 'Overloaded', '529', 'refused', 'offline']) {
+      expect(text).toContain(part)
+    }
+    expect(text).not.toContain(secret)
+  })
+
   it('survives causes that form a circle and getters that throw', () => {
     const error = new Error('x')
     error.cause = error
+    Object.assign(error, { errors: [error, error] })
     Object.defineProperty(error, 'code', {
       get() {
         throw new Error('no')
