@@ -105,7 +105,7 @@ const workflow = Workflow((workflow) => {
 })
 ```
 
-**Check `pending` before you treat `approved: false` as a rejection.** While a request is pending, `approved` is `false` although nobody has decided. Without that check, the `else` branch above tells somebody that they were rejected, and that message really goes out.
+**Check `pending` before you treat `approved: false` as a rejection.** While a request is pending, `approved` is `false` although nobody has decided. Without that check, the `else` branch above tells somebody that they were rejected, and that message really goes out. An agent with `defaultApproved` gives that default when its model fails. Nobody decided then either: the result, also the one in the `Worker.approved` or `Worker.rejected` event, has `byDefault: true`.
 
 `$.extend(workers)` registers the `Worker.*` handlers and adds the verbs below to `$`. Handlers receive the same extended `$`.
 
