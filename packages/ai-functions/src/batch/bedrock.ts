@@ -479,8 +479,14 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     generation?: string
     generation_token_count?: number
     prompt_token_count?: number
-    /** `INTERVENED` if a guardrail changed or blocked the prompt or the answer */
+    /**
+     * `INTERVENED` if a guardrail blocked the prompt or the answer. AWS does not say whether masked values
+     * give this too, so only the trace can tell.
+     */
     'amazon-bedrock-guardrailAction'?: string
+    'amazon-bedrock-trace'?: unknown
+    /** Of Converse */
+    trace?: unknown
   }
 
   let content: string | null | undefined
@@ -516,7 +522,8 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     }
   }
 
-  const isBlocked = data['amazon-bedrock-guardrailAction'] === 'INTERVENED'
+  const isOnlyMasked = onlyMasks(data.trace ?? data['amazon-bedrock-trace'])
+  const isBlocked = data['amazon-bedrock-guardrailAction'] === 'INTERVENED' && !isOnlyMasked
   const stopReason =
     (isBlocked ? 'guardrail_intervened' : undefined) ??
     data.stop_reason ??
@@ -541,7 +548,25 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
       ...(usage && { usage }),
     },
     stopReason,
-    { maxTokens: outputLimit(item, model), hasSchema: !!item.schema }
+    {
+      maxTokens: outputLimit(item, model),
+      hasSchema: !!item.schema,
+      isOnlyMasked: isOnlyMasked && stopReason === 'guardrail_intervened',
+    }
+  )
+}
+
+/**
+ * Whether the trace of a guardrail says that it masked values, and did nothing else. The stop reason is the
+ * same when it blocks the answer.
+ * @see https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-use-converse-api.html
+ */
+function onlyMasks(trace: unknown): boolean {
+  // Quotes inside of a text have a backslash here, so this finds only fields
+  const found = JSON.stringify(trace ?? null).matchAll(/"action":"(\w+)"/g)
+  const actions = Array.from(found, ([, action]) => action)
+  return (
+    actions.includes('ANONYMIZED') && actions.every((each) => /^(ANONYMIZED|NONE)$/.test(each!))
   )
 }
 

@@ -216,12 +216,16 @@ const blocks: Record<string, string[]> = {
   'Bedrock Llama': ['guardrail_intervened'],
   'Bedrock Mistral': ['guardrail_intervened'],
 }
+const blockedMessage = (end: string) =>
+  `The answer was blocked${
+    end === 'guardrail_intervened' ? ' or changed by a guardrail' : ''
+  } (it stopped with '${end}')`
 it.each(
   cases.flatMap((each) => (blocks[each[0]] ?? []).map((end) => [each[0], end, each] as const))
 )('%s fails with a text that stopped with %s', async (_name, end, [, , , bodies, results]) => {
   answers(...bodies(end))
   expect(await results()).toMatchObject([
-    { status: 'failed', result: text, error: `The answer was blocked (it stopped with '${end}')` },
+    { status: 'failed', result: text, error: blockedMessage(end) },
   ])
 })
 
@@ -239,9 +243,61 @@ it('fails when a guardrail of Bedrock put its text in the place of the answer', 
   const body = { ...claude('end_turn'), 'amazon-bedrock-guardrailAction': 'INTERVENED' }
   answers(body, { ...body, 'amazon-bedrock-guardrailAction': 'NONE' })
   expect(await bedrock('anthropic.claude')()).toMatchObject([
-    { status: 'failed', error: "The answer was blocked (it stopped with 'guardrail_intervened')" },
+    { status: 'failed', error: blockedMessage('guardrail_intervened') },
   ])
   expect(await bedrock('anthropic.claude')()).toMatchObject([{ status: 'completed' }])
+})
+
+/** What a guardrail did to two values, as AWS tells it in its trace */
+const traceOf = (first: string, second: string) => ({
+  guardrail: {
+    outputAssessments: {
+      g: [
+        {
+          sensitiveInformationPolicy: {
+            piiEntities: [
+              { type: 'NAME', match: '"action":"BLOCKED"', action: first },
+              { type: 'PIN', match: '1', action: second },
+            ],
+          },
+        },
+      ],
+    },
+  },
+})
+const converse = (more: object) => ({
+  output: { message: { content: [{ text }] } },
+  stopReason: 'guardrail_intervened',
+  ...more,
+})
+const invoked = (trace: object) => ({
+  ...claude('end_turn'),
+  'amazon-bedrock-guardrailAction': 'INTERVENED',
+  'amazon-bedrock-trace': trace,
+})
+it.each([
+  ['amazon.nova', (trace: object) => converse({ trace })],
+  ['anthropic.claude', invoked],
+])('takes an answer of %s in which a guardrail only masked values', async (model, body) => {
+  answers(
+    body(traceOf('ANONYMIZED', 'ANONYMIZED')),
+    body(traceOf('ANONYMIZED', 'NONE')),
+    body(traceOf('ANONYMIZED', 'BLOCKED')),
+    body(traceOf('NONE', 'NONE')),
+    body({})
+  )
+  const completed = { status: 'completed', result: text }
+  const failed = { status: 'failed', result: text, error: blockedMessage('guardrail_intervened') }
+  for (const expected of [completed, completed, failed, failed, failed]) {
+    expect(await bedrock(model)()).toMatchObject([expected])
+  }
+})
+
+it('fails with a masked answer that is not complete', async () => {
+  answers({ ...invoked(traceOf('ANONYMIZED', 'ANONYMIZED')), stop_reason: 'max_tokens' })
+  expect(await bedrock('anthropic.claude')()).toMatchObject([
+    { status: 'failed', cutOff: 'length' },
+  ])
 })
 
 it('tells why Google blocked the prompt', async () => {

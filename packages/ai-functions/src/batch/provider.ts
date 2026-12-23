@@ -233,15 +233,26 @@ export function textOf(
 export function checkAnswer(
   result: BatchResult,
   stopReason: string | null | undefined,
-  options: { maxTokens?: number | undefined; hasSchema?: boolean; refusal?: string | null } = {}
+  options: {
+    maxTokens?: number | undefined
+    hasSchema?: boolean
+    refusal?: string | null
+    /** A guardrail masked values in the text, such as names, and blocked nothing, so this is an answer */
+    isOnlyMasked?: boolean
+  } = {}
 ): BatchResult {
-  const { maxTokens, hasSchema, refusal } = options
+  const { maxTokens, hasSchema, refusal, isOnlyMasked } = options
   const isFull = stopReason === CONTEXT_FULL
   if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
     const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
     const failed = (error: string): BatchResult => ({ ...result, status: 'failed', error })
     if (refusal) return failed(`The model refused: ${refusal}`)
-    if (BLOCKED.test(stopReason ?? '')) return failed(`The answer was blocked${why}`)
+    if (isOnlyMasked && result.result) return result
+    if (BLOCKED.test(stopReason ?? '')) {
+      // Bedrock says the same when a guardrail only masked values
+      const who = stopReason === 'guardrail_intervened' ? ' or changed by a guardrail' : ''
+      return failed(`The answer was blocked${who}${why}`)
+    }
     if (MALFORMED.test(stopReason ?? '')) return failed(`The model gave a malformed answer${why}`)
     // Without any reason, an empty text stays an answer
     const isBadlyEmpty =
