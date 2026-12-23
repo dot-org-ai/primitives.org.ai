@@ -12,6 +12,7 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
+import { isCutOff, outputLimit } from 'digital-workers/workers-ai'
 import {
   blockers,
   isBlocking,
@@ -551,9 +552,6 @@ function taskOwners({ TASK_STATE: owners, TASK_GLOBAL_SCOPE }: Env): ScopeOwners
   }
 }
 
-/** For an answer of the AI. The model has room for about 8,000 tokens, with the prompt. */
-const MAX_OUTPUT_TOKENS = 2048
-
 /**
  * Core task service - extends RpcTarget so it can be passed over RPC
  *
@@ -728,11 +726,12 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
 
     const input = task.input as { text?: string; prompt?: string } | undefined
     const prompt = input?.text || input?.prompt || task.description
+    const limit = outputLimit(prompt)
     let response: unknown
     try {
       response = await this.#env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
         prompt,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: limit,
       })
     } catch {
       // The provider error may include the prompt or private account details.
@@ -742,9 +741,7 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
       typeof response === 'string'
         ? response
         : (response as { response?: unknown } | null)?.response
-    const used = (response as { usage?: { completion_tokens?: number } } | null)?.usage
-    // The provider gives no reason for the end of an answer
-    if ((used?.completion_tokens ?? 0) >= MAX_OUTPUT_TOKENS)
+    if (isCutOff(response, limit))
       return { status: 'failed', error: 'The answer of the AI was too long and was cut off' }
     if (typeof output !== 'string' || !output.trim())
       return { status: 'failed', error: 'AI returned no text' }

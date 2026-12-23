@@ -61,6 +61,7 @@ import type {
 import type { Agent as AutonomousAgent } from './types.js'
 import type { AIGenerateOptions, JSONSchema, SimpleSchema } from 'ai-functions'
 import { generateObject } from 'ai-functions'
+import { isCutOff, outputLimit } from 'digital-workers/workers-ai'
 import { runAsk, runDo, runDecide, runDecideByNumber, runGenerate, runIs } from './ask-dispatch.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -610,12 +611,17 @@ Only output the JSON, nothing else.`,
   async #complete(system: string, content: string): Promise<string> {
     const ai = this.#env?.AI
     if (!ai) throw new Error('There is no model: configure the AI binding of the Worker')
+    const max_tokens = outputLimit(system + content)
     const answer = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
+      max_tokens,
       messages: [
         { role: 'system', content: system },
         { role: 'user', content },
       ],
     })) as { response?: string } | undefined
+    if (isCutOff(answer, max_tokens)) {
+      throw new Error('The answer of the model was too long and was cut off')
+    }
     if (!answer?.response?.trim()) throw new Error('The model gave no answer')
     return answer.response
   }

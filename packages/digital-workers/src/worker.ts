@@ -28,6 +28,7 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
+import { isCutOff, outputLimit } from './workers-ai.js'
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import { ascendingDates } from 'digital-objects/creation-times'
 import {
@@ -232,7 +233,11 @@ interface AskAIOptions {
 interface AIBinding {
   run(
     model: string,
-    input: { prompt?: string; messages?: { role: string; content: string }[] }
+    input: {
+      prompt?: string
+      messages?: { role: string; content: string }[]
+      max_tokens?: number
+    }
   ): Promise<{ response?: string }>
 }
 
@@ -753,15 +758,19 @@ Respond only with valid JSON.`
   async #askModel(method: string, prompt: string): Promise<string> {
     const { AI } = this.#env
     if (!AI) throw new Error(`${method} failed: the worker has no AI binding named AI`)
-    let response: unknown
+    const max_tokens = outputLimit(prompt)
+    let answer: { response?: unknown }
     try {
       const messages = [{ role: 'user', content: prompt }]
-      ;({ response } = await AI.run('@cf/meta/llama-3.1-8b-instruct', { messages }))
+      answer = await AI.run('@cf/meta/llama-3.1-8b-instruct', { messages, max_tokens })
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       throw new Error(`${method} failed: the AI failed: ${reason}`, { cause: error })
     }
-    const text = typeof response === 'string' ? response.trim() : ''
+    if (isCutOff(answer, max_tokens)) {
+      throw new Error(`${method} failed: the answer of the AI was too long and was cut off`)
+    }
+    const text = typeof answer?.response === 'string' ? answer.response.trim() : ''
     if (!text) throw new Error(`${method} failed: the AI gave no answer`)
     return text
   }
