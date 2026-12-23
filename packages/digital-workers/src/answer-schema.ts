@@ -51,48 +51,78 @@ function fitsShortForm(value: unknown, schema: Fields): boolean {
   return zod.safeParse(value).success
 }
 
+const isText = (value: unknown) => typeof value === 'string'
+const isSchema = (value: unknown) => isObject(value) || typeof value === 'boolean'
+
+/**
+ * The keywords of a JSON Schema whose value can also be a part of the short form, which has
+ * only texts, lists and objects. Each has a check of its value.
+ */
+const KEYWORDS = new Map<string, (value: unknown) => boolean>([
+  ['type', (value) => (Array.isArray(value) ? value.every(isTypeName) : isTypeName(value))],
+  ...['title', 'description', 'format', 'pattern', '$id', '$anchor', '$comment'].map(
+    (key) => [key, isText] as const
+  ),
+  ...['contentEncoding', 'contentMediaType'].map((key) => [key, isText] as const),
+  ...['const', 'default', 'example'].map((key) => [key, () => true] as const),
+  ...['enum', 'required', 'examples', 'prefixItems'].map((key) => [key, Array.isArray] as const),
+  ...['not', 'if', 'then', 'else', 'contains', 'contentSchema'].map(
+    (key) => [key, isSchema] as const
+  ),
+  ...['propertyNames', 'unevaluatedItems', 'unevaluatedProperties', 'additionalItems'].map(
+    (key) => [key, isSchema] as const
+  ),
+  ...['properties', 'patternProperties', '$defs', 'definitions', 'dependencies'].map(
+    (key) => [key, isObject] as const
+  ),
+  ...['dependentRequired', 'dependentSchemas', 'discriminator', 'externalDocs', 'xml'].map(
+    (key) => [key, isObject] as const
+  ),
+  ['items', (value) => isObject(value) || (Array.isArray(value) && value.every(isObject))],
+])
+
+const isKeyword = ([key, value]: [string, unknown]) =>
+  key.startsWith('x-') || KEYWORDS.get(key)?.(value) === true
+
 /**
  * The form of a schema. Every key of the short form is a field, so `{ type: 'string', name:
- * 'The name' }` asks for two fields. It is `either` when a field can also be a keyword.
+ * 'The name' }` asks for two fields. It is `either` when the keys can also be keywords.
  */
 function formOf(schema: Fields): 'json' | 'short' | 'either' {
   const { type, properties, items, required, additionalProperties } = schema
-  const isTyped = isTypeName(type) || (Array.isArray(type) && type.every(isTypeName))
+  const isTyped = KEYWORDS.get('type')!(type)
   const isList = (key: string) => Array.isArray(schema[key]) && schema[key].every(isObject)
   if (
     (isTyped && (Object.keys(schema).length === 1 || isObject(properties) || isObject(items))) ||
-    typeof schema['$schema'] === 'string' ||
-    typeof schema['$ref'] === 'string' ||
+    isText(schema['$schema']) ||
+    isText(schema['$ref']) ||
     ['anyOf', 'oneOf', 'allOf'].some(isList) ||
-    typeof additionalProperties === 'boolean' ||
-    isObject(additionalProperties) ||
+    isSchema(additionalProperties) ||
     (isObject(properties) && Array.isArray(required))
   ) {
     return 'json'
   }
-  const isAnnotated =
-    isTyped && Object.keys(schema).every((key) => key === 'type' || ANNOTATIONS.has(key))
-  const hasKeyword =
-    isAnnotated ||
+  const mayBeJson =
+    Object.entries(schema).every(isKeyword) ||
     Array.isArray(required) ||
     Array.isArray(schema['enum']) ||
     (isTyped && Array.isArray(items)) ||
     [properties, items].some(isObject) ||
-    // The short form has only texts, lists and objects
-    Object.values(schema).some((part) => typeof part !== 'string' && typeof part !== 'object')
-  return hasKeyword ? 'either' : 'short'
+    Object.values(schema).some((part) => !isText(part) && typeof part !== 'object')
+  return mayBeJson ? 'either' : 'short'
 }
 
-/** Keywords of a JSON Schema whose value is a text, as in the short form */
-const ANNOTATIONS = new Set([
-  'title',
-  'description',
-  'format',
-  'pattern',
-  'default',
-  'const',
-  '$id',
-])
+/** Whether a value has lists or objects in more than `limit` levels */
+export function isDeeperThan(limit: number, value: unknown): boolean {
+  let level = [value]
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > limit) return true
+    level = level.flatMap((part) =>
+      typeof part === 'object' && part !== null ? Object.values(part) : []
+    )
+  }
+  return false
+}
 
 /**
  * Whether the answer of a model fits a simple schema of ai-functions, or a JSON Schema. When

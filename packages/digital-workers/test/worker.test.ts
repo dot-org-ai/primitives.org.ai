@@ -1176,6 +1176,9 @@ describe('Stateless Actions - askAI()', () => {
     [{ type: 'object', properties: { a: { enum: [{ b: 1 }] } } }, '{"a":{"b":2}}'],
     [{ enum: ['red', 'blue'] }, '"pink"'],
     [{ type: ['string', 'null'] }, '3'],
+    [{ type: 'string', examples: ['red'] }, '3'],
+    [{ not: 'What it is not', items: ['The items'] }, '"red"'],
+    [{ type: 'movie' }, '"red"'],
   ])('throws when the answer does not fit the schema %j: %s', async (schema, reply) => {
     await expect(serviceWith(reply).core.askAI('Colors?', { schema })).rejects.toThrow(
       /askAI\(\) failed: the answer of the AI does not fit the schema/
@@ -1220,10 +1223,46 @@ describe('Stateless Actions - askAI()', () => {
     [{ title: 'The title', enum: ['A value'] }, '{"title":"a","enum":["b"]}'],
     [{ properties: { color: 'A color' } }, '{"properties":{"color":"red"}}'],
     [{ items: [{ name: 'The name' }] }, '{"items":[{"name":"a"}]}'],
+    [{ type: 'movie' }, '{"type":"film"}'],
+    [{ title: 'The title', description: 'What it is about' }, '{"title":"a","description":"b"}'],
+    // Keywords that are not checked
+    ...Object.entries({
+      examples: ['red'],
+      example: 'red',
+      $comment: 'For the shop',
+      contentEncoding: 'base64',
+      'x-order': 'first',
+      'x-ui': { order: 1 },
+      patternProperties: { '^a': { type: 'string' } },
+      propertyNames: { pattern: '^a' },
+      dependentRequired: { a: ['b'] },
+      $defs: { A: { type: 'string' } },
+      definitions: { A: { type: 'string' } },
+      prefixItems: [{ type: 'string' }],
+      contains: { type: 'string' },
+      not: { type: 'number' },
+    }).map(([key, value]): [Record<string, unknown>, string] => [
+      { type: 'string', [key]: value },
+      '"red"',
+    ]),
+    [{ not: { type: 'number' } }, '"red"'],
+    [{ if: { type: 'string' }, then: { minLength: 1 } }, '"red"'],
+    [{ const: 'red' }, '"red"'],
+    [{ title: 'Color', description: 'A color' }, '"red"'],
   ])('accepts an answer that fits %j: %s', async (schema, reply) => {
     const { core } = serviceWith(reply)
     expect(await core.askAI('Colors?', { schema })).toEqual(JSON.parse(reply))
   })
+
+  it.each([{ colors: ['Name'] }, { type: 'array' }, { enum: [[]] }])(
+    'says that an answer is nested too deeply for %j',
+    async (schema) => {
+      const deep = '['.repeat(20_000) + ']'.repeat(20_000)
+      await expect(serviceWith(deep).core.askAI('Colors?', { schema })).rejects.toThrow(
+        /askAI\(\) failed: the answer of the AI is nested too deeply/
+      )
+    }
+  )
 
   it('throws without an AI binding, also for a schema', async () => {
     const { core } = serviceWith()
