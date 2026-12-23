@@ -65,8 +65,12 @@ describe('a change', () => {
       const small = await call('create', 'small')
       const large = await call('create', 'large')
       await call('setState', large.id, 'a', LARGE)
-      await expect(call('setState', large.id, 'b', LARGE)).rejects.toThrow()
-      await expect(call('emitToAll', 'Order.placed', LARGE + LARGE)).rejects.toThrow()
+      await expect(call('setState', large.id, 'b', LARGE)).rejects.toThrow(
+        `The stored entry "workflow:${large.id}" would be too large`
+      )
+      await expect(call('emitToAll', 'Order.placed', LARGE + LARGE)).rejects.toThrow(
+        /The stored entry "history:[^"]+" would be too large/
+      )
 
       {
         const { service } = open(storage)
@@ -215,7 +219,7 @@ describe('a refused operation', () => {
       for (const entry of [null, 1, 'event', [], {}, { type: 'event', timestamp: 1 }]) {
         await expect(load({ history: [entry] })).rejects.toThrow('history[0]')
       }
-      await expect(load({ context: { text: LARGE + LARGE } })).rejects.toThrow('TOOBIG')
+      await expect(load({ context: { text: LARGE + LARGE } })).rejects.toThrow('too large')
       expect(service.list()).toEqual([id])
       expect(open(storage).service.list()).toEqual([id])
     }))

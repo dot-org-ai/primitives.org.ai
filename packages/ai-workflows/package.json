@@ -1,6 +1,6 @@
 {
   "name": "ai-workflows",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Event-driven workflows with state machine support",
   "type": "module",
   "main": "dist/index.js",
@@ -26,7 +26,7 @@
     "test:coverage": "vitest run --coverage",
     "test:workers": "vitest --config vitest.workers.config.ts",
     "test:workers:coverage": "vitest run --config vitest.workers.config.ts --coverage",
-    "test:sm-workers": "vitest run --config vitest.sm-workers.config.ts",
+    "test:sm-workers": "vitest run --config vitest.sm-workers.config.ts && vitest run --config vitest.sm-kv-workers.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"

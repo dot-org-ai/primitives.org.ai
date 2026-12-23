@@ -7,7 +7,7 @@
  */
 
 import type { SDKConfig } from '../types.js'
-import { getExportNames, wrapScriptForReturn } from './helpers.js'
+import { CONSOLE_CAPTURE, getExportNames, wrapScriptForReturn } from './helpers.js'
 import { transformModuleCode } from './code-transforms.js'
 import { generateSDKCode, generateShouldCode } from './sdk-generator.js'
 import { generateTestFrameworkCode, generateTestRunnerCode } from './test-generator.js'
@@ -191,22 +191,32 @@ ${sdkConfig ? generateShouldCode() : ''}
 
 ${sdkConfig ? generateSDKCode(sdkConfig) : '// SDK not enabled'}
 
-// Capture console output
-const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
+${CONSOLE_CAPTURE}
+${
+  sdkConfig
+    ? `
+// Rejections that nobody handles, such as that of a call of the SDK without await. The runtime
+// tells of none in the module code, which runs before the first request.
+const __rejections__ = new Map();
+const __nextTurn__ = setTimeout.bind(globalThis);
+const __Promise__ = Promise;
+addEventListener('unhandledrejection', ({ promise, reason }) => __rejections__.set(promise, reason));
+addEventListener('rejectionhandled', ({ promise }) => __rejections__.delete(promise));
+const __logError__ = console.error;
+// Never throws: the script has its result by now. It can have replaced any global, such as Promise.
+const __reportRejections__ = async () => {
+  try {
+    // The runtime tells of them only after the current turn
+    await new __Promise__((resolve) => __nextTurn__(resolve, 0));
+    for (const reason of __rejections__.values()) {
+      try { __logError__('Unhandled rejection:', reason); } catch {}
+    }
+    __rejections__.clear();
+  } catch {}
 };
-console.log = captureConsole('log');
-console.warn = captureConsole('warn');
-console.error = captureConsole('error');
-console.info = captureConsole('info');
-console.debug = captureConsole('debug');
-
+`
+    : ''
+}
 ${preamble}
 
 // ============================================================
@@ -282,6 +292,7 @@ ${facetEnvSource(facet)}
 const __handleRequest__ = async (request, env, __testBinding__) => {
     const url = new URL(request.url);
     logs.splice(__moduleLogCount__);
+    ${sdkConfig ? '__rejections__.clear();' : ''}
 
     // Route: GET / - Return info about exports
     if (request.method === 'GET' && url.pathname === '/') {
@@ -390,6 +401,8 @@ ${script}
 
     // Run tests if any were registered
     ${tests ? testRunCode : ''}
+
+    ${sdkConfig ? 'await __reportRejections__();' : ''}
 
     const hasTests = ${tests ? 'true' : 'false'};
     const success = scriptError === null && (!hasTests || (testResults && testResults.failed === 0));

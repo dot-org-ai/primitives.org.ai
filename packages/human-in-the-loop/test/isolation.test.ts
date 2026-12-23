@@ -307,3 +307,22 @@ describe('trusted scope', () => {
     expect(await open(base).getRequest(request.id)).toEqual(request)
   })
 })
+
+describe('a review that is too large', () => {
+  it('is named in the error and stays as it was', async () => {
+    const service = open({ ...base, branch: 'large' })
+    const text = 'x'.repeat(9_000_000)
+    await expect(service.requestReview({ ...params, content: text })).rejects.toThrow(
+      /The stored entry "review:req_[^"]+" would be too large/
+    )
+    expect(await service.getQueue()).toEqual([])
+    const { id } = await service.requestReview(params)
+    const large = `The stored entry "review:${id}" would be too large`
+    await expect(
+      service.addFeedback({ requestId: id, feedbackBy: 'one', comments: text })
+    ).rejects.toThrow(large)
+    await expect(service.approve(id, { decidedBy: 'one', comments: text })).rejects.toThrow(large)
+    expect(await service.getRequest(id)).toMatchObject({ status: 'pending' })
+    expect(await service.approve(id, { decidedBy: 'one' })).toMatchObject({ decision: 'approved' })
+  })
+})

@@ -40,6 +40,7 @@ import {
 } from './cascade.js'
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
+import { withReferenceIds } from './reference-ids.js'
 import { upsertEntity } from './upsert.js'
 import {
   resolveBackwardFuzzy,
@@ -161,6 +162,7 @@ export interface EntityOperations<T> {
  * and resolution depend on the calling factory's generation policy. */
 export function storedEntityOperations<T>(
   typeName: string,
+  entity: ParsedEntity,
   resolveProvider: () => Promise<DBProvider>,
   hydrate: (row: Record<string, unknown>) => Record<string, unknown>
 ): Required<Omit<EntityOperations<T>, 'create' | 'draft' | 'resolve'>> {
@@ -209,7 +211,11 @@ export function storedEntityOperations<T>(
     async update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        const result = await provider.update(typeName, id, data as Record<string, unknown>)
+        const result = await provider.update(
+          typeName,
+          id,
+          withReferenceIds(entity, data as Record<string, unknown>)
+        )
         return hydrate(result) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
@@ -220,7 +226,9 @@ export function storedEntityOperations<T>(
     async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        return hydrate(await upsertEntity(provider, typeName, id, data)) as T
+        return hydrate(
+          await upsertEntity(provider, typeName, id, withReferenceIds(entity, data))
+        ) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -417,16 +425,17 @@ export function createEntityOperations<T>(
   }
 
   return {
-    ...storedEntityOperations<T>(typeName, resolveProvider, hydrate),
+    ...storedEntityOperations<T>(typeName, entity, resolveProvider, hydrate),
 
     async create(
       idOrData: string | Omit<T, '$id' | '$type'>,
       maybeData?: Omit<T, '$id' | '$type'>
     ): Promise<T> {
       let entityId = typeof idOrData === 'string' ? idOrData : ''
-      const data = typeof idOrData === 'string' ? maybeData! : idOrData
+      const given = typeof idOrData === 'string' ? maybeData! : idOrData
 
       try {
+        const data = withReferenceIds(entity, given) as typeof given
         // Referenced entities are created outside the transaction, so that they can be searched
         const { provider, undo } = recordWrites(await resolveProvider())
         entityId ||= generateId(provider)
@@ -508,7 +517,10 @@ export function createEntityOperations<T>(
       data: Partial<Omit<T, '$id' | '$type'>>,
       options?: DraftOptions
     ): Promise<Draft<T>> {
-      const draftData: Record<string, unknown> = { ...data, $phase: 'draft' }
+      const draftData: Record<string, unknown> = {
+        ...withReferenceIds(entity, data as Record<string, unknown>),
+        $phase: 'draft',
+      }
       const refs: Record<string, ReferenceSpec | ReferenceSpec[]> = {}
 
       // Get the raw schema to detect prompt fields and source instructions
