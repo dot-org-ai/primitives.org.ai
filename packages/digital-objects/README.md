@@ -580,6 +580,10 @@ await restoreSnapshot(provider, r2, 'my-namespace')
 await restoreSnapshot(provider, r2, 'my-namespace', 'snapshots/my-namespace/1234567890.json')
 ```
 
+A provider can refuse a record that another one accepted, for example because it is too large for a
+row of a Durable Object. The restore then stops, and the error names the record. The same holds for
+`replayWAL()` and `importJSONL()`.
+
 ### Write-Ahead Log (WAL)
 
 ```typescript
@@ -681,6 +685,9 @@ offset: there a deletion during the read can skip another record. A call with a 
 adapter takes a shorter page for the last one.
 
 `search()` with `fields` reads every record of the type that meets `where`, and looks in those fields.
+
+A `search()` with an `orderBy` on `NS` sorts in memory, and holds up to 2 × (`offset` + `limit`)
+records while it reads. With large records, keep the offset small, or export without an order.
 
 ## Type Definitions
 

@@ -167,38 +167,77 @@ export const START_LIMIT_HEADER = 'x-ai-evaluate-start-limit-ms'
 /** Characters that break a line or change how a terminal shows a text */
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu
 
-/** `https:` or another scheme with two slashes, also percent-encoded once or more, or no scheme */
-const ADDRESS = /(?:[a-z][a-z0-9+.-]*(?::|%(?:25)*3a))?(?:[\\/]|%(?:25)*2f){2}[^\s"<>]+/gi
+/** The most characters of a text to show, because a package can choose the text */
+const MAX_PUBLIC_TEXT = 2000
 
 /**
- * A text that is safe to show: on one line, and without the user name, password, query and fragment
- * of each address in it. A registry can sign the address of a package archive.
+ * The start of an address: a scheme with a slash, a scheme of the network also without one, which
+ * `new URL()` accepts, or two slashes. All of it can be percent-encoded, more than once. The first
+ * part finds a local address, such as `file:///a.js:10:5`, which stays as it is.
+ */
+const ADDRESS = (() => {
+  const colon = '(?::|%(?:25)*3a)'
+  const slash = '(?:[\\\\/]|%(?:25)*(?:2f|5c))'
+  const network = '[a-z\\d+.-]*(?:https?|ftp|ssh|(?<![a-z])(?:wss?|git))'
+  return new RegExp(
+    `(?<local>(?<![\\w+.-])(?:file|virtual):[\\\\/]*)|` +
+      `[a-z][a-z\\d+.-]+${colon}${slash}|${network}${colon}|${slash}{2}(?=\\S)`,
+    'gi'
+  )
+})()
+
+/** The text up to the last `@`, encoded or not, and the rest of its word */
+const UP_TO_LAST_AT = /^.*(?:@|%(?:25)*40)\S*/s
+
+/** An address of a service that this package calls, without another address in it */
+const OWN_ADDRESS = /^https:\/\/(?:registry\.npmjs\.org|esm\.sh)\/(?!.*(?:[:\\]|\/\/).*[^:),.'"])/s
+
+/**
+ * A text that is safe to show: short, on one line, and without the secrets of the addresses in it.
+ * A registry can sign the address of a package archive, or have a password in it.
+ *
+ * An address comes without its query and fragment. If an `@` is in it or anywhere after it, there can
+ * be a password up to there, so `(address)` stands for all of that. This hides too much rather than
+ * too little. Only the services that this package calls can have an `@` in the path.
+ *
+ * It cannot recognise a secret in the path of an address without an `@`.
  */
 export function publicText(text: string): string {
-  return withoutUrlSecrets(text).replace(CONTROL, ' ')
-}
-
-function withoutUrlSecrets(text: string): string {
-  return text.replace(ADDRESS, (address) => {
-    const [, scheme = '', rest = ''] = /^([^\\/]*)[\\/]{2}(.*)$/.exec(decoded(address)) ?? []
-    const shown = rest.replace(/[?#].*$/, '')
-    const path = shown.search(/[\\/]/)
-    const authority = path < 0 ? shown : shown.slice(0, path)
-    const host = authority.slice(authority.lastIndexOf('@') + 1)
-    // Something else after the colon is a password with a character that ends the host
-    if (/:(?!\d*$)/.test(host.replace(/^\[[^\]]*\]/, ''))) return '(address)'
-    // An address can have another one in its path
-    return `${scheme}//${host}${path < 0 ? '' : withoutUrlSecrets(shown.slice(path))}`
-  })
-}
-
-/** Without percent-encoding, however often it was applied */
-function decoded(text: string): string {
-  for (let previous = ''; previous !== text; ) {
-    previous = text
-    text = text.replace(/%[2-7][0-9a-f]/gi, (code) => decodeURIComponent(code))
+  const line = text.replace(CONTROL, ' ')
+  const lastAt = UP_TO_LAST_AT.exec(line)?.[0].length ?? 0
+  let shown = ''
+  let index = 0
+  for (const { index: start, 0: found, groups } of line
+    .slice(0, MAX_PUBLIC_TEXT)
+    .matchAll(ADDRESS)) {
+    if (start < index || groups?.['local']) continue
+    shown += line.slice(index, start)
+    const length = line.slice(start).search(/\s|$/)
+    index = start + Math.max(length, found.length)
+    const address = decoded(line.slice(start, Math.min(index, MAX_PUBLIC_TEXT)))
+    const isOwn = OWN_ADDRESS.test(address ?? '') && line.startsWith('https://', start)
+    if (!isOwn && start < lastAt) index = Math.max(index, lastAt)
+    const isHidden =
+      address === undefined ||
+      (!isOwn && (start < lastAt || address.includes('@') || index > MAX_PUBLIC_TEXT))
+    shown += isHidden ? '(address)' : address.replace(/[?#].*/s, '').replace(CONTROL, ' ')
   }
-  return text
+  shown += line.slice(index, Math.max(index, MAX_PUBLIC_TEXT))
+  const isCut = Math.max(line.length, shown.length) > MAX_PUBLIC_TEXT
+  return isCut ? shown.slice(0, MAX_PUBLIC_TEXT) + '…' : shown
+}
+
+/** Without percent-encoding, however often it was applied, or `undefined` if that is not possible */
+function decoded(text: string): string | undefined {
+  try {
+    for (;;) {
+      const once = decodeURIComponent(text)
+      if (once === text) return text
+      text = once
+    }
+  } catch {
+    return undefined
+  }
 }
 
 /** The first 32 bits of the fractional parts of `root` of the first `count` primes */

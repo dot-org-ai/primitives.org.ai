@@ -86,6 +86,7 @@ import {
   type CascadeContext as BaseCascadeContext,
   type FiveWHEvent,
 } from '../cascade-context.js'
+import { runStep } from './run-step.js'
 
 /**
  * Configuration for retry behavior
@@ -93,7 +94,7 @@ import {
 export interface RetryConfig {
   /** Maximum number of retry attempts */
   limit: number
-  /** Delay between retries (string like '1 second' or number in ms) */
+  /** Delay between retries (string like '1 second' or number in ms). Default in Workflows: 10 seconds. */
   delay?: string | number
   /** Backoff strategy */
   backoff?: 'constant' | 'linear' | 'exponential'
@@ -210,7 +211,7 @@ export class StepContext {
     if (typeof configOrCallback === 'function') {
       return this.workflowStep.do(name, configOrCallback)
     } else {
-      return this.workflowStep.do(name, configOrCallback, maybeCallback!)
+      return runStep(this.workflowStep, name, configOrCallback, maybeCallback!)
     }
   }
 
@@ -315,9 +316,7 @@ export class DurableStep<TInput = void, TOutput = void> {
       const number = context?.attempt ?? calls
       return this.fn(input, new StepContext(workflowStep, this.name, this.config, number))
     }
-    return this.config
-      ? workflowStep.do(this.name, this.config, attempt)
-      : workflowStep.do(this.name, attempt)
+    return runStep(workflowStep, this.name, this.config, attempt)
   }
 
   /**

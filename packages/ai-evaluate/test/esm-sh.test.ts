@@ -169,7 +169,7 @@ describe('a bundler error', () => {
     const result = await run(options)
     expect(result.error).toMatch(/Failed to fetch dependency is-number@7.0.0: .*404/)
     expect(result.logs.map(({ message }) => message)).toEqual([
-      '[ai-evaluate] bundler failed (no answer from https://npm.test/a.tgz); ' +
+      '[ai-evaluate] bundler failed (no answer from (address)); ' +
         'dependencies resolved from esm.sh instead',
     ])
   })

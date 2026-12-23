@@ -171,9 +171,17 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle SELECT * FROM things WHERE noun = ? (with potential json_extract, ORDER BY, LIMIT, OFFSET)
-    if (sql.includes('SELECT * FROM things WHERE noun = ?')) {
-      let results = tables.get('things')!.filter((t) => t.noun === params[0])
-      let paramIndex = 1
+    const paged = sql.includes(
+      'SELECT rowid AS position, * FROM things WHERE rowid > ? AND noun = ?'
+    )
+    if (paged || sql.includes('SELECT * FROM things WHERE noun = ?')) {
+      let paramIndex = 0
+      const after = paged ? Number(params[paramIndex++]) : 0
+      const noun = params[paramIndex++]
+      let results = tables
+        .get('things')!
+        .map((t, i) => ({ ...t, position: i + 1 } as Row))
+        .filter((t) => t.noun === noun && Number(t.position) > after)
 
       // Handle json_extract WHERE clauses for filtering
       const jsonExtractMatches = sql.match(/json_extract\(data, '\$\.(\w+)'\) = \?/g)
@@ -196,7 +204,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
       if (limitMatch) {
         const limit = params[paramIndex++] as number
         const offset = Number(params[paramIndex] ?? 0)
-        results = results.slice(offset, offset + limit)
+        results = results.slice(offset, limit < 0 ? undefined : offset + limit)
       }
 
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
@@ -225,17 +233,14 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle search query
-    if (sql.includes('WHERE LOWER(data) LIKE ?')) {
-      const query = (params[0] as string).replace(/%/g, '').toLowerCase()
-      let results = tables.get('things')!.filter((t) => {
-        const data = (t.data as string).toLowerCase()
-        return data.includes(query)
-      })
-
-      // Handle LIMIT for search
-      if (params.length > 1) {
-        results = results.slice(0, params[1] as number)
-      }
+    if (sql.includes('instr(LOWER(data), ?) > 0')) {
+      const [after, query, limit] = params as [number, string, number]
+      const results = tables
+        .get('things')!
+        .map((t, i): Row => ({ ...t, position: i + 1 }))
+        .filter((t) => Number(t.position) > after)
+        .filter((t) => (t.data as string).toLowerCase().includes(query))
+        .slice(0, limit)
 
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
@@ -1336,13 +1341,11 @@ describe('NS Durable Object', () => {
 
       const searchCall = mockSql.exec.mock.calls.find((call) => {
         const sql = call[0] as string
-        return sql.includes('LIKE ?')
+        return sql.includes('instr(LOWER(data), ?)')
       })
 
       expect(searchCall).toBeDefined()
-      // The query should be passed as a parameter (wrapped with % for LIKE)
-      const queryParam = searchCall![1] as string
-      expect(queryParam.toLowerCase()).toContain("'; drop table things;--")
+      expect(searchCall![2]).toBe("'; drop table things;--")
     })
   })
 

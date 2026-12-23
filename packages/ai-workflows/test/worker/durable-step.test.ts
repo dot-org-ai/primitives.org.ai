@@ -362,6 +362,22 @@ describe('StepContext', () => {
 
       expect(await runWorkflow(instance)).toEqual({ attempts: [1, 2, 3, 4, 5, 6], retries: 5 })
     })
+
+    it('retries with every form of a delay, through each way to run a step', async () => {
+      const instance = await getWorkflowInstance('retry-delays-test-1')
+
+      const all = (calls: number) => ({
+        ...{ adapter: calls, durableStep: calls, nested: calls, executor: calls },
+        messages: ['Not today'],
+      })
+      expect(await runWorkflow(instance)).toEqual({
+        zero: all(2),
+        'zero-text': all(2),
+        short: all(2),
+        long: all(2),
+        once: all(1),
+      })
+    })
   })
 
   // ============================================================================

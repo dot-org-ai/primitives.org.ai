@@ -10,7 +10,15 @@ the field kept its value. An `ai-database` migration that removes or renames a f
 `NS` therefore fails, where it used to set the field to `null`. Run it again after the update of the
 NS Worker, and it finishes, `renameField` too: the records that it reached before then have the value
 under both names, and the second run removes the old one. Do not write to the new field in between,
-because the second run copies the old value over it. No bindings, migrations or variables change.
+because the second run copies the old value over it.
+
+Over such an `NS`, `replayWAL()` through `NSClient` also stops with that error at an entry that
+removes a field, and the entries after it are not replayed. Run it again after the update, and it
+finishes. When `ai-database` undoes a creation that failed, it cannot remove a field that the
+creation added to an existing record. The error then says `Could not undo` and names the record, and
+the field becomes `null`.
+
+No bindings, migrations or variables change.
 
 **Update every process that replays a WAL before those that append to it.** An earlier version
 ignores the names of the removed fields, and leaves the fields as they were.

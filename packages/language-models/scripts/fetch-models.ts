@@ -64,7 +64,8 @@ function removeNativeId(model: Model): void {
 const plainName = (name: string): string => name.replaceAll('.', '-')
 
 const DATE = /-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/
-const VERSION = /-(?:\d{3,}|latest)$|-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/
+/** Also month and year, as in `command-r-08-2024` */
+const VERSION = /-(?:\d{3,}|latest)$|-\d{2}-\d{4}$|-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/
 
 /** Adds the host and the native ID of each model. A variant never stands in for its model. */
 function addRouting(models: Model[], catalog: CatalogEntry[]): void {
