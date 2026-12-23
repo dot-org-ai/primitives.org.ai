@@ -346,10 +346,12 @@ describe('DurableStep.cascade()', () => {
         response: string
       }>(instance)
 
-      // Fast model should be tried first
-      expect(result.attemptedModels[0]).toBe('@cf/meta/llama-3-8b-instruct')
-      // If fast fails, slow model
-      expect(result.attemptedModels).toContain('@cf/meta/llama-3-70b-instruct')
+      // The binding records the models that it was asked for. The fast one fails.
+      expect(result).toEqual({
+        modelUsed: '@cf/meta/llama-3-70b-instruct',
+        attemptedModels: ['@cf/meta/llama-3-8b-instruct', '@cf/meta/llama-3-70b-instruct'],
+        response: 'Hello from @cf/meta/llama-3-70b-instruct',
+      })
     })
 
     it('should cascade through model tiers within generative tier', async () => {
@@ -551,6 +553,18 @@ describe('DurableStep.cascade()', () => {
       expect(result.partialResult.confidence).toBeLessThan(0.8)
       expect(result.needsHumanReview).toBe(true)
       expect(result.escalatedWithPartialResult).toBe(true)
+    })
+
+    it('uses the timeout of tierConfig, unless timeouts has one', async () => {
+      const instance = await getWorkflowInstance('tier-timeout-test-1')
+
+      // The code tier would take 5 s by default, and the generative tier 60 s by its tierConfig
+      const start = Date.now()
+      expect(await runWorkflow(instance)).toEqual({
+        tier: 'human',
+        timedOut: ['code', 'generative'],
+      })
+      expect(Date.now() - start).toBeLessThan(4_500)
     })
 
     it('calls a tier once, and again only for its own retries', async () => {

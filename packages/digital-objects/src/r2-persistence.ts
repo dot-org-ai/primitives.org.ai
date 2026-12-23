@@ -232,6 +232,9 @@ async function readCoverage(
   return { timestamp: Number(timestamp), wal: parsePosition(wal)! }
 }
 
+/** Each attempt sends the whole snapshot. More than one is needed only if another process has its time. */
+const MAX_SNAPSHOT_ATTEMPTS = 10
+
 const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.json`
 
 /** The stored snapshot that was made at this time, and which entries it covers */
@@ -304,7 +307,12 @@ export async function createSnapshot(
     key = `snapshots/${namespace}/${timestamp}.json`
     // A snapshot of another process with the same time stays, and this one gets the next free time
     const onlyIf = new Headers({ 'If-None-Match': '*' })
-    while ((await r2.put(key, content, { onlyIf })) === null) {
+    for (let attempt = 1; (await r2.put(key, content, { onlyIf })) === null; attempt++) {
+      if (attempt === MAX_SNAPSHOT_ATTEMPTS)
+        throw new DigitalObjectsError(
+          `The snapshot was not stored after ${attempt} attempts. For each one the bucket said that ${key}, or the key before it, exists. Try again, and check that put() returns null only then.`,
+          'SNAPSHOT_NOT_STORED'
+        )
       timestamp = snapshotTime(namespace)
       key = `snapshots/${namespace}/${timestamp}.json`
       content = serialized()
@@ -483,6 +491,10 @@ async function snapshotActions(
  * A restored action has a new ID. To delete an action, the replay therefore takes one with the same
  * content, if the snapshot or an earlier entry has the ID that was deleted. Else it cannot tell
  * whether that action was the one, and reports the entry like a lost one.
+ *
+ * Await the append for an action before you delete it. If its entry is written only after its
+ * `deleteAction` entry and after the start of a snapshot, the replay performs the action again,
+ * without an error: the snapshot covers the deletion, which may be compacted by then.
  *
  * @returns How many entries were replayed or skipped
  * @throws ReplayGapError at the end, after all other entries, if an entry is lost. Every replay of the

@@ -49,6 +49,28 @@ async function interruptAndResume(step: Step) {
 }
 
 const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  'default-retries-test': async (step) => {
+    let calls = 0
+    let retries: number | undefined
+    const failing = new DurableStep('failing', async (_input: unknown, ctx) => {
+      calls++
+      retries = ctx!.metadata.retries
+      throw new Error('Not today')
+    })
+    await failing.run(step, {}).catch(() => {})
+    return { calls, retries }
+  },
+  'tier-timeout-test': async (step) => {
+    const never = () => new Promise<never>(() => {})
+    const { tier, history } = await DurableStep.cascade('tier-timeouts', {
+      code: never,
+      generative: never,
+      human: async () => 'done',
+      timeouts: { generative: 50 },
+      tierConfig: { code: { timeout: 50 }, generative: { timeout: 60_000 } },
+    }).run(step, {})
+    return { tier, timedOut: history.filter((result) => result.timedOut).map((r) => r.tier) }
+  },
   'cascade-calls-test': async (step) => {
     // The handlers count their own calls, whoever makes them
     const calls = { code: 0, generative: 0, agentic: 0 }

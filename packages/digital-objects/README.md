@@ -609,6 +609,10 @@ const replayed = await replayWAL(provider, r2, 'my-namespace', snapshot)
 const deleted = await compactWAL(r2, 'my-namespace', snapshot)
 ```
 
+Await each append before the next write to the same records. This matters most for an action that is
+deleted soon: if its `perform` entry is written only after its `deleteAction` entry, and a snapshot
+starts between the two, a replay on top of that snapshot brings the action back without an error.
+
 ### JSONL Export/Import
 
 ```typescript
