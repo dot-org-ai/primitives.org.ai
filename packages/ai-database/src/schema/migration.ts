@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+import { clearKeptFields } from './remove-fields.js'
 import type { DBProvider } from './provider.js'
 import { getSchemaVersion, setSchemaVersion } from './version.js'
 
@@ -204,6 +205,24 @@ export function defineMigration(migration: Migration): Migration {
 // =============================================================================
 
 /**
+ * Update a record, where `undefined` removes a field. A provider that ignores that gets `null`, and
+ * one that keeps the value even then fails the migration.
+ */
+async function updateRecord(
+  provider: DBProvider,
+  type: string,
+  id: string,
+  changes: Record<string, unknown>
+): Promise<void> {
+  await provider.update(type, id, changes)
+  const removed = Object.keys(changes).filter((field) => changes[field] === undefined)
+  const { uncleared } = await clearKeptFields(provider, type, id, removed)
+  if (uncleared.length > 0) {
+    throw new Error(`${type}/${id} still has a value in ${uncleared.join(', ')} after its removal`)
+  }
+}
+
+/**
  * Execute a single migration operation
  *
  * @param provider - The database provider
@@ -241,7 +260,7 @@ async function executeOperation(
         for (const entity of entities) {
           const id = (entity['$id'] as string) || (entity['id'] as string)
           if (id && entity[operation.fieldName] === undefined) {
-            await provider.update(operation.entityName, id, {
+            await updateRecord(provider, operation.entityName, id, {
               [operation.fieldName]: operation.defaultValue,
             })
           }
@@ -256,7 +275,7 @@ async function executeOperation(
       for (const entity of entities) {
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.fieldName] !== undefined) {
-          await provider.update(operation.entityName, id, {
+          await updateRecord(provider, operation.entityName, id, {
             [operation.fieldName]: undefined, // Removes the field
           })
         }
@@ -269,8 +288,11 @@ async function executeOperation(
       for (const entity of entities) {
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.oldFieldName] !== undefined) {
-          await provider.update(operation.entityName, id, {
-            [operation.newFieldName]: entity[operation.oldFieldName],
+          const value = entity[operation.oldFieldName]
+          // A run that failed later can have moved the value already and left null in its place
+          const moved = value === null && entity[operation.newFieldName] != null
+          await updateRecord(provider, operation.entityName, id, {
+            ...(!moved && { [operation.newFieldName]: value }),
             [operation.oldFieldName]: undefined, // Removes the field
           })
         }
@@ -285,7 +307,7 @@ async function executeOperation(
         if (id && entity[operation.fieldName] !== undefined) {
           const oldValue = entity[operation.fieldName]
           const newValue = operation.transform ? operation.transform(oldValue) : oldValue
-          await provider.update(operation.entityName, id, {
+          await updateRecord(provider, operation.entityName, id, {
             [operation.fieldName]: newValue,
           })
         }
@@ -311,7 +333,7 @@ async function executeOperation(
             )
           )
           if (Object.keys(updates).length > 0) {
-            await provider.update(operation.entityName, id, updates)
+            await updateRecord(provider, operation.entityName, id, updates)
           }
         }
       }

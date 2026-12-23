@@ -565,3 +565,78 @@ describe('Schema Migration', () => {
     })
   })
 })
+
+describe('Schema migration over a provider that ignores a removal', () => {
+  const steps = {
+    removeField: { type: 'removeField', entityName: 'User', fieldName: 'ssn' },
+    renameField: {
+      type: 'renameField',
+      entityName: 'User',
+      oldFieldName: 'ssn',
+      newFieldName: 'taxId',
+    },
+    changeType: {
+      type: 'changeType',
+      entityName: 'User',
+      fieldName: 'ssn',
+      newType: 'string',
+      transform: () => undefined,
+    },
+    transformData: {
+      type: 'transformData',
+      entityName: 'User',
+      transform: (user: Record<string, unknown>) => ({ ...user, ssn: undefined }),
+    },
+  } as const
+
+  /** Drops the values that `ignored` names, as a provider that sends JSON drops undefined */
+  function open(ignored: (value: unknown, id: string) => boolean) {
+    const provider = createMemoryProvider()
+    const update = provider.update.bind(provider)
+    provider.update = (type, id, data) =>
+      update(
+        type,
+        id,
+        Object.fromEntries(Object.entries(data).filter(([, value]) => !ignored(value, id)))
+      )
+    return provider
+  }
+  const migration = (step: keyof typeof steps) =>
+    [{ version: 1, description: step, up: [steps[step]], down: [] }] as Migration[]
+
+  it.each(Object.keys(steps) as Array<keyof typeof steps>)('%s leaves null', async (step) => {
+    const provider = open((value) => value === undefined)
+    await provider.create('User', 'ann', { ssn: 'secret', name: 'Ann' })
+    expect(await runMigrations(provider, migration(step))).toMatchObject({ toVersion: 1 })
+    expect(await provider.get('User', 'ann')).toMatchObject({ ssn: null, name: 'Ann' })
+  })
+
+  it.each(Object.keys(steps) as Array<keyof typeof steps>)(
+    '%s fails, and can run again, if the value stays',
+    async (step) => {
+      let broken = true
+      const provider = open(
+        (value, id) => value === undefined || (broken && id === 'bob' && value === null)
+      )
+      await provider.create('User', 'ann', { ssn: 'secret 1' })
+      await provider.create('User', 'bob', { ssn: 'secret 2' })
+      const failed = await runMigrations(provider, migration(step))
+      expect(failed).toMatchObject({ migrationsRun: false, toVersion: 0 })
+      expect(failed.errors[0]!.error.message).toBe(
+        'User/bob still has a value in ssn after its removal'
+      )
+      expect(await getSchemaVersion(provider)).toBeNull()
+
+      broken = false
+      expect(await runMigrations(provider, migration(step))).toMatchObject({ toVersion: 1 })
+      for (const [id, value] of [
+        ['ann', 'secret 1'],
+        ['bob', 'secret 2'],
+      ] as const) {
+        const user = await provider.get('User', id)
+        expect(user!['ssn']).toBeNull()
+        if (step === 'renameField') expect(user!['taxId']).toBe(value)
+      }
+    }
+  )
+})

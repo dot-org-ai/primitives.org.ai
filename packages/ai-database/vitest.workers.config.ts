@@ -25,13 +25,16 @@ export default defineWorkersConfig({
           : {
               // wrangler.jsonc would bind Workers AI. Without it, DatabaseDO uses its
               // deterministic embeddings.
-              main: './src/worker.ts',
+              main: './test/worker/main.ts',
               experimental_remoteBindings: false,
               miniflare: {
                 compatibilityDate: '2025-01-20',
                 compatibilityFlags: ['nodejs_compat_v2'],
                 bindings: { DATABASE_NAMESPACE: 'bound' },
-                durableObjects: { DATABASE: { className: 'DatabaseDO', useSQLite: true } },
+                durableObjects: {
+                  DATABASE: { className: 'DatabaseDO', useSQLite: true },
+                  NS: { className: 'NS', useSQLite: true },
+                },
                 outboundService: async () => {
                   throw new Error('Outbound Worker fetch is disabled in the offline suite')
                 },
