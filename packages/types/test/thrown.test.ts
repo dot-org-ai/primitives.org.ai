@@ -20,6 +20,14 @@ describe('thrownMessage()', () => {
       'refused (status 403)',
     ],
     ['nothing', undefined, 'The tool failed without a message'],
+    // Its text can have the code or status already
+    ['a text with the status', { message: '429 busy', status: 429 }, '429 busy'],
+    ['a text with the code', { message: 'E1: busy', code: 'E1', status: 5 }, 'E1: busy (status 5)'],
+    [
+      'a part of a word',
+      { message: '4290 rows, E12', code: 'E1', status: 429 },
+      '4290 rows, E12 (code E1, status 429)',
+    ],
   ])('gives a text for %s', (_, thrown, text) => {
     expect(thrownMessage(thrown, 'The tool')).toBe(text)
   })
@@ -37,6 +45,24 @@ describe('a login in an address', () => {
     ['https://u:s3/cret@h', 'https://h'],
     ['https://u:s3 cr#et@h: refused', 'https://h: refused'],
     ['https://u:/s3cret@h', 'https://h'],
+    // The quote ends the address, so a later `@` is not of its login
+    ['{"url":"https://u:s3cret@h","mail":"a@b.co"}', '{"url":"https://h","mail":"a@b.co"}'],
+    ['<https://u:s3cret@h:80>, <a@b.co>', '<https://h:80>, <a@b.co>'],
+    ['"https://u:s3"cr,et@h"', '"https://h"'],
+    ['"https://u:s3",cret@h"', '"https://h"'],
+    ['"https://s3"cret@h"', '"https://h"'],
+    // Only the quote that opened the address closes it
+    [`{"url":"https://tok')s3cret@h"}`, '{"url":"https://h"}'],
+    [`"https://me:12',s3cret@h"`, '"https://h"'],
+    [`{"url":"https://me:p@ss'),s3cret@h"}`, '{"url":"https://h"}'],
+    ['{"url":"https://me:12\\"\\"s3cret@h"}', '{"url":"https://h"}'],
+    ['{\\"url\\":\\"https://me:12\\"\\"s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+    ['{\\"url\\":\\"https://me:12",s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+    // A password after git@, which is no path
+    ['ssh://git@x.com:s3cret@h/a', 'ssh://h/a'],
+    ['git+ssh://git@x.com:s3/cret@h', 'git+ssh://h'],
+    ['git+ssh://git@x.com:a/b s3cret@h', 'git+ssh://h'],
+    ['ssh://git@x.com:s3 cret@h', 'ssh://h'],
     // The usual form of an address for git has a path after the colon
     ['git+ssh://git@h:org/repo.git from a@b.c', 'git+ssh://h:org/repo.git from a@b.c'],
     ['https://git@x.com:s3/cret@h', 'https://h'],
@@ -64,6 +90,11 @@ describe('a login in an address', () => {
     'https://example.com: refused, ask admin@example.com',
     'https://example.com:443, ask admin@example.com',
     'fetch of https://esm.sh/zod@3 failed',
+    '{"url":"https://example.com","mail":"a@b.co"}',
+    '{"url":"https://example.com:443","mail":"a@b.co"}',
+    '{\\"url\\":\\"https://example.com\\",\\"mail\\":\\"a@b.co\\"}',
+    "fetch('https://example.com'), a@b.co",
+    'see <https://example.com>, or ask <a@b.co>',
     'a: b@c',
   ])('is not seen in %s', (text) => {
     expect(thrownMessage(text)).toBe(text)
@@ -84,6 +115,9 @@ describe('a login in an address', () => {
     '%25',
     '@',
     'http://a@',
+    '"http://a',
+    '<http://',
+    '"http://a",',
   ])('takes linear time for a long text of %s', (part) => {
     const time = (length: number) => {
       const text = part.repeat(length / part.length)
@@ -225,7 +259,7 @@ describe('printableValue()', () => {
     // It took 700 ms, but a busy computer can be slow
     expect(performance.now() - start).toBeLessThan(10_000)
     expect(copy.rows.length).toBeLessThan(10_000)
-    expect(copy.rows.at(-1)).toMatch(/^\d+ more left out$/)
+    expect(copy.rows.at(-1)).toMatch(/^\d+ more left out/)
     expect(copy.error).toMatchObject({ message: 'refused' })
 
     const few = Array.from({ length: 9_000 }, (_, i) => i)
@@ -276,17 +310,31 @@ describe('printableValue()', () => {
     })
   })
 
-  it('keeps 100 items of a list and 1,000 fields of an object with an error, in their order', () => {
+  it('keeps 99 items of a longer list and 1,000 fields of an object with an error, in their order', () => {
     const list = Array.from({ length: 500 }, (_, i) => i)
     const fields = Object.fromEntries(
       list.concat(list.map((i) => i + 500)).map((i) => [`f${i}`, i])
     )
     const value = { list, fields: { ...fields, last: 1, error: failure() } }
     const copy = printableValue(value) as typeof value
-    expect(copy.list).toHaveLength(101)
-    expect(copy.list.at(-1)).toBe('400 more left out')
+    expect(copy.list).toHaveLength(100)
+    expect(copy.list.at(-1)).toBe('401 more left out')
     expect(Object.keys(copy.fields)).toEqual([...Object.keys(fields).slice(0, 999), 'error', '…'])
     expect(copy.fields).toMatchObject({ '…': '2 more left out' })
+  })
+
+  it.each<[number, number, string | undefined]>([
+    [100, 0, undefined],
+    [150, 0, '51 more left out'],
+    [150, 98, '51 more left out'],
+    [150, 120, '51 more left out, with an error'],
+    [1_000_000, 200, '999901 more left out, with an error'],
+  ])('shows what is left out of a list of %i items on the console', (count, place, note) => {
+    const list: unknown[] = Array.from({ length: count }, (_, i) => i)
+    list[place] = failure()
+    const shown = inspect(printableValue({ list }), { depth: 30 })
+    expect(shown).not.toMatch(/more item/)
+    expect(/\d+ more left out[^']*/.exec(shown)?.[0]).toBe(note)
   })
 
   it('says that a value cannot be read', () => {

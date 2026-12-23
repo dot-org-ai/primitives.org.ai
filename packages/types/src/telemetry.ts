@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import { printableFields, printableThrown, thrownMessage } from './thrown.js'
+import { printableFields, printableThrown, readFields, thrownMessage } from './thrown.js'
 
 // ============================================================================
 // W3C Trace Context Types
@@ -689,8 +689,12 @@ export function createConsoleMeter(name: string): Meter {
  * Create a console-based logger for debugging
  */
 export function createConsoleLogger(name: string): Logger {
+  return consoleLogger(name, {})
+}
+
+/** A console logger that prints `contextAttributes` with every message */
+function consoleLogger(name: string, contextAttributes: Record<string, unknown>): Logger {
   let traceContext: TraceContext | undefined
-  const contextAttributes: Record<string, unknown> = {}
 
   const formatLog = (
     level: LogLevel,
@@ -737,10 +741,7 @@ export function createConsoleLogger(name: string): Logger {
       console.error(`[FATAL] [${name}] ${message}`, printableThrown(error), record.attributes)
     },
     child: (attributes) => {
-      const childLogger = createConsoleLogger(`${name}`)
-      ;(
-        childLogger as unknown as { contextAttributes: Record<string, unknown> }
-      ).contextAttributes = { ...contextAttributes, ...attributes }
+      const childLogger = consoleLogger(name, readFields(contextAttributes, attributes))
       if (traceContext) {
         childLogger.setTraceContext(traceContext)
       }

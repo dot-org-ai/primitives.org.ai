@@ -172,6 +172,8 @@ export async function decide<T extends string>(
  * ```ts
  * import { approve } from 'autonomous-agents'
  *
+ * // Open a request. It returns `pending` and tells nobody, whatever the approver and channel are.
+ * // To deliver it and collect the decision, use `approve` from `digital-workers`.
  * const approval = await approve({
  *   title: 'Budget Request',
  *   description: 'Request $50k for marketing campaign',

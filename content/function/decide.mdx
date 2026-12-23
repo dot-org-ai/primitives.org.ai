@@ -15,7 +15,6 @@ import { decide } from 'ai-functions'
 
 ```typescript
 decide`criteria`(option1, option2, ...options)
-decide`criteria`(option1, option2, options?)
 ```
 
 ## Examples
@@ -54,13 +53,15 @@ const bestDraft = await decide`most engaging for ${audience}?`(...drafts)
 const betterImpl = await decide`more readable and maintainable?`(implA, implB)
 ```
 
-## With Options
+## No Settings
+
+`decide` takes only the options to choose from. An object at the end, such as `{ model: '…' }`, is one more option, and the model can choose it. To choose with another model, use `generate`:
 
 ```typescript
-// Complex decisions need a stronger model
-const winner = await decide`which architecture scales better?`(archA, archB, {
+const { better } = (await generate('json', `Which scales better? ${JSON.stringify({ archA, archB })}`, {
   model: 'claude-opus-4-5',
-})
+  schema: { better: 'archA | archB' },
+})) as { better: 'archA' | 'archB' }
 ```
 
 ## Return Type

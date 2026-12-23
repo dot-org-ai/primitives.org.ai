@@ -15,8 +15,7 @@ import { slides } from 'ai-functions'
 
 ```typescript
 slides`topic`
-slides`topic`(options)
-slides(topic: string, options?: SlideOptions)
+slides(topic: string, options?: FunctionOptions)
 ```
 
 ## Examples
@@ -29,10 +28,8 @@ const deck = await slides`${topic}`
 const pitch = await slides`investor pitch for ${{ brand, market, traction }}`
 
 // With options
-const presentation = await slides('quarterly review', {
-  format: 'slidev',
-  slides: 12,
-  style: 'minimal',
+const presentation = await slides('quarterly review, 12 slides, minimal style', {
+  model: 'claude-opus-4-5',
 })
 
 // With speaker notes
@@ -47,21 +44,22 @@ const workshop = await slides`TypeScript workshop${{
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `format` | `'slidev'` \| `'marp'` \| `'reveal'` | Output format |
-| `slides` | number | Number of slides |
-| `style` | string | Visual style |
-| `includeNotes` | boolean | Include speaker notes |
-| `duration` | string | Presentation duration |
+| `model` | string | Model to use |
+| `temperature` | number | Randomness (0-2) |
+| `maxTokens` | number | Max output tokens |
+| `system` | string | System prompt |
+
+Say in the prompt how many slides you want, their format and style, and whether to write speaker notes.
 
 ## From Research
 
 ```typescript
-const research = await research`AI market trends 2025`
-const analysis = await lists`key insights from ${research}`
+const trends = await research`AI market trends 2025`
+const insights = await list`key insights from ${trends}`
 
 const deck = await slides`executive presentation${{
-  research,
-  analysis,
+  trends,
+  insights,
   audience: 'board of directors',
 }}`
 ```
@@ -70,11 +68,13 @@ const deck = await slides`executive presentation${{
 
 ```typescript
 // Slidev (Vue-based)
-const slidev = await slides`topic`({ format: 'slidev' })
+const slidev = await slides`${topic} as Slidev`
 
 // Marp (Markdown-based)
-const marp = await slides`topic`({ format: 'marp' })
+const marp = await slides`${topic} as Marp`
 
-// reveal.js
-const reveal = await slides`topic`({ format: 'reveal' })
+// reveal.js: `system` replaces the instruction to use Slidev or Marp
+const reveal = await slides('TypeScript 5', {
+  system: 'Generate markdown slides for reveal.js.',
+})
 ```

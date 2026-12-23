@@ -17,6 +17,7 @@ import type {
 } from './types.js'
 import {
   createCacheKey,
+  DEFAULT_CACHE_TTL,
   DEFAULT_MODEL,
   getDefaultCache,
   type PropsCacheKeyOptions,
@@ -29,7 +30,7 @@ import { assertSafeKey } from './mdx-utils.js'
 const DEFAULT_CONFIG: AIPropsConfig = {
   model: DEFAULT_MODEL,
   cache: true,
-  cacheTTL: 5 * 60 * 1000, // 5 minutes
+  cacheTTL: DEFAULT_CACHE_TTL,
 }
 
 /**
@@ -42,6 +43,7 @@ let globalConfig: AIPropsConfig = { ...DEFAULT_CONFIG }
  */
 export function configureAIProps(config: Partial<AIPropsConfig>): void {
   globalConfig = { ...globalConfig, ...config }
+  if (config.cacheTTL !== undefined) getDefaultCache().setTTL(config.cacheTTL)
 }
 
 /**
@@ -55,6 +57,8 @@ export function getConfig(): AIPropsConfig {
  * Reset configuration to defaults
  */
 export function resetConfig(): void {
+  // A time from `configureCache()` stays
+  if (globalConfig.cacheTTL !== DEFAULT_CACHE_TTL) getDefaultCache().setTTL(DEFAULT_CACHE_TTL)
   globalConfig = { ...DEFAULT_CONFIG }
 }
 

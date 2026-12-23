@@ -349,6 +349,24 @@ describe('batch promises in ClickHouseDurableProvider', () => {
     expect(await Promise.all([...closing, last])).toEqual([1, 2, 'last'])
   })
 
+  it('takes a callback of a promise as its work, and code after an await not', async () => {
+    const { provider } = open('a')
+    const make = (executor: () => Promise<unknown>) =>
+      provider.createPromise({ method: 'test.work', priority: 'batch', executor })
+    for (const isCallback of [true, false]) {
+      const slow = make(() => later(30))
+      const quick = make(async () => 1)
+      const flushed = provider.flush()
+      if (isCallback) await quick.then(() => provider.close())
+      else {
+        await quick
+        await provider.close()
+      }
+      expect(slow.status).toBe(isCallback ? 'active' : 'completed')
+      await flushed
+    }
+  })
+
   it('does not write back an old row over a cancel()', async () => {
     const { provider, rows, delayQueries } = open('a')
     const work = vi.fn(async () => 1)

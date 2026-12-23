@@ -298,7 +298,10 @@ describe('findModelPricing', () => {
 describe('a model of another vendor on Bedrock', () => {
   const hosted = list().filter(
     ({ provider, provider_model_id: id }) =>
-      provider === 'amazon-bedrock' && id && !/^(\w+\.)?(anthropic|amazon)\./.test(id)
+      provider === 'amazon-bedrock' &&
+      id &&
+      // The last one is wrong in the catalog
+      !/^(\w+\.)?(anthropic|amazon)\.|^openai\.gpt-oss-safeguard-20b$/.test(id)
   )
   it.each(hosted.map((model) => [model.provider_model_id!, model] as const))(
     '%s has the price of Bedrock',
@@ -462,4 +465,21 @@ describe('BudgetTracker', () => {
     expect(cost()).toBeCloseTo(4)
     expect(cost('unheard-of')).toBeCloseTo(4)
   })
+})
+
+it('knows the price of gpt-oss-safeguard-20b on Bedrock, which the catalog has wrong', () => {
+  const id = 'openai.gpt-oss-safeguard-20b'
+  const price = { inputPricePerMillion: 0.07, outputPricePerMillion: 0.2 }
+  for (const name of [id, `us.${id}`, `arn:aws:bedrock:us-east-1::foundation-model/${id}`]) {
+    expect(findModelPricing(name), name).toEqual(price)
+  }
+})
+
+it('gives no US price for GovCloud', () => {
+  for (const id of ['mistral.pixtral-large-2502-v1:0', 'openai.gpt-oss-safeguard-20b']) {
+    for (const partition of ['aws', 'aws-us-gov']) {
+      const arn = `arn:${partition}:bedrock:us-gov-west-1::foundation-model/${id}`
+      expect(findModelPricing(arn), arn).toBeUndefined()
+    }
+  }
 })

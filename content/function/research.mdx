@@ -1,9 +1,11 @@
 ---
 title: research
-description: Agentic web research and synthesis
+description: Write what a model knows about a topic
 ---
 
-Agentic research that searches, reads, and synthesizes information.
+Write what a model knows about a topic.
+
+> `research` asks a model once. It does not search or read the web, so the `sources` come from the model's memory: check them. For research with real sources, define an [Agentic Function](/function/agentic) with a search tool.
 
 ## Import
 
@@ -15,7 +17,7 @@ import { research } from 'ai-functions'
 
 ```typescript
 research`topic`
-research`topic`(options)
+research(topic: string, options?: FunctionOptions)
 ```
 
 ## Examples
@@ -24,9 +26,9 @@ research`topic`(options)
 // Quick research
 const findings = await research`${topic}`
 
-// With depth control
-const deep = await research`market size for AI developer tools`({
-  depth: 'thorough',
+// With options
+const deep = await research('market size for AI developer tools, in depth', {
+  model: 'claude-opus-4-5',
 })
 
 // With context
@@ -38,29 +40,25 @@ const report = await research`competitor analysis for ${{ company, market }}`
 ```typescript
 interface Research {
   summary: string           // Key findings
-  sources: Array<{
-    url: string
-    title: string
-    relevance: number
-  }>
   findings: string[]        // Individual findings
-  confidence: number        // 0-1 confidence score
+  sources: string[]         // From the memory of the model, not opened
 }
 ```
 
 ## Options
 
-| Option | Values | Description |
-|--------|--------|-------------|
-| `depth` | `'quick'` \| `'thorough'` | Research depth |
-| `sources` | number | Max sources to check |
-| `model` | string | Model for synthesis |
+| Option | Type | Description |
+|--------|------|-------------|
+| `model` | string | Model to use |
+| `temperature` | number | Randomness (0-2) |
+| `maxTokens` | number | Max output tokens |
+| `system` | string | System prompt |
 
 ## Chaining
 
 ```typescript
 // Research → Content
-const brand = await ai.storyBrand({ hero: 'developers', guide: 'our product' })
+const brand = { hero: 'developers', guide: 'our product' }
 const marketResearch = await research`market validation for ${{ brand }}`
 const pitch = await write`investor pitch based on ${{ brand, marketResearch }}`
 

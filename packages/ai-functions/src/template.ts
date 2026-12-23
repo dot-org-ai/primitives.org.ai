@@ -1,10 +1,12 @@
 /**
  * Tagged template literal utilities
  *
- * Provides support for tagged template syntax across all AI functions:
+ * Provides support for tagged template syntax:
  * - fn`prompt ${variable}` - template literal syntax
  * - Objects/arrays auto-convert to YAML
- * - Options chaining: fn`prompt`({ model: '...' })
+ * - Options chaining: fn`prompt`({ model: '...' }), only for the functions that
+ *   `createTemplateFunction()` makes. `write`, `list` and the others take their
+ *   options as the second argument: write('prompt', { model: '...' })
  *
  * @packageDocumentation
  */
