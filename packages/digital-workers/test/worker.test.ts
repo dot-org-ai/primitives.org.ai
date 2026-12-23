@@ -1176,10 +1176,61 @@ describe('Stateless Actions - askAI()', () => {
     [{ type: 'object', properties: { a: { enum: [{ b: 1 }] } } }, '{"a":{"b":2}}'],
     [{ enum: ['red', 'blue'] }, '"pink"'],
     [{ type: ['string', 'null'] }, '3'],
+    [{ const: 'red' }, '"pink"'],
+    [{ type: 'object', properties: { a: { const: { b: 1 } } } }, '{"a":{"b":2}}'],
+    [{ type: 'string', examples: ['red'] }, '3'],
+    [{ not: 'What it is not', items: ['The items'] }, '"red"'],
+    [{ type: 'movie' }, '"red"'],
+    // Every key can be a keyword, but nothing else says that it is a JSON Schema
+    [{ title: 'Color', description: 'A color' }, '"red"'],
+    ...[
+      { title: 'The title', description: 'What it is about' },
+      { title: 'The title', items: [{ name: 'The name' }] },
+      { items: [{ name: 'The name', price: 'The price (number)' }] },
+      { title: 'The title', format: 'pdf | html' },
+      { description: 'What it is about', examples: ['An example'] },
+      { title: 'The title', 'x-order': 'The order' },
+    ].flatMap((schema) =>
+      ['{}', '[]', '"x"', '{"title":"a"}', '{"items":[{"name":"a"}]}'].map(
+        (reply): [Record<string, unknown>, string] => [schema, reply]
+      )
+    ),
   ])('throws when the answer does not fit the schema %j: %s', async (schema, reply) => {
     await expect(serviceWith(reply).core.askAI('Colors?', { schema })).rejects.toThrow(
       /askAI\(\) failed: the answer of the AI does not fit the schema/
     )
+  })
+
+  // The records of this library have fields that start with `$`
+  it.each<[Record<string, unknown>, Record<string, unknown>]>([
+    [
+      { $id: 'The ID', title: 'The title' },
+      { $id: 'a', title: 'b' },
+    ],
+    [
+      { $type: 'The type', title: 'The title' },
+      { $type: 'a', title: 'b' },
+    ],
+    [
+      { $id: 'The ID', $type: 'The type', title: 'The title', description: 'The text' },
+      { $id: 'a', $type: 'b', title: 'c', description: 'd' },
+    ],
+    [
+      { $type: 'The type', items: [{ name: 'The name' }] },
+      { $type: 'a', items: [{ name: 'b' }] },
+    ],
+    [
+      { $id: 'The ID', $type: 'The type' },
+      { $id: 'a', $type: 'b' },
+    ],
+    [{ $price: 'The price (number)' }, { $price: 3 }],
+  ])('checks each field of the record %#', async (schema, record) => {
+    const ask = (reply: unknown) => serviceWith(JSON.stringify(reply)).core.askAI('?', { schema })
+    expect(await ask(record)).toEqual(record)
+    const incomplete = Object.keys(record).map((key) => ({ ...record, [key]: undefined }))
+    for (const reply of [{}, 'x', ...incomplete]) {
+      await expect(ask(reply)).rejects.toThrow(/does not fit the schema/)
+    }
   })
 
   it('accepts an answer that fits a JSON Schema', async () => {
@@ -1220,10 +1271,51 @@ describe('Stateless Actions - askAI()', () => {
     [{ title: 'The title', enum: ['A value'] }, '{"title":"a","enum":["b"]}'],
     [{ properties: { color: 'A color' } }, '{"properties":{"color":"red"}}'],
     [{ items: [{ name: 'The name' }] }, '{"items":[{"name":"a"}]}'],
+    [{ type: 'movie' }, '{"type":"film"}'],
+    [{ title: 'The title', description: 'What it is about' }, '{"title":"a","description":"b"}'],
+    // Keywords that are not checked
+    ...Object.entries({
+      examples: ['red'],
+      example: 'red',
+      $comment: 'For the shop',
+      contentEncoding: 'base64',
+      'x-order': 'first',
+      'x-ui': { order: 1 },
+      patternProperties: { '^a': { type: 'string' } },
+      propertyNames: { pattern: '^a' },
+      dependentRequired: { a: ['b'] },
+      $defs: { A: { type: 'string' } },
+      definitions: { A: { type: 'string' } },
+      prefixItems: [{ type: 'string' }],
+      contains: { type: 'string' },
+      not: { type: 'number' },
+    }).map(([key, value]): [Record<string, unknown>, string] => [
+      { type: 'string', [key]: value },
+      '"red"',
+    ]),
+    [{ not: { type: 'number' } }, '"red"'],
+    [{ if: { type: 'string' }, then: { minLength: 1 } }, '"red"'],
+    [{ const: 'red' }, '"red"'],
+    [{ const: { a: 1, b: 2 } }, '{"b":2,"a":1}'],
+    [{ $id: 'https://a.example/color', type: 'string' }, '"red"'],
+    [{ $ref: '#/$defs/A', title: 'Color' }, '"red"'],
+    [{ $schema: 'http://json-schema.org/draft-07/schema#', title: 'Color' }, '"red"'],
+    [{ $dynamicRef: '#color', title: 'Color' }, '"red"'],
+    [{ contentMediaType: 'application/json', contentSchema: { type: 'string' } }, '"red"'],
   ])('accepts an answer that fits %j: %s', async (schema, reply) => {
     const { core } = serviceWith(reply)
     expect(await core.askAI('Colors?', { schema })).toEqual(JSON.parse(reply))
   })
+
+  it.each([{ colors: ['Name'] }, { type: 'array' }, { enum: [[]] }])(
+    'says that an answer is nested too deeply for %j',
+    async (schema) => {
+      const deep = '['.repeat(20_000) + ']'.repeat(20_000)
+      await expect(serviceWith(deep).core.askAI('Colors?', { schema })).rejects.toThrow(
+        /askAI\(\) failed: the answer of the AI is nested too deeply/
+      )
+    }
+  )
 
   it('throws without an AI binding, also for a schema', async () => {
     const { core } = serviceWith()

@@ -39,7 +39,7 @@ import {
   type ScopeGrant,
   type ScopeOwners,
 } from 'digital-objects/scope'
-import { fits } from './answer-schema.js'
+import { fits, isDeeperThan } from './answer-schema.js'
 import { numbered } from './options.js'
 import type { WorkerType } from './types.js'
 
@@ -814,6 +814,9 @@ Respond only with valid JSON.`
     if (schema) {
       const value = parseJson(answer)
       if (value === undefined) throw new Error('askAI() failed: the AI gave no valid JSON')
+      if (isDeeperThan(500, value)) {
+        throw new Error('askAI() failed: the answer of the AI is nested too deeply')
+      }
       if (!fits(value, schema)) {
         throw new Error('askAI() failed: the answer of the AI does not fit the schema')
       }

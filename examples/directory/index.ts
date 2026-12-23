@@ -188,9 +188,9 @@ export const DirectoryPlatform = Product({
     'Stack builder',
   ],
   roadmap: [
-    { name: 'AI Recommendations', status: 'in-progress', priority: 'high', targetDate: new Date('2024-Q2') },
-    { name: 'Integration Directory', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q3') },
-    { name: 'Pricing Intelligence', status: 'planned', priority: 'high', targetDate: new Date('2024-Q4') },
+    { name: 'AI Recommendations', status: 'in-progress', priority: 'high', targetDate: new Date('2024-06-30') },
+    { name: 'Integration Directory', status: 'planned', priority: 'medium', targetDate: new Date('2024-09-30') },
+    { name: 'Pricing Intelligence', status: 'planned', priority: 'high', targetDate: new Date('2024-12-31') },
   ],
 })
 

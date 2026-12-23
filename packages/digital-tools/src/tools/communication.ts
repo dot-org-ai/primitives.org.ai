@@ -68,6 +68,21 @@ function recipientsOf(value: unknown, toolId: string, field: string): string[] {
   throw new Error(`${toolId}: "${field}" must be a list of texts. Nothing was sent.`)
 }
 
+/** Only the described fields of the attachments. An unknown one could name a file to read. */
+function filesOf(value: unknown, toolId: string): NonNullable<EmailInput['attachments']> {
+  const isFile = (item: unknown) => typeof item === 'object' && item !== null
+  if (!Array.isArray(value) || !value.every(isFile)) {
+    throw new Error(`${toolId}: "attachments" must be a list of files. Nothing was sent.`)
+  }
+  return (value as NonNullable<EmailInput['attachments']>).map(
+    ({ filename, content, contentType }) => ({
+      filename,
+      content,
+      ...(contentType !== undefined && { contentType }),
+    })
+  )
+}
+
 /**
  * Email input type
  */
@@ -98,13 +113,7 @@ const emailHandler =
       subject,
       text: body,
       ...(html !== undefined && { html }),
-      ...(attachments && {
-        attachments: attachments.map(({ filename, content, contentType }) => ({
-          filename,
-          content,
-          ...(contentType !== undefined && { contentType }),
-        })),
-      }),
+      ...(attachments && { attachments: filesOf(attachments, id) }),
     })
     if (!result.success) return { success: false, error: failure(result.error) }
     return {
