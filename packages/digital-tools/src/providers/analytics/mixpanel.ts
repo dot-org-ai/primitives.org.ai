@@ -252,7 +252,11 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           throw new Error(`Mixpanel API error: ${response.status}`)
         }
 
-        const { headers = [], series, date_range } = (await response.json()) as {
+        const {
+          headers = [],
+          series,
+          date_range,
+        } = (await response.json()) as {
           headers?: string[]
           series: MixpanelSeries
           date_range: { from_date: string; to_date: string }
