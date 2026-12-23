@@ -374,3 +374,25 @@ describe('cacheTokens()', () => {
     expect(tierIn({ x: { serviceTier: 'priority' }, y: null })).toBeUndefined()
   })
 })
+
+it('budgetMiddleware() counts also when it is called without the options of the request', async () => {
+  const tracker = new BudgetTracker()
+  const middleware = budgetMiddleware({ tracker })
+  const model = { provider: 'openai.chat', modelId: 'gpt-4o' }
+  const usage = { inputTokens: { total: 1000 }, outputTokens: { total: 100 } }
+  await middleware.wrapGenerate!({ model, doGenerate: async () => ({ usage }) } as never)
+  expect(tracker.getTotalInputTokens()).toBe(1000)
+
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue({ type: 'finish', usage })
+      controller.close()
+    },
+  })
+  const result = await middleware.wrapStream!({
+    model,
+    doStream: async () => ({ stream }),
+  } as never)
+  for await (const _ of result.stream as unknown as AsyncIterable<unknown>);
+  expect(tracker.getTotalInputTokens()).toBe(2000)
+})

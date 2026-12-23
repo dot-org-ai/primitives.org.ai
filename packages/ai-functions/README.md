@@ -314,6 +314,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
   - OpenAI charges 10% more with FedRAMP and 40% more with Private Inference. The Priority tier costs up to 2 times the price at Google, and more than the price on Bedrock too. On Microsoft Foundry, Claude costs 10% more in a US data zone. A budget does not see any of these, so they count at the list price.
   - A `-fast` model of Claude on Microsoft Foundry has no known price, so that of an unknown model counts, with a warning.
   - A stream that breaks off at the address of a region counts without the 10%, because the usage comes at its end.
+  - A stream that breaks off counts a faster tier or a region only if its request asks for it, and not with a provider name of your own for Claude.
   - Fees that are not for tokens do not count, such as those for each web search and for the time that Gemini keeps a cache.
   - Audio tokens count at the price of text. For many models, they cost more.
   - For all of them, set a lower `maxCost`, or a higher price in `customPricing`.
