@@ -413,6 +413,46 @@ describe('personAsWorker.dispatch.notify — channel delivery (PRD aip-9l4r)', (
     }
   )
 
+  // Such as an answer that comes in through the store, without a claim of its own
+  it.each([
+    ['completes', { status: 'completed', resolution: { verb: 'acknowledged' } }],
+    ['rejects', { status: 'completed', resolution: { verb: 'reject' } }],
+    ['escalates', { status: 'escalated', assignee: 'person_lee' }],
+    ['cancels', { status: 'cancelled' }],
+  ])('keeps it when somebody %s the item that the channel claimed', async (how, expected) => {
+    const store = new LifecycleStoreMemory()
+    const claim = store.claim.bind(store)
+    store.claim = async (id, by) => {
+      const item = await claim(id, by)
+      const resolvedBy = 'person_priya'
+      if (how === 'completes') await store.complete(id, { verb: 'acknowledged', resolvedBy })
+      if (how === 'rejects') await store.reject(id, 'Not me', resolvedBy)
+      if (how === 'escalates') await store.escalate(id, 'person_lee')
+      if (how === 'cancels') await store.cancel(id)
+      return item
+    }
+    const worker = personAsWorker(makePerson(), {
+      store,
+      resolve: async () => 'noop',
+      notifyHandler: async () => {},
+    })
+    expect(await worker.dispatch!.notify!({ message: 'm' })).toEqual({ sent: true })
+    expect(await store.list()).toMatchObject([expected])
+  })
+
+  it('throws when the delivery cannot be recorded', async () => {
+    const store = new LifecycleStoreMemory()
+    store.complete = async () => {
+      throw new Error('disk full')
+    }
+    const worker = personAsWorker(makePerson(), {
+      store,
+      resolve: async () => 'noop',
+      notifyHandler: async () => {},
+    })
+    await expect(worker.dispatch!.notify!({ message: 'm' })).rejects.toThrow('disk full')
+  })
+
   it.each([true, false])(
     'leaves the item to a person who claimed it (claim(): %s)',
     async (has) => {

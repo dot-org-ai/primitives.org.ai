@@ -654,9 +654,11 @@ function personDispatcher(
       }
       await store.complete(created.id, delivery)
     } catch (error) {
-      // It failed because the person was faster, unless the item is still ours or untouched
+      // Somebody was faster, unless the item is untouched or still claimed by the channel. The
+      // name alone does not tell: it stays when the person completes what the channel claimed.
       const item = await store.get(created.id)
-      if (!item || item.status === 'pending' || item.claimedBy === by) throw error
+      const isOurs = item?.status === 'claimed' && item.claimedBy === by
+      if (!item || item.status === 'pending' || isOurs) throw error
     }
     return told
   }
