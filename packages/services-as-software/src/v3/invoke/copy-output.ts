@@ -14,11 +14,21 @@ function isPlain(prototype: object | null): boolean {
   return prototype === null || Object.hasOwn(prototype, 'hasOwnProperty')
 }
 
+/** Whether this is the prototype of a typed array or a `Buffer`, and not of a subclass */
+function isTypedArray(prototype: object | null): boolean {
+  const { Buffer } = globalThis as { Buffer?: { prototype: object } }
+  return (
+    prototype !== null &&
+    (Object.hasOwn(prototype, 'BYTES_PER_ELEMENT') || prototype === Buffer?.prototype)
+  )
+}
+
 /**
  * A copy that shares nothing with the value. It can have plain objects, arrays, primitive values,
  * `Date`, `Map`, `Set`, `ArrayBuffer` and typed arrays, also in a circle.
  *
- * @throws For data with more than 1,000 levels, and for anything else, such as a function or an instance of a class. A copy would be another
+ * @throws For data with more than 1,000 levels, and for anything else, such as a function, an
+ *   instance of a class, or a field that the copy would not have. A copy would be another
  *   thing than what the person approves, and without a copy it could still change.
  */
 export function copyOutput<T>(output: T): T {
@@ -38,12 +48,24 @@ export function copyOutput<T>(output: T): T {
     }
 
     const prototype = Object.getPrototypeOf(value) as object | null
-    if (Array.isArray(value) && prototype !== null) {
+    if (Object.getOwnPropertySymbols(value).length > 0) {
+      throw new TypeError(`${path} has a symbol as a key`)
+    }
+    // Not that of a subclass, which is no array itself. It can be from another realm.
+    if (Array.isArray(value) && Array.isArray(prototype) && Object.hasOwn(prototype, 'concat')) {
+      // The names of other fields come after the indexes and this one
+      if (Object.getOwnPropertyNames(value).at(-1) !== 'length') {
+        throw new TypeError(`${path} has other fields than its items`)
+      }
       const result = keep(new Array<unknown>(value.length))
       for (let i = 0; i < value.length; i++) {
         if (i in value) result[i] = copy(value[i], `${path}[${i}]`, inner)
       }
       return result
+    }
+    const builtIn = [Date.prototype, Map.prototype, Set.prototype, ArrayBuffer.prototype]
+    if (builtIn.some((each) => each === prototype) && Object.getOwnPropertyNames(value).length) {
+      throw new TypeError(`${path} has fields of its own`)
     }
     if (prototype === Date.prototype) return keep(new Date((value as Date).getTime()))
     if (prototype === Map.prototype) {
@@ -60,15 +82,19 @@ export function copyOutput<T>(output: T): T {
     }
     if (prototype === ArrayBuffer.prototype) return keep((value as ArrayBuffer).slice(0))
     // Not value.slice(), which shares the memory for a Buffer of Node
-    if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+    if (ArrayBuffer.isView(value) && isTypedArray(prototype)) {
       return keep(typedArray.slice.call(value))
     }
-    if (!isPlain(prototype)) {
+    if (!isPlain(prototype) || Array.isArray(value)) {
       const name = (value as { constructor?: { name?: unknown } }).constructor?.name
       throw new TypeError(`${path} is an instance of ${String(name ?? 'a class')}`)
     }
     const result = keep(Object.create(prototype) as object)
-    for (const key of Object.keys(value)) {
+    const keys = Object.keys(value)
+    if (keys.length < Object.getOwnPropertyNames(value).length) {
+      throw new TypeError(`${path} has a field that is not enumerable`)
+    }
+    for (const key of keys) {
       const item = copy((value as Record<string, unknown>)[key], `${path}.${key}`, inner)
       // Not an assignment, which would set the prototype for the key __proto__
       Object.defineProperty(result, key, {
@@ -84,12 +110,11 @@ export function copyOutput<T>(output: T): T {
   return copy(output, 'output', 1) as T
 }
 
-/** Whether `copyOutput()` takes this value */
-export function canCopy(value: unknown): boolean {
+/** A copy, or undefined for a value that cannot be copied whole */
+export function tryCopy<T>(value: T): { copy: T } | undefined {
   try {
-    copyOutput(value)
-    return true
+    return { copy: copyOutput(value) }
   } catch {
-    return false
+    return undefined
   }
 }

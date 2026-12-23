@@ -329,6 +329,70 @@ describe('what is approved is what is delivered', () => {
     }
   })
 
+  class Rows extends Array<number> {
+    count = 7
+  }
+  const once = (reads = 0) =>
+    Object.defineProperty({}, 'total', {
+      enumerable: true,
+      get: () => {
+        if (reads++ > 0) throw new Error('read twice')
+        return 1
+      },
+    })
+
+  it.each<[string, () => unknown]>([
+    ['the result of match()', () => 'abc'.match(/b/)],
+    ['rows of a database client', () => new Rows()],
+    ['an object with a symbol as a key', () => ({ [Symbol.for('s')]: 1 })],
+    ['an array with such an object', () => [{ [Symbol.for('s')]: 1 }]],
+  ])('and %s from a later step is delivered whole', async (_, create) => {
+    const output = create()
+    const last = Code({ name: 'last', handler: () => output })
+    const { handle, last: delivered } = await run(define([work(() => 'plan'), last]), approve)
+    expect((delivered as { payload: unknown }).payload).toBe(output)
+    expect(await handle.result).toBe(output)
+  })
+
+  it('and a getter of a later output is read once for all readers', async () => {
+    const last = Code({ name: 'last', handler: () => once() })
+    const handle = define([work(() => 'plan'), last]).invoke('42')
+    const second = (async () => {
+      for await (const event of handle.events) if (event.kind === 'delivered') return event.payload
+      return undefined
+    })()
+    for await (const event of handle.events) {
+      if (event.kind === 'clarification-needed') {
+        await handle.clarify({ requestId: event.request.id, ...approve })
+      }
+      if (event.kind === 'delivered') expect(event.payload).toEqual({ total: 1 })
+    }
+    expect(await second).toEqual({ total: 1 })
+    expect(await handle.result).toEqual({ total: 1 })
+  })
+
+  it('if a reader changes the preview of a later step that needs no approval', async () => {
+    model.object.mockResolvedValue(total())
+    const schema = { input: z.string(), output: z.object({}).passthrough() }
+    const service = define([work(() => 'plan'), Generative({ name: 'last' })], { schema })
+    const handle = service.invoke('42')
+    for await (const event of handle.events) {
+      if (event.kind === 'clarification-needed') {
+        await handle.clarify({ requestId: event.request.id, ...approve })
+      }
+      if (event.kind === 'preview-available') spoil(event.payload)
+    }
+    expect(await handle.result).toEqual(total())
+  })
+
+  it('and a preview that cannot be copied does not end the invocation', async () => {
+    model.object.mockResolvedValue({ total: 1 })
+    const parsed = z.object({ total: z.number() }).transform(({ total }) => new Rows(total))
+    const schema = { input: z.string(), output: parsed }
+    const service = define([work(() => 'plan'), Generative({ name: 'last' })], { schema })
+    expect((await run(service, approve)).last).toMatchObject({ kind: 'delivered' })
+  })
+
   it('and fails without a question if the output cannot be copied', async () => {
     const { requests, last } = await run(define([work(() => ({ send: () => 1 }))]), approve)
     expect(requests).toEqual([])

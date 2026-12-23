@@ -27,7 +27,7 @@
  * @packageDocumentation
  */
 
-import { canCopy, copyOutput } from './copy-output.js'
+import { copyOutput, tryCopy } from './copy-output.js'
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import type { InvocationState } from './invocation-state.js'
 
@@ -245,8 +245,12 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
     this.closeQuestion()
     if (event.kind === 'clarification-needed') this.question = { event, taken: false }
 
+    // All readers get copies of this one, because a getter can give something else each time
+    const kept = this.copyPayload && event.kind === 'delivered' ? tryCopy(event.payload) : undefined
+    const copyPayload = kept !== undefined
+    if (kept && event.kind === 'delivered') event = { ...event, payload: kept.copy }
+
     // Fan out to every subscription.
-    const copyPayload = this.copyPayload && event.kind === 'delivered' && canCopy(event.payload)
     for (const sub of this.subs) {
       const waiter = sub.waiters.shift()
       if (waiter) {
@@ -260,7 +264,7 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
 
     // Settle the result Deferred on terminal events.
     if (event.kind === 'delivered') {
-      this.resultDeferred.resolve(copyPayload ? copyOutput(event.payload) : event.payload)
+      this.resultDeferred.resolve(event.payload)
       this.closeAllSubscriptions()
     } else if (event.kind === 'failed') {
       const err = new Error(`invocation failed (${event.reason}): ${event.detail}`)

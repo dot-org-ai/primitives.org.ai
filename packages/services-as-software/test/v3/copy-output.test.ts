@@ -14,6 +14,7 @@ it.each<[string, unknown]>([
   ['a buffer', Buffer.from('text')],
   ['an object without a prototype', Object.assign(Object.create(null), { a: 1 })],
   ['an object of a sandbox', runInNewContext('({ a: { b: 1 } })')],
+  ['a typed array of a sandbox', runInNewContext('new Uint8Array([1, 2])')],
   ['a key __proto__', JSON.parse('{"__proto__":{"a":1}}')],
   // eslint-disable-next-line no-sparse-arrays
   ['an array with a hole', [1, , 3]],
@@ -53,6 +54,8 @@ it('copies a circle, and an object that is there twice', () => {
   expect(copy['a']).not.toBe(shared)
 })
 
+class Rows extends Array<unknown> {}
+
 class Invoice {
   #total = 1
   total = () => this.#total
@@ -70,9 +73,28 @@ it.each<[string, unknown, string]>([
   ['a URL', new URL('https://example.com'), 'instance of URL'],
   ['a promise', Promise.resolve(), 'instance of Promise'],
   ['data behind a prototype', Object.create({ total: 1 }), 'an instance of'],
+  [
+    'a subclass of Array',
+    { rows: Object.assign(new Rows(), { count: 7 }) },
+    'output.rows is an instance of Rows',
+  ],
+  ['an array without a prototype', Object.setPrototypeOf([1], null), 'output is an instance of'],
+  ['a subclass of a typed array', new (class Bytes extends Uint8Array {})(2), 'instance of Bytes'],
+  ['the result of match()', ['abc'.match(/b/)], 'output[0] has other fields than its items'],
+  ['a map with a field', Object.assign(new Map(), { a: 1 }), 'output has fields of its own'],
+  ['a key that is a symbol', { a: { [Symbol('s')]: 1 } }, 'output.a has a symbol as a key'],
+  [
+    'a hidden field',
+    Object.defineProperty({ a: 1 }, 'b', { value: 2 }),
+    'output has a field that is not enumerable',
+  ],
   ['a subclass of Map', [new (class Sub extends Map {})()], 'instance of Sub'],
 ])('refuses %s', (_, value, message) => {
   expect(() => copyOutput(value)).toThrow(message)
+})
+
+it('copies an array of a sandbox', () => {
+  expect(copyOutput({ list: runInNewContext('[1, [2]]') })).toEqual({ list: [1, [2]] })
 })
 
 it('refuses very deep data with a clear error', () => {
