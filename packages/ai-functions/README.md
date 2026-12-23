@@ -351,6 +351,8 @@ const research = defineFunction({
 const { answer } = await research.call({ question: 'How many people live in Tokyo?' })
 ```
 
+A result counts only when the model asks for no other tool in the same answer. If it still asks for one in the last call, the function throws, and that tool does not run. An error that a tool throws ends the function too. To let the model go on, return the error from the `handler`.
+
 ### Limits: `maxTokens` and `maxSteps`
 
 ```typescript
@@ -373,7 +375,7 @@ const { text, totalUsage } = await generateText({
 
 - **The thinking of a model counts too**, so leave room for it in `maxTokens`.
 - **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
-- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost. It has the `text` until then. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
+- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost, or closes before the model said that it is done. It has the `text` until then. The packages for OpenAI, Google and Bedrock say in any case that it is done. If they give no reason for the end, you get the text with a warning, because it may not be complete. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
 - **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
 - **For costs, use `totalUsage`.** `usage` has only the last call of the model.
 

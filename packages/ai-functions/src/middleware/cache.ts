@@ -17,6 +17,9 @@
  *   see the same chunked event sequence on a hit. (`wrapGenerate` is the
  *   common path; both share the same cache map.)
  *
+ * - **Complete answers only:** an answer that was cut off, failed or was stopped is not kept, so a
+ *   new try asks the model again.
+ *
  * - **TTL:** 24h default, configurable via `ttlMs`. Entries past TTL are
  *   evicted on access (lazy expiry — no background timer).
  *
@@ -43,6 +46,7 @@ import type {
   LanguageModelV3StreamResult,
 } from '@ai-sdk/provider'
 import { hashKey } from '../cache.js'
+import { cutOffReason } from '../output-limit.js'
 
 // ============================================================================
 // Types
@@ -252,6 +256,30 @@ function isExpired(entry: CacheEntry, ttlMs: number): boolean {
   return Date.now() - entry.createdAt > ttlMs
 }
 
+/**
+ * Whether the model got to the end of its answer. The limit of output tokens is no part of the key, so
+ * a cut-off answer would come back also with a higher limit.
+ */
+function isComplete({ generateResult, streamChunks }: CacheEntry): boolean {
+  if (streamChunks?.some((chunk) => chunk.type === 'error')) return false
+  const end = generateResult ?? streamChunks?.find((chunk) => chunk.type === 'finish')
+  if (!end) return false
+  // A model of an older version gives only a text
+  const reason = end.finishReason as string | Partial<typeof end.finishReason> | undefined
+  const { unified, raw } = typeof reason === 'object' ? reason : { unified: reason, raw: undefined }
+  if (unified === 'error') return false
+  // What a stream can end with when its connection closed too early
+  const isUnknown =
+    reason === 'unknown' || (typeof reason === 'object' && unified === 'other' && !raw)
+  if (streamChunks && isUnknown) return false
+  const response = generateResult?.response
+  return !cutOffReason({
+    finishReason: unified,
+    rawFinishReason: raw,
+    ...(response && { response }),
+  })
+}
+
 // ============================================================================
 // Middleware
 // ============================================================================
@@ -296,13 +324,14 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {
           store.delete(key)
-        } else if (cached.generateResult !== undefined) {
+        } else if (cached.generateResult !== undefined && isComplete(cached)) {
           markCached()
           return cached.generateResult
         }
       }
       const result = await doGenerate()
-      store.set(key, { generateResult: result, createdAt: Date.now() })
+      const entry = { generateResult: result, createdAt: Date.now() }
+      if (isComplete(entry)) store.set(key, entry)
       return result
     },
     async wrapStream({ doStream, params, model }) {
@@ -312,7 +341,7 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {
           store.delete(key)
-        } else if (cached.streamChunks !== undefined) {
+        } else if (cached.streamChunks !== undefined && isComplete(cached)) {
           markCached()
           // Replay cached chunks via simulateReadableStream so consumers
           // see the same async iteration shape as a fresh call.
@@ -336,7 +365,8 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
             controller.enqueue(chunk)
           },
           flush() {
-            store.set(key, { streamChunks: chunks, createdAt: Date.now() })
+            const entry = { streamChunks: chunks, createdAt: Date.now() }
+            if (isComplete(entry)) store.set(key, entry)
           },
         })
       )
