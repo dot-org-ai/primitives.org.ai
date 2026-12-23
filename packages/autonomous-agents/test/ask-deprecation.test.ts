@@ -11,7 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockResolvedValue({
     object: {
       answer: 'mocked',

@@ -4,6 +4,12 @@
 'autonomous-agents': minor
 ---
 
-The Workers of `digital-workers` and `autonomous-agents` no longer ship the model providers of `ai-functions`. Bundled and compressed, 19 KB instead of 1,667 KB for `digital-workers/worker`, and 5 KB instead of 1,668 KB for a Worker that uses only the service and the Durable Object of `autonomous-agents/worker`. One that uses `agentAsWorker()` still needs the providers.
+The Workers of `digital-workers` and `autonomous-agents` are smaller, because they no longer ship parts of `ai-functions` that they do not use. Bundled and compressed:
+
+- `digital-workers/worker`: 19 KB instead of 1,667 KB
+- `autonomous-agents/worker`, only the service and the Durable Object: 5 KB instead of 1,666 KB
+- `autonomous-agents/worker` with `agentAsWorker()`, which needs the model providers: 384 KB instead of 1,668 KB. A Worker that also imports `Agent` from `autonomous-agents` does not get smaller yet.
 
 New: `ai-functions/schema` with `schema()` and `SimpleSchema`, for code that needs only those.
+
+A test that mocks `ai-functions` to replace the model of `autonomous-agents` must mock `ai-functions/generate` now.

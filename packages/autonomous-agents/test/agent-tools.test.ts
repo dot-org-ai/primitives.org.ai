@@ -1,9 +1,9 @@
 /** An autonomous agent tells the model which tools it has. */
 import { beforeEach, expect, it, vi } from 'vitest'
-import { generateObject } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
 import { Agent, Role } from '../src/index.js'
 
-vi.mock('ai-functions', async (original) => ({
+vi.mock('ai-functions/generate', async (original) => ({
   ...(await original<object>()),
   generateObject: vi.fn(),
 }))

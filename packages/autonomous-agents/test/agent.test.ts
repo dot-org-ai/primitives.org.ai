@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { Agent, Role } from '../src/index.js'
 
 // Mock the ai-functions module
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockResolvedValue({
     object: { result: 'mocked result' },
   }),
