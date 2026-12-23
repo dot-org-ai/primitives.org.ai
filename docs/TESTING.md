@@ -80,7 +80,7 @@ ways, and `packages/config/test/offline-law.test.mjs` checks every suite of the 
    machines, also a `fetch()` that a local server redirects there.
 
 Tests of our own logic use a stub or a fixture model. A test that judges a real model is skipped, and
-its name says why. Use `liveSkipReason()` for that, never a check for a key:
+its name says why. Use `liveProviderSkipReason()` for that, never a check for a key:
 
 ```
 Forward Fuzzy (~>) with Real AI Gateway [skipped: set AI_LIVE_TESTS=true to call a real model]
@@ -274,9 +274,10 @@ through the real AI SDK. `test/generation-offline.test.ts` shows the pattern.
 Gate a test on a real model only when it judges what the model answers:
 
 ```typescript
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveProviderSkipReason, liveTitle } from './support/model-environment.js'
 
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+// `sonnet` goes to OpenRouter
+const skipReason = liveProviderSkipReason('openrouter')
 
 describe.skipIf(skipReason)(liveTitle('generateObject', skipReason), () => {
   it('generates a simple object', async () => {
@@ -291,7 +292,10 @@ describe.skipIf(skipReason)(liveTitle('generateObject', skipReason), () => {
 ```
 
 **Key patterns:**
-- Pass `liveSkipReason` the alternatives that suffice. Join variables needed together with `+`
+- Pass `liveProviderSkipReason` every provider that the suite calls. `haiku` and `opus` go to `anthropic`,
+  `sonnet` to `openrouter`, and embeddings to `cloudflare`. It knows which keys each needs
+- For anything else, pass `liveSkipReason` the alternatives that suffice. Join variables needed together
+  with `+`
 - Set appropriate timeouts (30-60s for AI calls)
 - Validate output structure, not exact content
 - Use AI Gateway for cached, reproducible responses
@@ -462,13 +466,15 @@ Live suites read these. Offline runs ignore the credentials:
 | `AI_LIVE_TESTS` | `true` lets tests call hosted models |
 | `AI_GATEWAY_URL` | Cloudflare AI Gateway URL |
 | `AI_GATEWAY_TOKEN` | Gateway authentication |
-| `ANTHROPIC_API_KEY` | Direct Anthropic API access |
+| `ANTHROPIC_API_KEY` | Direct Anthropic API access, for `haiku` and `opus` |
 | `OPENAI_API_KEY` | Direct OpenAI API access |
-| `OPENROUTER_API_KEY` | Direct OpenRouter access, for ai-props and digital-workers |
+| `OPENROUTER_API_KEY` | Direct OpenRouter access, also for the default model `sonnet` |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Embeddings, also with a gateway |
+| `AWS_BEARER_TOKEN_BEDROCK` | The Claude models of the evals. Or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` |
 | `IMAGE_GATEWAY_URL` | Gateway for the image tests of digital-workers, instead of `AI_GATEWAY_URL` |
 | `RDB_SRC` | `src` directory of an `rdb` checkout |
 | `MODEL` | Specific model for eval tests |
-| `EVAL_TIERS` | Comma-separated: `fast`, `standard`, `comprehensive` |
+| `EVAL_TIERS` | Comma-separated: `best`, `fast`, `cheap` |
 
 ## Deterministic AI Testing
 

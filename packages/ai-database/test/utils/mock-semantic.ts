@@ -15,10 +15,10 @@
  * - Testing AI-powered entity matching quality
  * - End-to-end semantic search tests
  *
- * For real AI tests, use describe.skipIf(!hasGateway) pattern:
+ * For real AI tests, skip them without the keys that they need:
  * ```ts
- * const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
- * describe.skipIf(!hasGateway)('real semantic tests', () => { ... })
+ * const skipReason = liveProviderSkipReason('cloudflare')
+ * describe.skipIf(skipReason)(liveTitle('real semantic tests', skipReason), () => { ... })
  * ```
  *
  * @packageDocumentation
