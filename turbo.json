@@ -21,6 +21,11 @@
       "inputs": ["$TURBO_DEFAULT$", "../../docs/business-api-inventory.md"],
       "outputs": []
     },
+    "ai-evaluate#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "../config/testing/refuse-network.ts"],
+      "outputs": []
+    },
     "digital-tools#test": {
       "dependsOn": ["build"],
       "inputs": ["$TURBO_DEFAULT$", "../config/testing/refuse-network.ts"],
