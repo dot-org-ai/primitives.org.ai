@@ -325,16 +325,17 @@ await withBudget({ maxCost: 5.00 }, async (tracker) => {
 **OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list and of `customPricing`. The price list can be too low, because OpenRouter has several hosts for a model. With a tracker of your own, outside `withBudget()`:
 
 ```typescript
-import { BudgetTracker, generateText, reportedCost } from 'ai-functions'
+import { BudgetTracker, cacheTokens, generateText, reportedCost } from 'ai-functions'
 
 const tracker = new BudgetTracker({ maxCost: 10.00 })
 const { steps } = await generateText({ model: 'deepseek/deepseek-chat', prompt, tools, maxSteps: 5 })
-for (const { usage, providerMetadata } of steps) {
+for (const step of steps) {
   tracker.recordUsage({
-    inputTokens: usage.inputTokens ?? 0,
-    outputTokens: usage.outputTokens ?? 0,
+    inputTokens: step.usage.inputTokens ?? 0,
+    outputTokens: step.usage.outputTokens ?? 0,
+    ...cacheTokens(step), // The tokens from a cache have their own price
     model: 'deepseek/deepseek-chat',
-    reportedCost: reportedCost(providerMetadata), // Without one, the price list counts
+    reportedCost: reportedCost(step.providerMetadata), // Without one, the price list counts
   })
 }
 ```

@@ -21,6 +21,9 @@ interface Details {
  * call of the AI SDK. Empty if the usage does not tell the other tokens apart: `inputTokens` can then be
  * without those of the cache, as with `@ai-sdk/anthropic` 2 when it is used without ai-providers.
  *
+ * Use it for each step. With the `totalUsage` of a result it has only the cache of the last step, because
+ * `providerMetadata` is that of the last step.
+ *
  * @example
  * ```ts
  * for (const step of steps) {
