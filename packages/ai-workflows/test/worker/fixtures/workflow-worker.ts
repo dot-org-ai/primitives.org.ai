@@ -9,7 +9,7 @@ import {
 } from '../../../src/worker/durable-step.js'
 import { DurableGraph, TopologicalExecutor } from '../../../src/worker/topological-executor.js'
 import { WorkflowBuilder } from '../../../src/worker/workflow-builder.js'
-import { durableScenarios } from './durable-scenarios.js'
+import { durableScenarios, elapsed, untilTimes } from './durable-scenarios.js'
 
 type Step = Parameters<Workflow['run']>[1]
 
@@ -82,32 +82,29 @@ async function callsOf(step: Step, name: string, config: StepConfig) {
 const scenarios: Record<string, (step: Step) => Promise<unknown>> = {
   ...durableScenarios,
   'short-durations-test': async (step) => {
-    const elapsed = async (wait: () => Promise<unknown>) => {
-      const started = Date.now()
-      const outcome = await wait().then(
-        () => 'done',
-        (error: Error) => error.name
-      )
-      return { outcome, ms: Date.now() - started }
+    const measured = async (wait: () => Promise<unknown>) => {
+      let outcome = 'done'
+      const ms = await elapsed(() => wait().catch((error: Error) => (outcome = error.name)))
+      return { outcome, ms }
     }
     const dx = createCloudflareWorkflowsDurableExecution({ binding: () => ({} as never) })
     dx.register('body', async (ctx) => ({
-      sleep: await elapsed(() => ctx.sleep('500ms')),
-      sleepLong: await elapsed(() => ctx.sleep('1 second')),
-      event: await elapsed(() => ctx.waitForEvent('never', '500ms')),
-      noTime: await elapsed(() => ctx.waitForEvent('never', '0ms')),
-      zero: await elapsed(() => ctx.waitForEvent('never', 0)),
+      sleep: await measured(() => ctx.sleep('500ms')),
+      sleepLong: await measured(() => ctx.sleep('1 second')),
+      event: await measured(() => ctx.waitForEvent('never', '500ms')),
+      noTime: await measured(() => ctx.waitForEvent('never', '0ms')),
+      zero: await measured(() => ctx.waitForEvent('never', 0)),
     }))
     const event = { payload: { __wfName: 'body', __wfInput: null } }
     const body = (await dx.entrypointHandler(event, step as never)) as Record<string, unknown>
     const inStep = await new DurableStep('naps', async (_: unknown, ctx) =>
-      elapsed(() => ctx!.sleep('nap', '500ms'))
+      measured(() => ctx!.sleep('nap', '500ms'))
     ).run(step, {})
-    const until = await new DurableStep('until', async (_: unknown, ctx) => ({
-      date: await elapsed(() => ctx!.sleepUntil('date', new Date(Date.now() + 500))),
-      timestamp: await elapsed(() => ctx!.sleepUntil('timestamp', Date.now() + 500)),
-    })).run(step, {})
-    return { ...body, inStep, untilDate: until.date, untilTimestamp: until.timestamp }
+    const until = await new DurableStep('until', async (_: unknown, ctx) => untilTimes(ctx!)).run(
+      step,
+      {}
+    )
+    return { ...body, inStep, until }
   },
   'no-binding-test': (step) =>
     DurableStep.cascade<unknown, unknown>('no-binding', {
