@@ -49,7 +49,7 @@ import {
   ClarificationTimeoutError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'
-import { estimateCostFromSteps, estimateCostFromUsage } from './cost-estimate.js'
+import { estimateCostFromSteps, estimateCostFromUsage, isEstimated } from './cost-estimate.js'
 import type { InvocationEvent } from './invocation-event.js'
 
 // ============================================================================
@@ -361,6 +361,7 @@ async function runGenerativeStep<TIn>(opts: {
       cost: { amount: usdToMicroCents(costUsd), currency: 'USD' } satisfies Money,
       functionRef: fn.name,
       model,
+      ...(isEstimated(paid) && { estimated: true as const }),
     })
   }
 
@@ -529,6 +530,7 @@ async function runAgenticStep<TIn>(opts: {
         } satisfies Money,
         functionRef: fn.name,
         model,
+        ...(finished.some(isEstimated) && { estimated: true as const }),
       })
     }
   }

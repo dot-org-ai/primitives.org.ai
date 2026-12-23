@@ -139,7 +139,7 @@ describe.each([
       request: call`Deploy ${version}?`,
       other: ai`About ${version}`,
     }))
-    expect(two[0]).toEqual({ op_0: withArtifacts, op_1: invented })
+    expect(two[0]).toEqual({ request: withArtifacts, other: invented })
   })
 })
 

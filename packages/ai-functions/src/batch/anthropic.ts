@@ -20,7 +20,8 @@ import {
   DEFAULT_BATCH_MODELS,
   pollUntilComplete,
   registerBatchAdapter,
-  checkCutOff,
+  checkAnswer,
+  textOf,
   tryParseJson,
   usageOf,
   zodToJsonSchema,
@@ -280,11 +281,11 @@ function parseAnthropicResult(line: string): BatchResult {
     let extractedResult: unknown
     if (toolUse?.input) {
       extractedResult = toolUse.input
-    } else if (textContent?.text) {
-      extractedResult = tryParseJson(textContent.text)
+    } else {
+      extractedResult = tryParseJson(textOf(textContent?.text, true, message.stop_reason))
     }
 
-    return checkCutOff(
+    return checkAnswer(
       {
         id: result.custom_id,
         customId: result.custom_id,

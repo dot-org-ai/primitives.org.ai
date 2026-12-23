@@ -214,7 +214,7 @@ describe('in map', () => {
         'about two',
       ])
       expect(results).toHaveLength(2)
-      expect(results[0]).toMatchObject({ op_0: { summary: 'S' } })
+      expect(results[0]).toMatchObject({ summary: 'S' })
     }
   )
 

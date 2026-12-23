@@ -125,6 +125,17 @@ export function estimateCostFromUsage(
 }
 
 /**
+ * Whether the provider reported neither what the call cost nor all of its usage, so that
+ * {@link estimateCostFromUsage} can only guess.
+ */
+export function isEstimated(call: { usage?: unknown; providerMetadata?: unknown }): boolean {
+  if (reportedCost(call.providerMetadata) !== undefined) return false
+  const { inputTokens, outputTokens } = (call.usage ?? {}) as Record<string, unknown>
+  // Every call sends a prompt, so 0 input tokens only means that nobody counted them
+  return !inputTokens || typeof inputTokens !== 'number' || typeof outputTokens !== 'number'
+}
+
+/**
  * Estimate the USD cost of the model calls of a tool loop: the sum of {@link estimateCostFromUsage} of
  * each. A sum of their tokens would get the price for long prompts too early.
  */

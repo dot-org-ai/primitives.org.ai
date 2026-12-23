@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
   answerText,
   isCutOff,
@@ -14,6 +14,10 @@ it.each([
   ['word '.repeat(8_000), 2048],
   // About 15,000 tokens as hex
   ['c0de'.repeat(11_500), 24_000 - 23_000],
+  // The same after a normal text of about 3,000 tokens
+  ['word '.repeat(3_000) + 'c0de'.repeat(9_000), 24_000 - 5_000 - 18_000],
+  // About 14,000 tokens, which are counted as 18,000
+  ['word '.repeat(10_800), 2048],
   // About 23,000 tokens: no more than Workers AI allows by itself
   ['word '.repeat(18_400), 256],
   ['日本語'.repeat(5_000), 24_000 - 22_500],
@@ -86,6 +90,22 @@ it('counts a full context window only for the size that the model has', () => {
   expect(isCutOff(answer, 2048)).toBe(false)
   expect(isCutOff(answer, 2048, 40_100)).toBe(true)
   expect(isCutOff(answer, 100)).toBe(true)
+})
+
+it('warns once about a context window that is not a number', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  for (let i = 0; i < 2; i++) workersAIModel({ WORKERS_AI_CONTEXT_WINDOW: '64,000' })
+  for (const size of ['', ' ', undefined, 64_000]) {
+    workersAIModel({ ...(size !== undefined && { WORKERS_AI_CONTEXT_WINDOW: size }) })
+  }
+  expect(warn.mock.calls).toEqual([[expect.stringMatching(/WORKERS_AI_CONTEXT_WINDOW.*'64,000'/)]])
+  warn.mockRestore()
+})
+
+it('does not say that the variable chose the default model', () => {
+  expect(requestFailed(WORKERS_AI_MODEL, 'overloaded')).toMatch(
+    /the default model\. The variable WORKERS_AI_MODEL chooses another one: overloaded$/
+  )
 })
 
 it('names the model and the variable when a request failed', () => {

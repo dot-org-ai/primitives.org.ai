@@ -57,10 +57,9 @@ const betterImpl = await decide`more readable and maintainable?`(implA, implB)
 ## With Options
 
 ```typescript
-// Complex decisions need more reasoning
+// Complex decisions need a stronger model
 const winner = await decide`which architecture scales better?`(archA, archB, {
   model: 'claude-opus-4-5',
-  thinking: 'high',  // Enable extended thinking
 })
 ```
 

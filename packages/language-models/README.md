@@ -11,8 +11,8 @@ You're building AI-powered applications, but every provider has different naming
 ```typescript
 // Without language-models: fragile, provider-specific, constantly breaking
 const model = 'anthropic/claude-3-opus-20240229' // Wait, is this still current?
-const model = 'claude-opus-4-5-20251101'         // Or was it this format?
-const model = 'anthropic/claude-opus-4.5'        // Which one does OpenRouter want?
+const model = 'claude-opus-4-5-20251101' // Or was it this format?
+const model = 'anthropic/claude-opus-4.5' // Which one does OpenRouter want?
 ```
 
 ## The Solution
@@ -21,25 +21,28 @@ const model = 'anthropic/claude-opus-4.5'        // Which one does OpenRouter wa
 // With language-models: simple, memorable, always resolves correctly
 import { resolve } from 'language-models'
 
-resolve('opus')   // 'anthropic/claude-opus-4.5'
+resolve('opus') // 'anthropic/claude-opus-4.5'
 resolve('sonnet') // 'anthropic/claude-sonnet-4.5'
-resolve('gpt')    // 'openai/gpt-4o'
-resolve('llama')  // 'meta-llama/llama-4-maverick'
+resolve('gpt') // 'openai/gpt-4o'
+resolve('llama') // 'meta-llama/llama-4-maverick'
 ```
 
 ## Quick Start
 
 **1. Install**
+
 ```bash
 npm install language-models
 ```
 
 **2. Import**
+
 ```typescript
 import { resolve, list, search } from 'language-models'
 ```
 
 **3. Use**
+
 ```typescript
 // Resolve human-friendly aliases to full model IDs
 const modelId = resolve('opus')
@@ -58,10 +61,10 @@ const allModels = list()
 Resolve an alias or partial name to a full OpenRouter model ID.
 
 ```typescript
-resolve('opus')                      // 'anthropic/claude-opus-4.5'
-resolve('sonnet')                    // 'anthropic/claude-sonnet-4.5'
-resolve('gpt')                       // 'openai/gpt-4o'
-resolve('llama')                     // 'meta-llama/llama-4-maverick'
+resolve('opus') // 'anthropic/claude-opus-4.5'
+resolve('sonnet') // 'anthropic/claude-sonnet-4.5'
+resolve('gpt') // 'openai/gpt-4o'
+resolve('llama') // 'meta-llama/llama-4-maverick'
 resolve('anthropic/claude-opus-4.5') // Pass-through for full IDs
 ```
 
@@ -102,24 +105,24 @@ Find models matching a search query across IDs and names.
 
 ## Supported Aliases
 
-| You type | You get |
-|----------|---------|
-| `opus` | `anthropic/claude-opus-4.5` |
-| `sonnet` | `anthropic/claude-sonnet-4.5` |
-| `haiku` | `anthropic/claude-haiku-4.5` |
-| `gpt`, `gpt-4o`, `4o` | `openai/gpt-4o` |
+| You type              | You get                                    |
+| --------------------- | ------------------------------------------ |
+| `opus`                | `anthropic/claude-opus-4.5`                |
+| `sonnet`              | `anthropic/claude-sonnet-4.5`              |
+| `haiku`               | `anthropic/claude-haiku-4.5`               |
+| `gpt`, `gpt-4o`, `4o` | `openai/gpt-4o`                            |
 | `o1`, `o3`, `o3-mini` | `openai/o1`, `openai/o3`, `openai/o3-mini` |
-| `gemini`, `flash` | `google/gemini-2.5-flash` |
-| `gemini-pro` | `google/gemini-2.5-pro` |
-| `llama`, `llama-4` | `meta-llama/llama-4-maverick` |
-| `llama-70b` | `meta-llama/llama-3.3-70b-instruct` |
-| `mistral` | `mistralai/mistral-large-2411` |
-| `codestral` | `mistralai/codestral-2501` |
-| `deepseek` | `deepseek/deepseek-chat` |
-| `r1` | `deepseek/deepseek-r1` |
-| `qwen` | `qwen/qwen3-235b-a22b` |
-| `grok` | `x-ai/grok-3` |
-| `sonar` | `perplexity/sonar-pro` |
+| `gemini`, `flash`     | `google/gemini-2.5-flash`                  |
+| `gemini-pro`          | `google/gemini-2.5-pro`                    |
+| `llama`, `llama-4`    | `meta-llama/llama-4-maverick`              |
+| `llama-70b`           | `meta-llama/llama-3.3-70b-instruct`        |
+| `mistral`             | `mistralai/mistral-large-2411`             |
+| `codestral`           | `mistralai/codestral-2501`                 |
+| `deepseek`            | `deepseek/deepseek-chat`                   |
+| `r1`                  | `deepseek/deepseek-r1`                     |
+| `qwen`                | `qwen/qwen3-235b-a22b`                     |
+| `grok`                | `x-ai/grok-3`                              |
+| `sonar`               | `perplexity/sonar-pro`                     |
 
 ## Direct Provider Routing
 

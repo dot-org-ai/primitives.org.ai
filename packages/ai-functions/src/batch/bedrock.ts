@@ -16,9 +16,11 @@ import {
   DEFAULT_BATCH_MODELS,
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
+  textOf,
   tryParseJson,
   usageOf,
   type BatchAdapter,
@@ -332,14 +334,7 @@ async function processBedrockItemViaGateway(
   const amazonUrl = `https://bedrock-runtime.${config.region}.amazonaws.com/${path}`
   const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/${path}`
 
-  const body: Record<string, unknown> = {
-    anthropic_version: 'bedrock-2023-05-31',
-    max_tokens: item.options?.maxTokens || 4096,
-    messages: [{ role: 'user', content: item.prompt }],
-    ...(item.options?.system !== undefined && { system: item.options.system }),
-    ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
-  }
-
+  const body = buildBedrockRequestBody(item, model)
   const bodyStr = JSON.stringify(body)
 
   if (!config.accessKeyId || !config.secretAccessKey) {
@@ -361,46 +356,65 @@ async function processBedrockItemViaGateway(
   return parseBedrockResponse(item, await response.json())
 }
 
-/** Build the Bedrock invoke body for the model family. */
+/** The prompt in the form of Llama 3, for a system prompt before it */
+const llamaPrompt = (system: string, prompt: string): string =>
+  [
+    '<|begin_of_text|><|start_header_id|>system<|end_header_id|>',
+    `${system}<|eot_id|><|start_header_id|>user<|end_header_id|>`,
+    `${prompt}<|eot_id|><|start_header_id|>assistant<|end_header_id|>`,
+    '',
+  ].join('\n\n')
+
+/**
+ * Build the Bedrock invoke body for the model family. Titan and the text completion of Mistral have
+ * no place for a system prompt, so it goes in front of the prompt.
+ * @see https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters.html
+ */
 function buildBedrockRequestBody(item: BatchItem, model: string): Record<string, unknown> {
-  if (model.includes('anthropic')) {
-    return {
-      anthropic_version: 'bedrock-2023-05-31',
-      max_tokens: item.options?.maxTokens || 4096,
-      messages: [{ role: 'user', content: item.prompt }],
-      ...(item.options?.system !== undefined && { system: item.options.system }),
-      ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
+  const prompt = promptWithSchema(item)
+  const { system, temperature } = item.options ?? {}
+  const maxTokens = item.options?.maxTokens || 4096
+  const together = system ? `${system}\n\n${prompt}` : prompt
+
+  // Before the other families, because an id can have the names of two
+  if (!model.includes('anthropic')) {
+    // @see https://docs.aws.amazon.com/nova/latest/userguide/complete-request-schema.html
+    if (model.includes('amazon.nova')) {
+      return {
+        schemaVersion: 'messages-v1',
+        messages: [{ role: 'user', content: [{ text: prompt }] }],
+        ...(system && { system: [{ text: system }] }),
+        inferenceConfig: { maxTokens, ...(temperature !== undefined && { temperature }) },
+      }
+    }
+    if (model.includes('amazon')) {
+      return {
+        inputText: together,
+        textGenerationConfig: { maxTokenCount: maxTokens, temperature: temperature || 0.7 },
+      }
+    }
+    if (model.includes('meta')) {
+      return {
+        prompt: system ? llamaPrompt(system, prompt) : prompt,
+        max_gen_len: maxTokens,
+        temperature: temperature || 0.7,
+      }
+    }
+    if (model.includes('mistral')) {
+      return {
+        prompt: `<s>[INST] ${together} [/INST]`,
+        max_tokens: maxTokens,
+        temperature: temperature || 0.7,
+      }
     }
   }
-  if (model.includes('amazon')) {
-    return {
-      inputText: item.prompt,
-      textGenerationConfig: {
-        maxTokenCount: item.options?.maxTokens || 4096,
-        temperature: item.options?.temperature || 0.7,
-      },
-    }
-  }
-  if (model.includes('meta')) {
-    return {
-      prompt: item.prompt,
-      max_gen_len: item.options?.maxTokens || 4096,
-      temperature: item.options?.temperature || 0.7,
-    }
-  }
-  if (model.includes('mistral')) {
-    return {
-      prompt: `<s>[INST] ${item.prompt} [/INST]`,
-      max_tokens: item.options?.maxTokens || 4096,
-      temperature: item.options?.temperature || 0.7,
-    }
-  }
-  // Default: Claude-style.
+  // Claude, also for an id that does not tell the family
   return {
     anthropic_version: 'bedrock-2023-05-31',
-    max_tokens: item.options?.maxTokens || 4096,
-    messages: [{ role: 'user', content: item.prompt }],
-    ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
+    max_tokens: maxTokens,
+    messages: [{ role: 'user', content: prompt }],
+    ...(system !== undefined && { system }),
+    ...(temperature !== undefined && { temperature }),
   }
 }
 
@@ -408,20 +422,38 @@ function buildBedrockRequestBody(item: BatchItem, model: string): Record<string,
 function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
   const data = raw as {
     content?: Array<{ type: string; text?: string }>
-    usage?: { input_tokens: number; output_tokens: number }
+    usage?: {
+      input_tokens: number
+      output_tokens: number
+      inputTokens?: number
+      outputTokens?: number
+    }
+    /** Nova */
+    output?: { message?: { content?: Array<{ text?: string }> } }
+    stopReason?: string
     results?: Array<{ outputText: string; tokenCount: number; completionReason?: string }>
     stop_reason?: string
+    outputs?: Array<{ text: string; stop_reason?: string }>
+    choices?: Array<{
+      message?: { content?: string | null }
+      stop_reason?: string
+      finish_reason?: string
+    }>
     generation?: string
     generation_token_count?: number
     prompt_token_count?: number
   }
 
-  let content: string | undefined
+  let content: string | null | undefined
   let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
 
   if (data.content) {
     content = data.content.find((c) => c.type === 'text')?.text
     usage = usageOf(data.usage?.input_tokens, data.usage?.output_tokens).usage
+  } else if (data.output) {
+    // The reasoning, if any, is in a part without a text
+    content = data.output.message?.content?.find((part) => part.text !== undefined)?.text
+    usage = usageOf(data.usage?.inputTokens, data.usage?.outputTokens).usage
   } else if (data.results?.[0]) {
     content = data.results[0].outputText
     usage = {
@@ -429,7 +461,13 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
       completionTokens: data.results[0].tokenCount || 0,
       totalTokens: data.results[0].tokenCount || 0,
     }
-  } else if (data.generation) {
+  } else if (data.outputs?.[0]) {
+    // Mistral, which reports no usage
+    content = data.outputs[0].text
+  } else if (data.choices?.[0]) {
+    // Newer models of Mistral
+    content = data.choices[0].message?.content
+  } else if (data.generation !== undefined) {
     content = data.generation
     if (data.generation_token_count !== undefined) {
       usage = {
@@ -440,16 +478,30 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     }
   }
 
-  return checkCutOff(
+  const stopReason =
+    data.stop_reason ??
+    data.stopReason ??
+    data.outputs?.[0]?.stop_reason ??
+    data.choices?.[0]?.stop_reason ??
+    data.choices?.[0]?.finish_reason ??
+    data.results?.[0]?.completionReason
+  const isThere = !!(
+    data.content ??
+    data.output?.message ??
+    data.results?.[0] ??
+    data.outputs?.[0] ??
+    data.choices?.[0]?.message
+  )
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
       status: 'completed',
-      result: tryParseJson(content, !!item.schema),
+      result: tryParseJson(textOf(content, isThere, stopReason), !!item.schema),
       ...(usage && { usage }),
     },
-    data.stop_reason ?? data.results?.[0]?.completionReason,
-    item.options?.maxTokens || 4096
+    stopReason,
+    { maxTokens: item.options?.maxTokens || 4096, hasSchema: !!item.schema }
   )
 }
 
@@ -486,7 +538,7 @@ export async function createBedrockBatchJob(
       modelInput: {
         anthropic_version: 'bedrock-2023-05-31',
         max_tokens: item.options?.maxTokens || 4096,
-        messages: [{ role: 'user', content: item.prompt }],
+        messages: [{ role: 'user', content: promptWithSchema(item) }],
         ...(item.options?.system !== undefined && { system: item.options.system }),
         ...(item.options?.temperature !== undefined && {
           temperature: item.options.temperature,

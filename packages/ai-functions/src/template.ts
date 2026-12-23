@@ -17,7 +17,10 @@ import { assertSettled, promisesIn, promptText, settle } from './prompt.js'
 export interface FunctionOptions {
   /** Model to use (e.g., 'claude-opus-4-5', 'gpt-5-1', 'gemini-3-pro') */
   model?: string
-  /** Thinking level: 'none', 'low', 'medium', 'high', or token budget number */
+  /**
+   * @deprecated Has no effect: no model gets it. To let a model think, give `providerOptions` to
+   * `generateText()` or `generateObject()`.
+   */
   thinking?: 'none' | 'low' | 'medium' | 'high' | number
   /** Temperature (0-2) */
   temperature?: number
@@ -38,10 +41,6 @@ export interface FunctionOptions {
 export function parseTemplate(strings: TemplateStringsArray, ...values: unknown[]): string {
   return strings.reduce((result, str, i) => {
     const value = values[i]
-    if (value === undefined) {
-      return result + str
-    }
-
     assertSettled(value)
     return result + str + promptText(value)
   }, '')

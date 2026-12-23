@@ -536,10 +536,14 @@ export class BatchQueue {
       }
     }
     const own = this.items.map((item): BatchResult => {
-      const result = byItem.get(item) ?? {
+      let result: BatchResult = byItem.get(item) ?? {
         id: item.id,
         status: 'failed',
         error: 'The batch returned no result',
+      }
+      // The adapters of real batches do not know the schema when they read the results
+      if (item.schema && result.status === 'completed' && result.result === '') {
+        result = { ...result, status: 'failed', error: NO_ANSWER }
       }
       item.status = result.status
       if (result.result !== undefined) item.result = result.result
@@ -587,6 +591,9 @@ export class BatchQueue {
     return this.settle(await adapter.waitForCompletion(this.job.id, pollInterval))
   }
 }
+
+/** The error of a result without an answer */
+export const NO_ANSWER = 'The provider gave no answer'
 
 // ============================================================================
 // Batch Adapters

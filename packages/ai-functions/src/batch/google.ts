@@ -16,9 +16,11 @@ import {
   DEFAULT_BATCH_MODELS,
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
+  textOf,
   tryParseJson,
   usageOf,
   type BatchAdapter,
@@ -41,8 +43,8 @@ interface GeminiMessage {
 
 interface GeminiResponse {
   candidates: Array<{
-    content: {
-      parts: Array<{ text: string }>
+    content?: {
+      parts?: Array<{ text: string }>
       role: string
     }
     finishReason: string
@@ -251,10 +253,11 @@ function geminiUsage(usage: GeminiResponse['usageMetadata'] = {}): Pick<BatchRes
 }
 
 function buildGeminiBody(item: BatchItem): Record<string, unknown> {
+  const prompt = promptWithSchema(item)
   // Gemini handles system instructions as part of the user message.
   const userText = item.options?.system
-    ? `System instruction: ${item.options.system}\n\nUser request: ${item.prompt}`
-    : item.prompt
+    ? `System instruction: ${item.options.system}\n\nUser request: ${prompt}`
+    : prompt
 
   const contents: GeminiMessage[] = [{ role: 'user', parts: [{ text: userText }] }]
 
@@ -268,9 +271,10 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 }
 
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
-  const content = data.candidates?.[0]?.content?.parts?.[0]?.text
+  const candidate = data.candidates?.[0]
+  const content = textOf(candidate?.content?.parts?.[0]?.text, !!candidate, candidate?.finishReason)
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
@@ -278,8 +282,8 @@ function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult
       result: tryParseJson(content, !!item.schema),
       ...geminiUsage(data.usageMetadata),
     },
-    data.candidates?.[0]?.finishReason,
-    item.options?.maxTokens
+    candidate?.finishReason,
+    { maxTokens: item.options?.maxTokens, hasSchema: !!item.schema }
   )
 }
 

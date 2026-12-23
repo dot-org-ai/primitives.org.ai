@@ -22,7 +22,7 @@ export const cutOffMessage = (limit?: number, reason?: string | null): string =>
  * context window is full. A new try would give the same, so it is not worth a retry.
  */
 export class OutputLimitError extends NonRetryableError {
-  /** The part of the text that there is. For an object, this is its JSON. Not for streams of objects. */
+  /** The part of the text that there is. For an object, this is the start of its JSON. */
   readonly text?: string
   /** `length`, or `model_context_window_exceeded` when the prompt left no room */
   readonly reason: string
@@ -50,7 +50,7 @@ export class OutputLimitError extends NonRetryableError {
 }
 
 /** Why the AI SDK says that an answer ended */
-interface End {
+export interface End {
   finishReason?: string | undefined
   /** What the provider said, if its package tells */
   rawFinishReason?: string | undefined

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bedrockFlexAdapter, configureAWSBedrock } from '../src/batch/bedrock.js'
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
+import { configureOpenAI, openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
 import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
 import { BatchMapPromise } from '../src/batch-map.js'
 import {
@@ -131,6 +132,50 @@ describe('Gemini', () => {
       return tracker.getTotalTokens()
     })
     expect(total).toBe(202)
+  })
+})
+
+it('estimates an answer of OpenAI without usage, in a batch and with flex', async () => {
+  configureOpenAI({ apiKey: 'test' })
+  const reply = { choices: [{ message: { content: text }, finish_reason: 'stop' }] }
+  const send = async (prompt: string) => {
+    const item = { id: '1', prompt, status: 'pending' as const }
+    return openaiFlexAdapter.submitFlex([item], { model: 'gpt-4o' })
+  }
+  registerFlexAdapter('openai', openaiFlexAdapter)
+  answer(reply)
+  const [result] = await send('Hi')
+  expect(result).toMatchObject({ status: 'completed', result: text })
+  expect(result).not.toHaveProperty('usage')
+  configure({ provider: 'openai', model: 'gpt-4o', batchMode: 'flex' })
+  const operation = { id: 'a', prompt: 'Hi', itemPlaceholder: '%', type: 'text' as const }
+  await withBudget({}, async (tracker) => {
+    await new BatchMapPromise(['a', 'b'], [[operation], [operation]] as never)
+    expect([tracker.getTotalInputTokens(), tracker.getTotalOutputTokens()]).toEqual([2, 200])
+  })
+
+  // What the API answers to the upload, the start, the status and the download
+  const status = { id: 'b', status: 'completed', output_file_id: 'f', request_counts: {} }
+  const line = { custom_id: 'item_1', response: { status_code: 200, body: reply }, error: null }
+  fetch.mockImplementation(
+    async (url) =>
+      new Response(JSON.stringify(String(url).endsWith('/content') ? line : status), {
+        status: 200,
+      })
+  )
+  registerBatchAdapter('openai', openaiAdapter)
+  await withBudget({}, async (tracker) => {
+    await sendBatch('openai', 'gpt-4o', 'Hi')
+    expect([tracker.getTotalInputTokens(), tracker.getTotalOutputTokens()]).toEqual([1, 100])
+  })
+})
+
+it('a map whose answers are all there sends nothing, so an empty budget does not stop it', async () => {
+  configure({ provider: 'google', model: 'gemini-2.5-flash', batchMode: 'flex' })
+  await withBudget({ maxTokens: 1 }, async (tracker) => {
+    tracker.addCall({ inputTokens: 5, outputTokens: 5 })
+    const maps = new BatchMapPromise([1, 2], [[], []] as never, {}, ['a', 'b'])
+    expect(await maps).toEqual(['a', 'b'])
   })
 })
 
