@@ -130,6 +130,13 @@ const cases: Array<
     (stop_reason) => [{ generation: text, stop_reason }],
     bedrock('meta.llama'),
   ],
+  [
+    'Bedrock Mistral',
+    'length',
+    'stop',
+    (stop_reason) => [{ outputs: [{ text, stop_reason }] }],
+    bedrock('mistral.mistral-large'),
+  ],
 ]
 
 it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
