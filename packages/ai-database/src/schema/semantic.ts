@@ -25,7 +25,7 @@ import {
   type UnionMatch,
   type UnionSearcher,
 } from './union-fallback.js'
-import { findBestMatchAcrossTypes, type BestMatchResult } from './search-utils.js'
+import { findBestMatchAcrossTypes } from './search-utils.js'
 import type { PendingRelation } from './entity-operations.js'
 import type { AIGenerationConfig, ReferenceSpec } from './types.js'
 
@@ -152,16 +152,38 @@ export async function resolveBackwardFuzzy(
 // Forward Fuzzy Resolution
 // =============================================================================
 
-/** The most similar record of any of the types. The first type wins a tie. */
+/**
+ * The most similar record of any of the types. The first type wins a tie.
+ *
+ * Without semantic search, it is the first record that contains the text. A field without a hint or
+ * a prompt has no text, and its name says too little to look for.
+ */
 async function findMatch(
   types: string[],
-  query: string,
+  text: string | undefined,
+  fieldName: string,
   threshold: number,
   schema: ParsedSchema,
   provider: DBProvider
-): Promise<BestMatchResult | null> {
-  if (!hasSemanticSearch(provider)) return null
-  return findBestMatchAcrossTypes(types, query, { threshold, limit: 3, schema, provider })
+): Promise<{ id: string; type: string; score?: number } | null> {
+  if (hasSemanticSearch(provider)) {
+    const query = text || fieldName
+    const best = await findBestMatchAcrossTypes(types, query, {
+      threshold,
+      limit: 3,
+      schema,
+      provider,
+    })
+    return best && { id: best.match.$id, type: best.type, score: best.match.$score }
+  }
+  if (!text) return null
+  const known = types.filter((type) => schema.entities.has(type))
+  const { matches } = await searchUnionTypes(known, text, {
+    mode: 'ordered',
+    limit: 1,
+    searcher: textSearcher(provider),
+  })
+  return matches[0] ? { id: matches[0].$id, type: matches[0].$type } : null
 }
 
 /**
@@ -233,8 +255,7 @@ export async function resolveForwardFuzzy(
       // Get the hint field value - uses fieldNameHint convention
       const hintKey = `${fieldName}Hint`
       const hintValue = data[hintKey]
-      const searchQuery =
-        (typeof hintValue === 'string' ? hintValue : undefined) || field.prompt || fieldName
+      const text = (typeof hintValue === 'string' ? hintValue : undefined) || field.prompt
 
       // Get threshold - field-level overrides entity-level
       const threshold = field.threshold ?? defaultThreshold
@@ -253,15 +274,22 @@ export async function resolveForwardFuzzy(
           let matched = false
 
           // Try semantic search across all union types
-          const match = await findMatch(typesToSearch, hintStr, threshold, schema, provider)
+          const match = await findMatch(
+            typesToSearch,
+            hintStr,
+            fieldName,
+            threshold,
+            schema,
+            provider
+          )
           if (match) {
-            resultIds.push(match.match.$id)
+            resultIds.push(match.id)
             matchedTypes.push(match.type)
             pendingRelations.push({
               fieldName,
               targetType: match.type,
-              targetId: match.match.$id,
-              similarity: match.match.$score,
+              targetId: match.id,
+              ...(match.score !== undefined && { similarity: match.score }),
               matchedType: match.type,
             })
             matched = true
@@ -316,17 +344,17 @@ export async function resolveForwardFuzzy(
         let matched = false
 
         // Try semantic search across all union types
-        const match = await findMatch(typesToSearch, searchQuery, threshold, schema, provider)
+        const match = await findMatch(typesToSearch, text, fieldName, threshold, schema, provider)
         if (match) {
-          resolved[fieldName] = match.match.$id
+          resolved[fieldName] = match.id
           resolved[`${fieldName}$matched`] = true
-          resolved[`${fieldName}$score`] = match.match.$score
+          if (match.score !== undefined) resolved[`${fieldName}$score`] = match.score
           resolved[`${fieldName}$matchedType`] = match.type
           pendingRelations.push({
             fieldName,
             targetType: match.type,
-            targetId: match.match.$id,
-            similarity: match.match.$score,
+            targetId: match.id,
+            ...(match.score !== undefined && { similarity: match.score }),
             matchedType: match.type,
           })
           matched = true
@@ -337,7 +365,7 @@ export async function resolveForwardFuzzy(
           const generateType = typesToSearch[0]!
           const generated = await generateEntity(
             generateType,
-            searchQuery, // Use searchQuery which prioritizes hint over field.prompt
+            text || fieldName,
             { parent: typeName, parentData: data, parentId },
             schema,
             0,
@@ -401,7 +429,8 @@ export async function resolveReferenceSpec(
   if (spec.matchMode === 'fuzzy') {
     const match = await findMatch(
       spec.unionTypes ?? [spec.type],
-      spec.generatedText || spec.prompt || spec.field,
+      spec.generatedText || spec.prompt,
+      spec.field,
       spec.threshold ?? 0.75,
       schema,
       provider
@@ -409,9 +438,9 @@ export async function resolveReferenceSpec(
     if (match) {
       // Set metadata on contextData so it's available in the resolved entity
       contextData[`${spec.field}$matched`] = true
-      contextData[`${spec.field}$score`] = match.match.$score
+      if (match.score !== undefined) contextData[`${spec.field}$score`] = match.score
       contextData[`${spec.field}$matchedType`] = match.type
-      return match.match.$id
+      return match.id
     }
   }
 

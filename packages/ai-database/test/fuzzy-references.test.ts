@@ -135,6 +135,45 @@ describe('<~', () => {
   })
 })
 
+describe('~> without semantic search', () => {
+  beforeEach(async () => {
+    await provider.create('Tag', 'tag-1', { name: 'an about page' })
+    await provider.create('Topic', 'topic-1', { name: 'garden plants' })
+    withoutSemanticSearch()
+  })
+
+  const create = async (about: unknown, aboutHint?: unknown) => {
+    await open({ about }).Post.create('p', { title: 'Hello', aboutHint })
+    return provider.get('Post', 'p')
+  }
+
+  it.each([
+    ['required', '~>Tag|Topic', 'topic-1', { about$matchedType: 'Topic' }],
+    ['optional', '~>Tag|Topic?', 'topic-1', { about$matchedType: 'Topic' }],
+    ['list', ['~>Tag|Topic'], ['topic-1'], { about$matchedTypes: ['Topic'] }],
+  ])('finds the record that contains the hint: %s', async (_, about, expected, matched) => {
+    const post = await create(about, 'plants')
+    expect(post).toMatchObject({ about: expected, ...matched })
+    expect(post).not.toHaveProperty('about$score')
+    expect(await provider.list('Tag')).toHaveLength(1)
+    const [edge] = await provider.list('Edge')
+    expect(edge).toMatchObject({ toId: 'topic-1', to: 'Topic' })
+  })
+
+  it.each([
+    ['required', '~>Tag'],
+    ['optional', '~>Tag?'],
+    ['list', ['~>Tag']],
+  ])('creates a record if none contains the hint: %s', async (_, about) => {
+    await create(about, 'rivers')
+    expect(await provider.list('Tag')).toHaveLength(2)
+  })
+
+  it('does not search for the name of the field', async () => {
+    expect((await create('~>Tag?'))!['about']).not.toBe('tag-1')
+  })
+})
+
 it('createEntityOperations() does not change the record that a ~> reference finds', async () => {
   await provider.create('Tag', 'tag-1', { name: 'plants', score: 0.9 })
   const before = await provider.get('Tag', 'tag-1')
