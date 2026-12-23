@@ -209,6 +209,32 @@ describe('a line that is not JSON', () => {
   })
 })
 
+describe('a line that is JSON but no record', () => {
+  it.each([
+    'null',
+    '1',
+    '"text"',
+    '[]',
+    '{"type":"thing"}',
+    '{"type":"noun","data":null}',
+    '{"type":"verb","data":"post"}',
+    '{"type":"action","data":[]}',
+  ])('is named: %s', async (bad) => {
+    const provider = createMemoryProvider()
+    const good = JSON.stringify({ type: 'thing', data: { id: 'one', noun: 'Post', data: {} } })
+    await expect(importJSONL(provider, `${good}\n${bad}`)).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Line 2 is not a record',
+    })
+    expect(await provider.get('one')).not.toBeNull()
+  })
+
+  it('is skipped if its type is unknown', async () => {
+    const jsonl = '{"type":"later","data":{}}\n{"type":"later"}'
+    expect(await importJSONL(createMemoryProvider(), jsonl)).toMatchObject({ things: 0 })
+  })
+})
+
 describe('data that is nested too deeply to be written as JSON', () => {
   // Such a key makes JSON.stringify() need stack for each level
   const data = { tree: nested(200_000), 1: 'one' }

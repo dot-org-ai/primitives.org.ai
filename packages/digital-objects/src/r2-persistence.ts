@@ -736,6 +736,11 @@ export async function exportJSONL(provider: DigitalObjectsProvider): Promise<str
   return (await collect(exportLines(provider))).join('\n')
 }
 
+const RECORDS = new Set(['noun', 'verb', 'thing', 'action'])
+
+const isObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 function parseLine(line: string, at: string): { type: string; data: unknown } {
   try {
     return JSON.parse(line) as { type: string; data: unknown }
@@ -763,6 +768,10 @@ export async function importJSONL(
     const text = line.trim()
     if (!text) continue
     const entry = parseLine(text, at)
+    if (!isObject(entry) || (RECORDS.has(entry.type) && !isObject(entry.data))) {
+      const message = `${at} is not a record`
+      throw new ValidationError(message, [{ field: 'data', message }])
+    }
 
     switch (entry.type) {
       case 'noun': {
