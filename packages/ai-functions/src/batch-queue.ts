@@ -199,20 +199,28 @@ export interface BatchQueueOptions {
 // BatchQueue Implementation
 // ============================================================================
 
-/** The result of each item. Items with the same ID get the results with that ID in their order. */
-function matchResults(items: BatchItem[], results: BatchResult[]): Map<BatchItem, BatchResult> {
-  const byId = new Map<string, BatchResult[]>()
-  for (const result of results) {
-    const sameId = byId.get(result.id)
-    if (sameId) sameId.push(result)
-    else byId.set(result.id, [result])
-  }
-  const matched = new Map<BatchItem, BatchResult>()
+/** Anthropic refuses a longer `custom_id` */
+const MAX_ID_LENGTH = 64
+
+/**
+ * The items by an ID that is unique within the batch. It is their own ID, or for the later ones of
+ * several items with the same ID that ID with a number: a provider can answer in any order.
+ */
+function byUniqueId(items: BatchItem[]): Map<string, BatchItem> {
+  const own = new Set(items.map(({ id }) => id))
+  const counts = new Map<string, number>()
+  const unique = new Map<string, BatchItem>()
   for (const item of items) {
-    const result = byId.get(item.id)?.shift()
-    if (result) matched.set(item, result)
+    let id = item.id
+    let count = counts.get(item.id) ?? 1
+    while (unique.has(id) || (id !== item.id && own.has(id))) {
+      const suffix = `_${++count}`
+      id = item.id.slice(0, MAX_ID_LENGTH - suffix.length) + suffix
+    }
+    counts.set(item.id, count)
+    unique.set(id, item)
   }
-  return matched
+  return unique
 }
 
 /**
@@ -229,6 +237,8 @@ export class BatchQueue {
   private idCounter = 0
   private submitted = false
   private job: BatchJob | null = null
+  /** The items by the ID that the provider has for them */
+  private sent: Map<string, BatchItem> = new Map()
 
   // Error handling properties
   private _autoSubmitPromise: Promise<void> | null = null
@@ -461,22 +471,17 @@ export class BatchQueue {
     const adapter = getBatchAdapter(this.options.provider || 'openai')
 
     // Submit the batch
-    const result = await adapter.submit(this.items, this.options)
+    this.sent = byUniqueId(this.items)
+    const result = await adapter.submit(
+      Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id })),
+      this.options
+    )
     this.job = result.job
+    const completion = result.completion.then((results) => this.settle(results))
 
-    // When completion resolves, update item statuses and check for partial failures
-    result.completion.then((results) => {
-      const failedResults: BatchResult[] = []
-
-      for (const [item, r] of matchResults(this.items, results)) {
-        item.status = r.status
-        if (r.result !== undefined) item.result = r.result
-        if (r.error !== undefined) item.error = r.error
-
-        if (r.status === 'failed') {
-          failedResults.push(r)
-        }
-      }
+    // When completion resolves, check for partial failures
+    completion.then((results) => {
+      const failedResults = results.filter(({ status }) => status === 'failed')
 
       // Emit partial-failure event if some items failed
       if (failedResults.length > 0 && failedResults.length < results.length) {
@@ -492,7 +497,36 @@ export class BatchQueue {
       this.emit('complete', results)
     })
 
-    return result
+    return { ...result, completion }
+  }
+
+  /**
+   * Updates the items with what the provider returned. Returns the result of each item in the order of
+   * the items, with their own IDs, and then any result that belongs to no item.
+   */
+  private settle(results: BatchResult[]): BatchResult[] {
+    const byItem = new Map<BatchItem, BatchResult>()
+    const others: BatchResult[] = []
+    for (const result of results) {
+      const item = this.sent.get(result.id) ?? this.sent.get(result.customId ?? '')
+      if (!item) others.push(result)
+      else if (!byItem.has(item)) {
+        const { id } = item
+        byItem.set(item, { ...result, id, ...(result.customId !== undefined && { customId: id }) })
+      }
+    }
+    const own = this.items.map((item): BatchResult => {
+      const result = byItem.get(item) ?? {
+        id: item.id,
+        status: 'failed',
+        error: 'The batch returned no result',
+      }
+      item.status = result.status
+      if (result.result !== undefined) item.result = result.result
+      if (result.error !== undefined) item.error = result.error
+      return result
+    })
+    return [...own, ...others]
   }
 
   /**
@@ -530,7 +564,7 @@ export class BatchQueue {
     }
 
     const adapter = getBatchAdapter(this.options.provider || 'openai')
-    return adapter.waitForCompletion(this.job.id, pollInterval)
+    return this.settle(await adapter.waitForCompletion(this.job.id, pollInterval))
   }
 }
 
@@ -758,15 +792,9 @@ export async function withBatch(
 
   const selected = Array.isArray(returned) ? (returned as BatchItem[]) : []
   if (selected.length === 0 || !selected.every((item) => items.includes(item))) return results
-  const byItem = matchResults(items, results)
-  return selected.map(
-    (item) =>
-      byItem.get(item) ?? {
-        id: item.id,
-        status: 'failed',
-        error: 'The batch returned no result',
-      }
-  )
+  // The results start with those of the items, in the same order
+  const byItem = new Map(items.map((item, i) => [item, results[i]!]))
+  return selected.map((item) => byItem.get(item)!)
 }
 
 // ============================================================================
