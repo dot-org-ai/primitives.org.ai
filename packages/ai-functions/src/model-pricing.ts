@@ -6,6 +6,7 @@
 
 import { ALIASES, get, list, modelsFor, type ModelInfo } from 'language-models'
 import type { LongPromptPricing, ModelPricing } from './budget.js'
+import { WORKERS_AI_PRICES } from './workers-ai-pricing.js'
 
 /**
  * Models that the `language-models` catalog may lack, by the name their provider gave them. The
@@ -46,12 +47,20 @@ export const OTHER_PRICING: Record<string, ModelPricing> = {
 const MAKER_PRICING = new Map<string, ModelPricing>([
   // The price at peak hours, twice the other: https://api-docs.deepseek.com/quick_start/pricing
   ['deepseek-flash', { inputPricePerMillion: 0.3, outputPricePerMillion: 1.2 }],
-  // Workers AI: https://developers.cloudflare.com/workers-ai/platform/pricing/
-  ['-cf/openai/gpt-oss-120b', { inputPricePerMillion: 0.35, outputPricePerMillion: 0.75 }],
+  ...WORKERS_AI_PRICES.map(([model, input, output, cached]): [string, ModelPricing] => [
+    spell(model),
+    {
+      inputPricePerMillion: input,
+      ...(cached !== undefined && { cachedInputPricePerMillion: cached }),
+      outputPricePerMillion: output,
+    },
+  ]),
 ])
 
 /** `Claude-Opus-4.5` -> `claude-opus-4-5` */
-const spell = (model: string): string => model.trim().toLowerCase().replace(/[.@]/g, '-')
+function spell(model: string): string {
+  return model.trim().toLowerCase().replace(/[.@]/g, '-')
+}
 
 /** One spelling for all forms of a model name: `Anthropic:claude-opus-4.5` -> `anthropic/claude-opus-4-5` */
 const normalize = (model: string): string => spell(model).replace(/^([^/:]+):/, '$1/')

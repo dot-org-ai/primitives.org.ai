@@ -225,6 +225,13 @@ it.each([
   expect(await costOf(provider, model)).toBeCloseTo(cost, 6)
 })
 
+it('counts cached tokens on Workers AI at their price', async () => {
+  const prompt_tokens_details = { cached_tokens: 10_000 }
+  sent.openai = { prompt_tokens: 11_000, completion_tokens: 100, prompt_tokens_details }
+  const cost = 1000 * 0.95 + 10_000 * 0.16 + 100 * 4
+  expect(await costOf('cloudflare', '@cf/moonshotai/kimi-k2.6')).toBeCloseTo(cost, 6)
+})
+
 it('gives no discount to an adapter of your own, unless it has a price', async () => {
   const usage = { promptTokens: 1000, completionTokens: 100, totalTokens: 1100 }
   const submit = async () => ({

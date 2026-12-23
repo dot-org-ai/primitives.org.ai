@@ -305,7 +305,11 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 - **A batch provider of your own** that calls this package should give the `usage` of those calls in its results. Without it, an estimate counts where it is higher than what the calls have counted.
 - **Prices of batches:** a batch at OpenAI or Anthropic counts at half of the list price, as they document it, with the tokens of the cache. Cached tokens cost as much as other input in batches of OpenAI models for which it lists no other price, such as `gpt-4o`. The full price counts at another base URL, for a model whose price is unknown, and with all other providers. A price in `customPricing` counts as it is, without the discount. An adapter of your own can have a `pricing(model)`.
 - **Tokens from a cache** and tokens written to it have their own prices, if the price list has them and the answer tells them apart. What Claude keeps for an hour costs twice the price of the input, or `cacheWrite1hInputPricePerMillion` of your own.
-- **Where a cost budget can stop too late:** the package of the AI SDK for Bedrock does not say which tokens are kept for an hour, so they count at the price for 5 minutes, which is 37.5% lower. Set a lower `maxCost` if you use `ttl: '1h'` there.
+- **Where a cost budget can stop too late:**
+  - From GPT-5.6 on, tokens that OpenAI writes to its cache cost 1.25 times the input, or 2.5 times for 12 hours. `@ai-sdk/openai` 2, which `ai-providers` uses, does not report them, so outside of batches they count as other input. This holds for these models on Bedrock too.
+  - `@ai-sdk/amazon-bedrock` 3 does not say which tokens Claude keeps for an hour (`ttl: '1h'`), so they count at the price for 5 minutes, which is 37.5% lower.
+  - For both, set a lower `maxCost`, or a higher price in `customPricing`.
+- **On Workers AI**, cached tokens have their own price only in a batch. In other calls they count as other input, so a budget can stop too early.
 - **In a Cloudflare Worker**, this package needs the compatibility flag `nodejs_compat`. In another runtime without `AsyncLocalStorage`, `withBudget()` warns once and counts only what you record.
 
 ```typescript
