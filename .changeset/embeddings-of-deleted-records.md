@@ -12,6 +12,6 @@ Embeddings that older versions left behind stay until you delete them:
 - Postgres: `DELETE FROM aidb.embeddings e WHERE NOT EXISTS (SELECT 1 FROM aidb.things t WHERE t.ns = e.ns AND t.id = e.thing_id)`
 - ClickHouse: `DELETE FROM aidb.embeddings WHERE (ns, type, thing_id) NOT IN (SELECT ns, type, id FROM aidb.things)`
 
-**Breaking:** in Postgres and ClickHouse, a delete now needs rights on the table `embeddings`, if there is one: `SELECT` and `DELETE` in Postgres, `ALTER DELETE` in ClickHouse. Without them it throws, and the record stays.
+**Breaking:** in Postgres and ClickHouse, a delete now needs rights on the table `embeddings`, if there is one: `SELECT` and `DELETE` in Postgres, `ALTER DELETE` and `ALTER UPDATE` in ClickHouse. Without them it throws, and the record stays.
 
 Vectors in a Vectorize index are still yours to delete: the adapter only reads them.
