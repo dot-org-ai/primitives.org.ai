@@ -346,6 +346,73 @@ describe.each(['immediate', 'flex', 'deferred'] as const)('%s', (batchMode) => {
     once()
   })
 
+  it('takes no rejection of the provider when the callback stops a stream', async () => {
+    const onUnhandled = vi.fn()
+    process.on('unhandledRejection', onUnhandled)
+    const cancel = vi.fn(async () => {
+      throw new Error('cannot cancel')
+    })
+    const pull = async (controller: ReadableStreamDefaultController) => {
+      await later()
+      controller.enqueue('T')
+    }
+    vi.mocked(streamText).mockResolvedValue({
+      textStream: new ReadableStream({ pull, cancel }, { highWaterMark: 0 }),
+    } as never)
+    try {
+      const run = createBatchMap(['one'], async (n) => {
+        for await (const chunk of write`${n}`.stream()) return chunk
+        return undefined
+      })
+      expect(await run.resolve()).toEqual(['T'])
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      expect(onUnhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+
+  it.each(['text', 'object'])('fails for a stream of a %s that was aborted', async (kind) => {
+    /** Ends without an error when it is aborted, as those of generate.ts do */
+    const untilAbort = async function* (signal: AbortSignal, part: unknown) {
+      yield part
+      if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve))
+    }
+    vi.mocked(streamText).mockImplementation(
+      async ({ abortSignal }) => ({ textStream: untilAbort(abortSignal!, 'Once') } as never)
+    )
+    vi.mocked(streamObject).mockImplementation(
+      async ({ abortSignal }) =>
+        ({ partialObjectStream: untilAbort(abortSignal!, { summary: 'On' }) } as never)
+    )
+    const start = (n: unknown) => {
+      const promise = kind === 'text' ? write`${n}` : ai`${n}`
+      const field = kind === 'text' ? promise : (promise as unknown as { summary: never }).summary
+      const abort = new AbortController()
+      const { signal: abortSignal } = abort
+      const stream = (field as typeof promise).stream({ abortSignal })
+      return { field, stream, abort }
+    }
+    const read = async ({ stream, abort }: ReturnType<typeof start>) => {
+      for await (const _ of stream) abort.abort()
+    }
+    const run = createBatchMap(['one'], (n) => {
+      const started = start(n)
+      read(started).catch(() => {})
+      return { n, answer: started.field }
+    })
+    const error = await run.resolve().catch((each) => each)
+    expect(error).toBeInstanceOf(Error)
+    expect(error.message).toContain('aborted')
+    expect(error.results).toEqual([{ n: 'one', answer: undefined }])
+
+    // Outside a map it gives what there is
+    const alone = start('one')
+    await read(alone)
+    expect(await alone.stream.result).toBe(kind === 'text' ? 'Once' : 'On')
+  })
+
   it('gives the callback the error of a stream', async () => {
     const run = createBatchMap(['one'], async (n) => {
       try {

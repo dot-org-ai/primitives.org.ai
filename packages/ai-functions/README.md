@@ -272,6 +272,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 **`withBudget()` counts the calls of this package by itself**: `generateText()`, `generateObject()`, streams, templates, `.map()`, batches and `AgenticLoop`.
 
 - **When it stops:** the limit is checked before each request to a model, also between the steps of a call with tools. Once nothing is left, the call throws a `BudgetExceededError` and sends nothing. The request that passes the limit still gives its answer, and so do requests that are already on their way, so the total can end above the limit.
+- **In `.map()`**, the `BudgetExceededError` has the `results` that there are. With a new budget, `resolve()` on the same map asks only for the rest. What the callback itself awaited or streamed stays failed, although nothing was sent for it: call `.map()` again for those items.
 - **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, and for an answer of a batch or an `AgenticLoop` step without token counts, an estimate counts. A stream that the callback of `.map()` starts and leaves open is read to its end, so its real usage counts. An answer from `cacheMiddleware()` counts nothing.
 - **Nested budgets** each count what is inside them, and the limit of each one stops it.
 - **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`, as below.
@@ -368,7 +369,7 @@ const { text, totalUsage } = await generateText({
 
 - **The thinking of a model counts too**, so leave room for it in `maxTokens`.
 - **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
-- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost. It has the `text` until then. A stream that you abort ends without an error.
+- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost. It has the `text` until then. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
 - **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
 - **For costs, use `totalUsage`.** `usage` has only the last call of the model.
 

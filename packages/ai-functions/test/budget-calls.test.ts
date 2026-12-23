@@ -22,6 +22,7 @@ import {
   streamText,
   withBudget,
   withContext,
+  is,
   write,
   type BatchResult,
 } from '../src/index.js'
@@ -861,6 +862,89 @@ describe.each(['immediate', 'deferred'] as const)(
       }
       await expect(withBudget({ maxTokens: 5 }, run)).rejects.toThrow()
       expect(calls()).toBe(0)
+    })
+  }
+)
+
+describe.each(['immediate', 'flex', 'deferred'] as const)(
+  'a budget that runs out in map(), %s',
+  (batchMode) => {
+    beforeEach(() => {
+      configure({ provider: 'openai', batchMode, model: 'gpt-4o' })
+      const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 }
+      registerFlexAdapter('openai', {
+        submitFlex: async (items: Array<{ id: string; schema?: unknown }>) =>
+          items.map(({ id, schema }) => ({
+            id,
+            status: 'completed' as const,
+            result: schema ? { answer: 'true' } : 'Hi',
+            usage,
+          })),
+      })
+      replies.push({ text: '{"text":"Hi","answer":"true"}' })
+    })
+    const failureOf = (maxTokens: number, run: () => Promise<unknown>) =>
+      withBudget({ maxTokens }, run).then(
+        () => undefined,
+        (error) => error as BudgetExceededError & { results: unknown[] }
+      )
+    const spent = { type: 'tokens', limit: 15, current: 15, retryable: false }
+
+    it('keeps the class of the error of a map in it', async () => {
+      const inner = () => createBatchMap(['x'], (x) => write`more about ${x}`)
+      const outer = createBatchMap(['one'], (n) => ({ text: write`about ${n}`, more: inner() }))
+      const error = await failureOf(15, () => outer.resolve())
+      expect(error).toBeInstanceOf(BudgetExceededError)
+      expect(error).toMatchObject({ ...spent, results: [{ text: expect.any(String) }] })
+      expect(error!.cause).toBeInstanceOf(BudgetExceededError)
+    })
+
+    it('keeps the class of what the callback asked itself', async () => {
+      const error = await withBudget({ maxTokens: 15 }, async (tracker) => {
+        tracker.addCall({ inputTokens: 10, outputTokens: 5 })
+        // The callback runs at once
+        const map = createBatchMap(['one'], async (n) => {
+          const text = write`about ${n}`
+          await text.catch(() => {})
+          return { n, text }
+        })
+        return map.resolve().catch((each) => each)
+      })
+      expect(error).toBeInstanceOf(BudgetExceededError)
+      expect(error).toMatchObject({ ...spent, results: [{ n: 'one' }] })
+    })
+
+    it('has the results when it stops an answer that another prompt needs', async () => {
+      const map = createBatchMap(['one', 'two'], (n) => {
+        const text = write`about ${n}`
+        return { text, isGood: is`${text} is good` }
+      })
+      const limit = batchMode === 'immediate' ? 30 : 15
+      const error = await failureOf(limit, () => map.resolve())
+      expect(error).toBeInstanceOf(BudgetExceededError)
+      const [first, second] = error!.results as Array<Record<string, unknown> | undefined>
+      expect(first).toMatchObject({ text: expect.stringContaining('Hi') })
+      expect(second?.['text']).toBeUndefined()
+
+      // With a new budget, only the rest is asked for
+      const before = calls()
+      const results = await withBudget({}, () => map.resolve())
+      expect(results).toEqual([
+        { text: expect.stringContaining('Hi'), isGood: true },
+        { text: expect.stringContaining('Hi'), isGood: true },
+      ])
+      expect(calls() - before).toBe({ immediate: 2, flex: 1, deferred: 3 }[batchMode])
+    })
+
+    it('has the results when nothing is left for the batch', async () => {
+      const map = createBatchMap(['one'], (n) => {
+        const text = write`about ${n}`
+        return { text, isGood: is`${text} is good` }
+      })
+      const error = await failureOf(15, () => map.resolve())
+      expect(error).toBeInstanceOf(BudgetExceededError)
+      if (batchMode === 'immediate') return
+      expect(error!.results).toEqual([{ text: expect.stringContaining('Hi'), isGood: undefined }])
     })
   }
 )

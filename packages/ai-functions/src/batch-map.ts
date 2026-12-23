@@ -28,10 +28,12 @@ import {
   type ExecutionTier,
 } from './context.js'
 import { getLogger } from './logger.js'
+import { BudgetExceededError } from './budget.js'
 import { countGroup } from './budget-calls.js'
 import {
   createBatch,
   getBatchAdapter,
+  getFlexAdapter,
   NO_ANSWER,
   type BatchItem,
   type BatchResult,
@@ -421,18 +423,17 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   private async _resolveViaFlex(): Promise<T[]> {
     const provider = getProvider()
     const model = getModel()
-    const operations = await this._prepare()
+    const operations = await this._withResultsOnFailure(() => this._prepare())
     this._warnOfAsked(operations)
     const batchItems = this._toBatchItems(operations, model)
     if (batchItems.length === 0) return this._reconstructResults([], operations)
 
     // Throws if the budget has nothing left
-    const budget = countGroup(model)
+    const budget = await this._withResultsOnFailure(async () => countGroup(model))
 
     // Only what asks the provider: an error in the results must not send everything again
     let results: BatchResult[]
     try {
-      const { getFlexAdapter } = await import('./batch-queue.js')
       const adapter = getFlexAdapter(provider)
 
       // Submit via flex adapter
@@ -466,7 +467,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
 
     // Flatten all operations into a single batch
-    const operations = await this._prepare()
+    const operations = await this._withResultsOnFailure(() => this._prepare())
     this._warnOfAsked(operations)
     const batchItems = this._toBatchItems(operations, model)
     if (batchItems.length === 0) return this._reconstructResults([], operations)
@@ -487,11 +488,37 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       })
     }
 
-    const { completion } = await batch.submit()
-    const results = await completion
+    const results = await this._withResultsOnFailure(async () => (await batch.submit()).completion)
 
     // Reconstruct the results array
     return this._reconstructResults(results, operations)
+  }
+
+  /**
+   * Runs a part of a run before it has the results of the batch. If that fails, the error has what is there:
+   * answers that another prompt needed, those of an earlier run, and what the callback asked itself.
+   */
+  private async _withResultsOnFailure<R>(run: () => Promise<R>): Promise<R> {
+    try {
+      return await run()
+    } catch (error) {
+      // First for all, so that nobody asks for them or waits for them below
+      for (const { source } of this._operations.flat()) {
+        if (source && !source.hasAnswer() && !source.isAsked()) source.acceptNothing(error)
+      }
+      const results = await Promise.all(
+        this._operations.map(async (operations, itemIndex) => {
+          const isReturned = this._returned[itemIndex] !== undefined
+          const answers = await Promise.all(
+            operations.map(({ source }) =>
+              isReturned ? undefined : source?.resolve().catch(() => undefined)
+            )
+          )
+          return (await this._resultOf(itemIndex, answers, false)).result
+        })
+      )
+      throw withResults(error, results)
+    }
   }
 
   /** Every operation with its final prompt. Throws before anything is sent if a value is missing. */
@@ -711,11 +738,13 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       throw new OutputLimitError({ text, maxTokens: op?.maxTokens, reason, results })
     }
     if (failed.length > 0) {
-      const reason = failed[0]!.error ?? 'The provider returned no result'
+      // Nothing more can be sent, so this one matters most
+      const first = failed.find(({ cause }) => cause instanceof BudgetExceededError) ?? failed[0]!
+      const reason = first.error ?? 'The provider returned no result'
       // The other promises in the result are no requests of this map
       const count = `${failed.length} of ${prepared.length} requests failed`
       const message = `${prepared.length > 0 ? count : 'A promise in the result failed'}: ${reason}`
-      throw withResults(new Error(message, { cause: failed[0]!.cause }), results)
+      throw errorAround(first.cause, message, results)
     }
     return results as T[]
   }
@@ -783,17 +812,24 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 }
 
+/** An error of the same class as its cause, if that says what to do about it, with other results */
+function errorAround(cause: unknown, message: string, results: unknown[]): Error {
+  let outer = new Error(message, { cause })
+  if (cause instanceof BudgetExceededError) {
+    const { type, limit, current, requested } = cause
+    outer = new BudgetExceededError(message, type, limit, current, requested)
+  } else if (cause instanceof OutputLimitError) {
+    outer = new OutputLimitError({ text: cause.text, reason: cause.reason })
+  }
+  return Object.assign(outer, { message, cause, results })
+}
+
 /** The error of a run, with the results of the other items in their places */
 function withResults(error: unknown, results: unknown[]): unknown {
   try {
     if (resultsOf(error)) {
       // Of a map in this one, whose error keeps its own results
-      const { message } = error as Error
-      if (!(error instanceof OutputLimitError)) {
-        return Object.assign(new Error(message, { cause: error }), { results })
-      }
-      const outer = new OutputLimitError({ text: error.text, reason: error.reason, results })
-      return Object.assign(outer, { message, cause: error })
+      return errorAround(error, (error as Error).message, results)
     }
     return error instanceof Error ? Object.assign(error, { results }) : error
   } catch {

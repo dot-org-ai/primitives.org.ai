@@ -282,6 +282,9 @@ export class BudgetExceededError extends Error {
 
   /** A new try would find the same budget */
   readonly retryable = false
+
+  /** For `.map()`: the results that there are, in their places */
+  readonly results?: unknown[]
 }
 
 // ============================================================================

@@ -1115,6 +1115,13 @@ function createStreamingAIPromise<T>(
   const stopped = (): void =>
     resultReject!(new Error('The stream was stopped before the end of the answer'))
 
+  /** An aborted stream ends without an error, but what a map got of it is no answer */
+  const assertNotAborted = (): void => {
+    const signal = options?.abortSignal
+    if (!isOfMap || !signal?.aborted) return
+    throw new Error('The stream was aborted before the end of the answer', { cause: signal.reason })
+  }
+
   // Create text stream that collects chunks for result
   async function* createTextStream(): AsyncGenerator<string> {
     if (cachedTextChunks !== null) {
@@ -1154,6 +1161,7 @@ function createStreamingAIPromise<T>(
         yield chunk
       }
 
+      assertNotAborted()
       completeText({ text: fullText, ...(await streamEnd(result)) }, promiseOptions.maxTokens)
       finalValue = finish(fullText, true) as T
       if (isOfMap) root['_accept']({ text: fullText })
@@ -1211,6 +1219,7 @@ function createStreamingAIPromise<T>(
         yield part
       }
 
+      assertNotAborted()
       finalValue = extractFinalValue(lastPartial)
       if (isOfMap) root['_accept'](lastPartial)
       resultResolve!(finalValue)
@@ -1387,7 +1396,8 @@ function readToEnd<C>(start: () => AsyncGenerator<C>, onStop: () => void): () =>
     } finally {
       if (isStopped && !isDone) {
         onStop()
-        void source.return(undefined)
+        // The provider can refuse to cancel, and nobody waits for that
+        source.return(undefined).catch(() => {})
       }
     }
   }
