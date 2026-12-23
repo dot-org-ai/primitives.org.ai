@@ -6707,3 +6707,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Terminal comma broad provenance
 
 - Exact comma R `c3e71d3f9ed28e721439098a6107ac038a32b031` / P `0f0ad67b171024204650db5696c782f7e2e30d63` scoped broad **1606/1607** across 648 files (313.39s), sole historical authored-mock provenance classifier failure. No duplicate run.
+
+### Exact SCC declared-binding typeof
+
+- Exact R `be3f3b83ec17dd26b5e9ad5156d340646fc16903` / P `385437e084bbf31776a9becc6be670ba65050913`; all 12 peer files exact against `dc025d1b3e6a989e4e9851a4ca4b32cd8dd01acf`. Independent archive Node/Bun **10/10** each five scoped files, zero skips/broad.
+- Fixed declared import lookup checks real readiness first; Map-present raw undefined is typed before any old numeric normalization, initialized number has its own type diagnostic, lexical TDZ has no typeof/selection and retains peer consumer/entry defining cell/tail origin. Exact neutral/socketless private and public traces pair; previous /7 guard bytes and scheduler preserved. Native unresolvable control independent and portable intake denied; no ambient lookup or type string/undefined authority.
