@@ -59,6 +59,7 @@ describe('findModelPricing', () => {
   it.each([
     'anthropic.claude-opus-4-5-20251101-v1:0',
     'us.anthropic.claude-opus-4-5-20251101-v1:0',
+    'us.anthropic.claude-opus-4.5',
     'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-4-5-20251101-v1:0',
   ])('adds the 10%% that Bedrock charges outside its global endpoint to %s', (name) => {
     const price = findModelPricing(name)!

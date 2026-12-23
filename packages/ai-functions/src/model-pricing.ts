@@ -54,7 +54,7 @@ const BEDROCK =
 
 /** From Claude 4.5 on, Bedrock costs 10% more outside its global endpoint */
 function bedrockFactor(region: string | undefined, id: string): number {
-  const [, major, minor] = /^claude-[a-z]+-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(id) ?? []
+  const [, major, minor] = /^claude-[a-z]+-(\d+)(?:[.-](\d{1,2})(?!\d))?/.exec(id) ?? []
   return region !== 'global' && Number(major) + Number(minor ?? 0) / 10 >= 4.5 ? 1.1 : 1
 }
 
