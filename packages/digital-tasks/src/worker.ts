@@ -12,7 +12,7 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
-import { isCutOff, outputLimit } from 'digital-workers/workers-ai'
+import { isCutOff, outputLimit } from '@org.ai/types/workers-ai'
 import {
   blockers,
   isBlocking,
