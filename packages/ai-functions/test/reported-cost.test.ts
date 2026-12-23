@@ -195,6 +195,14 @@ describe('the amount that OpenRouter charged', () => {
     const { providerMetadata } = await generateText({ model: ROUTE, prompt: 'Hi' })
     expect(reportedCost(providerMetadata)).toBe(19.95)
   })
+
+  it('has the fee per request in that sum', async () => {
+    const { cost_details } = charged(0) as { cost_details: Usage }
+    const parts = { ...cost_details, upstream_inference_request_cost: 4 }
+    answer({ cost: 0.95, is_byok: true, cost_details: parts }, message('Hello'))
+    const { providerMetadata } = await generateText({ model: ROUTE, prompt: 'Hi' })
+    expect(reportedCost(providerMetadata)).toBe(23.95)
+  })
 })
 
 describe('reportedCost', () => {

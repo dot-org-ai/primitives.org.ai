@@ -31,10 +31,14 @@ function usageMetadata(body: unknown): Metadata | undefined {
     upstream_inference_cost: total,
     upstream_inference_input_cost: inputCost,
     upstream_inference_output_cost: outputCost,
+    upstream_inference_request_cost: requestCost,
   } = usage.cost_details ?? {}
-  // The total can be missing while its two parts are there
-  const upstream =
-    total ?? (isNumber(inputCost) && isNumber(outputCost) ? inputCost + outputCost : undefined)
+  // The total can be missing while its parts are there. Only some hosts have a fee per request.
+  const parts =
+    isNumber(inputCost) && isNumber(outputCost)
+      ? inputCost + outputCost + (isNumber(requestCost) ? requestCost : 0)
+      : undefined
+  const upstream = total ?? parts
   return {
     openrouter: {
       usage: {

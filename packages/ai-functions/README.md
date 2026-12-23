@@ -252,7 +252,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 })
 ```
 
-**OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list, which can be too low, because OpenRouter has several hosts for a model:
+**OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list and of `customPricing`. The price list can be too low, because OpenRouter has several hosts for a model:
 
 ```typescript
 import { BudgetTracker, generateText, reportedCost } from 'ai-functions'
