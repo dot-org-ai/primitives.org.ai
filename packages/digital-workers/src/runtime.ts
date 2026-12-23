@@ -423,8 +423,9 @@ export interface ProcessorConfig {
   storeTimeoutMs?: number
   /**
    * Hears when the check for expired requests fails, for one request or altogether. The check
-   * goes on with the others and tries again at the next interval. Without a logger, nothing
-   * reports such a failure.
+   * goes on with the others and tries again at the next interval. It also hears when
+   * `onComplete` or `onTimeout` throws. The decision or the expiry still counts then, and the
+   * callback does not run again. Without a logger, nothing reports such a failure.
    */
   logger?: Logger
 }
@@ -1024,8 +1025,8 @@ export class HumanRequestProcessor {
           result,
           ...(noticeError !== undefined && { noticeError }),
         })
-      } catch {
-        // Swallow callback errors
+      } catch (error) {
+        this.report('The onComplete callback failed', error, { requestId: request.id })
       }
     }
     return noticeError
@@ -1073,8 +1074,8 @@ export class HumanRequestProcessor {
     return this.close(request.id, { status: 'expired', completedAt: new Date() }, async () => {
       try {
         await this.onTimeoutCallback?.({ requestId: request.id, request })
-      } catch {
-        // Swallow callback errors
+      } catch (error) {
+        this.report('The onTimeout callback failed', error, { requestId: request.id })
       }
     })
   }

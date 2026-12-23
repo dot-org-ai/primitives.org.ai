@@ -52,7 +52,7 @@ async function setup(atomic: boolean, first: () => Promise<never>, options = {})
     ...options,
   })
   const statuses = async () => Promise.all(ids.map(async (id) => (await memory.get(id))?.status))
-  return { processor, state, ids, onTimeout, error, statuses }
+  return { processor, memory, state, ids, onTimeout, error, statuses }
 }
 
 const fails = () => Promise.reject(offline)
@@ -120,4 +120,38 @@ it('goes on when the logger fails, or there is none', async () => {
     expect(await statuses()).toEqual(['pending', 'expired', 'expired'])
     processor.destroy()
   }
+})
+
+it('reports an onTimeout callback that throws, and still expires every request', async () => {
+  const broken = new Error('no pager')
+  const onTimeout = vi.fn().mockRejectedValueOnce(broken)
+  const { processor, state, ids, error, statuses } = await setup(true, fails, { onTimeout })
+  state.isBroken = false
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect(await statuses()).toEqual(['expired', 'expired', 'expired'])
+  expect(onTimeout).toHaveBeenCalledTimes(3)
+  expect(error.mock.calls).toEqual([
+    [expect.stringMatching(/onTimeout/), broken, { requestId: ids[0] }],
+  ])
+  processor.destroy()
+})
+
+it('reports an onComplete callback that throws, and still counts the decision', async () => {
+  const broken = new Error('no webhook')
+  const onComplete = () => {
+    throw broken
+  }
+  const { processor, memory, error } = await setup(true, fails, { onComplete })
+  const { id: requestId } = await memory.create({
+    type: 'approval',
+    target: 'UANN',
+    content: 'Deploy',
+    transport: 'slack',
+  })
+  const respondedBy = { id: 'UANN' }
+  const answer = { type: 'approval_response', requestId, approved: true, respondedBy } as const
+  expect(await processor.handleWebhook('slack', answer)).toMatchObject({ success: true })
+  expect((await memory.get(requestId))?.status).toBe('completed')
+  expect(error.mock.calls).toEqual([[expect.stringMatching(/onComplete/), broken, { requestId }]])
+  processor.destroy()
 })
