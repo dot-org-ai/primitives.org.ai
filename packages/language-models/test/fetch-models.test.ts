@@ -69,6 +69,14 @@ describe('fetchModels', () => {
     })
   })
 
+  it('writes a native ID without space around it', async () => {
+    const written = await run([model('openai/x')], [entry('openai/x', 'x-1\t')])
+    expect(written['openai/x']).toMatchObject({
+      provider_model_id: 'x-1',
+      endpoint: { modelId: 'x-1' },
+    })
+  })
+
   it.each(['before', 'after'])('takes no variant that comes %s the standard model', async (at) => {
     const entries = [
       entry('openai/gpt-4o', 'gpt-4o'),

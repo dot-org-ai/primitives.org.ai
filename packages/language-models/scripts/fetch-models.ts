@@ -86,7 +86,8 @@ function addRouting(models: Model[], catalog: CatalogEntry[]): void {
     const host = endpoint?.provider_info?.slug ?? endpoint?.provider_slug?.split('/')[0]
     model.provider = host ?? model.id.split('/')[0]!
 
-    const nativeId = endpoint?.provider_model_id
+    // One name of OpenRouter has a tab at its end
+    const nativeId = endpoint?.provider_model_id?.trim()
     if (!nativeId) continue
     model.provider_model_id = nativeId
     const baseUrl = endpoint.provider_info?.baseUrl

@@ -51,8 +51,7 @@ it.each([
 it('allows each model of the list', () => {
   for (const { id, provider_model_id } of list()) {
     checkModelName(id)
-    // One of them has a tab at its end in the data
-    if (provider_model_id) checkModelName(provider_model_id.trim())
+    if (provider_model_id) checkModelName(provider_model_id)
   }
 })
 
