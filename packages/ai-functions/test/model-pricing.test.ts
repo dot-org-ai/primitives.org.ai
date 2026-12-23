@@ -198,7 +198,8 @@ describe('BudgetTracker', () => {
       ['openai/gpt-6.2-sol', 272_000, 0.544 + 10, 1.088 + 15],
       ['openai/gpt-6.2-sol:batch', 272_000, 0.272 + 5, 0.544 + 7.5],
       ['google/gemini-3.1-pro-preview', 200_000, 0.4 + 12, 0.8 + 18],
-      ['grok-4.7', 200_000, 0.4 + 6, 0.8 + 12],
+      // https://docs.grok.com/docs/models: from 200,000 tokens on, not above
+      ['grok-4.7', 199_999, 0.4 + 6, 0.8 + 12],
     ])('cost more on %s above %i tokens', (model, limit, short, long) => {
       expect(costOf(model, limit)).toBeCloseTo(short, 3)
       expect(costOf(model, limit + 1)).toBeCloseTo(long, 3)

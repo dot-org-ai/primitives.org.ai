@@ -35,7 +35,10 @@ export interface ModelPricing {
   longPrompts?: LongPromptPricing[]
 }
 
-/** The prices of a request with a prompt of more than `aboveTokens`, tokens from a cache included */
+/**
+ * The prices of a request with a prompt of more than `aboveTokens`, tokens from a cache included. For a
+ * price from 200,000 tokens on, that is 199,999.
+ */
 export interface LongPromptPricing {
   aboveTokens: number
   inputPricePerMillion: number

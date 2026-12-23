@@ -86,6 +86,8 @@ const info = resolveWithProvider('opus')
 
 Get the complete model catalog with pricing, context lengths, and capabilities. A model with `delisted: true` is no longer on OpenRouter; its price is the last known one.
 
+`pricing` is the base price of a model. `pricing.overrides` has its other prices, for long prompts or for some hours of the day. The cost estimates of `ai-functions` count the prices for long prompts, but not those by the hour: a model such as `deepseek/deepseek-v4-pro-0813` can cost twice the estimate at peak hours. They also count tokens from a cache at the full input price, without the discount, so an estimate can be too high.
+
 ### `get(id: string): ModelInfo | undefined`
 
 Fetch a specific model by exact ID.

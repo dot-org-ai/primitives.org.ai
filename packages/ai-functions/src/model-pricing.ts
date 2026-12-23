@@ -70,8 +70,11 @@ let catalog: Map<string, ModelPricing> | undefined
 /** The catalog has dollars per token */
 const perMillion = (price: string): number => Number(price) * 1_000_000
 
+/** Vendors whose higher price starts at the limit. That of the others starts above it. */
+const FROM_LIMIT = /^~?x-ai\//
+
 /** The prices for long prompts. Prices by the hour are left out, because this knows no time. */
-function longPrompts({ prompt, completion, overrides = [] }: ModelInfo['pricing']) {
+function longPrompts({ id, pricing: { prompt, completion, overrides = [] } }: ModelInfo) {
   return overrides.flatMap((override): LongPromptPricing[] =>
     override.min_prompt_tokens === undefined ||
     override.utc_days !== undefined ||
@@ -79,7 +82,7 @@ function longPrompts({ prompt, completion, overrides = [] }: ModelInfo['pricing'
       ? []
       : [
           {
-            aboveTokens: override.min_prompt_tokens,
+            aboveTokens: override.min_prompt_tokens - (FROM_LIMIT.test(id) ? 1 : 0),
             inputPricePerMillion: perMillion(override.prompt ?? prompt),
             outputPricePerMillion: perMillion(override.completion ?? completion),
           },
@@ -90,12 +93,13 @@ function longPrompts({ prompt, completion, overrides = [] }: ModelInfo['pricing'
 function readCatalog(): Map<string, ModelPricing> {
   const prices = new Map<string, ModelPricing>()
   const native = new Map<string, ModelPricing[]>()
-  for (const { id, pricing, provider, provider_model_id: nativeId } of list()) {
+  for (const model of list()) {
+    const { id, pricing, provider, provider_model_id: nativeId } = model
     const prompt = Number(pricing.prompt)
     const completion = Number(pricing.completion)
     // A router has the price -1, because its price depends on the model it picks
     if (!(prompt >= 0 && completion >= 0)) continue
-    const long = longPrompts(pricing)
+    const long = longPrompts(model)
     const price: ModelPricing = {
       inputPricePerMillion: perMillion(pricing.prompt),
       outputPricePerMillion: perMillion(pricing.completion),
