@@ -1,0 +1,41 @@
+---
+$context: https://schema.org.ai
+$id: https://example.org/research-desk/v1
+$type: Business
+description: Operate a research desk that delivers a qualified lead and a market brief.
+provides:
+  Brief.deliver(order, report): Receipt
+  Desk.fulfill(order):
+    returns: Receipt
+    on: Order.accepted
+    by: Operator
+    steps: [Lead.qualify, Market.research, Brief.deliver]
+    ensures: { deliveredToBuyer: true, duplicateDeliveries: 0 }
+  Desk.review(incident):
+    returns: Decision
+    on: Delivery.disputed
+    by: Editor
+    requires: [Contact.get]
+    ensures: { decisionRecorded: true }
+roles:
+  Operator:
+    may: [Lead.qualify, Market.research, Brief.deliver]
+    budget: { currency: USD, amount: 500 }
+    escalate: Owner
+  Editor:
+    may: [Contact.get]
+    budget: { currency: USD, amount: 0 }
+    escalate: Owner
+offers:
+  Single:
+    includes: [Desk.fulfill]
+    price: { currency: USD, amount: 2500, per: brief }
+---
+
+# Research desk
+
+Each accepted order starts one assignment. Deliver the assignment and cited
+brief to the buyer. The editor reviews disputes and routes exceptions to the
+owner. The operator cannot change prices, add permissions or approve its own work.
+
+The amounts illustrate the declaration. They authorize no spending or sale.

@@ -1,0 +1,16 @@
+---
+$context: https://schema.org.ai
+$id: https://example.org/countries/v1
+$type: Dataset
+description: Look up a country by its code in a published edition.
+types:
+  Country:
+    code: string
+    name: string
+provides:
+  Country.lookup(code): Country
+---
+
+# Country reference
+
+Return the name used in the selected edition. Leave an unknown code unresolved.

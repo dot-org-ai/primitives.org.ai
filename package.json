@@ -12,6 +12,7 @@
     "verify:entrypoints": "node verification/entrypoints/check.mjs",
     "verify:installable": "node --import tsx verification/installable/check.mjs",
     "verify:franchise": "node verification/franchise/check.mjs && node verification/franchise/workerd.mjs",
+    "verify:language": "node --import tsx --test verification/language/*.test.mjs",
     "verify:business": "node --import tsx verification/business/check.mjs",
     "verify:primitives": "node --import tsx verification/check.mjs",
     "lint": "turbo lint",
@@ -34,7 +35,8 @@
     "turbo": "^2.0.0",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8",
-    "workerd": "1.20261216.1"
+    "workerd": "1.20261216.1",
+    "yaml": "2.8.2"
   },
   "pnpm": {
     "overrides": {
