@@ -7,6 +7,9 @@
  * - /api/frontend/v1/catalog/models - The host that serves each model, and its native model ID there.
  *   This address is public but not documented, so it can change without notice.
  *
+ * A model that OpenRouter no longer has stays in the list with `delisted: true`, so its price stays known.
+ * A new model gets the date in `added`: partial names keep to the models without it.
+ *
  * Writes nothing if the native IDs cannot be read, if a model would lose the one it has, or if more
  * than a fifth of the known models are missing. `--allow-lost` accepts the last two.
  *
@@ -27,11 +30,14 @@ const MAX_MISSING = 0.2
 
 export interface Model {
   id: string
+  name?: string
   created?: number
   pricing: Record<string, unknown>
   provider?: string
   provider_model_id?: string
   endpoint?: { baseUrl: string; modelId: string }
+  added?: string
+  delisted?: boolean
 }
 
 /** A model, or one of its variants: both have the same slug */
@@ -108,31 +114,63 @@ function addRouting(models: Model[], catalog: CatalogEntry[]): void {
   }
 }
 
+/** Fields that are large and that nothing here reads */
+const UNUSED = [
+  'alias_target',
+  'benchmarks',
+  'endpoints',
+  'is_open_weight',
+  'links',
+  'reasoning',
+  'supported_voices',
+]
+
+/** `ai-providers` calls these providers directly, if they are the host of the model */
+const DIRECT_VENDORS = ['openai', 'anthropic', 'google']
+
+function isDirect({ id, provider, provider_model_id }: Model): boolean {
+  const vendor = id.split('/')[0]!
+  return DIRECT_VENDORS.includes(vendor) && provider === vendor && !!provider_model_id
+}
+
+/**
+ * OpenRouter names one of the hosts of a model, which changes from day to day. A known model stays with
+ * its provider or with the gateway, because each needs another API key.
+ */
+function keepRoute(model: Model, known: Model): void {
+  if (isDirect(model) === isDirect(known)) return
+  removeNativeId(model)
+  if (known.provider) model.provider = known.provider
+  if (known.provider_model_id) model.provider_model_id = known.provider_model_id
+  if (known.endpoint) model.endpoint = known.endpoint
+}
+
 export async function fetchModels(options: {
   output: string
   /** The models that the output has now */
   current: Model[]
   allowLost?: boolean
 }): Promise<void> {
-  const [models, catalog] = await Promise.all([
+  const [listed, catalog] = await Promise.all([
     fetchList<Model>(MODELS_URL),
     fetchList<CatalogEntry>(CATALOG_URL),
   ])
-  addRouting(models, catalog)
+  addRouting(listed, catalog)
 
-  const native = new Set(models.filter((m) => m.provider_model_id).map(({ id }) => id))
+  const native = new Set(listed.filter((m) => m.provider_model_id).map(({ id }) => id))
   if (native.size === 0) throw new Error(`${CATALOG_URL} has no native IDs of these models`)
 
-  const offered = new Set(models.map(({ id }) => id))
+  const offered = new Set(listed.map(({ id }) => id))
   const lost = options.current
     .filter(({ id, provider_model_id }) => provider_model_id && offered.has(id) && !native.has(id))
     .map(({ id }) => id)
-  const missing = options.current.filter(({ id }) => !offered.has(id)).map(({ id }) => id)
+  const known = options.current.filter(({ delisted }) => !delisted)
+  const missing = known.filter(({ id }) => !offered.has(id)).map(({ id }) => id)
 
   const problems: string[] = []
-  if (missing.length > options.current.length * MAX_MISSING) {
+  if (missing.length > known.length * MAX_MISSING) {
     problems.push(
-      `${missing.length} of the ${options.current.length} known models are missing: ` +
+      `${missing.length} of the ${known.length} known models are missing: ` +
         `${missing.join(', ')}.`
     )
   }
@@ -143,17 +181,36 @@ export async function fetchModels(options: {
     throw new Error(`${problems.join(' ')} Run again with --allow-lost if that is right.`)
   }
 
+  const today = new Date().toISOString().slice(0, 10)
+  const byId = new Map(listed.map((model) => [model.id, model]))
+  const models: Model[] = []
+  for (const before of options.current) {
+    const model = byId.get(before.id)
+    if (model) {
+      keepRoute(model, before)
+      // `resolve` finds partial names by the name and age, so these stay too
+      if (before.name) model.name = before.name
+      if (before.created) model.created = before.created
+      if (before.added) model.added = before.added
+      byId.delete(before.id)
+    }
+    models.push(model ?? { ...before, delisted: true })
+  }
+  for (const model of byId.values()) models.push({ ...model, added: today })
+  for (const model of models as unknown as Record<string, unknown>[]) {
+    for (const field of UNUSED) delete model[field]
+  }
+
   // Newest first
   models.sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
   writeFileSync(options.output, `${HEADER}\nexport default ${JSON.stringify(models, null, 2)}\n`)
 
-  console.log(`Saved ${models.length} models to ${options.output}, ${native.size} with a native ID`)
-  // `ai-providers` calls these providers directly, if they are the host of the model
+  console.log(
+    `Saved ${models.length} models to ${options.output}: ${byId.size} new, ${missing.length} delisted now`
+  )
   for (const provider of ['openai', 'anthropic']) {
     const direct = (list: Model[]) =>
-      list.filter(
-        (m) => m.provider_model_id && m.id.startsWith(`${provider}/`) && m.provider === provider
-      ).length
+      list.filter((m) => m.provider === provider && isDirect(m)).length
     console.log(
       `${provider} hosts ${direct(models)} of its models, ${direct(options.current)} before`
     )

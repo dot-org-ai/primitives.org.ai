@@ -59,6 +59,10 @@ describe('get', () => {
     }
   })
 
+  it.each(Object.keys(ALIASES))('has the model of the alias %s', (alias) => {
+    expect(get(ALIASES[alias]!)).toBeDefined()
+  })
+
   it('performs exact match only', () => {
     const models = list()
     if (models.length > 0) {
@@ -243,6 +247,38 @@ describe('resolve', () => {
       expect(typeof result).toBe('string')
     })
 
+    // What these names ran before the list grew on 2026-12-22. A name that moves changes what people pay.
+    it.each([
+      ['claude-opus', 'anthropic/claude-opus-4.5'],
+      ['claude-sonnet', 'anthropic/claude-sonnet-4.5'],
+      ['claude-haiku', 'anthropic/claude-haiku-4.5'],
+      ['claude-opus-4', 'anthropic/claude-opus-4.5'],
+      ['gpt-5', 'openai/gpt-5.1'],
+      ['gpt-5.1', 'openai/gpt-5.1'],
+      ['gemini-3', 'google/gemini-3-pro-image-preview'],
+      ['grok-4', 'x-ai/grok-4.1-fast:free'],
+      ['kimi', 'moonshotai/kimi-linear-48b-a3b-instruct'],
+      ['ministral-8b', 'mistralai/ministral-8b'],
+      ['command-a', 'cohere/command-a'],
+    ])('keeps %s at %s', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
+    it.each([
+      ['claude-opus-5.6', 'anthropic/claude-opus-5.6'],
+      ['gpt-6.2-sol', 'openai/gpt-6.2-sol'], // not gpt-6.2-sol-pro
+      ['claude-sonnet-5', 'anthropic/claude-sonnet-5'], // not claude-sonnet-5.6
+      ['claude-opus-5.6:batch', 'anthropic/claude-opus-5.6:batch'],
+    ])('finds the newer model %s by its whole name', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
+    it('takes no variant of a newer model for a part of its name', () => {
+      for (const part of ['claude-fable', 'gpt-6', 'gemini-4', 'claude-sonnet-5.']) {
+        expect(resolve(part)).toMatch(/^[a-z]+\/[^:]+$/)
+      }
+    })
+
     it('returns input as-is if no matches found', () => {
       const input = 'unknown-model-xyz'
       const result = resolve(input)
@@ -320,6 +356,15 @@ describe('resolveWithProvider', () => {
       expect(result.providerModelId).toBeDefined()
       expect(typeof result.providerModelId).toBe('string')
     }
+  })
+
+  it.each([
+    ['opus', 'claude-opus-4-5-20251101'],
+    ['haiku', 'claude-haiku-4-5-20251001'],
+  ])('still calls Anthropic directly for %s', (alias, nativeId) => {
+    const { model, providerModelId } = resolveWithProvider(alias)
+    expect(model?.provider).toBe('anthropic')
+    expect(providerModelId).toBe(nativeId)
   })
 
   it('routes gpt-4o to the standard model, not to the 64k output alpha', () => {
