@@ -1,5 +1,5 @@
 /** A session lives in the Worker of its caller, which can stop during a model call. */
-import { env as testEnv, runDurableObjectAlarm } from 'cloudflare:test'
+import { env as testEnv, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { scopeName } from 'digital-objects/scope'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentServiceCore, type AgentStateDO, type Env } from '../src/worker.js'
@@ -8,12 +8,16 @@ import { scopeOf } from './fixtures/host.js'
 const env = testEnv as unknown as Env
 const MINUTE = 60_000
 const warn = vi.fn()
+const error = vi.fn()
 
 const owner = () =>
   env.AGENT_STATE.get(
     env.AGENT_STATE.idFromName(scopeName(scopeOf('a'))) as never
   ) as unknown as DurableObjectStub<AgentStateDO>
 const alarm = () => runDurableObjectAlarm(owner())
+/** Works in the object, as a subclass can */
+const inOwner = <T>(work: (owner: AgentStateDO, storage: DurableObjectStorage) => Promise<T>) =>
+  runInDurableObject(owner(), (instance, state) => work(instance, state.storage))
 
 /** A session whose model answers when the test says so */
 function session() {
@@ -48,16 +52,17 @@ const accepted = <T>(answer: { value: T } | { denied: string }) => {
 }
 
 /** The Worker of the session is gone: time passes, and its timers do not run */
-const stopped = () => vi.setSystemTime(Date.now() + 2 * MINUTE)
+const stopped = () => vi.setSystemTime(Date.now() + MINUTE)
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
-  vi.stubGlobal('console', { ...console, warn })
+  vi.stubGlobal('console', { ...console, warn, error })
 })
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   warn.mockClear()
+  error.mockClear()
 })
 
 describe('a run whose Worker stopped during a model call', () => {
@@ -162,6 +167,187 @@ describe('a run whose Worker stopped during a model call', () => {
       steps: [{ status: 'failed' }, { status: 'pending' }],
     })
     expect(calls).toHaveLength(1)
+  })
+})
+
+describe('the end of interrupted runs', () => {
+  it('waits one more time when the object itself was away', async () => {
+    const live = session()
+    const dead = session()
+    const { id } = await planned(live.service)
+    const other = await dead.service.create({ name: 'Dead' })
+    const results = live.service.executePlan(id)
+    await live.called(1)
+    void dead.service.execute(other.id, 'think')
+    await dead.called(1)
+
+    vi.setSystemTime(Date.now() + 90_000)
+    await alarm()
+    expect(await live.service.get(id)).toMatchObject({ status: 'acting' })
+    live.calls[0]?.('first')
+    await live.called(2)
+    live.calls[1]?.('second')
+    expect(await results).toMatchObject([{ result: 'first' }, { result: 'second' }])
+    expect(await live.service.getPlan(id)).toMatchObject({ status: 'completed' })
+    expect(await dead.service.get(other.id)).toMatchObject({ status: 'acting' })
+
+    // Also when this alarm is late
+    vi.setSystemTime(Date.now() + 90_000)
+    await alarm()
+    expect(await dead.service.get(other.id)).toMatchObject({ status: 'idle' })
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes on after a run that cannot be ended, and tries that one again', async () => {
+    const broken = session()
+    const dead = session()
+    const { id } = await planned(broken.service)
+    void broken.service.executeStep(id, '1')
+    await broken.called(1)
+    // The runs end in the order of their random IDs, so these are on both sides of the broken one
+    const others: string[] = []
+    for (let n = 1; n <= 6; n++) {
+      const other = await dead.service.create({ name: `Other ${n}` })
+      void dead.service.execute(other.id, 'think')
+      await dead.called(n)
+      others.push(other.id)
+    }
+    const { steps } = (await broken.service.getPlan(id))!
+    await owner().updatePlan(id, { steps: {} as never })
+
+    stopped()
+    await alarm()
+    for (const other of others) {
+      expect(await dead.service.get(other)).toMatchObject({ status: 'idle' })
+    }
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(id), expect.any(Error))
+
+    await owner().updatePlan(id, { steps })
+    stopped()
+    expect(await alarm()).toBe(true)
+    expect(await broken.service.get(id)).toMatchObject({
+      status: 'idle',
+      plan: { steps: [{ status: 'failed' }, { status: 'pending' }] },
+    })
+  })
+
+  it('needs no steps in the plan', async () => {
+    const { service, called } = session()
+    const { id } = await planned(service)
+    void service.executePlan(id)
+    await called(1)
+    await owner().updatePlan(id, { steps: undefined as never })
+
+    stopped()
+    await alarm()
+    expect(await service.get(id)).toMatchObject({ status: 'idle', plan: { status: 'failed' } })
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('works on an agent that has no room for the reason', async () => {
+    const { service, called } = session()
+    const { id } = await planned(service)
+    void service.executeStep(id, '1')
+    await called(1)
+    await inOwner(async (instance) => {
+      let [fits, tooLong] = [0, 2 ** 22]
+      while (tooLong - fits > 1) {
+        const length = (fits + tooLong) >> 1
+        const isStored = await instance
+          .updateMemory(id, { longTerm: { fill: 'x'.repeat(length) } })
+          .then(
+            () => true,
+            () => false
+          )
+        if (isStored) fits = length
+        else tooLong = length
+      }
+      await instance.updateMemory(id, { longTerm: { fill: 'x'.repeat(fits) } })
+    })
+
+    stopped()
+    await alarm()
+    const agent = await service.get(id)
+    expect(agent?.status).toBe('idle')
+    expect(agent?.plan?.steps[0]?.status).toBe('failed')
+    expect(agent?.plan?.steps[0]?.result).toBeUndefined()
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('shares the alarm with a subclass: the earlier time counts', async () => {
+    const { service, called } = session()
+    const { id } = await service.create({ name: 'A' })
+    const start = Date.now()
+    await inOwner((_, storage) => storage.setAlarm(start + 60 * MINUTE))
+    void service.execute(id, 'think')
+    await called(1)
+    // vi.waitFor() moves the clock on a little
+    const next = await inOwner((_, storage) => storage.getAlarm())
+    expect(next).toBeLessThan(start + 2 * MINUTE)
+
+    const earlier = await inOwner(async (instance, storage) => {
+      await storage.setAlarm(start + 30_000)
+      await instance.alarm()
+      return storage.getAlarm()
+    })
+    expect(earlier).toBe(start + 30_000)
+  })
+
+  it('has an alarm for every run that is stored', async () => {
+    const { service, called } = session()
+    const { id } = await service.create({ name: 'A' })
+    const runs = () => inOwner(async (_, storage) => (await storage.list({ prefix: 'run:' })).size)
+    const failing = await inOwner(async (instance, storage) => {
+      const setAlarm = vi.spyOn(storage, 'setAlarm').mockRejectedValue(new Error('no alarm'))
+      const answer = await instance
+        .setStatus(id, 'acting', { id: 'r', first: true })
+        .catch((cause: Error) => cause.message)
+      setAlarm.mockRestore()
+      return answer
+    })
+    expect(failing).toBe('no alarm')
+    expect(await runs()).toBe(0)
+
+    void service.execute(id, 'think')
+    await called(1)
+    await inOwner((_, storage) => storage.deleteAlarm())
+    vi.advanceTimersByTime(MINUTE / 4)
+    await vi.waitFor(async () =>
+      expect(await inOwner((_, storage) => storage.getAlarm())).not.toBeNull()
+    )
+  })
+
+  it('leaves no reason on a step that starts again', async () => {
+    const { service, calls, called } = session()
+    const { id } = await planned(service)
+    void service.executeStep(id, '1')
+    await called(1)
+    stopped()
+    await alarm()
+
+    const again = service.executeStep(id, '1')
+    await called(2)
+    const step = (await service.getPlan(id))?.steps[0]
+    expect(step?.status).toBe('in_progress')
+    expect(step?.result).toBeUndefined()
+    calls[1]?.('answer')
+    await again
+    expect((await service.getPlan(id))?.steps[0]).toMatchObject({ result: 'answer' })
+  })
+
+  it('reports nothing about a run that ended because its plan was replaced', async () => {
+    for (const method of ['executeStep', 'executePlan'] as const) {
+      const { service, calls, called } = session()
+      const { id } = await planned(service)
+      const refused = expect(service[method](id, '1')).rejects.toThrow('replaced')
+      await called(1)
+      await owner().setPlan(id, 'other', [])
+      calls[0]?.('answer')
+      await refused
+    }
+    stopped()
+    await alarm()
+    expect(warn).not.toHaveBeenCalled()
   })
 })
 

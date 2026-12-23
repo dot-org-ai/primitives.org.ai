@@ -368,11 +368,13 @@ action, ends with the status `failure` and an `error`. `coordinate()` then has t
 `failed`, with the reason for each agent in `errors`. It throws without agents, and for an
 unknown type.
 
-`execute()`, `executeStep()` and `executePlan()` run in the Worker of the session, and may take as long
-as that Worker lives. When it gives no sign of life for 60 s, the object ends the run: the agent is
-`idle` again, and the step and the plan are `failed`, with the reason in the `result` of the step. It
-repeats nothing. The object uses its alarm for this, so a subclass with an `alarm()` of its own must
-also call `super.alarm()`.
+`execute()`, `executeStep()` and `executePlan()` run in the Worker of the session, and may take as
+long as that Worker lives. When it gives no sign of life for 60 s, or up to about two minutes if the
+object itself was away, the object ends the run: the agent is `idle` again, and the step and the
+plan are `failed`, with the reason in the `result` of the step. It repeats nothing. The object uses
+its alarm for this, so a subclass with an `alarm()` of its own must also call `super.alarm()`. The
+object has only one alarm, and a run sets it to an earlier time. So `alarm()` of a subclass can run
+before its time, and must set its own alarm again if it still needs one.
 
 Everyone with access to a scope can read, change and terminate all of its agents. One agent
 can hold up to 2 MB, including its memory and plan.

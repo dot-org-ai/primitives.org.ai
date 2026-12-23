@@ -199,6 +199,8 @@ const REPLACED = { denied: 'The plan was replaced while it was executing' }
 /** How often a session says that its run goes on, and how long the run lives without that */
 const RENEW_MS = 15_000
 const LEASE_MS = 60_000
+/** An alarm that is later than this shows that the object was away, so nobody could renew */
+const LATE_MS = 5_000
 const INTERRUPTED =
   'The run was interrupted: its Worker gave no sign of life for 60 s. Nothing was repeated.'
 
@@ -213,6 +215,8 @@ interface Run {
   /** The step of the plan that it executes */
   stepId?: string
   until: number
+  /** Whether it got more time because the object was away */
+  extended?: boolean
 }
 
 /** Names the run that a change belongs to. The first change starts it, and the last ends it. */
@@ -284,21 +288,35 @@ export class AgentStateDO extends DurableObject<Env> {
       return ended || 'denied' in answer ? answer : { denied: INTERRUPTED }
     }
     const answer = change(agent)
-    if ('denied' in answer) return answer
+    if ('denied' in answer) {
+      // The session stops at a refusal, so there is no work left to watch
+      if (part.last) await this.ctx.storage.delete(key)
+      return answer
+    }
     const until = Date.now() + LEASE_MS
+    // Before the run, which would never end without it. An alarm without a run does nothing.
+    if (!part.last) await this.#wakeAt(until)
     await putAll(this.ctx.storage, [
       [`agent:${agentId}`, { ...agent, updatedAt: this.#now() }],
-      [key, { ...run, ...marks, agentId, until }],
+      [key, { ...run, ...marks, agentId, until, extended: false }],
     ])
     if (part.last) await this.ctx.storage.delete(key)
-    else if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(until)
     return answer
+  }
+
+  /** Sets the alarm, unless it is earlier already. A subclass can have set a later one. */
+  async #wakeAt(time: number): Promise<void> {
+    const alarm = await this.ctx.storage.getAlarm()
+    if (alarm === null || alarm > time) await this.ctx.storage.setAlarm(time)
   }
 
   /** Says that the Worker of a run still works on it. */
   async renewRun(runId: string): Promise<void> {
     const run = await this.ctx.storage.get<Run>(`run:${runId}`)
-    if (run) await this.ctx.storage.put(`run:${runId}`, { ...run, until: Date.now() + LEASE_MS })
+    if (!run) return
+    const until = Date.now() + LEASE_MS
+    await this.#wakeAt(until)
+    await this.ctx.storage.put(`run:${runId}`, { ...run, until, extended: false })
   }
 
   /** Ends the runs that nobody has renewed. It repeats no work. */
@@ -307,29 +325,52 @@ export class AgentStateDO extends DurableObject<Env> {
     const now = Date.now()
     for (const [key, run] of runs) {
       if (run.until > now) continue
-      runs.delete(key)
-      const agent = await this.get(run.agentId)
-      if (agent) {
-        const { plan } = agent
-        if (plan && plan.id === run.planId) {
-          const step = plan.steps.find(({ id }) => id === run.stepId)
-          if (step?.status === 'in_progress') {
-            Object.assign(step, { status: 'failed', result: INTERRUPTED })
-          }
-          if (run.wholePlan && plan.status === 'executing') plan.status = 'failed'
-          plan.updatedAt = this.#now()
+      try {
+        if (now - run.until > LATE_MS && !run.extended) {
+          const extended = { ...run, until: now + LEASE_MS, extended: true }
+          runs.set(key, extended)
+          await this.ctx.storage.put(key, extended)
+          continue
         }
-        if (run.acting && agent.status === 'acting' && !isActing(agent.id, runs)) {
-          agent.status = 'idle'
-        }
-        await this.#save(agent)
-        console.warn(`[autonomous-agents] Agent ${agent.id}: ${INTERRUPTED}`)
+        runs.delete(key)
+        await this.#interrupt(run, runs)
+        await this.ctx.storage.delete(key)
+      } catch (error) {
+        // The other runs must end too. This one is tried again.
+        console.error(`[autonomous-agents] Agent ${run.agentId}: its run could not be ended`, error)
+        await this.ctx.storage.put(key, { ...run, until: now + LEASE_MS, extended: true })
       }
-      await this.ctx.storage.delete(key)
     }
     // Read again, as a run can have started or ended meanwhile
     const next = Math.min(...[...(await this.#runs()).values()].map(({ until }) => until))
-    if (next !== Infinity) await this.ctx.storage.setAlarm(next)
+    if (next !== Infinity) await this.#wakeAt(next)
+  }
+
+  /** Ends the work of a run as failed. `others` are the runs that go on. */
+  async #interrupt(run: Run, others: Map<string, Run>): Promise<void> {
+    const agent = await this.get(run.agentId)
+    if (!agent) return
+    const { plan } = agent
+    let ended: PlanStep | undefined
+    if (plan && plan.id === run.planId) {
+      // A caller can have changed the plan to anything
+      const step = plan.steps?.find(({ id }) => id === run.stepId)
+      if (step?.status === 'in_progress') {
+        ended = Object.assign(step, { status: 'failed' as const, result: INTERRUPTED })
+      }
+      if (run.wholePlan && plan.status === 'executing') plan.status = 'failed'
+      plan.updatedAt = this.#now()
+    }
+    if (run.acting && agent.status === 'acting' && !isActing(agent.id, others)) {
+      agent.status = 'idle'
+    }
+    await this.#save(agent).catch(async (error: unknown) => {
+      if (!ended) throw error
+      // An agent of nearly 2 MB can have no room for the reason
+      delete ended.result
+      await this.#save(agent)
+    })
+    console.warn(`[autonomous-agents] Agent ${agent.id}: ${INTERRUPTED}`)
   }
 
   async create(config: AgentConfig): Promise<AgentState> {
@@ -486,6 +527,7 @@ export class AgentStateDO extends DurableObject<Env> {
         const step = plan.steps.find((s) => s.id === stepId)
         if (!step) return { denied: `Step not found: ${stepId}` }
         marks.planId = plan.id
+        if (step.result === INTERRUPTED) delete step.result
         Object.assign(step, updates)
         plan.updatedAt = this.#now()
         return { value: { step, planId: plan.id } }
