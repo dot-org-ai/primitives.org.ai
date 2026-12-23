@@ -42,6 +42,7 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['quotes in an expression', (n) => `{"${'\\"'.repeat(n / 2)}`, findThrowInExpression],
   ['values in a schema', (n) => `<A ${'a={'.repeat(n / 3)}>`, extractComponentSchemas],
   ['many tags of one name', (n) => parts(n, (i) => `<A a${i}/>`), extractComponentProps],
+  ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {
   await expectFast(label, LENGTH, fill, (text) => {
     try {
@@ -75,4 +76,11 @@ it('reads the same statements as before', () => {
   ]) {
     expect(removeStatements(`${statement}\n\nText`), statement).toBe('\nText')
   }
+})
+
+it('reads what follows an empty key, and not what follows the first equal line', () => {
+  expect(parseYAML('a:\n  x:\n    - 1\nb:\n  x:\n    c: 2')).toEqual({
+    a: { x: [1] },
+    b: { x: { c: 2 } },
+  })
 })

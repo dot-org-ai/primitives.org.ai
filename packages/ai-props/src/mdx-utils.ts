@@ -81,7 +81,7 @@ export function parseYAML(yaml: string): Record<string, unknown> {
   let currentIndent = -1 // Use -1 for root level
   let currentArray: unknown[] | null = null
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     // Skip empty lines
     if (!line.trim()) continue
 
@@ -115,8 +115,7 @@ export function parseYAML(yaml: string): Record<string, unknown> {
       // If the value is empty, this might be a nested object or array
       if (value === '') {
         // Check if this is an array or nested object by looking at the next line
-        const lineIndex = lines.indexOf(line)
-        const nextLine = lines[lineIndex + 1]
+        const nextLine = lines[index + 1]
 
         if (nextLine && nextLine.trim().startsWith('-')) {
           // It's an array
