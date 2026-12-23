@@ -2,6 +2,7 @@
  * Event tracking for experiments
  */
 
+import { errorText } from './error-text.js'
 import type { TrackingEvent, TrackingBackend, TrackingOptions } from './types.js'
 import type * as fsModule from 'fs'
 
@@ -87,7 +88,7 @@ export function track(event: TrackingEvent): void {
   if (result instanceof Promise) {
     // Don't await - fire and forget
     result.catch((error) => {
-      console.error('Error tracking event:', error)
+      console.error(`Error tracking event: ${errorText(error)}`)
     })
   }
 }
@@ -210,22 +211,28 @@ export function createBatchBackend(options: {
   send: (events: TrackingEvent[]) => Promise<void>
 }): TrackingBackend {
   const { batchSize, flushInterval, send } = options
-  const batch: TrackingEvent[] = []
+  let batch: TrackingEvent[] = []
   let flushTimer: NodeJS.Timeout | null = null
 
   const flush = async () => {
     if (batch.length === 0) return
 
-    const eventsToSend = [...batch]
-    batch.length = 0
+    const eventsToSend = batch
+    batch = []
 
     try {
       await send(eventsToSend)
     } catch (error) {
-      console.error('Error sending batch:', error)
-      // Re-add failed events to batch (simple retry strategy)
-      batch.unshift(...eventsToSend)
+      console.error(`Error sending batch: ${errorText(error)}`)
+      // Re-add failed events to batch (simple retry strategy). There can be too many of them for
+      // the arguments of unshift().
+      batch = [...eventsToSend, ...batch]
     }
+  }
+
+  /** Nobody waits for this one, and a rejection would end the process */
+  const flushInBackground = () => {
+    flush().catch((error) => console.error(`Error sending batch: ${errorText(error)}`))
   }
 
   const scheduleFlush = () => {
@@ -234,7 +241,7 @@ export function createBatchBackend(options: {
     }
     if (flushInterval) {
       flushTimer = setTimeout(() => {
-        flush().catch(console.error)
+        flushInBackground()
       }, flushInterval)
     }
   }
@@ -245,7 +252,7 @@ export function createBatchBackend(options: {
 
       // Auto-flush if batch is full
       if (batch.length >= batchSize) {
-        flush().catch(console.error)
+        flushInBackground()
       } else {
         scheduleFlush()
       }
@@ -291,7 +298,7 @@ export function createFileBackend(options: {
         fs = await import('fs')
         writeStream = fs.createWriteStream(options.path, { flags: 'a' })
       } catch (error) {
-        console.error('Failed to create file stream:', error)
+        console.error(`Failed to create file stream: ${errorText(error)}`)
         throw error
       }
     }
@@ -305,7 +312,7 @@ export function createFileBackend(options: {
         const line = JSON.stringify(event) + '\n'
         stream.write(line)
       } catch (error) {
-        console.error('Failed to write event to file:', error)
+        console.error(`Failed to write event to file: ${errorText(error)}`)
       }
     },
     flush: async () => {

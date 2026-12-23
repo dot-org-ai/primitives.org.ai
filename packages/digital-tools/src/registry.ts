@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { toolInputSchema } from './json-schema.js'
+import { fullInputSchema } from './json-schema.js'
 import type { AnyTool, ToolCategory, ToolQuery, ToolRegistry, MCPTool } from './types.js'
 
 /**
@@ -111,7 +111,7 @@ export function toMCP(tool: AnyTool): MCPTool {
   return {
     name: tool.id,
     description: tool.description,
-    inputSchema: toolInputSchema(tool),
+    inputSchema: fullInputSchema(tool),
   }
 }
 
