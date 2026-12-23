@@ -207,6 +207,34 @@ describe('printableValue()', () => {
     expect(value['error']).toBe(error)
   })
 
+  it('finds an error under a symbol and as a field of a list', () => {
+    const key = Symbol('s')
+    for (const value of [{ [key]: failure() }, Object.assign([1], { error: failure() })]) {
+      expect(text(value)).toContain('refused')
+      expect(text(value)).not.toContain('hidden')
+    }
+  })
+
+  it('looks at no more than 10,000 values, and leaves the others out', () => {
+    const rows = Array.from({ length: 1_000_000 }, (_, id) => ({ id }))
+    const start = performance.now()
+    const copy = printableValue({ rows, error: failure() }) as { rows: unknown[]; error: unknown }
+    // It took 700 ms, but a busy computer can be slow
+    expect(performance.now() - start).toBeLessThan(10_000)
+    expect(copy.rows.length).toBeLessThan(10_000)
+    expect(copy.rows.at(-1)).toMatch(/^\d+ more left out$/)
+    expect(copy.error).toBe('[left out]')
+
+    const few = Array.from({ length: 9_000 }, (_, i) => i)
+    expect(printableValue(few)).toBe(few)
+  })
+
+  it('says that a value cannot be read', () => {
+    const unreadable = new Proxy({}, { getPrototypeOf: trap, get: trap, ownKeys: trap })
+    expect(printableValue({ a: unreadable })).toEqual({ a: '[a value that cannot be read]' })
+    expect(printableValue(unreadable)).toBe('[a value that cannot be read]')
+  })
+
   it('does not call a getter', () => {
     const value = Object.defineProperty({ error: failure() }, 'lazy', {
       get: trap,
