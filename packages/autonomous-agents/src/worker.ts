@@ -776,6 +776,10 @@ Only output the JSON, nothing else.`,
       if (!(await owner.get(agentId))) errors[agentId] = `Agent not found: ${agentId}`
       else record(agentId, await this.execute(agentId, 'think', { about: pattern.goal }))
     }
+    const hasLead = pattern.type === 'hierarchical' && pattern.config?.['lead']
+    if (pattern.agents.length === 0 && !hasLead) {
+      throw new Error('coordinate() needs at least one agent')
+    }
 
     if (pattern.type === 'sequential') {
       // Execute agents in sequence
@@ -803,9 +807,6 @@ Only output the JSON, nothing else.`,
       }
     } else if (pattern.type === 'collaborative') {
       // All agents contribute, and then the model compares what they said
-      if (pattern.agents.length === 0) {
-        throw new Error('A collaborative team needs at least one agent')
-      }
       for (const agentId of pattern.agents) {
         const result = await this.execute(agentId, 'think', { about: pattern.goal })
         record(agentId, result)
@@ -827,6 +828,10 @@ Only output the JSON, nothing else.`,
         const result = await this.execute(agentId, 'think', { about: pattern.goal })
         record(agentId, result)
       }
+    } else {
+      throw new Error(
+        `Unknown type of coordination: ${String((pattern as { type: unknown }).type)}`
+      )
     }
 
     const failed = Object.keys(errors).length > 0

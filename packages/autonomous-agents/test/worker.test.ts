@@ -840,9 +840,23 @@ describe('AgentServiceCore via connect()', () => {
         }
       )
 
-      it('refuses to find an agreement of nobody', async () => {
-        const team = service.coordinate({ type: 'collaborative', agents: [], goal: 'Agree' })
-        await expect(team).rejects.toThrow(/at least one agent/)
+      it.each(['sequential', 'parallel', 'hierarchical', 'collaborative', 'competitive'] as const)(
+        'refuses a %s team of nobody',
+        async (type) => {
+          const team = service.coordinate({ type, agents: [], goal: 'Agree' })
+          await expect(team).rejects.toThrow(/at least one agent/)
+        }
+      )
+
+      it('refuses a type of team that it does not know', async () => {
+        const team = service.coordinate({ type: 'swarm' as never, agents: [agent1Id] })
+        await expect(team).rejects.toThrow('Unknown type of coordination: swarm')
+      })
+
+      it('runs a lead who is not in the list of agents', async () => {
+        const config = { lead: agent1Id }
+        const team = await service.coordinate({ type: 'hierarchical', agents: [], config })
+        expect(Object.keys(team.results)).toEqual([agent1Id])
       })
 
       it('should coordinate agents in parallel', async () => {
