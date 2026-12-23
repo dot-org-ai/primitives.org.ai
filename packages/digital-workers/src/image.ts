@@ -17,6 +17,7 @@
  * @module
  */
 
+import { checkModelName } from 'language-models/addresses'
 import { getEnv } from './env.js'
 
 /**
@@ -269,6 +270,8 @@ function assertImageUrl(imageUrl: string): void {
  * Get the image generation endpoint based on model
  */
 function getImageEndpoint(model: string, gatewayUrl?: string): string {
+  checkModelName(model)
+
   // Route to appropriate worker based on model
   const baseUrl = resolveGatewayUrl(gatewayUrl)
 
@@ -532,6 +535,7 @@ image.variations = async function variations(
 
   // Fail on bad input or missing configuration before any request
   assertImageUrl(imageUrl)
+  checkModelName(model)
   const endpoint = getOpenAIEndpoint(resolveGatewayUrl(gatewayUrl), 'variations')
 
   // Build form data for image upload
@@ -632,6 +636,7 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
 
   // Fail on bad input or missing configuration before any request
   assertImageUrl(imageUrl)
+  checkModelName(model)
   const endpoint = getOpenAIEndpoint(resolveGatewayUrl(gatewayUrl), 'edits')
 
   const formData = new FormData()
@@ -737,6 +742,7 @@ image.upscale = async function upscale(
     gatewayUrl,
   } = options
 
+  checkModelName(model)
   const baseUrl = resolveGatewayUrl(gatewayUrl)
   const endpoint = `${baseUrl}/upscale`
 

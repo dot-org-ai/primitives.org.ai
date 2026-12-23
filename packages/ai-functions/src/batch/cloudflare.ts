@@ -14,6 +14,7 @@
 
 import {
   DEFAULT_BATCH_MODELS,
+  modelOf,
   LocalJobStore,
   processConcurrently,
   promptWithSchema,
@@ -100,7 +101,7 @@ const jobs = new LocalJobStore('cf_batch')
 const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || DEFAULT_BATCH_MODELS.cloudflare
+    const model = modelOf(options, DEFAULT_BATCH_MODELS.cloudflare)
     const route = routeForModel(model)
     const { id, state } = jobs.create(items, options)
 

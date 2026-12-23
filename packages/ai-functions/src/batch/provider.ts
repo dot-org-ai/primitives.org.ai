@@ -16,6 +16,7 @@
  */
 
 import { zodSchema } from 'ai'
+import { checkModelName } from 'language-models/addresses'
 import type { ZodTypeAny } from 'zod'
 import { blockedError } from '../blocked-answer.js'
 import { NO_ANSWER } from '../batch-queue.js'
@@ -253,6 +254,10 @@ export function checkAnswer(
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
 }
+
+/** The model of a batch. Throws if its name could change the address of a request. */
+export const modelOf = (options: { model?: string | undefined }, fallback: string): string =>
+  checkModelName(options.model || fallback)
 
 /** Throws for a gateway token of only blanks, which ai-providers refuses too */
 export function checkGatewayToken(token: string | undefined): void {

@@ -7,7 +7,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRegistry, type ProviderConfig, type ProviderId } from '../src/registry.js'
+import { cloudflareEmbedding, cloudflareLanguageModel } from '../src/providers/cloudflare.js'
+import { createRegistry, model, type ProviderConfig, type ProviderId } from '../src/registry.js'
+import { fetchUnder } from '../src/same-host-fetch.js'
+import { ProviderServiceCore } from '../src/worker.js'
 
 const KEYS = {
   OPENAI_API_KEY: 'made-up-openai',
@@ -126,6 +129,84 @@ async function call(provider: ProviderId, kind: Kind, config: ProviderConfig = {
   }
   throw new Error('The stub answers every call with an error')
 }
+
+// A caller of an app can often choose the model
+describe('a name that would change the address', () => {
+  const NAMES = ['../../../other/name/x', 'x/../../y', 'x/%2e%2e/y', 'x%2Fy', 'x\\y', 'x?y', 'x#y']
+  const PROVIDERS = [
+    'openai',
+    'anthropic',
+    'google',
+    'openrouter',
+    'cloudflare',
+    'bedrock',
+  ] as const
+  const GATEWAYS: Record<string, ProviderConfig> = {
+    'without a gateway': {},
+    'with a gateway': { gatewayUrl: GATEWAY, gatewayToken: GATEWAY_TOKEN },
+    'over llm.do': { useWebSocket: true, gatewayToken: GATEWAY_TOKEN },
+  }
+
+  for (const [title, config] of Object.entries(GATEWAYS)) {
+    it.each(PROVIDERS)(`sends nothing to %s ${title}`, async (provider) => {
+      vi.stubGlobal('WebSocket', StubWebSocket)
+      const registry = await createRegistry(config)
+      const prompt = [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }]
+      const calls: ((id: `${string}:${string}`) => unknown)[] = [
+        async (id) => ((await registry.languageModel(id)) as any).doGenerate({ prompt }),
+        async (id) => (registry.textEmbeddingModel(id) as any).doEmbed({ values: ['Hello'] }),
+        async (id) =>
+          (registry.imageModel(id) as any).doGenerate({ prompt: 'x', n: 1, providerOptions: {} }),
+      ]
+      for (const name of NAMES) {
+        for (const ask of calls) await expect(ask(`${provider}:${name}`)).rejects.toThrow()
+        await expect(calls[0]!(`${provider}:${name}`)).rejects.toThrow('is not the name of a model')
+      }
+      expect(sent).toEqual([])
+    })
+  }
+
+  it('sends nothing without the registry', async () => {
+    for (const name of NAMES) {
+      const message = 'is not the name of a model'
+      await expect(async () =>
+        (cloudflareEmbedding(name) as any).doEmbed({ values: ['Hello'] })
+      ).rejects.toThrow(message)
+      await expect(cloudflareLanguageModel(name)).rejects.toThrow(message)
+      for (const id of [`google:${name}`, `cloudflare:${name}`, `openai/${name}`, `@cf/${name}`]) {
+        await expect(model(id)).rejects.toThrow(message)
+        const service = new ProviderServiceCore({
+          ...KEYS,
+          CLOUDFLARE_ACCOUNT_ID: 'account',
+        } as never)
+        await expect(service.model(id)).rejects.toThrow(message)
+      }
+      for (const id of [`google:${name}`, `cloudflare:${name}`, `@cf/${name}`]) {
+        const run = vi.fn()
+        for (const AI of [undefined, { run }]) {
+          const service = new ProviderServiceCore({ ...KEYS, AI } as never)
+          await expect(service.embeddingModel(id)).rejects.toThrow(message)
+        }
+        expect(run).not.toHaveBeenCalled()
+      }
+    }
+    expect(sent).toEqual([])
+  })
+})
+
+it('sends no key to an address outside of the base address', async () => {
+  const base = 'https://gateway.test/v1/account/name/google'
+  const fetchUnderBase = fetchUnder(base)
+  await fetchUnderBase(`${base}/models/x`)
+  await fetchUnderBase(new Request(`${base}/models/x`))
+  expect(sent).toHaveLength(2)
+  for (const address of [`${base}/../../other/x`, 'https://other.test/v1/account/name/google/x']) {
+    for (const input of [address, new URL(address), new Request(address)]) {
+      await expect(fetchUnderBase(input)).rejects.toThrow('no request was sent')
+    }
+  }
+  expect(sent).toHaveLength(2)
+})
 
 describe('OpenRouter without its own key', () => {
   const missing = {

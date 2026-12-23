@@ -12,9 +12,11 @@
  */
 
 import { getLogger } from '../logger.js'
+import { checkAddress, checkModelName } from 'language-models/addresses'
 import { thrownError } from '@org.ai/types'
 import {
   DEFAULT_BATCH_MODELS,
+  modelOf,
   checkGatewayToken,
   LocalJobStore,
   processConcurrently,
@@ -217,7 +219,7 @@ const jobs = new LocalJobStore('bedrock_batch')
 const bedrockAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || DEFAULT_BATCH_MODELS.bedrock
+    const model = modelOf(options, DEFAULT_BATCH_MODELS.bedrock)
     const { id, state } = jobs.create(items, options)
 
     // Drive the job state machine in the background.
@@ -303,9 +305,9 @@ async function processBedrockItem(
     return processBedrockItemViaGateway(item, config, model)
   }
 
-  const url = `https://bedrock-runtime.${config.region}.amazonaws.com/model/${encodeURIComponent(
-    model
-  )}/${operationOf(model)}`
+  const base = `https://bedrock-runtime.${config.region}.amazonaws.com/model`
+  const url = `${base}/${encodeURIComponent(model)}/${operationOf(model)}`
+  checkAddress(base, url)
 
   const body = buildBedrockRequestBody(item, model)
   const bodyStr = JSON.stringify(body)
@@ -334,9 +336,11 @@ async function processBedrockItemViaGateway(
   model: string
 ): Promise<BatchResult> {
   checkGatewayToken(config.gatewayToken)
-  const path = `model/${encodeURIComponent(model).replace(/%3A/g, ':')}/${operationOf(model)}`
-  const amazonUrl = `https://bedrock-runtime.${config.region}.amazonaws.com/${path}`
-  const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/${path}`
+  const path = `${encodeURIComponent(model).replace(/%3A/g, ':')}/${operationOf(model)}`
+  const amazonUrl = `https://bedrock-runtime.${config.region}.amazonaws.com/model/${path}`
+  const base = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/model`
+  const url = `${base}/${path}`
+  checkAddress(base, url)
 
   const body = buildBedrockRequestBody(item, model)
   const bodyStr = JSON.stringify(body)
@@ -594,6 +598,7 @@ export async function createBedrockBatchJob(
     roleArn: string
   }
 ): Promise<{ jobArn: string }> {
+  checkModelName(model)
   const config = getConfig()
 
   const jsonlLines = items.map((item) => {
@@ -678,7 +683,7 @@ export async function createBedrockBatchJob(
 const bedrockFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
     const config = getConfig()
-    const model = options.model || DEFAULT_BATCH_MODELS.bedrock
+    const model = modelOf(options, DEFAULT_BATCH_MODELS.bedrock)
     return processConcurrently(items, (item) => processBedrockItem(item, config, model), {
       concurrency: 8,
       delayBetweenWaves: 500,

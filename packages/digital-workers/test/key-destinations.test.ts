@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { image } from '../src/image.js'
 import { notify } from '../src/notify.js'
+import { video } from '../src/video.js'
 
 const DATA_URL = 'data:image/png;base64,AAAA'
 const OPENAI = 'made-up-openai'
@@ -107,6 +108,25 @@ describe('image()', () => {
     expect(sent).toEqual(['OpenAI key > api.openai.com/v1/images/generations'])
   })
 })
+
+it.each(['../../other', 'x/../../y', 'openai/../x', 'x/%2e%2e/y', 'x%2Fy', 'x\\y', 'x?y', 'x#y'])(
+  'sends nothing for a model with the name %s',
+  async (model) => {
+    const message = 'is not the name of a model'
+    await expect(image('A tree', { model })).rejects.toThrow(message)
+    await expect(image.variations('https://source.test/1.png', { model })).rejects.toThrow(message)
+    await expect(
+      image.edit('https://source.test/1.png', { model, prompt: 'Add snow' })
+    ).rejects.toThrow(message)
+    await expect(image.upscale(DATA_URL, { model })).rejects.toThrow(message)
+    const result = await video('A tree', {
+      model: model as never,
+      gatewayUrl: 'https://video.test/v1',
+    })
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining(message) })
+    expect(sent).toEqual([])
+  }
+)
 
 describe('image() with OpenAI itself as the gateway', () => {
   it.each(['https://api.openai.com/v1', 'https://eu.api.openai.com/v1/'])(

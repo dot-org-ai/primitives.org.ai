@@ -14,6 +14,10 @@
       "import": "./dist/pricing/index.js",
       "types": "./dist/pricing/index.d.ts"
     },
+    "./addresses": {
+      "import": "./dist/addresses.js",
+      "types": "./dist/addresses.d.ts"
+    },
     "./workers-ai": {
       "import": "./dist/workers-ai.js",
       "types": "./dist/workers-ai.d.ts"

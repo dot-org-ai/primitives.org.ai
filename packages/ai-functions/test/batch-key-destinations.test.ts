@@ -9,7 +9,8 @@ import {
   createBedrockBatchJob,
 } from '../src/batch/bedrock.js'
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
-import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'
+import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
+import { openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
 import { LocalJobStore } from '../src/batch/provider.js'
 import type { BatchItem } from '../src/index.js'
 
@@ -49,6 +50,50 @@ it('Google gets the key in a header, and not in the address', async () => {
   const base = 'https://generativelanguage.googleapis.com/v1beta'
   expect(sent()).toEqual([[`${base}/models/some-model:generateContent`, true]])
   expect(new Headers(fetchMock.mock.calls[0]![1]!.headers).get('x-goog-api-key')).toBe(KEY)
+})
+
+describe('a name that would change the address', () => {
+  const NAMES = [
+    '../../../other/name/x',
+    'x/../../y',
+    '..',
+    'x/%2e%2e/y',
+    'x%2Fy',
+    'x\\y',
+    'x?y',
+    'x#y',
+  ]
+
+  it.each(['', 'https://gateway.test/v1/account/name'])(
+    'with the gateway "%s"',
+    async (gateway) => {
+      vi.stubEnv('AI_GATEWAY_URL', gateway)
+      vi.stubEnv('AI_GATEWAY_TOKEN', gateway && KEY)
+      configureGoogleGenAI({ apiKey: KEY })
+      configureCloudflare({ accountId: 'account', gatewayId: 'name', apiToken: KEY })
+      configureAWSBedrock({ accessKeyId: 'id', secretAccessKey: 'made-up', s3Bucket: 'made-up' })
+      vi.stubEnv('OPENAI_API_KEY', KEY)
+      vi.stubEnv('ANTHROPIC_API_KEY', KEY)
+      for (const model of NAMES) {
+        const message = 'is not the name of a model'
+        for (const adapter of [
+          googleAdapter,
+          bedrockAdapter,
+          cloudflareAdapter,
+          openaiAdapter,
+          anthropicAdapter,
+        ]) {
+          await expect(adapter.submit(items, { model })).rejects.toThrow(message)
+        }
+        for (const adapter of [googleFlexAdapter, bedrockFlexAdapter, openaiFlexAdapter]) {
+          await expect(adapter.submitFlex(items, { model })).rejects.toThrow(message)
+        }
+        const options = { jobName: 'job', roleArn: 'arn:role' }
+        await expect(createBedrockBatchJob(items, model, options)).rejects.toThrow(message)
+      }
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
 })
 
 // fetch() would send all headers but `authorization` on to the other host

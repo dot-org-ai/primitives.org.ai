@@ -18,6 +18,7 @@
 import { schema as convertSchema } from '../schema.js'
 import {
   DEFAULT_BATCH_MODELS,
+  modelOf,
   pollUntilComplete,
   registerBatchAdapter,
   checkAnswer,
@@ -215,7 +216,7 @@ const anthropicAdapter: BatchAdapter = {
   acceptedId: /^[a-zA-Z0-9_-]{1,64}$/,
 
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || DEFAULT_BATCH_MODELS.anthropic
+    const model = modelOf(options, DEFAULT_BATCH_MODELS.anthropic)
     const maxTokens = claudeOutputTokens(model)
 
     const requests: AnthropicBatchRequest[] = items.map((item) => {

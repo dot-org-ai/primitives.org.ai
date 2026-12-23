@@ -11,10 +11,11 @@
  */
 
 import type { EmbeddingModel, LanguageModel } from 'ai'
+import { checkAddress, checkModelName } from 'language-models/addresses'
 import { workersAIName } from 'language-models/workers-ai'
 import { CLOUDFLARE_GATEWAY } from '../gateway-address.js'
 import { BLANK_TOKEN, isBlankToken, NO_KEY_HINT } from '../keys.js'
-import { sameHostFetch } from '../same-host-fetch.js'
+import { fetchUnder, sameHostFetch } from '../same-host-fetch.js'
 
 export { CLOUDFLARE_GATEWAY }
 
@@ -139,11 +140,11 @@ class CloudflareEmbeddingModel {
     if (!accountId || !apiToken?.trim()) throw new Error(NO_CREDENTIALS)
     if (isBlankToken(gatewayToken)) throw new Error(BLANK_TOKEN)
 
-    const url =
-      baseUrl ||
-      (gateway
-        ? `${CLOUDFLARE_GATEWAY}/v1/${accountId}/${gateway}/workers-ai/${this.modelId}`
-        : `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${this.modelId}`)
+    const models = gateway
+      ? `${CLOUDFLARE_GATEWAY}/v1/${accountId}/${gateway}/workers-ai`
+      : `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run`
+    const url = baseUrl || `${models}/${this.modelId}`
+    checkAddress(baseUrl || models, url)
 
     const embeddings: number[][] = []
 
@@ -203,7 +204,7 @@ export function cloudflareEmbedding(
   config: CloudflareConfig = {},
   ai?: Ai | undefined
 ): EmbeddingModel<string> {
-  const name = workersAIName(modelId) ?? modelId
+  const name = workersAIName(modelId) ?? checkModelName(modelId)
   return new CloudflareEmbeddingModel(name, config, ai) as unknown as EmbeddingModel<string>
 }
 
@@ -226,6 +227,7 @@ export async function cloudflareLanguageModel(
   modelId: string = DEFAULT_CF_LANGUAGE_MODEL,
   config: CloudflareConfig = {}
 ): Promise<LanguageModel> {
+  const name = workersAIName(modelId) ?? checkModelName(modelId)
   const mergedConfig = { ...getCloudflareConfig(), ...config }
   const { accountId, apiToken, gateway, gatewayId, gatewayToken } = mergedConfig
 
@@ -243,7 +245,7 @@ export async function cloudflareLanguageModel(
   const openai = createOpenAI({
     apiKey: apiToken,
     baseURL,
-    fetch: sameHostFetch,
+    fetch: fetchUnder(baseURL),
     ...(gateway &&
       gatewayToken && { headers: { 'cf-aig-authorization': `Bearer ${gatewayToken}` } }),
     // https://developers.cloudflare.com/ai-gateway/usage/rest-api/
@@ -251,7 +253,7 @@ export async function cloudflareLanguageModel(
   })
 
   // Return the language model - model ID should be the Cloudflare model name
-  return openai(workersAIName(modelId) ?? modelId)
+  return openai(name)
 }
 
 /**

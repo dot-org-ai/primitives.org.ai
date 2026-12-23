@@ -1,3 +1,5 @@
+import { checkAddress } from 'language-models/addresses'
+
 const MAX_REDIRECTS = 5
 
 /** Whether a redirect stays at the host that has the keys. Only the step from http to https is allowed. */
@@ -78,5 +80,16 @@ export const sameHostFetch: typeof fetch = async (input, init) => {
     }
     url = next
     response = await fetch(url.href, request)
+  }
+}
+
+/**
+ * `fetch()` that sends nothing to an address outside of `base`, for which the keys are. A second line
+ * of defence behind `checkModelName()`, because the name of a model is a part of many addresses.
+ */
+export function fetchUnder(base: string, send: typeof fetch = sameHostFetch): typeof fetch {
+  return async (input, init) => {
+    checkAddress(base, input instanceof Request ? input.url : input)
+    return send(input, init)
   }
 }
