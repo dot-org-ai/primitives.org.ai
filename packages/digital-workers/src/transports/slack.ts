@@ -756,12 +756,16 @@ export class SlackTransport {
   }
 
   /**
-   * Get the transport handler for registration
+   * Get the transport handler for registration.
+   *
+   * With several recipients, each gets a message of its own. An approval or a question has the same
+   * `requestId` for all of them. The result is a success if every message was sent, and has the
+   * result for each recipient in `metadata.deliveries`.
    */
   getHandler(): TransportHandler {
     return async (payload: MessagePayload, _config: TransportConfig): Promise<DeliveryResult> => {
-      const target = Array.isArray(payload.to) ? payload.to[0] : payload.to
-      if (!target) {
+      const targets = [...new Set(Array.isArray(payload.to) ? payload.to : [payload.to])]
+      if (targets.length === 0 || targets.some((target) => !target)) {
         return {
           success: false,
           transport: 'slack',
@@ -769,30 +773,30 @@ export class SlackTransport {
         }
       }
 
-      if (payload.type === 'approval') {
-        const context = payload.metadata
-        const requestId = context?.['requestId']
-        return this.sendApprovalRequest(target, payload.body, {
-          ...(context !== undefined && { context }),
-          ...(typeof requestId === 'string' && requestId && { requestId }),
-        })
-      }
+      const given = payload.metadata?.['requestId']
+      const requestId =
+        payload.type === 'notification'
+          ? undefined
+          : typeof given === 'string' && given
+          ? given
+          : this.generateRequestId()
+      if (targets.length === 1) return this.deliver(targets[0]!, payload, requestId)
 
-      if (payload.type === 'question') {
-        const choices = payload.actions?.map((a) => a.label)
-        const requestId = payload.metadata?.['requestId']
-        return this.sendQuestion(target, payload.body, {
-          ...(choices !== undefined && { choices }),
-          ...(typeof requestId === 'string' && requestId && { requestId }),
-        })
+      const deliveries: (DeliveryResult & { to: string })[] = []
+      for (const to of targets) {
+        deliveries.push({ to, ...(await this.deliver(to, payload, requestId)) })
       }
-
-      const priority = payload.priority
-      const metadata = payload.metadata
-      return this.sendNotification(target, payload.body, {
-        ...(priority !== undefined && { priority }),
-        ...(metadata !== undefined && { metadata }),
-      })
+      const failed = deliveries.filter(({ success }) => !success)
+      return {
+        success: failed.length === 0,
+        transport: 'slack',
+        ...(failed.length > 0 && {
+          error: `Not sent to ${failed
+            .map(({ to, error }) => `${to} (${error ?? 'unknown error'})`)
+            .join(', ')}`,
+        }),
+        metadata: { ...(requestId !== undefined && { requestId }), deliveries },
+      }
     }
   }
 
@@ -807,6 +811,34 @@ export class SlackTransport {
   // ===========================================================================
   // Private Methods
   // ===========================================================================
+
+  /** Send a payload to one recipient */
+  private deliver(
+    target: string,
+    payload: MessagePayload,
+    requestId: string | undefined
+  ): Promise<DeliveryResult> {
+    const { body, metadata, priority } = payload
+    if (payload.type === 'approval') {
+      return this.sendApprovalRequest(target, body, {
+        ...(metadata !== undefined && { context: metadata }),
+        ...(requestId !== undefined && { requestId }),
+      })
+    }
+
+    if (payload.type === 'question') {
+      const choices = payload.actions?.map((a) => a.label)
+      return this.sendQuestion(target, body, {
+        ...(choices !== undefined && { choices }),
+        ...(requestId !== undefined && { requestId }),
+      })
+    }
+
+    return this.sendNotification(target, body, {
+      ...(priority !== undefined && { priority }),
+      ...(metadata !== undefined && { metadata }),
+    })
+  }
 
   /**
    * Resolve target to channel ID

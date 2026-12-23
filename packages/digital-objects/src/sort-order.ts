@@ -38,7 +38,7 @@ const rank = (key: number | bigint | string | null) =>
  * Returns them sorted by a field of their data: numbers by value, then text by code point, then
  * those whose field is missing or null. Descending is the reverse. Equal ones keep their order.
  */
-export function sortByField<T extends { data: unknown }>(
+export function sortByField<T extends { data?: unknown }>(
   records: T[],
   field: string,
   order: 'asc' | 'desc' | undefined

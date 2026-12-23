@@ -49,9 +49,9 @@ describe('DigitalObjectsWorker over a service binding', () => {
     await database.create('Author', 'ann', { name: 'Ann' })
     await database.create('Book', 'one', { title: 'One' })
     await database.relate('Author', 'ann', 'wrote', 'Book', 'one')
-    expect(await database.related('Book', 'ann', 'wrote')).toMatchObject([{ $id: 'one' }])
+    expect(await database.related('Author', 'ann', 'wrote')).toMatchObject([{ $id: 'one' }])
     await database.unrelate('Author', 'ann', 'wrote', 'Book', 'one')
-    expect(await database.related('Book', 'ann', 'wrote')).toEqual([])
+    expect(await database.related('Author', 'ann', 'wrote')).toEqual([])
   })
 
   it('applies where to a search', async () => {
