@@ -7,12 +7,8 @@
  * @packageDocumentation
  */
 
-import {
-  generateObject,
-  type AIGenerateOptions,
-  type SimpleSchema,
-  type JSONSchema,
-} from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
+import type { AIGenerateOptions, SimpleSchema, JSONSchema } from 'ai-functions'
 import { ask as askWorker } from 'digital-workers'
 import type {
   Worker,

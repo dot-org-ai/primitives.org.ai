@@ -17,11 +17,14 @@
 
 import { schema as convertSchema } from '../schema.js'
 import {
+  DEFAULT_BATCH_MODELS,
   pollUntilComplete,
   registerBatchAdapter,
+  checkAnswer,
   jsonLines,
-  checkCutOff,
+  textOf,
   tryParseJson,
+  usageOf,
   zodToJsonSchema,
   type BatchAdapter,
   type BatchItem,
@@ -192,7 +195,7 @@ const anthropicAdapter: BatchAdapter = {
   acceptedId: /^[a-zA-Z0-9_-]{1,64}$/,
 
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'claude-sonnet-4-20250514'
+    const model = options.model || DEFAULT_BATCH_MODELS.anthropic
     const maxTokens = 4096
 
     const requests: AnthropicBatchRequest[] = items.map((item) => {
@@ -283,21 +286,17 @@ function parseAnthropicResult(line: string): BatchResult {
     let extractedResult: unknown
     if (toolUse?.input) {
       extractedResult = toolUse.input
-    } else if (textContent?.text) {
-      extractedResult = tryParseJson(textContent.text)
+    } else {
+      extractedResult = tryParseJson(textOf(textContent?.text, true, message.stop_reason))
     }
 
-    return checkCutOff(
+    return checkAnswer(
       {
         id: result.custom_id,
         customId: result.custom_id,
         status: 'completed',
         result: extractedResult,
-        usage: {
-          promptTokens: message.usage.input_tokens,
-          completionTokens: message.usage.output_tokens,
-          totalTokens: message.usage.input_tokens + message.usage.output_tokens,
-        },
+        ...usageOf(message.usage?.input_tokens, message.usage?.output_tokens),
       },
       message.stop_reason
     )

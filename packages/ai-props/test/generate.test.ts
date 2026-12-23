@@ -14,10 +14,10 @@ import {
   resetConfig,
 } from '../src/generate.js'
 import { clearCache } from '../src/cache.js'
-import { generateObject } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
 
 // Mock the ai-functions generateObject
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockImplementation(async ({ schema }) => {
     // Generate mock data based on schema
     const mockData: Record<string, unknown> = {}

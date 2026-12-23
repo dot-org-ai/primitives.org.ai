@@ -30,6 +30,11 @@ export class OutputLimitError extends NonRetryableError {
   readonly usage?: unknown
   /** For `.map()`: the results of the other items that have one, in their places */
   readonly results?: unknown[]
+  /**
+   * With the amount that OpenRouter charged, for `reportedCost()`. Only `generateObject()` has it. It is
+   * of the last step only, but `usage` is of all steps.
+   */
+  readonly providerMetadata?: unknown
 
   constructor(
     options: {
@@ -107,17 +112,19 @@ export function limitErrorOf(error: unknown, end: End | undefined, maxTokens?: n
   })
 }
 
-/** Why a stream ended. Nothing if it failed or was cancelled. */
+/** Why a stream ended, and its tokens. Nothing if it failed or was cancelled. */
 export async function streamEnd(result: {
   finishReason?: PromiseLike<string>
   rawFinishReason?: PromiseLike<string | undefined>
+  totalUsage?: PromiseLike<unknown>
 }): Promise<End> {
   try {
-    const [finishReason, rawFinishReason] = await Promise.all([
+    const [finishReason, rawFinishReason, totalUsage] = await Promise.all([
       result.finishReason,
       result.rawFinishReason,
+      result.totalUsage,
     ])
-    return { finishReason, rawFinishReason }
+    return { finishReason, rawFinishReason, totalUsage }
   } catch {
     return {}
   }

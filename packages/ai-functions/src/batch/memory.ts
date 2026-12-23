@@ -10,6 +10,7 @@
 import { thrownMessage } from '@org.ai/types'
 import {
   registerBatchAdapter,
+  usageOf,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -185,6 +186,8 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
   const results: BatchResult[] = []
 
   for (const item of batch.items) {
+    // What the call used. A budget has counted it already, and without this it would add an estimate.
+    let used: { inputTokens?: number | undefined; outputTokens?: number | undefined } | undefined
     try {
       // Simulate failure
       if (memoryOptions.failureRate && Math.random() < memoryOptions.failureRate) {
@@ -206,6 +209,7 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
           ...(item.options?.maxTokens !== undefined && { maxTokens: item.options.maxTokens }),
         })
+        used = response.usage as typeof used
         result = response.object
       } else {
         // Generate text
@@ -216,6 +220,7 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
           ...(item.options?.maxTokens !== undefined && { maxTokens: item.options.maxTokens }),
         })
+        used = response.totalUsage
         result = completeText(response, item.options?.maxTokens)
       }
 
@@ -224,13 +229,18 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
         customId: item.id,
         status: 'completed',
         result,
+        ...usageOf(used?.inputTokens, used?.outputTokens),
       })
     } catch (error) {
+      // An error about an answer has its usage
+      if (error instanceof Error && 'usage' in error) used ??= error.usage as typeof used
       results.push({
         id: item.id,
         customId: item.id,
         status: 'failed',
         error: thrownMessage(error, 'The request'),
+        cause: error,
+        ...usageOf(used?.inputTokens, used?.outputTokens),
         ...(error instanceof OutputLimitError && {
           cutOff: error.reason,
           ...(error.text !== undefined && { result: error.text }),

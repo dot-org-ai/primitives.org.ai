@@ -34,6 +34,7 @@
  */
 
 import { simulateReadableStream } from 'ai'
+import { currentCall } from '../budget-context.js'
 import type {
   LanguageModelV3CallOptions,
   LanguageModelV3GenerateResult,
@@ -236,6 +237,12 @@ function defaultKeyHash(params: LanguageModelV3CallOptions, modelId: string): st
   })
 }
 
+/** Tells the budget of `withBudget()` that this answer costs nothing */
+function markCached(): void {
+  const call = currentCall()
+  if (call?.isRequest) call.isCached = true
+}
+
 function envGateEnabled(): boolean {
   const v = process.env['V3_EVAL_CACHE']
   return typeof v === 'string' && v.length > 0
@@ -290,6 +297,7 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
         if (isExpired(cached, ttlMs)) {
           store.delete(key)
         } else if (cached.generateResult !== undefined) {
+          markCached()
           return cached.generateResult
         }
       }
@@ -305,6 +313,7 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
         if (isExpired(cached, ttlMs)) {
           store.delete(key)
         } else if (cached.streamChunks !== undefined) {
+          markCached()
           // Replay cached chunks via simulateReadableStream so consumers
           // see the same async iteration shape as a fresh call.
           const replay: LanguageModelV3StreamResult = {

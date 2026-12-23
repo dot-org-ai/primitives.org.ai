@@ -18,6 +18,9 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
+import { BrokenStreamError, textOrError } from './broken-stream.js'
+import { BudgetExceededError } from './budget.js'
+import { countRequests } from './budget-calls.js'
 import {
   completeText,
   cutOffMessage,
@@ -28,6 +31,9 @@ import {
   type End,
 } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
+
+// For code that uses only `ai-functions/generate`
+export { BrokenStreamError, BudgetExceededError, cutOffReason, OutputLimitError }
 
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema
@@ -47,6 +53,7 @@ const checkPrompts = ({
   assertFilled(prompt, system, ...messages.flatMap(({ content }) => textsOf(content)))
 
 type SdkOptions = Parameters<typeof sdkGenerateText>[0]
+type SdkStreamOptions = Parameters<typeof sdkStreamText>[0]
 
 /** The settings of a call that the AI SDK reads under the same name */
 type CallSettings = Pick<
@@ -120,24 +127,31 @@ function toSdkOptions<T extends { maxTokens?: number; maxSteps?: number } & Call
 /** The limit that the caller gave, for an error */
 const limitOf = ({ maxOutputTokens, maxTokens }: GenerateOptions) => maxOutputTokens ?? maxTokens
 
-function warnIfCutOff(result: Parameters<typeof cutOffReason>[0], options: GenerateOptions): void {
+function warnIfCutOff(result: End, options: GenerateOptions): void {
   const reason = cutOffReason(result)
   if (reason) console.warn(cutOffMessage(limitOf(options), reason))
 }
 
+/** Also what a stream looks like when its connection closed too early, but without an error */
+function warnIfNoReason({ finishReason, rawFinishReason }: End): void {
+  if (finishReason !== 'other' || rawFinishReason !== undefined) return
+  console.warn('We do not know why the answer ended, so it may not be complete.')
+}
+
 /**
  * Resolve model string to LanguageModel instance
- * Uses ai-providers for model routing with Cloudflare AI Gateway support
+ * Uses ai-providers for model routing with Cloudflare AI Gateway support. Inside `withBudget()`, the
+ * model records in that budget, so resolve it once for each call.
  */
 async function resolveModel(modelArg: ModelArg): Promise<LanguageModel> {
   // Already a LanguageModel instance
   if (typeof modelArg !== 'string') {
-    return modelArg
+    return countRequests(modelArg)
   }
 
   // Use ai-providers for model resolution
   const { model } = await import('ai-providers')
-  return model(modelArg)
+  return countRequests(await model(modelArg), modelArg)
 }
 
 /**
@@ -156,7 +170,8 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * Automatically resolves model aliases and routes to the best provider.
  * Supports both Zod schemas and simplified schema syntax.
  *
- * Throws an `OutputLimitError` if the model reached its limit of output tokens.
+ * Throws an `OutputLimitError` if the model reached its limit of output tokens. An error about an answer,
+ * which is paid for, has the `usage` of all steps, and the `providerMetadata` of the last step only.
  *
  * @example
  * ```ts
@@ -188,31 +203,45 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * })
  * ```
  */
-export async function generateObject<T>(
-  options: GenerateObjectOptions<T>
-): Promise<{ object: T; usage?: unknown; warnings?: unknown[] | undefined }> {
+export async function generateObject<T>(options: GenerateObjectOptions<T>): Promise<{
+  object: T
+  usage?: unknown
+  warnings?: unknown[] | undefined
+  /** With the amount that OpenRouter charged, for `reportedCost()` */
+  providerMetadata?: unknown
+}> {
   checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
+  let end: (End & { providerMetadata?: unknown }) | undefined
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
-  const { onFinish } = rest as Pick<SdkOptions, 'onFinish'>
-  let end: End | undefined
-  const result = await sdkGenerateText({
+  const sdkOptions = {
     ...rest,
     model,
     output: Output.object({ schema }),
-    // An error of the SDK has neither the usage of all steps nor the raw reason, which alone tells of
-    // a full context window. This comes before the error.
-    onFinish: (event: Parameters<NonNullable<typeof onFinish>>[0]) => {
-      end = event
-      return onFinish?.(event)
-    },
-  } as unknown as SdkOptions).catch((error: unknown) => {
-    throw limitErrorOf(error, end, limitOf(options))
-  })
-  completeText(result, limitOf(options))
-  return { object: result.output as T, usage: result.usage, warnings: result.warnings }
+  } as unknown as SdkOptions
+  try {
+    const result = await sdkGenerateText({
+      ...sdkOptions,
+      // An error of the SDK has neither the usage of all steps nor the raw reason, which alone tells of
+      // a full context window. This comes before the error.
+      onFinish: (event) => {
+        end = event
+        return sdkOptions.onFinish?.(event)
+      },
+    })
+    completeText(result, limitOf(options))
+    const { usage, warnings, providerMetadata } = result
+    return { object: result.output as T, usage, warnings, providerMetadata }
+  } catch (error) {
+    const thrown = limitErrorOf(error, end, limitOf(options))
+    if (end && thrown instanceof Error && Object.isExtensible(thrown)) {
+      const { totalUsage, usage, providerMetadata } = end
+      Object.assign(thrown, { usage: totalUsage ?? usage, providerMetadata })
+    }
+    throw thrown
+  }
 }
 
 /**
@@ -257,7 +286,9 @@ export async function generateText(
 /**
  * Stream a typed object from a prompt using AI
  *
- * The stream throws an `OutputLimitError` at its end if the model reached its limit of output tokens.
+ * The stream ends with an `OutputLimitError` if the model reached its limit of output tokens, and
+ * with a `BrokenStreamError` if it broke off. Both have the text until then. A stream that you abort
+ * ends without an error.
  *
  * @example
  * ```ts
@@ -282,18 +313,43 @@ export async function streamObject<T>(
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
-  const result = await sdkStreamText({
+  const sdkOptions = {
     ...rest,
     model,
     output: Output.object({ schema }),
-  } as unknown as Parameters<typeof sdkStreamText>[0])
+  } as unknown as SdkStreamOptions
+  let text = ''
+  let failure: { cause: unknown } | undefined
+  const result = sdkStreamText({
+    ...sdkOptions,
+    onChunk: (event) => {
+      if (event.chunk.type === 'text-delta') text += event.chunk.text
+      return sdkOptions.onChunk?.(event)
+    },
+    onError: (event) => {
+      failure ??= { cause: event.error }
+      return sdkOptions.onError?.(event)
+    },
+    onAbort: (event) => {
+      // If the caller did not abort it, a time limit did
+      failure ??= { cause: new Error('The time limit was reached') }
+      return sdkOptions.onAbort?.(event)
+    },
+    onFinish: (event) => {
+      warnIfNoReason(event)
+      return sdkOptions.onFinish?.(event)
+    },
+  })
   async function* partialObjectStream(): AsyncGenerator<T> {
-    yield* result.partialOutputStream as AsyncIterable<T>
-    const reason = cutOffReason(await streamEnd(result))
-    if (reason) {
-      const [text, usage] = await Promise.all([result.text, result.totalUsage])
-      throw new OutputLimitError({ text, usage, maxTokens: limitOf(options), reason })
+    try {
+      yield* result.partialOutputStream as AsyncIterable<T>
+      if (failure) throw failure.cause
+    } catch (error) {
+      if (!options.abortSignal?.aborted) throw new BrokenStreamError(error, text)
+      // As the AI SDK does: only what is not the abort itself is an error
+      if (!failure) throw error
     }
+    completeText({ text, ...(await streamEnd(result)) }, limitOf(options))
   }
   return { partialObjectStream: partialObjectStream() }
 }
@@ -302,7 +358,8 @@ export async function streamObject<T>(
  * Stream text from a prompt using AI
  *
  * If the model reached its limit of output tokens, `finishReason` is `'length'` and a warning goes
- * to the console.
+ * to the console. If the stream broke off, `textStream` ends with a `BrokenStreamError`, which has
+ * the text until then. A stream that you abort ends without an error.
  *
  * @example
  * ```ts
@@ -323,13 +380,21 @@ export async function streamText(
 ): Promise<ReturnType<typeof sdkStreamText>> {
   checkPrompts(options)
   const model = await resolveModel(options.model)
-  type SdkStreamOptions = Parameters<typeof sdkStreamText>[0]
   const sdkOptions = { ...toSdkOptions(options), model } as SdkStreamOptions
-  return sdkStreamText({
+  const result = sdkStreamText({
     ...sdkOptions,
     onFinish: (event) => {
       warnIfCutOff(event, options)
+      warnIfNoReason(event)
       return sdkOptions.onFinish?.(event)
+    },
+  })
+  // The methods of the SDK keep its own `textStream`: they start work that nobody can catch
+  return new Proxy(result, {
+    get(target, key) {
+      if (key === 'textStream') return textOrError(target.fullStream, options.abortSignal)
+      const value: unknown = Reflect.get(target, key, target)
+      return typeof value === 'function' ? value.bind(target) : value
     },
   })
 }

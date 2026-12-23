@@ -300,7 +300,8 @@ describe('an answer that was cut off', () => {
 
   it('is an error where the caller gets only the text', async () => {
     named.model = answering('Once upon', 'length')
-    const error = { name: 'OutputLimitError', text: 'Once upon', retryable: false }
+    const usage = { inputTokens: 1, outputTokens: 1 }
+    const error = { name: 'OutputLimitError', text: 'Once upon', usage, retryable: false }
     await expect(generate('text', 'Hi', { maxTokens: 5 })).rejects.toMatchObject(error)
     const stream = createTextPromise('Hi', { maxTokens: 5 }).stream()
     const result = Promise.resolve(stream.result).catch((reason: unknown) => reason)

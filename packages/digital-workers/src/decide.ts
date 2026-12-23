@@ -26,7 +26,8 @@
  * @module
  */
 
-import { generateObject } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring a sandbox and more into a Worker
+import { generateObject } from 'ai-functions/generate'
 import { CHOICE_INDEX, isIndexOf, numbered, offered, optionAt, textOf } from './options.js'
 import type { DeliveryOptions } from './transports.js'
 import type {

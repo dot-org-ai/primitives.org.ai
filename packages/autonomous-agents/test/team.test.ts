@@ -19,7 +19,7 @@ import {
 import type { TeamMember } from '../src/index.js'
 
 // Mock the ai-functions module for Agent tests
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockResolvedValue({
     object: { result: 'mocked result' },
   }),

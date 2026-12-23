@@ -18,14 +18,17 @@
 
 import { schema as convertSchema } from '../schema.js'
 import {
+  DEFAULT_BATCH_MODELS,
   failedResult,
   pollUntilComplete,
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
+  checkAnswer,
   jsonLines,
-  checkCutOff,
+  textOf,
   tryParseJson,
+  usageOf,
   zodToJsonSchema,
   type BatchAdapter,
   type BatchItem,
@@ -55,9 +58,13 @@ interface OpenAIBatchRequest {
 }
 
 interface OpenAIUsage {
-  prompt_tokens: number
-  completion_tokens: number
-  total_tokens: number
+  prompt_tokens?: number
+  completion_tokens?: number
+}
+
+interface OpenAIChoice {
+  message?: { content?: string | null; refusal?: string | null }
+  finish_reason?: string
 }
 
 interface OpenAIBatchResponse {
@@ -67,7 +74,7 @@ interface OpenAIBatchResponse {
     status_code: number
     body: {
       id: string
-      choices: Array<{ message: { content: string }; finish_reason?: string }>
+      choices?: OpenAIChoice[]
       usage?: OpenAIUsage
       /** Instead of the other fields, if the status is not 200 */
       error?: { message?: string }
@@ -205,18 +212,6 @@ const TERMINAL_FOR_OPENAI: ReadonlySet<BatchStatus> = new Set([
   'cancelled',
 ])
 
-/** The usage of an answer, which is not worth losing the answer for if it is missing */
-function usageOf({ usage }: { usage?: OpenAIUsage }): Pick<BatchResult, 'usage'> {
-  if (!usage) return {}
-  return {
-    usage: {
-      promptTokens: usage.prompt_tokens,
-      completionTokens: usage.completion_tokens,
-      totalTokens: usage.total_tokens,
-    },
-  }
-}
-
 /** The result of one line of the output or the error file. Both can have failed requests. */
 function parseOpenAIResult(line: string): BatchResult {
   const { custom_id: id, response, error }: OpenAIBatchResponse = JSON.parse(line)
@@ -230,15 +225,18 @@ function parseOpenAIResult(line: string): BatchResult {
       error: error?.message || body?.error?.message || `The request failed${status}`,
     }
   }
-  return checkCutOff(
+  const choice = body.choices[0]
+  const content = textOf(choice?.message?.content, !!choice?.message, choice?.finish_reason)
+  return checkAnswer(
     {
       id,
       customId: id,
       status: 'completed',
-      result: tryParseJson(body.choices[0]?.message?.content),
-      ...usageOf(body),
+      result: tryParseJson(content),
+      ...usageOf(body.usage?.prompt_tokens, body.usage?.completion_tokens),
     },
-    body.choices[0]?.finish_reason
+    choice?.finish_reason,
+    { refusal: choice?.message?.refusal ?? null }
   )
 }
 
@@ -254,7 +252,7 @@ function batchFailure(batch: OpenAIBatch): string {
 
 const openaiAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'gpt-4o'
+    const model = options.model || DEFAULT_BATCH_MODELS.openai
 
     const requests: OpenAIBatchRequest[] = items.map((item) => {
       const request: OpenAIBatchRequest = {
@@ -367,7 +365,7 @@ const openaiAdapter: BatchAdapter = {
  */
 const openaiFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || 'gpt-4o'
+    const model = options.model || DEFAULT_BATCH_MODELS.openai
     return processConcurrently(items, (item) => processOpenAIItem(item, model), {
       concurrency: 10,
     })
@@ -412,22 +410,27 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const data = (await response.json()) as {
-    choices: Array<{ message: { content: string }; finish_reason?: string }>
+    choices?: OpenAIChoice[]
     usage?: OpenAIUsage
   }
 
-  const content = data.choices[0]?.message?.content
+  const choice = data.choices?.[0]
+  const content = textOf(choice?.message?.content, !!choice?.message, choice?.finish_reason)
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...usageOf(data),
+      ...usageOf(data.usage?.prompt_tokens, data.usage?.completion_tokens),
     },
-    data.choices[0]?.finish_reason,
-    item.options?.maxTokens
+    choice?.finish_reason,
+    {
+      maxTokens: item.options?.maxTokens,
+      hasSchema: !!item.schema,
+      refusal: choice?.message?.refusal ?? null,
+    }
   )
 }
 

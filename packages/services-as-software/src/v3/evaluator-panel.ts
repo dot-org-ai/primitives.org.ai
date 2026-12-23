@@ -417,7 +417,7 @@ function synthesizeAgentWorker(
         schema: input.schema ?? VerdictSchema,
         prompt: input.question,
       })
-      onCost(estimateCostFromUsage(result.usage, costModelId))
+      onCost(estimateCostFromUsage(result.usage, costModelId, result.providerMetadata))
       return {
         answer: result.object as T,
         answeredBy: { id: `persona_${persona.name}`, type: 'agent', name: persona.name },
@@ -581,7 +581,7 @@ async function runAggregateCall(
     schema: aggregateSchema,
     prompt,
   })
-  const costUsd = estimateCostFromUsage(result.usage, costModelId)
+  const costUsd = estimateCostFromUsage(result.usage, costModelId, result.providerMetadata)
   const approvals: PanelApproval[] = []
   const rejections: PanelRejection[] = []
   // See note in `runPersonaCall`: `result.object` is typed as the schema arg.

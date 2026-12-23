@@ -28,11 +28,22 @@ import {
   type ExecutionTier,
 } from './context.js'
 import { getLogger } from './logger.js'
-import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
+import { BudgetExceededError } from './budget.js'
+import { countGroup } from './budget-calls.js'
+import {
+  createBatch,
+  getBatchAdapter,
+  getFlexAdapter,
+  NO_ANSWER,
+  type BatchItem,
+  type BatchResult,
+} from './batch-queue.js'
+import { tryParseJson } from './batch/provider.js'
 import { generateObject, generateText } from './generate.js'
 import { completeText, OutputLimitError } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
-import { assertFilled, createPlaceholder, promptText } from './prompt.js'
+import { isZodSchema } from './type-guards.js'
+import { assertFilled, createPlaceholder, promisesIn, promptText } from './prompt.js'
 
 // ============================================================================
 // Types
@@ -84,6 +95,24 @@ export interface OperationSource {
   fillPrompt: () => Promise<string>
   /** Asks the model, once for all who need the answer */
   resolve: () => Promise<unknown>
+  /** The schema for the fields that the callback read */
+  schema: () => SimpleSchema
+  /** Whether the callback read fields of the answer, so that it is of no use without them */
+  needsFields: () => boolean
+  /** Takes what the model generated as the answer of the promise, and gives that */
+  accept: (generated: unknown) => unknown
+  /** Leaves the promise without a value, so that nobody asks the model again */
+  acceptNothing: (error: unknown) => void
+  /** Whether an earlier run has the answer */
+  hasAnswer: () => boolean
+  /** Whether the callback asked the model itself, such as with `await` or `.then()` */
+  isAsked: () => boolean
+  /** The map asks for it, unless the callback did. The callback did if it asks before this. */
+  reserve: () => void
+  /** From now on, who needs the answer waits for this map to accept one */
+  claim: () => void
+  /** The map is done. Who still waits gets the error, and a new run asks again. */
+  release: (error: unknown) => void
 }
 
 /** An operation with its final prompt, or with its answer if another operation needed that */
@@ -93,8 +122,100 @@ interface PreparedOperation {
   opIndex: number
   op: CapturedOperation
   prompt: string
+  /** None for a text */
+  schema?: SimpleSchema
+  system?: string
   answer?: { value: unknown }
+  /** The callback asked for it, so it is not asked again */
+  isAsked?: boolean
 }
+
+/** The schema of an operation without a source */
+const DEFAULT_SCHEMAS: Record<CapturedOperation['type'], SimpleSchema | undefined> = {
+  text: undefined,
+  boolean: { answer: 'true | false' },
+  list: { items: ['List items'] },
+  object: { result: 'The result' },
+}
+
+/** The value for what a model generated */
+function finishOperation({ type, source, finish }: CapturedOperation, generated: unknown): unknown {
+  if (source) return source.accept(generated)
+  const { answer, items } = (generated ?? {}) as { answer?: unknown; items?: unknown }
+  if (type === 'boolean') return answer === 'true' || answer === true
+  if (type === 'list') return items
+  return finish ? finish(generated, true) : generated
+}
+
+/** The words that a model says for a boolean */
+const BOOLEANS: Record<string, boolean> = { true: true, yes: true, false: false, no: false }
+
+/**
+ * What a model gave for an operation, in the form that its schema asks for. Some providers ignore the
+ * schema, and give a text or another object. Throws if that does not say the answer.
+ */
+function checkedAnswer(
+  { type, source }: CapturedOperation,
+  generated: unknown,
+  schema?: SimpleSchema
+): unknown {
+  if (type === 'text') return generated
+  const checked = (answer: unknown): unknown => {
+    const missing = schema && source?.needsFields() ? missingField(schema, answer) : undefined
+    if (missing === undefined) return answer
+    throw new Error(`The answer of the model has no "${missing}": ${describe(generated)}`)
+  }
+  if (type === 'object') {
+    const isPlainList =
+      Array.isArray(generated) && isObject(schema) && Object.keys(schema).join() === 'items'
+    return checked(isPlainList ? { items: generated } : generated)
+  }
+  const field = type === 'boolean' ? 'answer' : 'items'
+  let value = typeof generated === 'string' ? tryParseJson(generated, true) : generated
+  if (isObject(value)) {
+    const fields = Object.values(value)
+    if (field in value) value = value[field]
+    // The only field is the answer, whatever its name
+    else value = fields.length === 1 ? fields[0] : undefined
+  }
+  if (type === 'boolean' && typeof value === 'string') {
+    const word = value.replace(/^[\s"'`*]+|[\s"'`*.!]+$/g, '').toLowerCase()
+    value = Object.hasOwn(BOOLEANS, word) ? BOOLEANS[word] : undefined
+  }
+  if (type === 'list' ? Array.isArray(value) : typeof value === 'boolean') {
+    return type === 'list' ? checked({ [field]: value }) : { [field]: value }
+  }
+  throw new Error(`The answer of the model is no ${type}: ${describe(generated)}`)
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The path of the first field of a schema that an answer does not have */
+function missingField(schema: SimpleSchema, value: unknown, path = ''): string | undefined {
+  // A Zod schema may have optional fields
+  if (isZodSchema(schema)) return undefined
+  const [item] = Array.isArray(schema) ? (schema as SimpleSchema[]) : []
+  if (isObject(item)) {
+    if (!Array.isArray(value)) return path
+    for (const [i, each] of value.entries()) {
+      const missing = missingField(item, each, `${path}[${i}]`)
+      if (missing !== undefined) return missing
+    }
+    return undefined
+  }
+  if (!isObject(schema)) return value === undefined ? path : undefined
+  for (const [key, inner] of Object.entries(schema)) {
+    const field = path ? `${path}.${key}` : key
+    const missing = missingField(inner, isObject(value) ? value[key] : undefined, field)
+    if (missing !== undefined) return missing
+  }
+  return undefined
+}
+
+/** The start of what a model gave, for an error */
+const describe = (generated: unknown): string =>
+  String(typeof generated === 'string' ? generated : JSON.stringify(generated)).slice(0, 200)
 
 /**
  * Options for batch map
@@ -107,6 +228,70 @@ export interface BatchMapOptions {
   /** Force batch API (even for small batches) */
   deferred?: boolean
 }
+
+/** The object that a callback returned, while the answers go into it */
+interface Filling {
+  /** What went wrong with promises in it. Their places are undefined. */
+  failures: unknown[]
+  /** Whether maps in it may ask the model. After a failure, no more. */
+  startsMaps: boolean
+  /** The copy of each object, also of one in itself */
+  copies: Map<unknown, unknown>
+  /** Gets the maps in it that failed */
+  failedMaps: Set<BatchMapPromise<unknown>>
+}
+
+/**
+ * A value with the values of its promises, in arrays and plain objects at any depth. A promise of an
+ * operation has its answer by now. A map in it that fails gives the results that it has.
+ */
+async function withAnswers(value: unknown, filling: Filling): Promise<unknown> {
+  const { copies, failures, startsMaps } = filling
+  const promises = promisesIn(value)
+  if (promises.length === 0) return value
+  if (promises[0] === value) {
+    const isMap = isBatchMapPromise(value)
+    if (isMap && !startsMaps && !value.isStarted) return undefined
+    let settled: unknown
+    try {
+      settled = await (value as PromiseLike<unknown>)
+    } catch (error) {
+      failures.push(error)
+      if (isMap) filling.failedMaps.add(value)
+      return isMap ? resultsOf(error) : undefined
+    }
+    return withAnswers(settled, filling)
+  }
+  if (copies.has(value)) return copies.get(value)
+  const copy = (Array.isArray(value) ? [] : {}) as Record<string, unknown>
+  copies.set(value, copy)
+  await Promise.all(
+    Object.entries(value as object).map(async ([key, child]) => {
+      // Before the value is there, to keep the order of the keys
+      copy[key] = undefined
+      copy[key] = await withAnswers(child, filling)
+    })
+  )
+  return copy
+}
+
+/** The results that the error of a map has */
+function resultsOf(error: unknown): unknown[] | undefined {
+  const results = error instanceof Error && (error as { results?: unknown }).results
+  return Array.isArray(results) ? results : undefined
+}
+
+/**
+ * What a callback of `.map()` returns, with the answers in it: each promise is its value, in arrays
+ * and objects at any depth.
+ */
+export type Answers<T> = T extends PromiseLike<infer V>
+  ? Answers<V>
+  : T extends ((...args: never[]) => unknown) | Date | Map<unknown, unknown> | Set<unknown>
+  ? T
+  : T extends object
+  ? { [K in keyof T]: Answers<T[K]> }
+  : T
 
 // ============================================================================
 // BatchMapPromise
@@ -130,13 +315,31 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   /** Options for batch execution */
   private _options: BatchMapOptions
 
+  /** What the callback returned for each item, with the promises of the operations in it */
+  private _returned: unknown[]
+
   /** Cached resolver promise */
   private _resolver: Promise<T[]> | null = null
 
-  constructor(items: unknown[], operations: CapturedOperation[][], options: BatchMapOptions = {}) {
+  /** The run that goes on now */
+  private _run: Promise<T[]> | null = null
+
+  /** The maps in this one that failed, and run again when this one does */
+  private _failedMaps = new Set<BatchMapPromise<unknown>>()
+
+  /** Whether it warned of an `await` in the callback */
+  private _hasWarned = false
+
+  constructor(
+    items: unknown[],
+    operations: CapturedOperation[][],
+    options: BatchMapOptions = {},
+    returned: unknown[] = []
+  ) {
     this._items = items
     this._operations = operations
     this._options = options
+    this._returned = returned
   }
 
   /**
@@ -146,10 +349,37 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     return this._items.length
   }
 
+  /** Whether somebody waits for the results, so that the model is asked */
+  get isStarted(): boolean {
+    return this._resolver !== null
+  }
+
   /**
-   * Resolve the batch
+   * Resolve the batch. After a failure, this asks again for what failed, and only for that. What the
+   * callback itself waited for stays failed, because its own promise has the error for good.
    */
   async resolve(): Promise<T[]> {
+    this._run ??= this._runOnce().finally(() => {
+      this._run = null
+    })
+    return this._run
+  }
+
+  private async _runOnce(): Promise<T[]> {
+    for (const map of this._failedMaps) map._resolver = null
+    this._failedMaps.clear()
+    let failure: unknown = new Error('The map ended without this answer')
+    try {
+      return await this._resolve()
+    } catch (error) {
+      failure = error
+      throw error
+    } finally {
+      for (const { source } of this._operations.flat()) source?.release(failure)
+    }
+  }
+
+  private async _resolve(): Promise<T[]> {
     const totalOperations = this._operations.reduce((sum, ops) => sum + ops.length, 0)
 
     // Determine execution tier
@@ -193,22 +423,27 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   private async _resolveViaFlex(): Promise<T[]> {
     const provider = getProvider()
     const model = getModel()
-    const operations = await this._prepare()
+    const operations = await this._withResultsOnFailure(() => this._prepare())
+    this._warnOfAsked(operations)
     const batchItems = this._toBatchItems(operations, model)
+    if (batchItems.length === 0) return this._reconstructResults([], operations)
+
+    // Throws if the budget has nothing left
+    const budget = await this._withResultsOnFailure(async () => countGroup(model))
 
     // Only what asks the provider: an error in the results must not send everything again
     let results: BatchResult[]
     try {
-      const { getFlexAdapter } = await import('./batch-queue.js')
       const adapter = getFlexAdapter(provider)
 
       // Submit via flex adapter
-      results = batchItems.length > 0 ? await adapter.submitFlex(batchItems, { model }) : []
+      results = await budget.run(() => adapter.submitFlex(batchItems, { model }))
     } catch {
       // Flex adapter not available, fall back to batch or immediate
       getLogger().warn(`Flex adapter not available, falling back to batch API`)
       return this._resolveViaBatchAPI()
     }
+    budget.record(results, new Map(batchItems.map((item) => [item.id, item])))
     return this._reconstructResults(results, operations)
   }
 
@@ -232,7 +467,8 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
 
     // Flatten all operations into a single batch
-    const operations = await this._prepare()
+    const operations = await this._withResultsOnFailure(() => this._prepare())
+    this._warnOfAsked(operations)
     const batchItems = this._toBatchItems(operations, model)
     if (batchItems.length === 0) return this._reconstructResults([], operations)
 
@@ -252,11 +488,37 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       })
     }
 
-    const { completion } = await batch.submit()
-    const results = await completion
+    const results = await this._withResultsOnFailure(async () => (await batch.submit()).completion)
 
     // Reconstruct the results array
     return this._reconstructResults(results, operations)
+  }
+
+  /**
+   * Runs a part of a run before it has the results of the batch. If that fails, the error has what is there:
+   * answers that another prompt needed, those of an earlier run, and what the callback asked itself.
+   */
+  private async _withResultsOnFailure<R>(run: () => Promise<R>): Promise<R> {
+    try {
+      return await run()
+    } catch (error) {
+      // First for all, so that nobody asks for them or waits for them below
+      for (const { source } of this._operations.flat()) {
+        if (source && !source.hasAnswer() && !source.isAsked()) source.acceptNothing(error)
+      }
+      const results = await Promise.all(
+        this._operations.map(async (operations, itemIndex) => {
+          const isReturned = this._returned[itemIndex] !== undefined
+          const answers = await Promise.all(
+            operations.map(({ source }) =>
+              isReturned ? undefined : source?.resolve().catch(() => undefined)
+            )
+          )
+          return (await this._resultOf(itemIndex, answers, false)).result
+        })
+      )
+      throw withResults(error, results)
+    }
   }
 
   /** Every operation with its final prompt. Throws before anything is sent if a value is missing. */
@@ -264,39 +526,73 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     items: Iterable<number> = this._items.keys()
   ): Promise<PreparedOperation[]> {
     const prepared: PreparedOperation[] = []
-    for (const itemIndex of items) {
+    const indexes = [...items]
+    // Those before an answer that another prompt needs, which also asks for it
+    for (const index of indexes) {
+      for (const op of this._operations[index] ?? []) if (op.isNeeded) op.source?.reserve()
+    }
+    for (const itemIndex of indexes) {
       for (const [opIndex, op] of (this._operations[itemIndex] ?? []).entries()) {
         const id = `item_${itemIndex}_op_${opIndex}`
         prepared.push({ id, itemIndex, opIndex, op, ...(await this._prepareOne(op, itemIndex)) })
       }
     }
+    // Only now, because a prompt above can wait for one of these. An `await` after this waits for us.
+    for (const each of prepared) {
+      if (each.answer) continue
+      if (each.op.source?.isAsked()) each.isAsked = true
+      else each.op.source?.claim()
+    }
     return prepared
+  }
+
+  /** The batch cannot have what the callback awaits, because it goes out after all the callbacks */
+  private _warnOfAsked(operations: PreparedOperation[]): void {
+    const count = operations.filter(({ isAsked }) => isAsked).length
+    if (count === 0 || this._hasWarned) return
+    this._hasWarned = true
+    getLogger().warn(
+      `${count} of ${operations.length} requests of .map() were sent on their own, at the full price, ` +
+        'because the callback uses await, .then(), Promise.all() or .stream(). Return the promises instead.'
+    )
+  }
+
+  /**
+   * The answer to what the callback asked itself. It is only needed if the callback returned nothing:
+   * else the answer, or the error, is in what it returned, unless the callback handled that.
+   */
+  private async _askedAnswer({ op, itemIndex }: PreparedOperation): Promise<unknown> {
+    return this._returned[itemIndex] === undefined ? op.source?.resolve() : undefined
   }
 
   private async _prepareOne(
     op: CapturedOperation,
     itemIndex: number
-  ): Promise<Pick<PreparedOperation, 'prompt' | 'answer'>> {
-    if (op.isNeeded && op.source) {
+  ): Promise<Omit<PreparedOperation, 'id' | 'itemIndex' | 'opIndex' | 'op'>> {
+    if (op.source && (op.isNeeded || op.source.hasAnswer())) {
       return { prompt: op.prompt, answer: { value: await op.source.resolve() } }
     }
     const text = op.source ? await op.source.fillPrompt() : op.prompt
     // Replaced by a function, because `$&` in a string has a meaning
     const prompt = text.replaceAll(op.itemPlaceholder, () => promptText(this._items[itemIndex]))
-    assertFilled(prompt, op.system)
-    return { prompt }
+    const system = op.system ?? (op.type === 'boolean' ? 'Answer with true or false.' : undefined)
+    assertFilled(prompt, system)
+    // The fields are known only now, after the callback
+    const schema =
+      op.type === 'text' ? undefined : op.source?.schema() ?? op.schema ?? DEFAULT_SCHEMAS[op.type]
+    return { prompt, ...(schema && { schema }), ...(system !== undefined && { system }) }
   }
 
   private _toBatchItems(operations: PreparedOperation[], model: string): BatchItem[] {
     return operations
-      .filter(({ answer }) => !answer)
-      .map(({ id, op, prompt }) => ({
+      .filter(({ answer, isAsked }) => !answer && !isAsked)
+      .map(({ id, op, prompt, schema, system }) => ({
         id,
         prompt,
-        ...(op.schema !== undefined && { schema: op.schema }),
+        ...(schema !== undefined && { schema }),
         options: {
           model,
-          ...(op.system !== undefined && { system: op.system }),
+          ...(system !== undefined && { system }),
           ...(op.maxTokens !== undefined && { maxTokens: op.maxTokens }),
         },
         status: 'pending',
@@ -316,86 +612,50 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
         const operations = await this._prepare([itemIndex])
         // Also after a failure, wait for the answers that are already on their way
         const settled = await Promise.allSettled(
-          operations.map(({ op, prompt, answer }) =>
-            answer ? answer.value : this._executeOperation(op, prompt, model)
-          )
+          operations.map((operation) => {
+            if (operation.isAsked) return this._askedAnswer(operation)
+            return operation.answer
+              ? operation.answer.value
+              : this._executeOperation(operation, model)
+          })
         )
-        const answers = settled.map((each) =>
-          each.status === 'fulfilled' ? each.value : undefined
-        )
-
-        // If there's only one operation per item, its answer is the result. Otherwise it is an object.
-        if (answers.length === 1) results[itemIndex] = answers[0] as T
-        else if (answers.length > 1) {
-          results[itemIndex] = Object.fromEntries(
-            answers.map((answer, i) => [`op_${i}`, answer])
-          ) as T
-        }
         const failure = settled.find((each) => each.status === 'rejected')
+        const answers = settled.map((each, i) => {
+          if (each.status === 'fulfilled') return each.value
+          operations[i]!.op.source?.acceptNothing(each.reason)
+          return undefined
+        })
+        const { result, failures } = await this._resultOf(itemIndex, answers, !failure)
+        results[itemIndex] = result
+        // The first failure counts, not one of the result without it
         if (failure) throw failure.reason
+        if (failures.length > 0) throw failures[0]
       } catch (error) {
         throw withResults(error, results)
       }
     }
 
-    // Without the items that asked for nothing
-    return results.filter((_, itemIndex) => this._operations[itemIndex]?.length)
+    return results
   }
 
   /**
    * Execute a single operation
    */
   private async _executeOperation(
-    op: CapturedOperation,
-    prompt: string,
+    { op, prompt, schema, system }: PreparedOperation,
     model: string
   ): Promise<unknown> {
-    const limit = op.maxTokens === undefined ? {} : { maxTokens: op.maxTokens }
-    switch (op.type) {
-      case 'text': {
-        const textResult = await generateText({
-          model,
-          prompt,
-          ...(op.system !== undefined && { system: op.system }),
-          ...limit,
-        })
-        return completeText(textResult, op.maxTokens)
-      }
-
-      case 'boolean': {
-        const boolResult = await generateObject({
-          model,
-          schema: { answer: 'true | false' },
-          prompt,
-          system: op.system || 'Answer with true or false.',
-          ...limit,
-        })
-        return (boolResult.object as { answer: string }).answer === 'true'
-      }
-
-      case 'list': {
-        const listResult = await generateObject({
-          model,
-          schema: { items: ['List items'] },
-          prompt,
-          ...(op.system !== undefined && { system: op.system }),
-          ...limit,
-        })
-        return (listResult.object as { items: string[] }).items
-      }
-
-      case 'object':
-      default: {
-        const objResult = await generateObject({
-          model,
-          schema: op.schema || { result: 'The result' },
-          prompt,
-          ...(op.system !== undefined && { system: op.system }),
-          ...limit,
-        })
-        return op.finish ? op.finish(objResult.object, true) : objResult.object
-      }
+    const options = {
+      model,
+      prompt,
+      ...(system !== undefined && { system }),
+      ...(op.maxTokens !== undefined && { maxTokens: op.maxTokens }),
     }
+    const generated =
+      schema === undefined
+        ? completeText(await generateText(options), op.maxTokens)
+        : (await generateObject({ ...options, schema })).object
+    return finishOperation(op, checkedAnswer(op, generated, schema))
   }
 
   /**
@@ -406,59 +666,111 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     batchResults: BatchResult[],
     prepared: PreparedOperation[]
   ): Promise<T[]> {
-    const results: (T | Record<string, unknown>)[] = new Array(this._items.length)
-
-    // Initialize results array
-    for (let i = 0; i < this._items.length; i++) {
-      const operations = this._operations[i] || []
-      if (operations.length === 1) {
-        results[i] = undefined as T
-      } else {
-        results[i] = {}
-      }
-    }
-
-    // Fill in results
     const byId = new Map(batchResults.map((result) => [result.id, result]))
+    const answers: unknown[][] = this._items.map(() => [])
     const failed: Array<{
-      op: CapturedOperation
+      op?: CapturedOperation
       error?: string
       cutOff?: string
       result?: unknown
       cause?: unknown
     }> = []
-    for (const { id, itemIndex, opIndex, op, answer } of prepared) {
-      const item = byId.get(id)
-      if (!answer && item?.status !== 'completed') failed.push({ ...item, op })
-      const generated = item?.status === 'completed' ? item.result : undefined
-      // A failed request has no result to finish
-      const finish = generated === undefined ? undefined : op.finish
-      let result: unknown
-      try {
-        result = answer ? answer.value : finish ? await finish(generated, true) : generated
-      } catch (cause) {
-        // The answer does not fit, such as an option that does not exist
-        failed.push({ op, error: cause instanceof Error ? cause.message : String(cause), cause })
-      }
-      if (this._operations[itemIndex]?.length === 1) {
-        results[itemIndex] = result as T
-      } else {
-        ;(results[itemIndex] as Record<string, unknown>)[`op_${opIndex}`] = result
-      }
+    // The callback can have waited for an answer that failed, and then fails with the same error
+    const causes = new Set<unknown>()
+    const failedWith = (cause: unknown, op?: CapturedOperation) => {
+      if (causes.has(cause)) return
+      causes.add(cause)
+      failed.push({
+        ...(op && { op }),
+        error: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      })
     }
+
+    for (const { id, itemIndex, opIndex, op, schema, answer, isAsked } of prepared) {
+      if (isAsked) continue
+      let item = byId.get(id)
+      // An empty text is an answer only where a text is wanted
+      const isEmpty = item?.result === undefined || (op.type !== 'text' && item.result === '')
+      if (item?.status === 'completed' && isEmpty) {
+        item = { ...item, status: 'failed', error: NO_ANSWER }
+      }
+      let value: unknown
+      if (answer) value = answer.value
+      else {
+        let error: unknown
+        try {
+          if (item?.status === 'completed')
+            value = finishOperation(op, checkedAnswer(op, item.result, schema))
+          else {
+            failed.push({ ...item, op })
+            error = new Error(item?.error ?? 'The provider returned no result')
+            causes.add(error)
+          }
+        } catch (cause) {
+          // The answer does not fit, such as an option that does not exist
+          failedWith(cause, op)
+          error = cause
+        }
+        if (value === undefined) op.source?.acceptNothing(error)
+      }
+      answers[itemIndex]![opIndex] = value
+    }
+    // After the others, which these can wait for
+    for (const operation of prepared.filter(({ isAsked }) => isAsked)) {
+      const { itemIndex, opIndex, op } = operation
+      answers[itemIndex]![opIndex] = await this._askedAnswer(operation).catch((cause) => {
+        failedWith(cause, op)
+      })
+    }
+
+    const startsMaps = failed.length === 0
+    const filled = await Promise.all(
+      answers.map((own, itemIndex) => this._resultOf(itemIndex, own, startsMaps))
+    )
+    for (const { failures } of filled) for (const cause of failures) failedWith(cause)
+    const results = filled.map(({ result }) => result)
 
     const cut = failed.find(({ cutOff }) => cutOff)
     if (cut) {
       const { op, cutOff: reason, result } = cut
       const text = typeof result === 'string' ? result : undefined
-      throw new OutputLimitError({ text, maxTokens: op.maxTokens, reason, results })
+      throw new OutputLimitError({ text, maxTokens: op?.maxTokens, reason, results })
     }
     if (failed.length > 0) {
-      const reason = failed[0]!.error ?? 'The provider returned no result'
-      const message = `${failed.length} of ${prepared.length} requests failed: ${reason}`
-      throw withResults(new Error(message, { cause: failed[0]!.cause }), results)
+      // Nothing more can be sent, so this one matters most
+      const first = failed.find(({ cause }) => cause instanceof BudgetExceededError) ?? failed[0]!
+      const reason = first.error ?? 'The provider returned no result'
+      // The other promises in the result are no requests of this map
+      const count = `${failed.length} of ${prepared.length} requests failed`
+      const message = `${prepared.length > 0 ? count : 'A promise in the result failed'}: ${reason}`
+      throw errorAround(first.cause, message, results)
     }
     return results as T[]
+  }
+
+  /**
+   * The result for an item: what the callback returned, with the answers in it. If it returned
+   * nothing, the only answer, or an object with all of them by number. `failures` are those of other
+   * promises in it.
+   */
+  private async _resultOf(
+    itemIndex: number,
+    answers: unknown[],
+    startsMaps: boolean
+  ): Promise<{ result: T; failures: unknown[] }> {
+    const filling: Filling = {
+      failures: [],
+      startsMaps,
+      copies: new Map(),
+      failedMaps: this._failedMaps,
+    }
+    const returned = this._returned[itemIndex]
+    let result: unknown
+    if (returned !== undefined) result = await withAnswers(returned, filling)
+    else if (answers.length <= 1) result = answers[0]
+    else result = Object.fromEntries(answers.map((answer, i) => [`op_${i}`, answer]))
+    return { result: result as T, failures: filling.failures }
   }
 
   /**
@@ -500,11 +812,35 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 }
 
+/** An error of the same class as its cause, if that says what to do about it, with other results */
+function errorAround(cause: unknown, message: string, results: unknown[]): Error {
+  let outer = new Error(message, { cause })
+  if (cause instanceof BudgetExceededError) {
+    const { type, limit, current, requested } = cause
+    outer = new BudgetExceededError(message, type, limit, current, requested)
+  } else if (cause instanceof OutputLimitError) {
+    const { text, reason, usage, providerMetadata } = cause
+    outer = new OutputLimitError({ text, reason })
+    Object.assign(outer, {
+      ...(usage !== undefined && { usage }),
+      ...(providerMetadata !== undefined && { providerMetadata }),
+    })
+  }
+  return Object.assign(outer, { message, cause, results })
+}
+
 /** The error of a run, with the results of the other items in their places */
 function withResults(error: unknown, results: unknown[]): unknown {
-  return error instanceof Error && Object.isExtensible(error)
-    ? Object.assign(error, { results })
-    : error
+  try {
+    if (resultsOf(error)) {
+      // Of a map in this one, whose error keeps its own results
+      return errorAround(error, (error as Error).message, results)
+    }
+    return error instanceof Error ? Object.assign(error, { results }) : error
+  } catch {
+    // It takes no new field. What went wrong matters more than the results.
+    return error
+  }
 }
 
 // ============================================================================
@@ -608,28 +944,31 @@ export function createBatchMap<T, U>(
   items: T[],
   callback: (item: T, index: number) => U,
   options: BatchMapOptions = {}
-): BatchMapPromise<U> {
+): BatchMapPromise<Answers<U>> {
   const allOperations: CapturedOperation[][] = []
+  const returned: unknown[] = []
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i] as T
 
-    // Enter recording mode
+    // Enter recording mode. This map can be in the callback of another, which goes on after it.
+    const outer = [isRecording, currentItemPlaceholder, capturedOperations] as const
     isRecording = true
     currentItemPlaceholder = createPlaceholder('item')
     capturedOperations = []
 
     try {
       // Execute the callback to capture operations
-      callback(item, i)
+      const result = callback(item, i)
+      returned.push(result)
+      // A rejection is reported when the result needs the value
+      for (const each of promisesIn(result)) if (each instanceof Promise) each.catch(() => {})
 
       // Operations should have been captured via captureOperation()
       allOperations.push([...capturedOperations])
     } finally {
       // Exit recording mode
-      isRecording = false
-      currentItemPlaceholder = ''
-      capturedOperations = []
+      ;[isRecording, currentItemPlaceholder, capturedOperations] = outer
     }
   }
 
@@ -639,7 +978,7 @@ export function createBatchMap<T, U>(
     if (operation.source && used.has(operation.source.promise)) operation.isNeeded = true
   }
 
-  return new BatchMapPromise<U>(items, allOperations, options)
+  return new BatchMapPromise<Answers<U>>(items, allOperations, options, returned)
 }
 
 // ============================================================================

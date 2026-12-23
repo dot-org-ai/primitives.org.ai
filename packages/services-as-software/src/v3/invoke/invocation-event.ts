@@ -84,7 +84,10 @@ export interface ClarificationResponse {
  *                            cascade step; `model` (when present) attributes
  *                            it to the LLM that incurred the cost so
  *                            subscribers can break costs out per-model
- *                            (round-12 follow-up).
+ *                            (round-12 follow-up). `estimated` is set when
+ *                            the provider reported neither the usage nor the
+ *                            cost of a call. The amount is then a guess, with $0.001
+ *                            for a call without any usage.
  * - `preview-available`    — a partial {@link TOut} payload is ready for a
  *                            named slot (the customer-runtime can render
  *                            previews mid-cascade).
@@ -108,7 +111,7 @@ export interface ClarificationResponse {
 export type InvocationEvent<TOut> =
   | { kind: 'state-changed'; state: InvocationState; at: Date }
   | { kind: 'cascade-progress'; functionRef: string; pct: number; skipped?: true }
-  | { kind: 'cost-incurred'; cost: Money; functionRef?: string; model?: string }
+  | { kind: 'cost-incurred'; cost: Money; functionRef?: string; model?: string; estimated?: true }
   | { kind: 'preview-available'; slot: string; payload: Partial<TOut> }
   | { kind: 'clarification-needed'; request: ClarificationRequest<TOut> }
   | {

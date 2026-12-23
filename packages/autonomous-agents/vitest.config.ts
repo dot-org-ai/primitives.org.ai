@@ -46,6 +46,8 @@ export default defineWorkersConfig({
     },
 
     include: ['test/**/*.test.ts'],
+    // These need a bundler, see vitest.bundle.config.ts
+    exclude: ['**/node_modules/**', 'test/bundle/**'],
     testTimeout: 60000, // AI calls can take time
     hookTimeout: 30000,
 

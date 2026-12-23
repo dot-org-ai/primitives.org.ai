@@ -81,7 +81,8 @@ export default defineWorkersConfig({
 
     setupFiles: [live ? './test/support/live.ts' : './test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
-    exclude: [...configDefaults.exclude, ...nodeTests],
+    // The bundle tests need a bundler, see vitest.bundle.config.ts
+    exclude: [...configDefaults.exclude, ...nodeTests, 'test/bundle/**'],
     testTimeout: 60000, // AI calls can take time
     hookTimeout: 30000,
 

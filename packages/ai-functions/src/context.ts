@@ -23,8 +23,15 @@
  * @packageDocumentation
  */
 
+import { asyncLocal } from './async-local.js'
 import type { BatchProvider } from './batch-queue.js'
-import type { RequestContext as IRequestContext, ModelPricing } from './budget.js'
+import {
+  openBudget,
+  type BudgetAlert,
+  type ModelPricing,
+  type RequestContext as IRequestContext,
+} from './budget.js'
+import { getLogger } from './logger.js'
 
 // ============================================================================
 // Core Types (from template.ts equivalent)
@@ -36,7 +43,10 @@ import type { RequestContext as IRequestContext, ModelPricing } from './budget.j
 export interface FunctionOptions {
   /** Model to use (e.g., 'claude-opus-4-5', 'gpt-5-1', 'gemini-3-pro') */
   model?: string
-  /** Thinking level: 'none', 'low', 'medium', 'high', or token budget number */
+  /**
+   * @deprecated Has no effect: no model gets it. To let a model think, give `providerOptions` to
+   * `generateText()` or `generateObject()`.
+   */
   thinking?: 'none' | 'low' | 'medium' | 'high' | number
   /** Temperature (0-2) */
   temperature?: number
@@ -67,6 +77,8 @@ export interface ContextBudgetConfig {
   maxCost?: number
   /** Alert thresholds as fractions (e.g., [0.5, 0.8, 1.0]) */
   alertThresholds?: number[]
+  /** Called when a threshold is reached */
+  onAlert?: (alert: BudgetAlert) => void
   /** Custom pricing for models not in default pricing table */
   customPricing?: Record<string, ModelPricing>
 }
@@ -87,7 +99,10 @@ export interface ExecutionContext extends FunctionOptions {
   webhookUrl?: string
   /** Custom metadata for batch jobs */
   metadata?: Record<string, unknown>
-  /** Budget configuration for tracking and limits */
+  /**
+   * Only for `withContext()`: a new budget for the calls inside it, as with `withBudget()`. It counts in the
+   * budget around it too. A `withContext()` inside without a budget stays in this one.
+   */
   budget?: ContextBudgetConfig
   /** Request context for tracing */
   requestContext?: IRequestContext
@@ -98,6 +113,7 @@ export interface ExecutionContext extends FunctionOptions {
 // ============================================================================
 
 let globalContext: ExecutionContext = {}
+let hasWarnedOfBudget = false
 
 /**
  * Configure global defaults for AI functions
@@ -112,7 +128,19 @@ let globalContext: ExecutionContext = {}
  * })
  * ```
  */
-export function configure(context: ExecutionContext): void {
+export function configure(
+  context: ExecutionContext & {
+    /** @deprecated It has no effect. Use `withBudget()`, or `withContext()` with a budget. */
+    budget?: ContextBudgetConfig
+  }
+): void {
+  if (context.budget && !hasWarnedOfBudget) {
+    hasWarnedOfBudget = true
+    getLogger().warn(
+      'The budget of configure() has no effect and is deprecated. Put the calls in withBudget(), or in ' +
+        'withContext() with a budget.'
+    )
+  }
   globalContext = { ...globalContext, ...context }
 }
 
@@ -135,44 +163,7 @@ export function resetContext(): void {
 // ============================================================================
 
 // Use AsyncLocalStorage if available (Node.js), otherwise fallback to global
-let asyncLocalStorage: {
-  getStore: () => ExecutionContext | undefined
-  run: <T>(store: ExecutionContext, callback: () => T) => T
-} | null = null
-
-// Workers report no Node version at some compatibility settings, so do not ask for one
-if (typeof process !== 'undefined') {
-  try {
-    // Synchronous, because calls that run before the storage is ready lose their settings after
-    // the first `await`
-    const hooks = process.getBuiltinModule?.('node:async_hooks')
-    if (hooks?.AsyncLocalStorage) {
-      asyncLocalStorage = new hooks.AsyncLocalStorage<ExecutionContext>()
-    }
-  } catch {
-    // A partial polyfill of process: load it below
-  }
-}
-
-if (!asyncLocalStorage && (isNode() || isWorkerd())) {
-  // Runtimes without a working getBuiltinModule() can only load it in the background
-  import('node:async_hooks')
-    .then(({ AsyncLocalStorage }) => {
-      asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
-    })
-    .catch(() => {
-      // No AsyncLocalStorage here: keep the global fallback
-    })
-}
-
-function isNode(): boolean {
-  return typeof process !== 'undefined' && Boolean(process.versions?.node)
-}
-
-function isWorkerd(): boolean {
-  const { navigator } = globalThis as { navigator?: { userAgent?: string } }
-  return navigator?.userAgent === 'Cloudflare-Workers'
-}
+const local = asyncLocal<ExecutionContext>()
 
 // ============================================================================
 // Environment Defaults
@@ -243,7 +234,7 @@ function getEnvBatchContext(): Partial<ExecutionContext> {
 export function getContext(): ExecutionContext {
   const envContext = getEnvContext()
   const envBatchContext = getEnvBatchContext()
-  const localContext = asyncLocalStorage?.getStore()
+  const localContext = local.storage?.getStore()
 
   return {
     ...envContext,
@@ -262,16 +253,25 @@ export function getContext(): ExecutionContext {
  *   const titles = await list`10 blog titles`
  *   return titles.map(title => write`blog post: ${title}`)
  * })
+ *
+ * // With a limit for the calls inside. Throws a BudgetExceededError once nothing is left.
+ * await withContext({ model: 'sonnet', budget: { maxCost: 0.5 } }, async () => { ... })
  * ```
  */
 export function withContext<T>(
   context: ExecutionContext,
   fn: () => T | Promise<T>
 ): T | Promise<T> {
+  // Not a budget from the context around: that one is open already
+  if (context.budget) return openBudget(context.budget, () => runInContext(context, fn))
+  return runInContext(context, fn)
+}
+
+function runInContext<T>(context: ExecutionContext, fn: () => T): T {
   const mergedContext = { ...getContext(), ...context }
 
-  if (asyncLocalStorage) {
-    return asyncLocalStorage.run(mergedContext, fn)
+  if (local.storage) {
+    return local.storage.run(mergedContext, fn)
   }
 
   // Fallback: temporarily modify global context

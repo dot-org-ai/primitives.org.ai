@@ -100,6 +100,7 @@ export {
 
 // Generation exports
 export { generateObject, generateText, streamObject, streamText } from './generate.js'
+export { BrokenStreamError } from './broken-stream.js'
 export { cutOffReason, OutputLimitError } from './output-limit.js'
 
 // Tools in the form that a provider accepts
@@ -242,6 +243,7 @@ export {
   BatchMapPromise,
   createBatchMap,
   isBatchMapPromise,
+  type Answers,
   BATCH_MAP_SYMBOL,
   type CapturedOperation,
   type BatchMapOptions,
@@ -281,6 +283,7 @@ export {
   type CheckBudgetOptions,
 } from './budget.js'
 export { findModelPricing } from './model-pricing.js'
+export { reportedCost } from './reported-cost.js'
 
 // Export agentic tool orchestration
 export {

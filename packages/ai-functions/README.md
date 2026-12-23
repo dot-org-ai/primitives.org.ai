@@ -80,6 +80,23 @@ const ideas = await list`5 startup ideas`.map(idea => ({
 // Result: Array of { idea, viable, market } objects
 ```
 
+Return the promises, and do not `await` them in the callback. `.map()` collects what all the callbacks ask for, and sends it together. An `await`, `.then()`, `Promise.all()` or `.stream()` in the callback asks before that, so its request goes out at once, on its own and at the full price. The result is the same, and what you only `await` is asked for once, but it is not in the batch. A second `.stream()` of the same promise, or a `.stream()` after an `await` of it, is one more request. `.map()` warns once if that happens in a flex or batch run. If the map fails, `resolve()` on it asks again only for what failed, but not for what the callback awaited. To use one answer in another prompt, put the promise in the template. The first request still goes out before the batch, and the second is in it:
+
+```typescript
+const reviews = await ideas.map(idea => {
+  const { summary } = ai`summarize ${idea}`
+  return { summary, good: is`${summary} is a good idea` } // no await
+})
+```
+
+An answer needs every field that the callback reads, also in every item of a list. If one is missing, the item fails, and `.map()` throws with the `results` of the others. For a field that can be missing, make a function with a Zod schema:
+
+```typescript
+const review = createAITemplateFunction<{ summary: string; score?: number }>('object', {
+  baseSchema: { summary: z.string(), score: z.number().optional() },
+})
+```
+
 ### Boolean Checks with `is`
 
 ```typescript
@@ -125,6 +142,8 @@ console.log(job.id) // batch_abc123
 // Wait for results (up to 24hr turnaround)
 const results = await batch.wait()
 ```
+
+A batch can fail after it was sent. Catch the error of `batch.wait()`, or listen to it with `batch.on('error', handler)`.
 
 Or use the `withBatchQueue` helper, which returns the results of the items you return:
 
@@ -252,6 +271,57 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 })
 ```
 
+**`withBudget()` counts the calls of this package by itself**: `generateText()`, `generateObject()`, streams, templates, `.map()`, batches and `AgenticLoop`.
+
+- **When it stops:** the limit is checked before each request to a model, also between the steps of a call with tools. Once nothing is left, the call throws a `BudgetExceededError` and sends nothing. The request that passes the limit still gives its answer, and so do requests that are already on their way, so the total can end above the limit.
+- **In `.map()`**, the `BudgetExceededError` has the `results` that there are. With a new budget, `resolve()` on the same map asks only for the rest. What the callback itself awaited or streamed stays failed, although nothing was sent for it: call `.map()` again for those items.
+- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, and for an answer of a batch or an `AgenticLoop` step without token counts, an estimate counts. A stream that the callback of `.map()` starts and leaves open is read to its end, so its real usage counts. An answer from `cacheMiddleware()` counts nothing.
+- **Nested budgets** each count what is inside them, and the limit of each one stops it.
+- **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`, as below.
+- **`recordUsage()` always counts**, so do not use it for the calls that `withBudget()` counts. They would count twice, and the first time there is a warning. With `budgetMiddleware()` for the same budget, a call still counts once. Both throw as soon as a limit is passed.
+- **Calls inside a model or a middleware** count as calls of their own, such as a guardrail that asks another model first. So a model of your own whose `doGenerate` only passes on to `generateText()` counts twice.
+- **`AgenticLoop`:** the `usage` that `generate` returns is for the whole step. What calls inside `generate` have counted already does not count again, so include their usage. Set `modelId` next to `generate`, or the price of an unknown model counts.
+- **A batch provider of your own** that calls this package should give the `usage` of those calls in its results. Without it, an estimate counts where it is higher than what the calls have counted.
+- **Prices:** a batch counts at the full price, without the discount of the provider.
+- **In a Cloudflare Worker**, this package needs the compatibility flag `nodejs_compat`. In another runtime without `AsyncLocalStorage`, `withBudget()` warns once and counts only what you record.
+
+```typescript
+import OpenAI from 'openai'
+
+const openai = new OpenAI()
+
+await withBudget({ maxCost: 5.00 }, async (tracker) => {
+  const story = await write`a story about a lighthouse` // Counts by itself
+
+  // A call of another library: record it
+  const { usage } = await openai.responses.create({ model: 'gpt-4o', input: `Review: ${story}` })
+  tracker.recordUsage({
+    inputTokens: usage?.input_tokens ?? 0,
+    outputTokens: usage?.output_tokens ?? 0,
+    model: 'gpt-4o',
+  })
+})
+```
+
+**OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list and of `customPricing`. The price list can be too low, because OpenRouter has several hosts for a model. With a tracker of your own, outside `withBudget()`:
+
+```typescript
+import { BudgetTracker, generateText, reportedCost } from 'ai-functions'
+
+const tracker = new BudgetTracker({ maxCost: 10.00 })
+const { steps } = await generateText({ model: 'deepseek/deepseek-chat', prompt, tools, maxSteps: 5 })
+for (const { usage, providerMetadata } of steps) {
+  tracker.recordUsage({
+    inputTokens: usage.inputTokens ?? 0,
+    outputTokens: usage.outputTokens ?? 0,
+    model: 'deepseek/deepseek-chat',
+    reportedCost: reportedCost(providerMetadata), // Without one, the price list counts
+  })
+}
+```
+
+`withBudget()` and `budgetMiddleware()` do this by themselves. With your own provider key at OpenRouter, the amount is its fee plus the price of the provider.
+
 ### Tool Orchestration
 
 Let a model call tools until it has the result:
@@ -301,6 +371,7 @@ const { text, totalUsage } = await generateText({
 
 - **The thinking of a model counts too**, so leave room for it in `maxTokens`.
 - **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
+- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost. It has the `text` until then. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
 - **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
 - **For costs, use `totalUsage`.** `usage` has only the last call of the model.
 
@@ -333,6 +404,8 @@ const results = await withContext(
   }
 )
 ```
+
+With `budget`, the calls inside have a limit, as in `withBudget()`: `withContext({ model: 'sonnet', budget: { maxCost: 0.50 } }, fn)`. It takes `maxTokens`, `maxCost`, `alertThresholds`, `onAlert` and `customPricing`. A budget in `configure()` has no effect and is deprecated. With `budget`, a template that `fn` returns without `await` comes back as a plain promise, so it has no `.map()` or `.stream()`: use those inside `fn`.
 
 ### Environment Variables
 
@@ -445,6 +518,15 @@ await calculateTax.call({ amount: 100, rate: 0.2 }) // => 20
 > The `generate('code', prompt)` primitive is unchanged — it is a string-prompt code-authoring helper, distinct from the `FunctionDefinition` union.
 
 ## API Reference
+
+### Smaller Entries
+
+`ai-functions` contains everything, also a code sandbox with a large WebAssembly file. In a Worker, import from a smaller entry if that has what you need:
+
+| Entry | Exports |
+|-------|---------|
+| `ai-functions/generate` | `generateObject()`, `generateText()`, `streamObject()`, `streamText()`, `OutputLimitError`, `BrokenStreamError`, `BudgetExceededError`, `cutOffReason()` |
+| `ai-functions/schema` | `schema()`, `SimpleSchema` |
 
 ### Core Primitives
 

@@ -12,13 +12,16 @@
  * @packageDocumentation
  */
 
-import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import {
+  DEFAULT_BATCH_MODELS,
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
-  checkCutOff,
+  checkAnswer,
+  textOf,
   tryParseJson,
+  usageOf,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -93,7 +96,7 @@ const jobs = new LocalJobStore('cf_batch')
 const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || WORKERS_AI_MODEL
+    const model = options.model || DEFAULT_BATCH_MODELS.cloudflare
     const { id, state } = jobs.create(items, options)
 
     const completion = (async () => {
@@ -160,9 +163,12 @@ async function processCloudflareItem(
   const { provider, endpoint } = routeForModel(model)
   const url = `${gatewayUrl}/${provider}${endpoint}`
 
+  // Its API has the system prompt in a field of its own, and no response_format
+  const isAnthropic = provider === 'anthropic'
+  const system = item.options?.system
   const messages = [
-    ...(item.options?.system ? [{ role: 'system', content: item.options.system }] : []),
-    { role: 'user', content: item.prompt },
+    ...(system && !isAnthropic ? [{ role: 'system', content: system }] : []),
+    { role: 'user', content: promptWithSchema(item) },
   ]
 
   const limit = item.options?.maxTokens || 4096
@@ -171,13 +177,15 @@ async function processCloudflareItem(
     messages,
     max_tokens: limit,
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
-    ...(item.schema && { response_format: { type: 'json_object' } }),
+    ...(system && isAnthropic && { system }),
+    ...(item.schema && !isAnthropic && { response_format: { type: 'json_object' } }),
   }
 
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'cf-aig-authorization': `Bearer ${config.apiToken}`,
+      ...(isAnthropic && { 'anthropic-version': '2023-06-01' }),
       ...(provider === 'workers-ai' && { Authorization: `Bearer ${config.apiToken}` }),
       'Content-Type': 'application/json',
     },
@@ -190,33 +198,44 @@ async function processCloudflareItem(
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message: { content: string }; finish_reason?: string }>
+    choices?: Array<{
+      message?: { content?: string | null; refusal?: string | null }
+      finish_reason?: string
+    }>
     stop_reason?: string
     content?: Array<{ text: string }>
     response?: string
-    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
+    /** Claude has other names than the rest */
+    usage?: {
+      prompt_tokens?: number
+      completion_tokens?: number
+      input_tokens?: number
+      output_tokens?: number
+    }
   }
 
   // Extract content based on which downstream provider answered.
-  const content =
-    data.choices?.[0]?.message?.content ?? data.content?.[0]?.text ?? data.response ?? undefined
+  const choice = data.choices?.[0]
+  const stopReason = choice?.finish_reason ?? data.stop_reason
+  const content = textOf(
+    choice?.message?.content ?? data.content?.[0]?.text ?? data.response,
+    !!(choice?.message ?? data.content),
+    stopReason
+  )
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...(data.usage && {
-        usage: {
-          promptTokens: data.usage.prompt_tokens,
-          completionTokens: data.usage.completion_tokens,
-          totalTokens: data.usage.total_tokens,
-        },
-      }),
+      ...usageOf(
+        data.usage?.prompt_tokens ?? data.usage?.input_tokens,
+        data.usage?.completion_tokens ?? data.usage?.output_tokens
+      ),
     },
-    data.choices?.[0]?.finish_reason ?? data.stop_reason,
-    limit
+    stopReason,
+    { maxTokens: limit, hasSchema: !!item.schema, refusal: choice?.message?.refusal ?? null }
   )
 }
 

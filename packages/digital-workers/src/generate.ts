@@ -31,7 +31,8 @@
  * @module
  */
 
-import { generateObject, generateText } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring a sandbox and more into a Worker
+import { generateObject, generateText } from 'ai-functions/generate'
 import type { GenerateResult, GenerateOptions, Worker, ActionTarget, RoleTarget } from './types.js'
 
 /**

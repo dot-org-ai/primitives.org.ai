@@ -15,6 +15,10 @@
  * @packageDocumentation
  */
 
+import { zodSchema } from 'ai'
+import type { ZodTypeAny } from 'zod'
+import { NO_ANSWER } from '../batch-queue.js'
+import { schema as convertSchema } from '../schema.js'
 import type {
   BatchAdapter,
   BatchItem,
@@ -40,7 +44,7 @@ export type {
   FlexAdapter,
 } from '../batch-queue.js'
 
-export { registerBatchAdapter, registerFlexAdapter } from '../batch-queue.js'
+export { DEFAULT_BATCH_MODELS, registerBatchAdapter, registerFlexAdapter } from '../batch-queue.js'
 
 // ============================================================================
 // Polling helper (shared by all adapters that have async batch jobs)
@@ -148,6 +152,22 @@ export async function processConcurrently(
   return results
 }
 
+/**
+ * The usage of a result, with 0 for a number that the provider left out. Without any number there is no usage,
+ * and then a budget counts an estimate.
+ */
+export function usageOf(
+  prompt: number | null | undefined,
+  completion: number | null | undefined
+): Pick<BatchResult, 'usage'> {
+  if (typeof prompt !== 'number' && typeof completion !== 'number') return {}
+  const promptTokens = prompt ?? 0
+  const completionTokens = completion ?? 0
+  return {
+    usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
+  }
+}
+
 /** Build a `failed` BatchResult from an unknown thrown value. */
 export function failedResult(item: BatchItem, error: unknown): BatchResult {
   return {
@@ -158,18 +178,46 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
   }
 }
 
+/** Where a provider says that the answer has its normal end */
+const NORMAL_END =
+  /^(stop|end_turn|stop_sequence|finish|finished|stop_criteria_met|complete|completed)$/i
+
+/**
+ * The text of an answer. Models can answer with nothing, for example when there is no problem to report:
+ * then the answer has its place in the response (`isThere`) and a normal end, but no text.
+ */
+export function textOf(
+  text: string | null | undefined,
+  isThere: boolean,
+  stopReason: string | null | undefined
+): string | undefined {
+  return text ?? (isThere && NORMAL_END.test(stopReason ?? '') ? '' : undefined)
+}
+
 /**
  * A result that the provider stopped at the limit of output tokens is not complete: it fails, but
  * keeps what there is. Providers call this `length`, `max_tokens`, `MAX_TOKENS` or `LENGTH`. Claude
  * also stops when its context window is full.
+ *
+ * A result without an answer fails too: the model refused, or the response has a form that the adapter
+ * does not know. An empty text with a normal end is an answer, unless there is a schema.
  */
-export function checkCutOff(
+export function checkAnswer(
   result: BatchResult,
   stopReason: string | null | undefined,
-  maxTokens?: number
+  options: { maxTokens?: number | undefined; hasSchema?: boolean; refusal?: string | null } = {}
 ): BatchResult {
+  const { maxTokens, hasSchema, refusal } = options
   const isFull = stopReason === CONTEXT_FULL
-  if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) return result
+  if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
+    if (refusal) return { ...result, status: 'failed', error: `The model refused: ${refusal}` }
+    // Without any reason, an empty text stays an answer
+    const isBadlyEmpty =
+      result.result === '' && (hasSchema || (!!stopReason && !NORMAL_END.test(stopReason)))
+    if (result.result !== undefined && !isBadlyEmpty) return result
+    const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
+    return { ...result, status: 'failed', error: `${NO_ANSWER}${why}` }
+  }
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
 }
@@ -272,60 +320,45 @@ export class LocalJobStore {
 }
 
 // ============================================================================
-// JSON-Schema conversion (used by Anthropic + OpenAI adapters)
+// JSON-Schema conversion (used by every adapter)
 // ============================================================================
 
-/** Zod schema definition structure for type introspection. */
-interface ZodDef {
-  typeName?: string
-  type?: unknown
-  shape?: () => Record<string, unknown>
-}
-
-/** Zod schema with `_def` property for introspection. */
-interface ZodSchemaLike {
-  _def?: ZodDef
+/** The JSON Schema of a Zod schema, with its descriptions and options */
+export function zodToJsonSchema(schema: ZodTypeAny): Record<string, unknown> {
+  const { $schema: _version, ...rest } = zodSchema(schema).jsonSchema as Record<string, unknown>
+  return rest
 }
 
 /**
- * Minimal Zod -> JSON Schema converter.
- *
- * This is the same simplified converter that previously lived (duplicated)
- * inside `anthropic.ts` and `openai.ts`. Extracted here so both adapters call
- * the same implementation. For richer conversion use `zod-to-json-schema`.
+ * The prompt of an item, with its schema in it if it has one. For providers without a field for a
+ * schema that all their models know: without this, the model never learns which fields it should give.
  */
-export function zodToJsonSchema(zodSchema: unknown): Record<string, unknown> {
-  const schema = zodSchema as ZodSchemaLike
-
-  if (!schema._def) {
-    return { type: 'object' }
-  }
-
-  switch (schema._def.typeName) {
-    case 'ZodString':
-      return { type: 'string' }
-    case 'ZodNumber':
-      return { type: 'number' }
-    case 'ZodBoolean':
-      return { type: 'boolean' }
-    case 'ZodArray':
-      return { type: 'array', items: zodToJsonSchema(schema._def.type) }
-    case 'ZodObject': {
-      const shape = schema._def.shape?.() ?? {}
-      const properties: Record<string, unknown> = {}
-      for (const [key, value] of Object.entries(shape)) {
-        properties[key] = zodToJsonSchema(value)
-      }
-      return { type: 'object', properties, required: Object.keys(properties) }
-    }
-    default:
-      return { type: 'object' }
-  }
+export function promptWithSchema({ prompt, schema }: BatchItem): string {
+  if (!schema) return prompt
+  const json = JSON.stringify(zodToJsonSchema(convertSchema(schema)))
+  return `${prompt}\n\nAnswer only with JSON that fits this JSON schema: ${json}`
 }
 
 // ============================================================================
 // JSON parsing (used by every adapter that returns raw text)
 // ============================================================================
+
+/**
+ * The code block that is the answer: many models put JSON into one. There can be text around it, but
+ * only for an object or an array, because a single word in a block can be an example. From the first
+ * fence to the last, because a text in the JSON can have a fence too. So two blocks are no JSON.
+ */
+function codeBlock(text: string): string | undefined {
+  const start = text.indexOf('```')
+  const end = text.lastIndexOf('```')
+  if (end <= start) return undefined
+  const block = text
+    .slice(start + 3, end)
+    .replace(/^json\b/i, '')
+    .trim()
+  const around = text.slice(0, start) + text.slice(end + 3)
+  return !around.trim() || /^[{[]/.test(block) ? block : undefined
+}
 
 /**
  * Try to parse `text` as JSON when it looks like JSON or a schema is expected,
@@ -336,11 +369,14 @@ export function tryParseJson(text: string | undefined, expectJson = false): unkn
   const trimmed = text.trim()
   const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[')
   if (!expectJson && !looksLikeJson) return text
-  try {
-    return JSON.parse(text)
-  } catch {
-    return text
+  for (const json of [text, expectJson ? codeBlock(text) : undefined]) {
+    try {
+      if (json !== undefined) return JSON.parse(json)
+    } catch {
+      // Not this one
+    }
   }
+  return text
 }
 
 /** The lines of a JSONL file, which is empty or ends with a line break */

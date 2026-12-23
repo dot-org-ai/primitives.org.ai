@@ -3,8 +3,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type * as AiFunctions from 'ai-functions'
-import { generateObject } from 'ai-functions'
+import type * as AiFunctions from 'ai-functions/generate'
+import { generateObject } from 'ai-functions/generate'
 import { createWorkflowRuntime } from 'ai-workflows'
 import {
   handleNotify,
@@ -21,7 +21,7 @@ import {
 import type { MessagePayload, TransportRegistry } from '../src/transports.js'
 import type { Worker, Team, WorkerDispatcher } from '../src/types.js'
 
-vi.mock('ai-functions', async (importOriginal) => {
+vi.mock('ai-functions/generate', async (importOriginal) => {
   const original = await importOriginal<typeof AiFunctions>()
   return { ...original, generateObject: vi.fn() }
 })

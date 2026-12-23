@@ -27,7 +27,9 @@
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled } from './prompt.js'
+import { countGroup } from './budget-calls.js'
 import { getLogger } from './logger.js'
+import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import { thrownError, thrownMessage } from '@org.ai/types'
 import { policyFor, type BatchTier } from 'language-models'
 
@@ -168,6 +170,8 @@ export interface BatchResult<T = unknown> {
   result?: T
   /** Error message (if failed) */
   error?: string
+  /** The original error, where the adapter has one, such as the `BudgetExceededError` of a call that it made */
+  cause?: unknown
   /** Why the model stopped before the end of the answer, if it did */
   cutOff?: string
   /** Token usage */
@@ -202,6 +206,15 @@ export interface BatchQueueOptions {
 // ============================================================================
 // BatchQueue Implementation
 // ============================================================================
+
+/** The model of a batch that names none */
+export const DEFAULT_BATCH_MODELS: Record<BatchProvider, string> = {
+  openai: 'gpt-4o',
+  anthropic: 'claude-sonnet-4-20250514',
+  google: 'gemini-2.0-flash',
+  bedrock: 'anthropic.claude-3-sonnet-20240229-v1:0',
+  cloudflare: WORKERS_AI_MODEL,
+}
 
 /**
  * The items by an ID that is unique within the batch, because a provider can answer in any order. It is
@@ -242,6 +255,10 @@ export class BatchQueue {
   private job: BatchJob | null = null
   /** The items by the ID that the provider has for them */
   private sent: Map<string, BatchItem> = new Map()
+  /** The budget that it counts in */
+  private budget: ReturnType<typeof countGroup> | undefined
+  /** The completion that the caller of submit() got */
+  private returned: Promise<BatchResult[]> | undefined
 
   // Error handling properties
   private _autoSubmitPromise: Promise<void> | null = null
@@ -277,10 +294,31 @@ export class BatchQueue {
   }
 
   /**
-   * Emit an event to all subscribed handlers
+   * Emit an event to all subscribed handlers. The error of one, also of an async one, is logged: it is
+   * no error of the batch, and the other handlers still get the event. An error of the batch is logged
+   * too then, because the handler that failed may not have told anybody.
    */
   private emit<T>(event: string, data: T): void {
-    this._eventHandlers.get(event)?.forEach((handler) => handler(data))
+    let reported = false
+    const report = (error: unknown) => {
+      getLogger().error(
+        `A handler of the batch event '${event}' failed:`,
+        thrownError(error, 'The handler')
+      )
+      if (event === 'error' && !reported) {
+        getLogger().error('It got this error of the batch:', thrownError(data, 'The batch'))
+      }
+      reported = true
+    }
+    for (const handler of [...(this._eventHandlers.get(event) ?? [])]) {
+      try {
+        const returned = handler(data) as unknown
+        // Not of any thenable: an `AIPromise` asks the model once somebody calls its then() or catch()
+        if (returned instanceof Promise) returned.catch(report)
+      } catch (error) {
+        report(error)
+      }
+    }
   }
 
   /**
@@ -379,8 +417,11 @@ export class BatchQueue {
     if (this.options.autoSubmit && this.items.length >= (this.options.maxItems || 50000)) {
       // Create a trackable promise for auto-submit
       this._autoSubmitPromise = this.submit()
-        .then(() => {
-          // Success - promise is resolved
+        .then(({ completion }) => {
+          // The batch was sent. Nobody else has its completion, so a failure is logged here.
+          completion.catch((error) =>
+            getLogger().error('Batch failed after auto-submit:', thrownError(error, 'The batch'))
+          )
         })
         .catch((error: Error) => {
           // Store error and update item statuses
@@ -469,6 +510,10 @@ export class BatchQueue {
       throw new Error('Cannot submit empty batch')
     }
 
+    // Throws if the budget has nothing left
+    const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
+    const budget = countGroup(model)
+    this.budget = budget
     this.submitted = true
 
     // Get the appropriate batch adapter
@@ -476,40 +521,45 @@ export class BatchQueue {
 
     // Submit the batch
     this.sent = byUniqueId(this.items, adapter.acceptedId)
-    const result = await adapter.submit(
-      Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id })),
-      this.options
-    )
+    const items = Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id }))
+    const result = await budget.run(() => adapter.submit(items, this.options))
     this.job = result.job
     const completion = result.completion.then((results) => this.settle(results))
 
-    const onResults = (results: BatchResult[]) => {
-      // Check for partial failures
-      const failedResults = results.filter(({ status }) => status === 'failed')
+    // When completion resolves, check for partial failures
+    completion.then(
+      (results) => {
+        const failedResults = results.filter(({ status }) => status === 'failed')
 
-      // Emit partial-failure event if some items failed
-      if (failedResults.length > 0 && failedResults.length < results.length) {
-        this.emit('partial-failure', failedResults)
+        // Emit partial-failure event if some items failed
+        if (failedResults.length > 0 && failedResults.length < results.length) {
+          this.emit('partial-failure', failedResults)
+        }
+
+        // Emit error event if there were any failures
+        if (failedResults.length > 0) {
+          this.emit('error', new Error(`${failedResults.length} items failed in batch`))
+        }
+
+        // Emit complete event
+        this.emit('complete', results)
+      },
+      (error) => {
+        for (const item of this.items) {
+          if (item.status !== 'pending') continue
+          item.status = 'failed'
+          item.error = thrownMessage(error, 'The batch')
+        }
+        // Somebody hears of it, so it does not matter if nobody uses the completion
+        if (this._eventHandlers.get('error')?.size) returned.catch(() => {})
+        this.emit('error', error)
       }
+    )
 
-      // Emit error event if there were any failures
-      if (failedResults.length > 0) {
-        this.emit('error', new Error(`${failedResults.length} items failed in batch`))
-      }
-
-      // Emit complete event
-      this.emit('complete', results)
-    }
-    completion.then(onResults, (error: unknown) => {
-      for (const item of this.items) {
-        if (item.status !== 'pending') continue
-        item.status = 'failed'
-        item.error = thrownMessage(error, 'The batch')
-      }
-      this.emit('error', error)
-    })
-
-    return { ...result, completion }
+    // A promise of its own, because the handler above would hide a failure from who ignores this one
+    const returned = completion.then((results) => results)
+    this.returned = returned
+    return { ...result, completion: returned }
   }
 
   /**
@@ -517,6 +567,7 @@ export class BatchQueue {
    * the items, with their own IDs, and then any result that belongs to no item.
    */
   private settle(results: BatchResult[]): BatchResult[] {
+    this.budget?.record(results, this.sent)
     const byItem = new Map<BatchItem, BatchResult>()
     const others: BatchResult[] = []
     for (const result of results) {
@@ -528,15 +579,20 @@ export class BatchQueue {
       }
     }
     const own = this.items.map((item): BatchResult => {
-      const result = byItem.get(item) ?? {
+      let result: BatchResult = byItem.get(item) ?? {
         id: item.id,
         customId: item.id,
         status: 'failed',
         error: 'The batch returned no result',
       }
+      // The adapters of real batches do not know the schema when they read the results
+      if (item.schema && result.status === 'completed' && result.result === '') {
+        result = { ...result, status: 'failed', error: NO_ANSWER }
+      }
       item.status = result.status
       if (result.result !== undefined) item.result = result.result
       if (result.error !== undefined) item.error = result.error
+      // Of a completion that failed, before wait() got the results
       else delete item.error
       return result
     })
@@ -578,9 +634,14 @@ export class BatchQueue {
     }
 
     const adapter = getBatchAdapter(this.options.provider || 'openai')
+    // Who waits here hears of a failure, and needs no completion
+    this.returned?.catch(() => {})
     return this.settle(await adapter.waitForCompletion(this.job.id, pollInterval))
   }
 }
+
+/** The error of a result without an answer */
+export const NO_ANSWER = 'The provider gave no answer'
 
 // ============================================================================
 // Batch Adapters

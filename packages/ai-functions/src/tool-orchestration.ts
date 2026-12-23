@@ -13,7 +13,9 @@
 
 import { z, type ZodTypeAny } from 'zod'
 import { thrownMessage } from '@org.ai/types'
+import { countGroup } from './budget-calls.js'
 import { toolNamesForModel, type ToolNames } from './model-tools.js'
+import { cutOffReason } from './output-limit.js'
 
 // ============================================================================
 // Types
@@ -97,6 +99,8 @@ export interface ModelResponse {
   toolCalls?: ToolCall[]
   /** Why generation stopped */
   finishReason: 'stop' | 'tool_call' | 'length' | 'content_filter' | 'error'
+  /** What the provider said. Claude ends with `model_context_window_exceeded` when it has no room. */
+  rawFinishReason?: string
   /** Token usage */
   usage?: {
     promptTokens: number
@@ -181,7 +185,13 @@ export interface ModelGenerationOptions {
 export interface RunOptions {
   /** Model to use for generation */
   model: {
+    /**
+     * One step. The `usage` of the answer is for all requests in it: `withBudget()` counts what calls of this
+     * package and `recordUsage()` inside have not counted yet.
+     */
     generate: (options: ModelGenerationOptions) => Promise<ModelResponse>
+    /** The name of the model, for its price in the budget of `withBudget()` */
+    modelId?: string
   }
   /** Initial prompt */
   prompt: string
@@ -231,8 +241,11 @@ export interface LoopResult {
   toolCalls: ToolCallResult[]
   /** Tool results in SDK format */
   toolResults: SDKToolResult[]
-  /** Why the loop stopped */
-  stopReason: 'stop' | 'max_steps' | 'error' | 'aborted'
+  /**
+   * Why the loop stopped. `length`: the model reached its limit of output tokens or the end of its
+   * context window, so `text` is only a part.
+   */
+  stopReason: 'stop' | 'length' | 'max_steps' | 'error' | 'aborted'
   /** Token usage if tracked */
   usage?: {
     promptTokens: number
@@ -633,6 +646,7 @@ export class AgenticLoop {
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
+    const budget = countGroup(model.modelId)
     let steps = 0
     // Unless something else ends the loop first
     let stopReason: LoopResult['stopReason'] = 'max_steps'
@@ -652,10 +666,10 @@ export class AgenticLoop {
         steps++
 
         // Call the model
-        const response = await model.generate({
-          messages: this.buildMessages(system, messages),
-          tools: this.getToolsForSDK(),
-        })
+        const input = this.buildMessages(system, messages)
+        const response = await budget.step(input, () =>
+          model.generate({ messages: input, tools: this.getToolsForSDK() })
+        )
 
         // Track usage
         if (trackUsage && response.usage) {
@@ -668,7 +682,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = 'stop'
+          stopReason = cutOffReason(response) ? 'length' : 'stop'
 
           if (onStep) {
             onStep({
@@ -756,6 +770,7 @@ export class AgenticLoop {
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
+    const budget = countGroup(model.modelId)
     let steps = 0
     // Unless something else ends the loop first
     let stopReason: LoopResult['stopReason'] = 'max_steps'
@@ -776,10 +791,10 @@ export class AgenticLoop {
         steps++
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
-        const response = await model.generate({
-          messages: this.buildMessages(system, messages),
-          tools: this.getToolsForSDK(),
-        })
+        const input = this.buildMessages(system, messages)
+        const response = await budget.step(input, () =>
+          model.generate({ messages: input, tools: this.getToolsForSDK() })
+        )
 
         if (trackUsage && response.usage) {
           totalUsage!.promptTokens += response.usage.promptTokens
@@ -790,7 +805,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = 'stop'
+          stopReason = cutOffReason(response) ? 'length' : 'stop'
           yield { type: 'text', text: finalText, stepNumber: steps, timestamp: Date.now() }
           yield { type: 'step_end', stepNumber: steps, hasToolCalls: false, timestamp: Date.now() }
           break

@@ -16,10 +16,12 @@
 
 import {
   createProviderRegistry,
+  wrapLanguageModel,
   type ProviderRegistryProvider,
   type LanguageModel,
   type EmbeddingModel,
 } from 'ai'
+import { openRouterUsage } from './openrouter-usage.js'
 
 /**
  * Available provider IDs
@@ -243,13 +245,18 @@ async function createGoogleProvider(config: ProviderConfig): Promise<unknown> {
  */
 async function createOpenRouterProvider(config: ProviderConfig): Promise<unknown> {
   const { createOpenAI } = await import('@ai-sdk/openai')
-  return createOpenAI(
+  const provider = createOpenAI(
     buildProviderOptions(
       getApiKey(config, config.openrouterApiKey),
       getBaseUrl('openrouter', config, 'https://openrouter.ai/api/v1'),
       createGatewayFetch(config)
     )
   )
+  return {
+    ...provider,
+    languageModel: (id: string) =>
+      wrapLanguageModel({ model: provider.languageModel(id), middleware: openRouterUsage }),
+  }
 }
 
 /**

@@ -18,6 +18,16 @@ describe('estimateCostFromSteps', () => {
     const steps = [step(60_000), step(200_000), step(60_000)]
     expect(estimateCostFromSteps(steps, 'claude-haiku-5-5')).toBeCloseTo(0.006 + 0.1 + 0.006)
   })
+
+  it('takes the charged amount of each request that has one, and the price for the others', () => {
+    const charged = (cost: number) => ({ providerMetadata: { openrouter: { usage: { cost } } } })
+    const steps = [
+      { ...step(60_000), ...charged(0.5) },
+      step(60_000),
+      { ...step(1), ...charged(0) },
+    ]
+    expect(estimateCostFromSteps(steps, 'claude-haiku-5-5')).toBeCloseTo(0.5 + 0.006, 6)
+  })
 })
 
 describe('estimateCostFromUsage', () => {

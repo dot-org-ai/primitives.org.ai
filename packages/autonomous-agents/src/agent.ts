@@ -7,7 +7,8 @@
  * @packageDocumentation
  */
 
-import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
+import type { AIGenerateOptions, SimpleSchema } from 'ai-functions'
 import { z } from 'zod'
 import type {
   Agent,

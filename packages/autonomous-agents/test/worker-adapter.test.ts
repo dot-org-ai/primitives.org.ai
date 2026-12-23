@@ -15,7 +15,7 @@ import type { Worker } from 'digital-workers'
 import { Agent, Role } from '../src/index.js'
 import { agentAsWorker } from '../src/worker.js'
 
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockResolvedValue({
     object: { result: 'mocked result', reasoning: 'r', needsApproval: false },
   }),
@@ -106,7 +106,7 @@ describe('agentAsWorker', () => {
     })
 
     it('attaches approve when an explicit approvePolicy is supplied', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       vi.mocked(generateObject).mockResolvedValueOnce({
         object: { approved: true, notes: 'within $50 refund threshold' },
       } as any)
@@ -126,7 +126,7 @@ describe('agentAsWorker', () => {
     })
 
     it('passes the policy text verbatim as the system prompt', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       const spy = vi.mocked(generateObject)
       spy.mockResolvedValueOnce({
         object: { approved: false, notes: 'over threshold' },
@@ -150,7 +150,7 @@ describe('agentAsWorker', () => {
     })
 
     it('returns defaultApproved=false on LLM failure (fail-closed)', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       vi.mocked(generateObject).mockRejectedValueOnce(new Error('rate limit'))
 
       const worker = agentAsWorker(makeAgent(), {
@@ -168,7 +168,7 @@ describe('agentAsWorker', () => {
       ['fails', () => Promise.reject(new Error('rate limit')), 'rate limit'],
       ['gives no verdict', async () => ({ object: { approved: 'no', notes: '' } }), 'no verdict'],
     ])('throws without defaultApproved when the model %s', async (_name, answer, message) => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       vi.mocked(generateObject).mockImplementationOnce(answer as any)
       const worker = agentAsWorker(makeAgent(), { approvePolicy: { instructions: 'p' } })
       await expect(worker.dispatch!.approve!({ request: 'r' })).rejects.toThrow(
@@ -177,7 +177,7 @@ describe('agentAsWorker', () => {
     })
 
     it('does not name the agent as the approver of a default', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       const { approve } = await import('digital-workers')
       vi.mocked(generateObject).mockRejectedValue(new Error('rate limit'))
       const worker = agentAsWorker(makeAgent(), {
@@ -194,7 +194,7 @@ describe('agentAsWorker', () => {
     })
 
     it('honours defaultApproved=true on LLM failure when configured', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       vi.mocked(generateObject).mockRejectedValueOnce(new Error('rate limit'))
 
       const worker = agentAsWorker(makeAgent(), {

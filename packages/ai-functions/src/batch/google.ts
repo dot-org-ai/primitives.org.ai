@@ -13,12 +13,16 @@
  */
 
 import {
+  DEFAULT_BATCH_MODELS,
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
+  textOf,
   tryParseJson,
+  usageOf,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -39,17 +43,19 @@ interface GeminiMessage {
 
 interface GeminiResponse {
   candidates: Array<{
-    content: {
-      parts: Array<{ text: string }>
+    content?: {
+      parts?: Array<{ text: string }>
       role: string
     }
     finishReason: string
     safetyRatings?: Array<{ category: string; probability: string }>
   }>
   usageMetadata?: {
-    promptTokenCount: number
-    candidatesTokenCount: number
-    totalTokenCount: number
+    promptTokenCount?: number
+    candidatesTokenCount?: number
+    /** Thinking, which is paid as output but is not in `candidatesTokenCount` */
+    thoughtsTokenCount?: number
+    totalTokenCount?: number
   }
 }
 
@@ -120,7 +126,7 @@ const jobs = new LocalJobStore('google_batch')
 
 const googleAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'gemini-2.0-flash'
+    const model = options.model || DEFAULT_BATCH_MODELS.google
     const { id, state } = jobs.create(items, options)
 
     // Drive the job state machine in the background; `waitForCompletion`
@@ -178,7 +184,7 @@ const googleAdapter: BatchAdapter = {
 
 const googleFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || 'gemini-2.0-flash'
+    const model = options.model || DEFAULT_BATCH_MODELS.google
     return processConcurrently(items, (item) => processGoogleItem(item, model), {
       concurrency: 10,
     })
@@ -241,11 +247,17 @@ async function processGoogleItemViaGateway(
   return parseGeminiResponse(item, (await response.json()) as GeminiResponse)
 }
 
+function geminiUsage(usage: GeminiResponse['usageMetadata'] = {}): Pick<BatchResult, 'usage'> {
+  const { promptTokenCount, candidatesTokenCount: answer, thoughtsTokenCount: thoughts } = usage
+  return usageOf(promptTokenCount, answer === undefined ? thoughts : answer + (thoughts ?? 0))
+}
+
 function buildGeminiBody(item: BatchItem): Record<string, unknown> {
+  const prompt = promptWithSchema(item)
   // Gemini handles system instructions as part of the user message.
   const userText = item.options?.system
-    ? `System instruction: ${item.options.system}\n\nUser request: ${item.prompt}`
-    : item.prompt
+    ? `System instruction: ${item.options.system}\n\nUser request: ${prompt}`
+    : prompt
 
   const contents: GeminiMessage[] = [{ role: 'user', parts: [{ text: userText }] }]
 
@@ -259,24 +271,19 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 }
 
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
-  const content = data.candidates?.[0]?.content?.parts?.[0]?.text
+  const candidate = data.candidates?.[0]
+  const content = textOf(candidate?.content?.parts?.[0]?.text, !!candidate, candidate?.finishReason)
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...(data.usageMetadata && {
-        usage: {
-          promptTokens: data.usageMetadata.promptTokenCount,
-          completionTokens: data.usageMetadata.candidatesTokenCount,
-          totalTokens: data.usageMetadata.totalTokenCount,
-        },
-      }),
+      ...geminiUsage(data.usageMetadata),
     },
-    data.candidates?.[0]?.finishReason,
-    item.options?.maxTokens
+    candidate?.finishReason,
+    { maxTokens: item.options?.maxTokens, hasSchema: !!item.schema }
   )
 }
 
