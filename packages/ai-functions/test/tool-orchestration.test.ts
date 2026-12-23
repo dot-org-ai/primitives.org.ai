@@ -1056,3 +1056,19 @@ describe('cachedTool', () => {
     })
   })
 })
+
+describe('AgenticLoop with an answer that was cut off', () => {
+  it.each(['length', 'stop'] as const)(
+    'tells that the model ended with %s',
+    async (finishReason) => {
+      const model = { generate: async () => ({ text: 'Once upon', finishReason }) }
+      const loop = new AgenticLoop({ tools: [], maxSteps: 3 })
+      const result = await loop.run({ model, prompt: 'A story' })
+      expect(result).toMatchObject({ text: 'Once upon', stopReason: finishReason, steps: 1 })
+
+      const events: unknown[] = []
+      for await (const event of loop.stream({ model, prompt: 'A story' })) events.push(event)
+      expect(events.at(-1)).toMatchObject({ type: 'end', stopReason: finishReason })
+    }
+  )
+})
