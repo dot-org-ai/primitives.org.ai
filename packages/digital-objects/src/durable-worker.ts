@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Buffer } from 'node:buffer'
+import { isTooLarge } from './scope.js'
 import { headAt, validDeltas, validDocument, validKey, validLabel, validSequence, validText } from './durable-values.js'
 import {
   canonical, readVersion, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, verifyReceiptPage, ZERO,
@@ -722,10 +723,14 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         // A small patch can inherit a large value or tombstone many links.
         if (bounded && versionBytes + receiptBytes > 1 << 20) throw Error('batch_too_large')
         if (!state && !changes.length) this.#init(versionRoute)
-        this.#sql.exec(
-          'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
-          position(seq), row.digest, versionText, act, step, key, receiptText
-        )
+        try {
+          this.#sql.exec(
+            'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
+            position(seq), row.digest, versionText, act, step, key, receiptText
+          )
+        } catch (error) {
+          throw isTooLarge(error) ? Error('version_too_large') : error
+        }
         let claims = sale ? 1 : 0
         for (const link of rels) {
           // Imported reserved orders retain their claims after unlinking.

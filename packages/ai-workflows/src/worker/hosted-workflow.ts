@@ -6,6 +6,7 @@
  * object acts on, so they do not need the object to stay in memory.
  */
 
+import { isTooLarge, tooLarge } from 'digital-objects/scope'
 import { getNextCronDate, getNextCronDateInZone, parseCron } from '../cron-parser.js'
 import { assertConvertible, intervalToMs, toCron } from '../every.js'
 import { getLogger } from '../logger.js'
@@ -672,9 +673,9 @@ export class WorkflowStore implements WorkflowRegistry {
     if (number === undefined) return this.#erase(id)
     if (!entry) return () => {}
 
-    if (!this.#stored.has(id)) this.#kv.put(`index:${pad(number)}`, id)
+    if (!this.#stored.has(id)) this.#put(`index:${pad(number)}`, id)
     const stored = entry.toStored()
-    this.#kv.put(`workflow:${id}`, stored)
+    this.#put(`workflow:${id}`, stored)
     const history = this.#writeHistory(id, entry.history)
     const delayed = this.#writeDelayed(id, entry.delayed)
     const due = this.#setDue(id, entry.due)
@@ -719,7 +720,7 @@ export class WorkflowStore implements WorkflowRegistry {
       excess++
     }
     for (let i = 0; i < Math.min(old, excess); i++) this.#kv.delete(key(i))
-    for (let i = Math.max(old, excess); i < history.length; i++) this.#kv.put(key(i), history[i])
+    for (let i = Math.max(old, excess); i < history.length; i++) this.#put(key(i), history[i])
     return () => {
       history.splice(0, excess)
       const kept = [...sizes, ...added].slice(excess)
@@ -735,11 +736,20 @@ export class WorkflowStore implements WorkflowRegistry {
     for (const event of delayed.values()) {
       const known = saved.get(event.id)
       const key = known?.key ?? `delayed:${id}:${pad(next++)}`
-      if (!known) this.#kv.put(key, event)
+      if (!known) this.#put(key, event)
       written.set(event.id, known ?? { key, size: sizeOf(event) })
     }
     for (const [event, { key }] of saved) if (!written.has(event)) this.#kv.delete(key)
     return written
+  }
+
+  /** Store one entry. If it is too large, the error names it. */
+  #put(key: string, value: unknown): void {
+    try {
+      this.#kv.put(key, value)
+    } catch (error) {
+      throw isTooLarge(error) ? tooLarge(key) : error
+    }
   }
 
   #setDue(id: string, time: number | undefined): () => void {
@@ -747,7 +757,7 @@ export class WorkflowStore implements WorkflowRegistry {
     const key = time === undefined ? undefined : `due:${pad(time)}:${id}`
     if (key === old) return () => {}
     if (old) this.#kv.delete(old)
-    if (key) this.#kv.put(key, id)
+    if (key) this.#put(key, id)
     return () => {
       if (key) this.#dueKeys.set(id, key)
       else this.#dueKeys.delete(id)

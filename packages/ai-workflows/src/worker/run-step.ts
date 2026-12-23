@@ -9,13 +9,20 @@ const DEFAULT_DELAY = 10_000
 /** The text that Workflows documents for a duration. It counts '5 s' as 5 milliseconds. */
 const NATIVE_DURATION = /^\d+(\.\d+)? (second|minute|hour|day|week|month|year)s?$/
 
-function nativeDuration(duration: string | number): string | number {
+/** Workflows does not understand short forms such as '500ms': an instance that sleeps so can stop */
+export function nativeDuration(duration: string | number): string | number {
   if (typeof duration === 'number' || NATIVE_DURATION.test(duration)) return duration
   try {
     return parseDuration(duration, 'cloudflare')
   } catch {
     return duration
   }
+}
+
+/** Workflows replaces a timeout of 0, but not of '0 seconds', by its default of 24 hours */
+export function nativeTimeout(timeout: string | number): string | number {
+  const duration = nativeDuration(timeout)
+  return duration === 0 ? '0 seconds' : duration
 }
 
 /**

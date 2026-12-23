@@ -148,7 +148,7 @@
  */
 
 import { parseDuration } from './durable-duration.js'
-import { nativeConfig } from './worker/run-step.js'
+import { nativeConfig, nativeDuration, nativeTimeout } from './worker/run-step.js'
 import { localDelay } from './local-timer.js'
 import {
   DurableStepError,
@@ -508,7 +508,7 @@ export function createCloudflareWorkflowsDurableExecution(
       },
       async sleep(duration) {
         const stepName = `__sleep__${++sleepCounter}`
-        await step.sleep(stepName, duration)
+        await step.sleep(stepName, nativeDuration(duration))
       },
       async sleepUntil(date) {
         const stepName = `__sleepUntil__${++sleepUntilCounter}`
@@ -520,7 +520,7 @@ export function createCloudflareWorkflowsDurableExecution(
         const stepName = `__waitForEvent__${eventName}__${seq}`
         try {
           const opts: { type: string; timeout?: string | number } = { type: eventName }
-          if (timeout !== undefined) opts.timeout = timeout
+          if (timeout !== undefined) opts.timeout = nativeTimeout(timeout)
           const result = await step.waitForEvent<T>(stepName, opts)
           // CF returns { payload, type, timestamp } — unwrap to the user-shaped
           // value when the envelope is present; otherwise pass through.
