@@ -20,6 +20,7 @@ import {
   pollUntilComplete,
   registerBatchAdapter,
   checkAnswer,
+  textOf,
   tryParseJson,
   zodToJsonSchema,
   type BatchAdapter,
@@ -278,8 +279,8 @@ function parseAnthropicResult(line: string): BatchResult {
     let extractedResult: unknown
     if (toolUse?.input) {
       extractedResult = toolUse.input
-    } else if (textContent?.text !== undefined) {
-      extractedResult = tryParseJson(textContent.text)
+    } else {
+      extractedResult = tryParseJson(textOf(textContent?.text, true, message.stop_reason))
     }
 
     return checkAnswer(

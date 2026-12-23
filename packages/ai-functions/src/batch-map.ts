@@ -28,7 +28,13 @@ import {
   type ExecutionTier,
 } from './context.js'
 import { getLogger } from './logger.js'
-import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
+import {
+  createBatch,
+  getBatchAdapter,
+  NO_ANSWER,
+  type BatchItem,
+  type BatchResult,
+} from './batch-queue.js'
 import { generateObject, generateText } from './generate.js'
 import { completeText, OutputLimitError } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
@@ -428,7 +434,11 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       cause?: unknown
     }> = []
     for (const { id, itemIndex, opIndex, op, answer } of prepared) {
-      const item = byId.get(id)
+      let item = byId.get(id)
+      // Nothing is an answer only where a text is wanted
+      if (op.type !== 'text' && item?.status === 'completed' && item.result === '') {
+        item = { ...item, status: 'failed', error: NO_ANSWER }
+      }
       if (!answer && item?.status !== 'completed') failed.push({ ...item, op })
       const generated = item?.status === 'completed' ? item.result : undefined
       // A failed request has no result to finish

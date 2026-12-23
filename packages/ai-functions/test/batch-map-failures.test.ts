@@ -104,6 +104,15 @@ describe.each([
     expect(bodies()).toHaveLength(3)
   })
 
+  it('takes an empty text as an answer, but not for a list', async () => {
+    for (const name of names) replies[name] = { text: '' }
+    const texts = createBatchMap(names, (name: string) => write(`About <${name}>`), options)
+    expect(await texts).toEqual(['', '', ''])
+    const lists = createBatchMap(names, (name: string) => list(`About <${name}>`), options)
+    const { error } = await outcome(lists)
+    expect(error!.message).toMatch(/^3 of 3 requests failed: The provider gave no answer/)
+  })
+
   it('gives all answers when none fails', async () => {
     const ask = (name: string) => write(`About <${name}>`)
     const { value } = await outcome(createBatchMap(names, ask, options))

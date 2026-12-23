@@ -24,6 +24,7 @@ import {
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
+  textOf,
   tryParseJson,
   zodToJsonSchema,
   type BatchAdapter,
@@ -60,8 +61,11 @@ interface OpenAIBatchResponse {
     status_code: number
     body: {
       id: string
-      choices: Array<{ message: { content: string }; finish_reason?: string }>
-      usage: {
+      choices?: Array<{
+        message?: { content?: string | null; refusal?: string | null }
+        finish_reason?: string
+      }>
+      usage?: {
         prompt_tokens: number
         completion_tokens: number
         total_tokens: number
@@ -298,7 +302,9 @@ const openaiAdapter: BatchAdapter = {
             error: response.error.message,
           })
         } else if (response.response) {
-          const content = response.response.body.choices[0]?.message?.content ?? undefined
+          const { choices, usage } = response.response.body
+          const choice = choices?.[0]
+          const content = textOf(choice?.message?.content, !!choice?.message, choice?.finish_reason)
           results.push(
             checkAnswer(
               {
@@ -306,13 +312,16 @@ const openaiAdapter: BatchAdapter = {
                 customId: response.custom_id,
                 status: 'completed',
                 result: tryParseJson(content),
-                usage: {
-                  promptTokens: response.response.body.usage.prompt_tokens,
-                  completionTokens: response.response.body.usage.completion_tokens,
-                  totalTokens: response.response.body.usage.total_tokens,
-                },
+                ...(usage && {
+                  usage: {
+                    promptTokens: usage.prompt_tokens,
+                    completionTokens: usage.completion_tokens,
+                    totalTokens: usage.total_tokens,
+                  },
+                }),
               },
-              response.response.body.choices[0]?.finish_reason
+              choice?.finish_reason,
+              { refusal: choice?.message?.refusal ?? null }
             )
           )
         }
@@ -402,11 +411,15 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const data = (await response.json()) as {
-    choices: Array<{ message: { content: string }; finish_reason?: string }>
-    usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
+    choices?: Array<{
+      message?: { content?: string | null; refusal?: string | null }
+      finish_reason?: string
+    }>
+    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
   }
 
-  const content = data.choices[0]?.message?.content ?? undefined
+  const choice = data.choices?.[0]
+  const content = textOf(choice?.message?.content, !!choice?.message, choice?.finish_reason)
 
   return checkAnswer(
     {
@@ -414,14 +427,20 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      usage: {
-        promptTokens: data.usage.prompt_tokens,
-        completionTokens: data.usage.completion_tokens,
-        totalTokens: data.usage.total_tokens,
-      },
+      ...(data.usage && {
+        usage: {
+          promptTokens: data.usage.prompt_tokens,
+          completionTokens: data.usage.completion_tokens,
+          totalTokens: data.usage.total_tokens,
+        },
+      }),
     },
-    data.choices[0]?.finish_reason,
-    item.options?.maxTokens
+    choice?.finish_reason,
+    {
+      maxTokens: item.options?.maxTokens,
+      hasSchema: !!item.schema,
+      refusal: choice?.message?.refusal ?? null,
+    }
   )
 }
 

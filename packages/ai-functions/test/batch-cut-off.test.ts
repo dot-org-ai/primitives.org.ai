@@ -159,15 +159,61 @@ it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
 const without = (body: unknown, value: unknown) =>
   JSON.parse(JSON.stringify(body), (_key, each) => (each === text ? value : each))
 
-it.each(cases)('%s without an answer', async (_name, _cut, whole, bodies, results) => {
-  answers(...without(bodies(whole), undefined))
-  expect(await results()).toMatchObject([
+// Llama gives only a text and a reason, so without the text its form is unknown
+it.each(cases.filter(([name]) => name !== 'Bedrock Llama'))(
+  '%s with nothing to say',
+  async (_name, _cut, whole, bodies, results) => {
+    for (const nothing of ['', undefined]) {
+      answers(...without(bodies(whole), nothing))
+      expect(await results()).toMatchObject([{ status: 'completed', result: '' }])
+    }
+    // Not a normal end
+    answers(...without(bodies('content_filter'), undefined))
+    expect(await results()).toMatchObject([
+      { status: 'failed', error: "The provider gave no answer (it stopped with 'content_filter')" },
+    ])
+  }
+)
+
+it.each(['anthropic.claude', 'meta.llama', 'mistral.mistral-large'])(
+  'fails an answer of a form that is not known: %s',
+  async (model) => {
+    answers({ message: { content: text }, stop_reason: 'stop' })
+    const [result] = await bedrock(model)()
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringMatching(/no answer/) })
+  }
+)
+
+it('has the parts of an answer that are empty in Claude and Gemini', async () => {
+  answers({ content: [], stop_reason: 'end_turn', usage: claudeUsage })
+  expect(await bedrock('anthropic.claude')()).toMatchObject([{ status: 'completed', result: '' }])
+  answers({ candidates: [{ content: { role: 'model' }, finishReason: 'STOP' }] })
+  const gemini = await googleFlexAdapter.submitFlex([item], { model: 'gemini-2.5-flash' })
+  expect(gemini).toMatchObject([{ status: 'completed', result: '' }])
+})
+
+it('fails an empty answer when there is a schema', async () => {
+  const withSchema = { ...item, schema: { a: 'A' } }
+  answers(...without([chat('stop')], ''))
+  expect(await openaiFlexAdapter.submitFlex([withSchema], { model: 'gpt-4o' })).toMatchObject([
     { status: 'failed', error: expect.stringContaining('no answer') },
   ])
-  // An empty text is an answer
-  answers(...without(bodies(whole), ''))
-  expect(await results()).toMatchObject([{ status: 'completed', result: '' }])
 })
+
+it.each(['OpenAI batch', 'OpenAI flex', 'Cloudflare to OpenAI'])(
+  '%s gives the text of a refusal',
+  async (name) => {
+    const [, , , bodies, results] = cases.find(([each]) => each === name)!
+    const message = { content: null, refusal: 'I cannot help with that' }
+    const refused = JSON.parse(JSON.stringify(bodies('stop')), (key, value) =>
+      key === 'message' ? message : value
+    )
+    answers(...refused)
+    expect(await results()).toMatchObject([
+      { status: 'failed', error: 'The model refused: I cannot help with that' },
+    ])
+  }
+)
 
 it('leaves the limit to Google when there is none, and sends the one that there is', async () => {
   const done = { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }

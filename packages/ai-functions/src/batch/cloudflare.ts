@@ -18,6 +18,7 @@ import {
   processConcurrently,
   registerBatchAdapter,
   checkAnswer,
+  textOf,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -190,7 +191,10 @@ async function processCloudflareItem(
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message: { content: string }; finish_reason?: string }>
+    choices?: Array<{
+      message?: { content?: string | null; refusal?: string | null }
+      finish_reason?: string
+    }>
     stop_reason?: string
     content?: Array<{ text: string }>
     response?: string
@@ -198,8 +202,13 @@ async function processCloudflareItem(
   }
 
   // Extract content based on which downstream provider answered.
-  const content =
-    data.choices?.[0]?.message?.content ?? data.content?.[0]?.text ?? data.response ?? undefined
+  const choice = data.choices?.[0]
+  const stopReason = choice?.finish_reason ?? data.stop_reason
+  const content = textOf(
+    choice?.message?.content ?? data.content?.[0]?.text ?? data.response,
+    !!(choice?.message ?? data.content),
+    stopReason
+  )
 
   return checkAnswer(
     {
@@ -215,8 +224,8 @@ async function processCloudflareItem(
         },
       }),
     },
-    data.choices?.[0]?.finish_reason ?? data.stop_reason,
-    limit
+    stopReason,
+    { maxTokens: limit, hasSchema: !!item.schema, refusal: choice?.message?.refusal ?? null }
   )
 }
 

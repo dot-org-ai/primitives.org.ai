@@ -18,6 +18,7 @@ import {
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
+  textOf,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -420,7 +421,7 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     prompt_token_count?: number
   }
 
-  let content: string | undefined
+  let content: string | null | undefined
   let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
 
   if (data.content) {
@@ -444,7 +445,7 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     content = data.outputs[0].text
   } else if (data.choices?.[0]) {
     // Newer models of Mistral
-    content = data.choices[0].message?.content ?? undefined
+    content = data.choices[0].message?.content
   } else if (data.generation !== undefined) {
     content = data.generation
     if (data.generation_token_count !== undefined) {
@@ -456,20 +457,28 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     }
   }
 
+  const stopReason =
+    data.stop_reason ??
+    data.outputs?.[0]?.stop_reason ??
+    data.choices?.[0]?.stop_reason ??
+    data.choices?.[0]?.finish_reason ??
+    data.results?.[0]?.completionReason
+  const isThere = !!(
+    data.content ??
+    data.results?.[0] ??
+    data.outputs?.[0] ??
+    data.choices?.[0]?.message
+  )
   return checkAnswer(
     {
       id: item.id,
       customId: item.id,
       status: 'completed',
-      result: tryParseJson(content, !!item.schema),
+      result: tryParseJson(textOf(content, isThere, stopReason), !!item.schema),
       ...(usage && { usage }),
     },
-    data.stop_reason ??
-      data.outputs?.[0]?.stop_reason ??
-      data.choices?.[0]?.stop_reason ??
-      data.choices?.[0]?.finish_reason ??
-      data.results?.[0]?.completionReason,
-    item.options?.maxTokens || 4096
+    stopReason,
+    { maxTokens: item.options?.maxTokens || 4096, hasSchema: !!item.schema }
   )
 }
 

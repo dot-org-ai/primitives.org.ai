@@ -15,6 +15,7 @@
  * @packageDocumentation
  */
 
+import { NO_ANSWER } from '../batch-queue.js'
 import type {
   BatchAdapter,
   BatchItem,
@@ -158,24 +159,41 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
   }
 }
 
+/** Where a provider says that the answer has its normal end */
+const NORMAL_END = /^(stop|end_turn|stop_sequence|finish|complete|completed)$/i
+
+/**
+ * The text of an answer. Models can answer with nothing, for example when there is no problem to report:
+ * then the answer has its place in the response (`isThere`) and a normal end, but no text.
+ */
+export function textOf(
+  text: string | null | undefined,
+  isThere: boolean,
+  stopReason: string | null | undefined
+): string | undefined {
+  return text ?? (isThere && NORMAL_END.test(stopReason ?? '') ? '' : undefined)
+}
+
 /**
  * A result that the provider stopped at the limit of output tokens is not complete: it fails, but
  * keeps what there is. Providers call this `length`, `max_tokens`, `MAX_TOKENS` or `LENGTH`. Claude
  * also stops when its context window is full.
  *
- * A result without an answer fails too: the provider refused, or answered in a form that the adapter
- * does not know.
+ * A result without an answer fails too: the model refused, or the response has a form that the adapter
+ * does not know. An empty text is an answer, unless there is a schema.
  */
 export function checkAnswer(
   result: BatchResult,
   stopReason: string | null | undefined,
-  maxTokens?: number
+  options: { maxTokens?: number | undefined; hasSchema?: boolean; refusal?: string | null } = {}
 ): BatchResult {
+  const { maxTokens, hasSchema, refusal } = options
   const isFull = stopReason === CONTEXT_FULL
   if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
-    if (result.result !== undefined) return result
+    if (refusal) return { ...result, status: 'failed', error: `The model refused: ${refusal}` }
+    if (result.result !== undefined && !(hasSchema && result.result === '')) return result
     const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
-    return { ...result, status: 'failed', error: `The provider gave no answer${why}` }
+    return { ...result, status: 'failed', error: `${NO_ANSWER}${why}` }
   }
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
