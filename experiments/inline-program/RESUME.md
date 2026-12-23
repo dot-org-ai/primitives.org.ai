@@ -6633,3 +6633,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact destructuring R `565a9acf003a685812eda3e07248064e4110ddf9` / P `ec8b91086eac9803811c55bc942a1dff472db88a` scoped broad **1559/1560** across 622 files (381.57s), sole historical authored-mock provenance classifier failure. No rerun.
 - Native-only R `732e181b7974f8a3a8bbb4cba9e46337c7b70351` / same P, all three held files byte-identical to `b9290c35ea124af2d6fbaf10a86b56c1fd5d6bac`. Independent archive Node/Bun **2/2** each one exact file. Own/inherited both1, missing0; each observes left/right/string key coercion in order [1,2,3], no getter marker. Primitive RHS observes both operands then TypeError, with no coercion or property query. Holder/search steps are the independent model, not native exposed internals. No portable `in` admission/execution or production edits.
+
+### Exact tiny Number power association
+
+- R `cda6bfe767f17d70742271aa51892b0d3d22303f` / P `fad0ad80d5eec3eef112cea0679dace2283ad58d`; six native hold files identical against `70f1aa5d99f87fa47cec6a29a6bf4a119f1550fb`. Independent archive Node/Bun **11/11** each across five files, no skips/broad.
+- Native uses exact nullary named operands and attest only public left-to-right [1,2,3]/16 plus inert syntax denial. Separate exact portable unary siblings with fixed zero actual use actual lexical call/recursive evaluator. Equal paired raw traces verify right-grouped inner application after right effect vs explicit-left inner application before right effect; independent model verifies provenance, not native internal instrumentation. Fixed Number pairs only (2,2), (2,4), (4,2); prior operands and scope do not gain a wider power surface.
