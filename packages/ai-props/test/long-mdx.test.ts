@@ -43,6 +43,11 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['values in a schema', (n) => `<A ${'a={'.repeat(n / 3)}>`, extractComponentSchemas],
   ['many tags of one name', (n) => parts(n, (i) => `<A a${i}/>`), extractComponentProps],
   ['many blank lines and comments', (n) => parts(n, (i) => `a${i}:\n\n#\n`), parseYAML],
+  ['block texts', (n) => parts(n, (i) => `a${i}: |\n  x\n\n#\n`), parseYAML],
+  ['a long block text', (n) => `a: >+\n${parts(n, (i) => `  ${i}\n\n   y\n`)}`, parseYAML],
+  ['blank lines in a block text', (n) => `a: >\n  x\n${'\n'.repeat(n)}  y`, parseYAML],
+  ['blanks after a block mark', (n) => `a: |${blanks(n)}x\nb-: |${blanks(n)}x`, parseYAML],
+  ['block marks in a line', (n) => `- ${': | #\u2028'.repeat(n / 6)}`, parseYAML],
   ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {
   await expectFast(label, LENGTH, fill, (text) => {
