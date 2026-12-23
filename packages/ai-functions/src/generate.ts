@@ -154,7 +154,8 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * Automatically resolves model aliases and routes to the best provider.
  * Supports both Zod schemas and simplified schema syntax.
  *
- * Throws an `OutputLimitError` if the model reached its limit of output tokens.
+ * Throws an `OutputLimitError` if the model reached its limit of output tokens. An error about an answer,
+ * which is paid for, has its `usage` and `providerMetadata`.
  *
  * @example
  * ```ts
@@ -198,14 +199,27 @@ export async function generateObject<T>(options: GenerateObjectOptions<T>): Prom
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
-  const result = await sdkGenerateText({
+  let paid: { usage: unknown; providerMetadata: unknown } | undefined
+  const sdkOptions = {
     ...rest,
     model,
     output: Output.object({ schema }),
-  } as unknown as Parameters<typeof sdkGenerateText>[0])
-  completeText(result, limitOf(options))
-  const { usage, warnings, providerMetadata } = result
-  return { object: result.output as T, usage, warnings, providerMetadata }
+  } as unknown as SdkOptions
+  try {
+    const result = await sdkGenerateText({
+      ...sdkOptions,
+      onStepFinish: (step) => {
+        paid = { usage: step.usage, providerMetadata: step.providerMetadata }
+        return sdkOptions.onStepFinish?.(step)
+      },
+    })
+    completeText(result, limitOf(options))
+    const { usage, warnings, providerMetadata } = result
+    return { object: result.output as T, usage, warnings, providerMetadata }
+  } catch (error) {
+    if (paid && error instanceof Error && Object.isExtensible(error)) Object.assign(error, paid)
+    throw error
+  }
 }
 
 /**

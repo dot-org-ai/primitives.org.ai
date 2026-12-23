@@ -163,21 +163,16 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         const declaredSchema = fn.outputSchema as ZodTypeAny | undefined
         const stepSchema: ZodTypeAny =
           declaredSchema ?? (isLast ? (service.schema.output as unknown as ZodTypeAny) : z.string())
-        const { value, costUsd, model } = await runGenerativeStep<TIn>({
+        const { value } = await runGenerativeStep<TIn>({
           fn,
           service,
           input,
           carry: current,
           schema: stepSchema,
+          emit: emit as (event: InvocationEvent<unknown>) => void,
           signal,
         })
         current = value
-        emit({
-          kind: 'cost-incurred',
-          cost: { amount: usdToMicroCents(costUsd), currency: 'USD' } satisfies Money,
-          functionRef: fn.name,
-          ...(model !== undefined && { model }),
-        })
         // Emit a partial preview keyed by the Function's name so the
         // customer-runtime can render mid-cascade output.
         emit({
@@ -334,6 +329,9 @@ async function runCodeStep(
  * default falls back to a published alias (`'sonnet'`) when the Function
  * declares no preference. Model-selection policy (cost/availability/track-
  * record) lands later — for round 6 the hint is honoured verbatim.
+ *
+ * It emits `cost-incurred` for the answer, also when it throws because the
+ * answer was cut off or does not fit the schema.
  */
 async function runGenerativeStep<TIn>(opts: {
   fn: Extract<FunctionRef, { kind: 'generative' }>
@@ -341,9 +339,10 @@ async function runGenerativeStep<TIn>(opts: {
   input: TIn
   carry: unknown
   schema: ZodTypeAny
+  emit: (event: InvocationEvent<unknown>) => void
   signal: AbortSignal
-}): Promise<{ value: unknown; costUsd: number; model: string }> {
-  const { fn, service, input, schema, signal } = opts
+}): Promise<{ value: unknown }> {
+  const { fn, service, input, schema, emit, signal } = opts
   const prompt = [
     `Service: ${service.name}`,
     `Promise: ${service.promise}`,
@@ -352,18 +351,34 @@ async function runGenerativeStep<TIn>(opts: {
   ].join('\n\n')
   const model = fn.modelHint ?? 'sonnet'
 
-  const result = await generateObject({
-    model,
-    schema,
-    prompt,
-    abortSignal: signal,
-  })
-
   // ai-functions.generateObject returns `usage` as `unknown` —
   // estimateCostFromUsage handles the duck-typing and (round-11) routes
   // through `ai-functions.BudgetTracker` for real per-model pricing.
-  const costUsd = estimateCostFromUsage(result.usage, model, result.providerMetadata)
-  return { value: result.object, costUsd, model }
+  const emitCost = (paid: { usage?: unknown; providerMetadata?: unknown }) => {
+    const costUsd = estimateCostFromUsage(paid.usage, model, paid.providerMetadata)
+    emit({
+      kind: 'cost-incurred',
+      cost: { amount: usdToMicroCents(costUsd), currency: 'USD' } satisfies Money,
+      functionRef: fn.name,
+      model,
+    })
+  }
+
+  let result: Awaited<ReturnType<typeof generateObject>>
+  try {
+    result = await generateObject({
+      model,
+      schema,
+      prompt,
+      abortSignal: signal,
+    })
+  } catch (error) {
+    // An error about an answer has its usage. Without an answer, nothing was paid for.
+    if (error instanceof Error && 'usage' in error) emitCost(error)
+    throw error
+  }
+  emitCost(result)
+  return { value: result.object }
 }
 
 /**

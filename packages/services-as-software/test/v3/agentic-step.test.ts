@@ -342,18 +342,22 @@ describe('an agentic step with tools', () => {
   })
 })
 
-it('a generative step reports what the provider charged', async () => {
+/** Run one generative step with a model that gives this answer, and return its cost events */
+async function generate(answer: { text: string; finish?: string; charged?: number }) {
+  const { text, finish = 'stop', charged } = answer
   model.current = {
     specificationVersion: 'v3',
     provider: 'scripted',
     modelId: 'scripted',
     supportedUrls: {},
     doGenerate: async () => ({
-      content: [{ type: 'text', text: '{"answer":"Sunny"}' }],
-      finishReason: { unified: 'stop', raw: undefined },
+      content: [{ type: 'text', text }],
+      finishReason: { unified: finish, raw: undefined },
       usage: { inputTokens: { total: 100_000 }, outputTokens: { total: 46_667 } },
       warnings: [],
-      providerMetadata: { openrouter: { usage: { cost: 0.25, isByok: false } } },
+      ...(charged !== undefined && {
+        providerMetadata: { openrouter: { usage: { cost: charged, isByok: false } } },
+      }),
     }),
   }
   const handle = Service.define({
@@ -372,5 +376,30 @@ it('a generative step reports what the provider charged', async () => {
   const events: InvocationEvent<unknown>[] = []
   for await (const event of handle.events) events.push(event)
   const costs = events.flatMap((e) => (e.kind === 'cost-incurred' ? [e] : []))
-  expect(costs.map(({ cost }) => cost.amount)).toEqual([25_000_000n])
+  return { costs, last: events.at(-1)! }
+}
+
+describe('a generative step', () => {
+  it('reports what the provider charged', async () => {
+    const { costs } = await generate({ text: '{"answer":"Sunny"}', charged: 0.25 })
+    expect(dollars(costs)).toBe(0.25)
+  })
+
+  it.each([
+    ['was cut off', { text: '{"answer":"Sun', finish: 'length' }, 'cut off'],
+    ['does not fit the schema', { text: '{"other":1}' }, 'did not match schema'],
+  ])('fails when the answer %s, and still reports the cost', async (_what, answer, detail) => {
+    for (const [charged, expected] of [
+      [undefined, 1],
+      [0.25, 0.25],
+    ] as const) {
+      const { costs, last } = await generate({
+        ...answer,
+        ...(charged !== undefined && { charged }),
+      })
+      expect(last).toMatchObject({ kind: 'failed', detail: expect.stringContaining(detail) })
+      expect(dollars(costs)).toBeCloseTo(expected, 3)
+      expect(costs[0]).toMatchObject({ functionRef: 'write', model: 'sonnet' })
+    }
+  })
 })
