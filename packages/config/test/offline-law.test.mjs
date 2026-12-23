@@ -1,5 +1,14 @@
+/**
+ * Finds the common ways to a test that calls a real service. It reads the text of the files, so it
+ * cannot see:
+ *
+ * - a config that reads credentials from a file with code of its own
+ * - a check for a key that is in another file, or whose name is put together
+ * - a binding that is added by a function in another file, or with a plugin such as `cloudflareTest()`
+ * - what `packages/config/testing/refuse-network.ts` does not see, which that file says
+ */
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
@@ -8,6 +17,18 @@ import { promisify } from 'node:util'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const read = (path) => readFileSync(join(root, path), 'utf8')
+const withoutComments = (text) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)(?:\/\/|#).*$/gm, '$1')
+const readCode = (path) => withoutComments(read(path))
+
+/** The binding calls the Cloudflare account of the machine, and the guard does not see that */
+const bindsAI = (code) => /(?:^|[{,\s])["']?ai["']?\s*[:=]\s*(?:\{|["'])|^\s*\[ai\]/m.test(code)
+
+/** Loads a file with credentials, other than `prepareModelEnvironment()`, which does so in live runs only */
+const loadsEnvFile = (code) => /\bdotenv\b|\bloadEnv(?:File)?\b|--env-file|\benvDir\b/.test(code)
+
+/** Suites of `node --test`, which no guard keeps offline. They call nothing outside. */
+const nodeSuites = ['packages/config', 'packages/digital-specs']
 
 /** Runs that ask real services on purpose. Only their own script starts them. */
 const asksRealServices = [
@@ -23,7 +44,9 @@ const suites = packages.flatMap((dir) => {
   if (!existsSync(join(root, dir, 'package.json'))) return []
   const { scripts = {} } = JSON.parse(read(`${dir}/package.json`))
   const runs = Object.values(scripts).flatMap((script) => script.match(/\bvitest\b[^&|;]*/g) ?? [])
-  const configs = runs.map((run) => run.match(/--config[ =](\S+)/)?.[1] ?? 'vitest.config.ts')
+  const configs = runs.map(
+    (run) => run.match(/(?:--config|-c)[ =](\S+)/)?.[1] ?? 'vitest.config.ts'
+  )
   return [...new Set(configs)].map((config) => `${dir}/${config}`)
 })
 const offline = suites.filter((suite) => !asksRealServices.some((pattern) => pattern.test(suite)))
@@ -81,20 +104,34 @@ for (const suite of offline) {
     )
     assert.equal(guards.length, 1, 'add ./test/support/offline.ts to setupFiles')
 
-    // The binding calls the Cloudflare account of the machine, and the guard does not see that
+    const config = readCode(suite)
+    assert.ok(!loadsEnvFile(config), 'load .env with prepareModelEnvironment() only')
+    assert.ok(!bindsAI(config), 'bind a stub, not Workers AI')
     if (wrangler) {
-      const path = join(cwd, wrangler)
-      assert.doesNotMatch(
-        readFileSync(path, 'utf8'),
-        /^\s*(?:"ai"\s*:|\[ai\])/m,
-        relative(root, path)
+      const path = relative(root, join(cwd, wrangler))
+      assert.ok(!bindsAI(readCode(path)), `${path} binds Workers AI`)
+      // Wrangler loads .dev.vars and .env next to its file, and people keep theirs in the package
+      assert.match(
+        relative(cwd, join(root, path)),
+        /^test\//,
+        'use a Wrangler file in test/, or none'
       )
     }
   })
 }
 
+/** Whether a key in the environment decides that a test runs */
+function runsByKey(text) {
+  const code = withoutComments(text)
+  if (/AI_LIVE_TESTS|liveSkipReason/.test(code)) return false
+  const key = String.raw`process\.env(?:\.|\[\s*["'])(?:\w+_API_KEY|AI_GATEWAY_URL)\b(?!["'\]]*\s*=[^=])`
+  return (
+    new RegExp(key).test(code) &&
+    (/\b(?:skipIf|runIf)\(/.test(code) || new RegExp(String.raw`\bif\s*\([^)\n]*${key}`).test(code))
+  )
+}
+
 test('a key alone does not turn on a test that calls a model', () => {
-  const key = /process\.env(?:\.|\[')(?:\w+_API_KEY|AI_GATEWAY_URL)\b/
   const found = packages
     .filter((dir) => existsSync(join(root, dir, 'test')))
     .flatMap((dir) =>
@@ -102,15 +139,79 @@ test('a key alone does not turn on a test that calls a model', () => {
         .filter((file) => file.endsWith('.test.ts'))
         .map((file) => `${dir}/test/${file}`)
     )
-    .filter((file) => {
-      const text = read(file)
-      return /\b(?:skipIf|runIf)\(/.test(text) && key.test(text) && !/AI_LIVE_TESTS|liveSkipReason/.test(text)
-    })
+    .filter((file) => runsByKey(read(file)))
   assert.deepEqual(
     found,
     [],
     'use liveSkipReason() of ai-functions/test/support/model-environment.ts'
   )
+})
+
+test('a package with node --test is known to stay offline', () => {
+  const found = packages.filter((dir) => {
+    if (!existsSync(join(root, dir, 'package.json'))) return false
+    const { scripts = {} } = JSON.parse(read(`${dir}/package.json`))
+    return Object.values(scripts).some((script) => /\bnode\b[^&|;]*--test\b/.test(script))
+  })
+  assert.deepEqual(
+    found,
+    nodeSuites,
+    'no guard covers these tests: check them, then add the package'
+  )
+})
+
+test('no script loads a file with credentials', () => {
+  for (const dir of packages.filter((each) => existsSync(join(root, each, 'package.json')))) {
+    const { scripts = {} } = JSON.parse(read(`${dir}/package.json`))
+    const tests = Object.entries(scripts).filter(([name]) => name.startsWith('test'))
+    for (const [name, script] of tests) assert.ok(!loadsEnvFile(script), `${dir}: ${name}`)
+  }
+})
+
+test('the variables for services that the packages read are removed', () => {
+  const { stdout } = spawnSync('git', ['ls-files', 'packages/*/src/*.ts'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  const named =
+    /(?:process\.env|env\?*\.?|getEnv)[.[(]+["']?([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|URL|GATEWAY))\b/g
+  const names = stdout
+    .split('\n')
+    .filter((file) => file && !/\.(?:test|d)\.ts$/.test(file))
+    .flatMap((file) => [...readCode(file).matchAll(named)].map(([, name]) => name))
+  assert.ok(names.includes('OPENAI_API_KEY'), 'the variables are not found')
+  const list = read('packages/ai-functions/test/support/model-environment.ts')
+  const missing = [...new Set(names)].filter((name) => !list.includes(`'${name}'`))
+  assert.deepEqual(missing, [], 'add them to MODEL_VARIABLES')
+})
+
+test('the checks find what they look for', () => {
+  const key = "process.env['OPENAI_API_KEY']"
+  for (const code of [
+    `describe.skipIf(!${key})`,
+    'it.runIf(process.env["OPENAI_API_KEY"])',
+    'if (process.env.OPENAI_API_KEY) it("asks")',
+    `describe.skipIf(!${key}) // not AI_LIVE_TESTS`,
+  ]) {
+    assert.ok(runsByKey(code), code)
+  }
+  for (const code of [
+    `${key} = 'made-up'`,
+    `// if (${key})`,
+    `skipIf(liveSkipReason('OPENAI_API_KEY'))`,
+  ]) {
+    assert.ok(!runsByKey(code), code)
+  }
+  const bindings = [
+    '{ "ai": { "binding": "AI" } }',
+    '[ai]\nbinding = "AI"',
+    "miniflare: { ai: { binding: 'AI' } }",
+  ]
+  for (const code of bindings) assert.ok(bindsAI(code), code)
+  for (const code of ['"main": "x"', 'bindings: { AI: stub }']) assert.ok(!bindsAI(code), code)
+  for (const code of ["import 'dotenv/config'", 'loadEnv(mode)', 'node --env-file=.env x']) {
+    assert.ok(loadsEnvFile(code), code)
+  }
 })
 
 test('a change to the guard runs every suite again', () => {
