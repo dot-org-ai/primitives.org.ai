@@ -408,7 +408,7 @@ interface AIComponentOptions<P> {
   defaults?: Partial<P>
   required?: (keyof P)[]
   exclude?: (keyof P)[]
-  config?: AIPropsConfig // Only `model` and `system` count here
+  config?: { model?: string; system?: string } // The rest is in `configureAIProps()`
 }
 
 interface ValidationResult {

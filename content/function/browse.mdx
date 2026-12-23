@@ -55,12 +55,12 @@ const pricing = await page.extract`all plan names, prices, and features`
 const analysis = await generate('json', `competitive analysis of ${JSON.stringify({ pricing, ourPricing })}`)
 
 // Multi-page navigation
-const page = await browse`https://news.ycombinator.com`
-for await (const title of page.extract`top 10 post titles`) {
-  await page.do`click on "${title}"`
-  const content = await page.extract`main content`
+const news = await browse`https://news.ycombinator.com`
+for await (const title of news.extract`top 10 post titles`) {
+  await news.do`click on "${title}"`
+  const content = await news.extract`main content`
   const summary = await summarize`${content}`
-  await page.do`go back`
+  await news.do`go back`
 }
 ```
 

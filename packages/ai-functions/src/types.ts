@@ -4,6 +4,7 @@
 
 import type { FetchConfig, SandboxEnv } from 'ai-evaluate'
 import type { FunctionKind } from '@org.ai/types'
+import type { HandlerValueOfSchema, SimpleSchema, ValueOfSchema } from './schema.js'
 
 /**
  * The canonical **kind** axis (`'code' | 'generative' | 'agentic' | 'human'`)
@@ -161,12 +162,8 @@ export interface AIGenerateOptions {
   temperature?: number
   /** Maximum tokens to generate */
   maxTokens?: number
-  /** Stop sequences */
-  stop?: string[]
   /** Structured output schema */
   schema?: JSONSchema
-  /** Available functions */
-  functions?: AIFunctionDefinition[]
 }
 
 /**
@@ -715,6 +712,57 @@ export interface DefinedFunction<TOutput = unknown, TInput = unknown> {
   call: (args: TInput, env?: SandboxEnv) => Promise<TOutput>
   /** Get the function as a tool definition for AI */
   asTool: () => AIFunctionDefinition<TOutput, TInput>
+}
+
+/** The definition of each type of function */
+interface Definitions<TOutput, TInput> {
+  code: CodeFunctionDefinition<TOutput, TInput>
+  generative: GenerativeFunctionDefinition<TOutput, TInput>
+  agentic: AgenticFunctionDefinition<TOutput, TInput>
+  human: HumanFunctionDefinition<TOutput, TInput>
+}
+
+type WithSchemas<TDefinition, TArgs, TReturn> = TDefinition extends unknown
+  ? Omit<TDefinition, 'args' | 'returnType'> & { args: TArgs; returnType?: TReturn }
+  : never
+
+/** A definition for types that the caller gives. Without them it fits nothing, so the schemas count. */
+export type TypedDefinition<TDefinition, TInput> = WithSchemas<
+  TDefinition,
+  TInput | ([TInput] extends [never] ? never : SimpleSchema),
+  unknown
+>
+
+/** A definition whose types come from its schemas */
+export type SchemaDefinition<TDefinition, TArgs, TReturn> = WithSchemas<TDefinition, TArgs, TReturn>
+
+/** A definition without `returnType`: the type of the result comes from the handler */
+export type HandlerDefinition<TDefinition, TArgs> = WithSchemas<TDefinition, TArgs, undefined>
+
+/**
+ * `define.code()` and the others. The types come from the schemas, where `(number)`, `(integer)` and
+ * `(boolean)` count, or from the caller, as in `define.generative<Trip, { days: number }>({ … })`.
+ */
+export interface DefineOfType<TType extends FunctionKind> {
+  <TOutput = never, TInput = never>(
+    definition: TypedDefinition<
+      Omit<Definitions<NoInfer<TOutput>, NoInfer<TInput>>[TType], 'type'>,
+      NoInfer<TInput>
+    >
+  ): DefinedFunction<TOutput, TInput>
+  <const TArgs, TOutput>(
+    definition: HandlerDefinition<
+      Omit<Definitions<TOutput, ValueOfSchema<TArgs>>[TType], 'type'>,
+      TArgs
+    >
+  ): DefinedFunction<TOutput, ValueOfSchema<TArgs>>
+  <const TArgs, const TReturn>(
+    definition: SchemaDefinition<
+      Omit<Definitions<HandlerValueOfSchema<TReturn>, ValueOfSchema<TArgs>>[TType], 'type'>,
+      TArgs,
+      TReturn
+    >
+  ): DefinedFunction<ValueOfSchema<TReturn>, ValueOfSchema<TArgs>>
 }
 
 /**

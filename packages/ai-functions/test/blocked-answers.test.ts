@@ -197,9 +197,7 @@ const cases: Array<[string, LanguageModel, string, string, string]> = [
     'blocked or changed by a guardrail',
   ],
 ]
-// The object of Claude is not in its text, but in a tool call
-const objectOf = (name: string, text: string) => (name === 'Claude' ? '' : text)
-describe.each(cases)('%s', (name, model, reason, text, message) => {
+describe.each(cases)('%s', (_name, model, reason, text, message) => {
   const blocked = {
     name: 'BlockedAnswerError',
     retryable: false,
@@ -207,11 +205,10 @@ describe.each(cases)('%s', (name, model, reason, text, message) => {
     text,
     message: expect.stringContaining(message),
   }
-  const blockedObject = { ...blocked, text: objectOf(name, text) }
 
   it('fails, and the error has the text until then', async () => {
     expect(await failure(generateText({ model, prompt }))).toMatchObject(blocked)
-    expect(await failure(generateObject({ model, prompt, schema }))).toMatchObject(blockedObject)
+    expect(await failure(generateObject({ model, prompt, schema }))).toMatchObject(blocked)
   })
 
   it('ends a stream with an error after the parts', async () => {
@@ -223,8 +220,8 @@ describe.each(cases)('%s', (name, model, reason, text, message) => {
     expect(await failure(result.text)).toMatchObject(blocked)
     const { partialObjectStream } = await streamObject({ model, prompt, schema })
     expect(await read(partialObjectStream)).toMatchObject({
-      chunks: blockedObject.text ? [{ a: 'b' }] : [],
-      error: blockedObject,
+      chunks: text ? [{ a: 'b' }] : [],
+      error: blocked,
     })
   })
 })

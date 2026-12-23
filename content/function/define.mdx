@@ -44,7 +44,7 @@ const planTrip = define.generative({
   name: 'planTrip',
   args: {
     destination: 'Travel destination',
-    budget: 'Budget, such as 5000 USD',
+    budget: 'Budget in US dollars (number)',
   },
   output: 'object',
   returnType: {
@@ -54,12 +54,13 @@ const planTrip = define.generative({
     }],
     tips: ['Travel tips'],
   },
+  promptTemplate: 'Plan a trip to {{destination}} for at most {{budget}} US dollars',
 })
 
-const { itinerary, tips } = await planTrip.call({ destination: 'Tokyo', budget: '5000 USD' })
+const { itinerary, tips } = await planTrip.call({ destination: 'Tokyo', budget: 5000 })
 ```
 
-In the types, every value of a schema is a text, also with `(number)`. For other values, give the types yourself: `define.generative<Trip, any>({ … })`.
+`(number)`, `(integer)` and `(boolean)` at the end of a description count in the types too. You can also give the types yourself: `define.generative<Trip, { budget: number }>({ … })`.
 
 ## With Options
 

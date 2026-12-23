@@ -4,13 +4,13 @@ This directory contains runnable examples demonstrating various use cases for th
 
 ## Running Examples
 
-Make sure you have an API key configured:
+The examples use `sonnet`, which goes through OpenRouter:
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-# or
-export OPENAI_API_KEY=sk-...
+export OPENROUTER_API_KEY=sk-or-...
 ```
+
+Two examples need one more key: `00-quickstart.ts` needs `ANTHROPIC_API_KEY` for `haiku`, and `batch-blog-posts.ts` needs `OPENAI_API_KEY` for `gpt-4o`. `10-tool-orchestration.ts` uses mock models and needs none.
 
 Then run any example with:
 
@@ -65,13 +65,12 @@ Build streaming interfaces:
 Edge function patterns:
 - Worker request handling
 - Rate limiting
-- Response caching
 - Streaming responses
 
 ### 8. Batch Processing (1000+ items) (`08-batch-processing.ts`)
 Process large volumes efficiently:
 - Concurrent processing with limits
-- Provider batch API (50% cost savings)
+- Batch queue, here with the memory adapter at the full price. A provider batch API costs 50% less.
 - Progress tracking
 - Error recovery
 
@@ -125,7 +124,7 @@ Original example showing implicit batching:
 | Content Moderation | Policy checks, severity scoring | UGC platforms |
 | Document Extraction | Schema inference, validation | Data entry automation |
 | Streaming Chat | Real-time updates, partial objects | Chat applications |
-| Cloudflare Worker | Edge runtime, caching | API endpoints |
+| Cloudflare Worker | Edge runtime, streaming | API endpoints |
 | Batch Processing | Concurrency, progress tracking | Bulk operations |
 | Budget Constrained | Cost control, alerts | Production systems |
 | Tool Orchestration | Agentic loops, tool calling | AI assistants |
@@ -136,7 +135,7 @@ Original example showing implicit batching:
 
 - Node.js 18+
 - TypeScript 5+
-- API key for Anthropic or OpenAI
+- API key for OpenRouter
 
 ## Getting Help
 

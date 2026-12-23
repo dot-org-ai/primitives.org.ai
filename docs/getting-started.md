@@ -12,26 +12,30 @@ pnpm add ai-functions
 
 ## 2. Configure Your Provider
 
-Set one environment variable - that's it:
+The default model `sonnet` goes through [OpenRouter](https://openrouter.ai), so the examples below need its key:
 
 ```bash
-# Choose your provider:
-export ANTHROPIC_API_KEY=sk-ant-...     # Claude (recommended)
-export OPENAI_API_KEY=sk-...            # GPT-4
-export GOOGLE_API_KEY=...               # Gemini
+export OPENROUTER_API_KEY=sk-or-...
 ```
 
-The library auto-detects your provider from environment variables. No configuration code needed.
+These models go to their provider and need its key. Give the model with each call, such as `write('a poem', { model: 'opus' })`:
+
+| Key | Models |
+|-----|--------|
+| `ANTHROPIC_API_KEY` | `opus`, `haiku` |
+| `OPENAI_API_KEY` | `gpt-4o`, `gpt-4o-mini` |
+
+`gemini` goes through OpenRouter too.
 
 ## 3. Your First AI Call
 
 Create `hello.ts`:
 
 ```typescript
-import { ai } from 'ai-functions'
+import { write } from 'ai-functions'
 
 // Just ask for what you need
-const greeting = await ai`write a friendly greeting for a developer`
+const greeting = await write`a friendly greeting for a developer`
 
 console.log(greeting)
 ```
@@ -73,18 +77,19 @@ Output:
 
 ### Batch Processing with `.map()`
 
-Process items efficiently - multiple AI calls batched into one:
+Process items efficiently - the AI calls for all items are sent together:
 
 ```typescript
-import { list, is, ai } from 'ai-functions'
+import { list, is, write } from 'ai-functions'
 
-const ideas = await list`startup ideas in healthcare`
+// No await here, so that .map() can collect the calls
+const ideas = list`startup ideas in healthcare`
 
-// All these AI calls are batched into a single request
+// All these AI calls are sent together
 const evaluated = await ideas.map(idea => ({
   idea,
   viable: is`${idea} is technically feasible`,
-  market: ai`one-line market analysis for ${idea}`,
+  market: write`one-line market analysis for ${idea}`,
 }))
 
 evaluated.forEach(({ idea, viable, market }) => {
@@ -178,20 +183,24 @@ if (isSpam) {
 ```typescript
 import { lists } from 'ai-functions'
 
-const { pros, cons } = await lists`pros and cons of remote work`
+// The names tell the model what to list. Take them before you await
+const { pros, cons } = lists`pros and cons of remote work`
 
-console.log('Pros:', pros)
-console.log('Cons:', cons)
+console.log('Pros:', await pros)
+console.log('Cons:', await cons)
 ```
 
 ### Structured Extraction
 
 ```typescript
-import { extract } from 'ai-functions'
+import { ai, extract } from 'ai-functions'
 
-const { name, email, phone } = await extract`
-  contact info from: ${businessCard}
-`
+// A list of all that is in the text
+const emails = await extract`email addresses from: ${businessCard}`
+
+// Fields by name
+const { name, phone } = ai`contact info from: ${businessCard}`
+console.log(await name, await phone)
 ```
 
 ### Long-form Content
@@ -210,28 +219,28 @@ const post = await write`
 Put it all together:
 
 ```typescript
-import { ai, list, is, lists } from 'ai-functions'
+import { list, is, lists, write } from 'ai-functions'
 
 async function analyzeMarket(industry: string) {
   // Generate competitor list
-  const competitors = await list`top 5 companies in ${industry}`
+  const competitors = list`top 5 companies in ${industry}`
 
   // Analyze each competitor
   const analyses = await competitors.map(company => ({
     company,
     isPublic: is`${company} is publicly traded`,
-    analysis: ai`one paragraph analysis of ${company}'s market position`,
+    analysis: write`one paragraph analysis of ${company}'s market position`,
   }))
 
   // Get overall market insights
-  const { opportunities, threats } = await lists`
+  const { opportunities, threats } = lists`
     market opportunities and threats in ${industry}
   `
 
   return {
     competitors: analyses,
-    opportunities,
-    threats,
+    opportunities: await opportunities,
+    threats: await threats,
   }
 }
 
@@ -250,20 +259,23 @@ Use simple names instead of full model IDs:
 
 | Alias | Model |
 |-------|-------|
-| `sonnet` | Claude Sonnet 4 (default) |
-| `opus` | Claude Opus 4 |
+| `sonnet` | Claude Sonnet 4.5 (default) |
+| `opus` | Claude Opus 4.5 |
 | `gpt-4o` | GPT-4o |
 | `gemini` | Gemini 2.5 Flash |
 
 ```typescript
-import { configure, ai } from 'ai-functions'
+import { configure, list, write } from 'ai-functions'
 
-// Change the default model globally
+// For one call
+const result = await write('explain quantum computing', { model: 'opus' })
+
+// For the prompts in a callback of .map()
 configure({ model: 'gpt-4o' })
-
-// Or per-call
-const result = await ai`explain quantum computing`
+const posts = await list`3 blog post titles`.map(title => write`a blog post: ${title}`)
 ```
+
+`configure()` sets the model, the provider and the batch settings only for the prompts in a callback of `.map()`. Every other call uses `sonnet` unless you give it a model, also the `list` above.
 
 ---
 

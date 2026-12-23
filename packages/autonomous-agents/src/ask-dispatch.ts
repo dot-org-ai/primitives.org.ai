@@ -64,6 +64,7 @@ export function buildAskGenerateOptions(
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: options?.model || 'sonnet',
@@ -71,6 +72,7 @@ export function buildAskGenerateOptions(
     system: options?.system || DEFAULT_ASK_SYSTEM,
     prompt: `Question: ${question}\n\nContext: ${JSON.stringify(context || {})}`,
     temperature: options?.temperature ?? 0.7,
+    ...(options?.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   }
 }
 
@@ -121,6 +123,7 @@ export function buildDoGenerateOptions(
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: options?.model || 'sonnet',
@@ -128,6 +131,7 @@ export function buildDoGenerateOptions(
     system: options?.system || DEFAULT_DO_SYSTEM,
     prompt: `Task: ${task}\n\nContext: ${JSON.stringify(context || {})}`,
     temperature: options?.temperature ?? 0.7,
+    ...(options?.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   }
 }
 
@@ -168,6 +172,7 @@ export function buildDecideGenerateOptions<T extends string>(
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: settings?.model || 'sonnet',
@@ -181,6 +186,7 @@ export function buildDecideGenerateOptions<T extends string>(
       .map((o, i) => `${i + 1}. ${o}`)
       .join('\n')}\n\nContext: ${context || 'No additional context'}`,
     temperature: settings?.temperature ?? 0.7,
+    ...(settings?.maxTokens !== undefined && { maxTokens: settings.maxTokens }),
   }
 }
 
@@ -244,6 +250,7 @@ export function buildGenerateGenerateOptions(options: AIGenerateOptions): {
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: options.model || 'sonnet',
@@ -251,6 +258,7 @@ export function buildGenerateGenerateOptions(options: AIGenerateOptions): {
     system: options.system || DEFAULT_GENERATE_SYSTEM,
     prompt: options.prompt || '',
     temperature: options.temperature ?? 0.8,
+    ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   }
 }
 

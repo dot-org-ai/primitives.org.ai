@@ -10,11 +10,11 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/03-email-classification.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/03-email-classification.ts
  * ```
  */
 
-import { ai, is, configure, decide } from '../src/index.js'
+import { AI, is, write, decide } from '../src/index.js'
 
 // ============================================================================
 // Types
@@ -30,7 +30,7 @@ interface Email {
 }
 
 interface ClassificationResult {
-  category: string
+  category: 'sales' | 'support' | 'marketing' | 'internal' | 'spam' | 'other'
   subcategory: string
   priority: 'low' | 'medium' | 'high' | 'urgent'
   sentiment: 'positive' | 'neutral' | 'negative'
@@ -142,32 +142,33 @@ HR Team`,
 // Email Classifier
 // ============================================================================
 
+/** The schemas give the types: `requiresResponse` is a boolean and `priority` one of the four words */
+const emailFunctions = AI({
+  classify: {
+    category: 'sales | support | marketing | internal | spam | other',
+    subcategory: 'More specific classification',
+    priority: 'low | medium | high | urgent',
+    sentiment: 'positive | neutral | negative',
+    requiresResponse: 'Does this need a reply? (boolean)',
+    suggestedTeam: 'Which team should handle this',
+  },
+  extract: {
+    senderIntent: 'What the sender wants (1 sentence)',
+    keyEntities: ['Important entity (name, company, product, account ID)'],
+    actionItems: ['Action item or request'],
+    deadlines: ['Mentioned deadline or timeframe'],
+    attachmentReferences: ['Reference to an attachment or document'],
+  },
+})
+
 async function classifyEmail(email: Email): Promise<ClassificationResult> {
   console.log(`\nClassifying: "${email.subject}"`)
 
-  const { category, subcategory, priority, sentiment, requiresResponse, suggestedTeam } =
-    await ai`Classify this email:
+  return emailFunctions.classify(`Classify this email:
 
 From: ${email.from}
 Subject: ${email.subject}
-Body: ${email.body}
-
-Provide:
-- category: one of [sales, support, marketing, internal, spam, other]
-- subcategory: more specific classification
-- priority: one of [low, medium, high, urgent]
-- sentiment: one of [positive, neutral, negative]
-- requiresResponse: boolean - does this need a reply?
-- suggestedTeam: which team should handle this`
-
-  return {
-    category: category as string,
-    subcategory: subcategory as string,
-    priority: priority as 'low' | 'medium' | 'high' | 'urgent',
-    sentiment: sentiment as 'positive' | 'neutral' | 'negative',
-    requiresResponse: requiresResponse as boolean,
-    suggestedTeam: suggestedTeam as string,
-  }
+Body: ${email.body}`)
 }
 
 // ============================================================================
@@ -177,26 +178,10 @@ Provide:
 async function extractInfo(email: Email): Promise<ExtractedInfo> {
   console.log(`  Extracting key information...`)
 
-  const { senderIntent, keyEntities, actionItems, deadlines, attachmentReferences } =
-    await ai`Extract key information from this email:
+  return emailFunctions.extract(`Extract key information from this email:
 
 Subject: ${email.subject}
-Body: ${email.body}
-
-Provide:
-- senderIntent: what the sender wants (1 sentence)
-- keyEntities: array of important entities (names, companies, products, account IDs)
-- actionItems: array of action items or requests
-- deadlines: array of mentioned deadlines or timeframes
-- attachmentReferences: any references to attachments or documents`
-
-  return {
-    senderIntent: senderIntent as string,
-    keyEntities: keyEntities as string[],
-    actionItems: actionItems as string[],
-    deadlines: deadlines as string[],
-    attachmentReferences: attachmentReferences as string[],
-  }
+Body: ${email.body}`)
 }
 
 // ============================================================================
@@ -224,7 +209,7 @@ Intent: ${info.senderIntent}
 Action Items: ${info.actionItems.join(', ')}`
 
   // Route based on category
-  const routingMap: Record<string, { team: string; handler: string }> = {
+  const routingMap: Record<ClassificationResult['category'], { team: string; handler: string }> = {
     sales: { team: 'Sales', handler: 'sales-queue' },
     support: {
       team: 'Support',
@@ -236,7 +221,7 @@ Action Items: ${info.actionItems.join(', ')}`
     other: { team: 'Triage', handler: 'general-queue' },
   }
 
-  const route = routingMap[classification.category] || routingMap.other
+  const route = routingMap[classification.category]
 
   let suggestedResponse: string | undefined
   if (canAutoRespond) {
@@ -248,7 +233,7 @@ Action Items: ${info.actionItems.join(', ')}`
     handler: route.handler,
     autoResponse: canAutoRespond,
     escalate: needsEscalation,
-    suggestedResponse,
+    ...(suggestedResponse !== undefined && { suggestedResponse }),
   }
 }
 
@@ -263,7 +248,7 @@ async function generateAutoResponse(
 ): Promise<string> {
   console.log(`  Generating auto-response...`)
 
-  const response = await ai`Generate a brief, professional auto-response for this email:
+  return write`Generate a brief, professional auto-response for this email:
 
 Original Subject: ${email.subject}
 Category: ${classification.category}
@@ -276,8 +261,6 @@ The response should:
 - Be concise (3-4 sentences max)
 
 Return just the response text.`
-
-  return response as string
 }
 
 // ============================================================================
@@ -332,16 +315,17 @@ async function prioritizeEmails(emails: Email[]): Promise<Email[]> {
   console.log('\n--- Prioritizing Emails ---')
 
   // Use decide to compare email urgency
-  if (emails.length < 2) return emails
-
   // For demo, just compare first two
+  const [first, second, ...rest] = emails
+  if (!first || !second) return emails
+
   const moreUrgent = await decide`which email is more urgent and should be handled first`(
-    { subject: emails[0].subject, body: emails[0].body.substring(0, 100) },
-    { subject: emails[1].subject, body: emails[1].body.substring(0, 100) }
+    first,
+    second
   )
 
-  console.log(`Most urgent: "${(moreUrgent as Email).subject}"`)
-  return emails
+  console.log(`Most urgent: "${moreUrgent.subject}"`)
+  return [moreUrgent, moreUrgent === first ? second : first, ...rest]
 }
 
 // ============================================================================
@@ -350,12 +334,6 @@ async function prioritizeEmails(emails: Email[]): Promise<Email[]> {
 
 async function main() {
   console.log('\n=== Email Classification & Routing Example ===\n')
-
-  // Configure the AI provider
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Process all sample emails
   await batchClassifyEmails(sampleEmails)

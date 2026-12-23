@@ -54,8 +54,6 @@ export interface FunctionOptions {
   maxTokens?: number
   /** System prompt */
   system?: string
-  /** Processing mode */
-  mode?: 'default' | 'background'
 }
 
 // ============================================================================
@@ -104,7 +102,7 @@ export interface ExecutionContext extends FunctionOptions {
    * budget around it too. A `withContext()` inside without a budget stays in this one.
    */
   budget?: ContextBudgetConfig
-  /** Request context for tracing */
+  /** For your own code, which gets it from `getContext()`. No function here reads it. */
   requestContext?: IRequestContext
 }
 
