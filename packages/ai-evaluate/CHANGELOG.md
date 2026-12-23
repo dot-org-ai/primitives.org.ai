@@ -12,6 +12,21 @@
   Before, the token of the gateway could go to another address. Update if others can choose the model, or the code that
   you evaluate. If they could before, also replace this token.
 
+- **Security:** the `fetch` policy now holds for all code of a sandbox with a `facet`, and a sandbox can no longer affect
+  another `sandboxId`. This includes REPL sessions with `allowNetwork: false`, which use a facet. The code in the sandbox
+  now reaches only the facet of its own evaluation, and only the host decides what is loaded.
+
+  - `sandboxId` must not start with `ai-evaluate:door:`.
+  - Evaluations of one `sandboxId` that run at the same time need the same `module`, imports, `env`, `bindings` and
+    `fetch` policy. When one of them changes the facet, the calls of the others now fail with an error that says so.
+  - A facet restarts when `env` or a value in `bindings` changes. It kept the old ones. Its SQLite storage stays.
+  - Each call of a facet is two Durable Object requests, not one.
+  - `outboundRpc` is still not asked for the requests of a facet. The README now says what that means.
+
+- The README no longer promises more than the sandbox does. The network is open without `fetch: false` or an allowlist, and
+  the code in the sandbox can read what you pass to `evaluate()`, also `aiGatewayToken` and `token` in `sdk`. Leave these
+  out for code of others.
+
 - `ai-evaluate/node` uses exactly `miniflare@5.20261217.1`, the version that it is tested with. The range `^5.20260907.0-alpha` of 3.0 also allowed the stable versions of Miniflare 5, and these refuse the options of that alpha, so every local evaluation failed with `Unrecognized key: "type"`.
 
   - **Your own `miniflare`:** if your `package.json` names it, use the same version. The alpha no longer works with `ai-evaluate/node`.

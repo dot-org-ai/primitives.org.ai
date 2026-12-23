@@ -33,10 +33,41 @@ function replaying(step: Step, saved: Map<string, unknown>): Step {
   return { do: replay } as unknown as Step
 }
 
-async function elapsed(wait: () => Promise<unknown>): Promise<number> {
+/**
+ * workerd counts a timer from the start of the turn of its event loop. After 300 ms of work, a wait of
+ * 500 ms ends after 200. This starts a new turn.
+ */
+const newTurn = () => new Promise((resolve) => setTimeout(resolve, 1))
+
+/** How long it waits. All of the time counts, because the turn starts after the clock was read. */
+export async function elapsed(wait: () => Promise<unknown>): Promise<number> {
   const started = Date.now()
+  await newTurn()
   await wait()
   return Date.now() - started
+}
+
+/** How far ahead the times for `sleepUntil()` are */
+const AHEAD = 2000
+
+/**
+ * How many ms after its time `sleepUntil()` ends, for a Date and for a timestamp. Less than 0 if work in the
+ * turn that sets the timer took long: see `newTurn`.
+ */
+export async function untilTimes(step: {
+  sleepUntil(name: string, time: Date | number): Promise<void>
+}): Promise<{ date: number; timestamp: number }> {
+  const late = async (name: string, form: (time: number) => Date | number) => {
+    const time = Date.now() + AHEAD
+    await step.sleepUntil(name, form(time))
+    return Date.now() - time
+  }
+  await newTurn()
+  const [date, timestamp] = await Promise.all([
+    late('date', (time) => new Date(time)),
+    late('timestamp', (time) => time),
+  ])
+  return { date, timestamp }
 }
 
 /** Waits until `Date.now()` has moved by 20 ms. A timer in workerd can end before that. */
@@ -73,8 +104,7 @@ export const durableScenarios: Record<string, (step: Step) => Promise<unknown>> 
   'sleep-test': async (step) => ({
     text: await elapsed(() => step.sleep('text', '1 second')),
     number: await elapsed(() => step.sleep('number', 500)),
-    date: await elapsed(() => step.sleepUntil('date', new Date(Date.now() + 500))),
-    timestamp: await elapsed(() => step.sleepUntil('timestamp', Date.now() + 500)),
+    until: await untilTimes(step),
   }),
   'retry-behavior-test': async (step) => {
     const attempts: number[] = []

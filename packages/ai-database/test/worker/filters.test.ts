@@ -2,7 +2,14 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createDOSqliteAdapter } from '../../src/do-sqlite-adapter.js'
-import { doJSON, doRequest, getStub, insertData, insertRel } from './test-helpers.js'
+import {
+  doJSON,
+  doRequest,
+  getStub,
+  insertData,
+  insertRel,
+  nextMillisecond,
+} from './test-helpers.js'
 
 type Row = Record<string, unknown>
 
@@ -455,7 +462,7 @@ describe('DOSqliteAdapter', () => {
     const provider = open()
     for (const [id, rank] of Object.entries({ a: 2, b: 3, c: 1, d: 2 })) {
       // So that no two are created in the same millisecond
-      await new Promise((resolve) => setTimeout(resolve, 3))
+      await nextMillisecond()
       const day = { a: new Date(0), b: new Date(1e12) }[id]
       await provider.create('Post', id, { title: 'match', rank, 'sub-title': id, day })
     }

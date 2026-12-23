@@ -270,6 +270,10 @@ parseOperator('~>Category(0.8)')
 parseOperator('->Person|Company|Organization')
 // => { ..., targetType: 'Person', unionTypes: ['Person', 'Company', 'Organization'] }
 
+// A backref stands once, after the last type. Graph() adds it to every type.
+parseOperator('->Person|Company.deals')
+// => { ..., targetType: 'Person', unionTypes: ['Person', 'Company'], backref: 'deals' }
+
 // With AI generation prompt
 parseOperator('What is the main category? ~>Category')
 // => { prompt: 'What is the main category?', operator: '~>', ... }
