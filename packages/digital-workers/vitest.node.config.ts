@@ -9,6 +9,7 @@ export const nodeTests = [
   'test/async-logger.test.ts',
   'test/slack-async-logger.test.ts',
   'test/speed-check.test.ts',
+  'test/lines-in-text.test.ts',
   'test/transports/approval-replies.test.ts',
   'test/transports/quoted-replies.test.ts',
   'test/transports/reply-speed.test.ts',
