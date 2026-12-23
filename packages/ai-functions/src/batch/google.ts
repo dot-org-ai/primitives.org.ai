@@ -206,11 +206,12 @@ async function processGoogleItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const modelName = model.startsWith('models/') ? model : `models/${model}`
-  const url = `${config.baseUrl}/${modelName}:generateContent?key=${config.apiKey}`
+  const url = `${config.baseUrl}/${modelName}:generateContent`
 
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // Not in the address, which is in logs and in some errors of fetch()
+    headers: { 'x-goog-api-key': config.apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify(buildGeminiBody(item)),
   })
 

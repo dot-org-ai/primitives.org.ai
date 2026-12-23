@@ -109,7 +109,8 @@ interface AnthropicBatch {
 // ============================================================================
 
 let anthropicApiKey: string | undefined
-let anthropicBaseUrl = 'https://api.anthropic.com/v1'
+const ANTHROPIC_ORIGIN = 'https://api.anthropic.com'
+let anthropicBaseUrl = `${ANTHROPIC_ORIGIN}/v1`
 const ANTHROPIC_VERSION = '2023-06-01'
 const ANTHROPIC_BETA = 'message-batches-2024-09-24'
 
@@ -155,6 +156,21 @@ async function anthropicRequest<T>(
   }
 
   return response.json()
+}
+
+/** Get the results of a batch. Only the host of the base URL gets the key. */
+function fetchResults(batchId: string, resultsUrl: string): Promise<Response> {
+  const { origin } = new URL(resultsUrl)
+  if (origin === new URL(anthropicBaseUrl).origin) {
+    return fetch(resultsUrl, { headers: anthropicHeaders() })
+  }
+  // Through a proxy the answer can still have Anthropic's own address
+  if (origin === ANTHROPIC_ORIGIN) {
+    return fetch(`${anthropicBaseUrl}/messages/batches/${batchId}/results`, {
+      headers: anthropicHeaders(),
+    })
+  }
+  return fetch(resultsUrl)
 }
 
 function mapStatus(batch: AnthropicBatch): BatchStatus {
@@ -258,13 +274,12 @@ const anthropicAdapter: BatchAdapter = {
       throw new Error(`Batch not complete. Status: ${status.status}`)
     }
 
-    // Anthropic returns results via a signed URL on the batch object.
     const batch = await anthropicRequest<AnthropicBatch>('GET', `/messages/batches/${batchId}`)
     if (!batch.results_url) {
       throw new Error('No results URL available')
     }
 
-    const response = await fetch(batch.results_url, { headers: anthropicHeaders() })
+    const response = await fetchResults(batchId, batch.results_url)
     if (!response.ok) {
       throw new Error(`Failed to fetch results: ${response.status}`)
     }
