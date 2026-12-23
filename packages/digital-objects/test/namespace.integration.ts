@@ -228,7 +228,7 @@ describe('the ai-database adapter over NS', () => {
     await client.performMany(parts.slice(1_000).map(link))
     // Several edges to one thing count once
     await client.performMany(Array.from({ length: 1_000 }, () => link(parts[0]!)))
-    const related = async () => (await adapter.related('Part', 'hub', 'has')).length
+    const related = async () => (await adapter.related('Hub', 'hub', 'has')).length
     expect(await adapter.list('Part')).toHaveLength(1_002)
     expect(await related()).toBe(1_002)
     await adapter.unrelate('Hub', 'hub', 'has', 'Part', parts[0]!.id)

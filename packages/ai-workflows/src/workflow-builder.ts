@@ -82,7 +82,11 @@ export interface StepContext {
   result: Record<string, unknown>
   /** Current step name (available in error handlers) */
   currentStep?: string
-  /** Retry the current step */
+  /**
+   * Run the failed step once more, within its time limit. After `parallel()`, `loop()`, `forEach()`
+   * and a condition, all of it runs again, also what succeeded. If it fails, this throws. If the
+   * handler lets that error through, it is called again with it, up to 100 times.
+   */
   retry: () => Promise<unknown>
   /** Skip to the next step with a result */
   skip: (result: unknown) => { __skip: true; result: unknown }
@@ -845,79 +849,7 @@ async function executeWorkflow(
         if (hasEnded(scope)) throw error
         // Try step-level error handler first
         if (step.errorHandler) {
-          let currentError = error as Error
-          let retryRequested = false
-          let retrySucceeded = false
-          let retryResult: Record<string, unknown> | null = null
-          const maxRetryAttempts = 100 // Safety limit
-
-          for (let retryAttempt = 0; retryAttempt < maxRetryAttempts; retryAttempt++) {
-            assertRunning(scope)
-            retryRequested = false
-
-            // Create context with retry support
-            const errorCtx: StepContext = {
-              input,
-              result: { ...result },
-              ...(step.name !== undefined && { currentStep: step.name }),
-              retry: async () => {
-                retryRequested = true
-                assertRunning(scope)
-                // Re-execute just the step function directly
-                const stepInput = Object.keys(result).length > 0 ? result : input
-                const stepResult = await step.fn!(stepInput, createContext(step.name))
-                retryResult = { ...result, ...(stepResult as Record<string, unknown>) }
-                retrySucceeded = true
-                return retryResult
-              },
-              skip: (skipResult: unknown) => ({ __skip: true as const, result: skipResult }),
-              abort: (reason?: string) => {
-                throw new Error(reason || 'Workflow aborted')
-              },
-            }
-
-            try {
-              const handlerResult = await step.errorHandler(currentError, errorCtx)
-
-              // If retry succeeded, use that result and exit loop
-              if (retrySucceeded && retryResult) {
-                result = retryResult
-                break
-              }
-
-              // If no retry was requested, process the handler result and exit
-              if (!retryRequested) {
-                if (
-                  handlerResult &&
-                  typeof handlerResult === 'object' &&
-                  '__skip' in handlerResult
-                ) {
-                  result = {
-                    ...result,
-                    ...((handlerResult as { __skip: boolean; result: unknown }).result as Record<
-                      string,
-                      unknown
-                    >),
-                  }
-                } else if (handlerResult !== undefined) {
-                  result = { ...result, ...(handlerResult as Record<string, unknown>) }
-                }
-                break
-              }
-
-              // Retry was requested but succeeded, so we're done
-              if (retrySucceeded) {
-                result = retryResult!
-                break
-              }
-            } catch (retryError) {
-              // Retry was attempted but failed
-              // Continue the loop to call the error handler again with the new error
-              currentError = retryError as Error
-              retrySucceeded = false
-              retryResult = null
-            }
-          }
+          result = await handleStepError(step, input, result, createContext, scope, error as Error)
         } else if (workflowErrorHandler) {
           // Try workflow-level error handler
           const ctx = createContext(step.name)
@@ -947,6 +879,58 @@ async function executeWorkflow(
     }
     throw error
   }
+}
+
+/** How often the error handler of a step is asked before its error ends the workflow */
+const MAX_HANDLER_CALLS = 100
+
+/**
+ * Ask the error handler of a step what to do, and again for each retry() that fails. Any other error
+ * of the handler, such as that of abort(), ends the workflow.
+ */
+async function handleStepError(
+  step: StepDefinition,
+  input: unknown,
+  result: Record<string, unknown>,
+  createContext: (stepName?: string) => StepContext,
+  scope: Scope,
+  error: Error
+): Promise<Record<string, unknown>> {
+  // The handler decides on every attempt itself
+  const { retry: _retry, ...once } = step
+  let currentError = error
+
+  for (let call = 0; call < MAX_HANDLER_CALLS; call++) {
+    assertRunning(scope)
+    let retried: Record<string, unknown> | undefined
+    const failures = new Set<unknown>()
+
+    const ctx: StepContext = {
+      ...createContext(step.name),
+      retry: async () => {
+        assertRunning(scope)
+        try {
+          return (retried = await executeStep(once, input, result, createContext, scope))
+        } catch (failure) {
+          failures.add(failure)
+          throw failure
+        }
+      },
+    }
+
+    try {
+      const handled = await step.errorHandler!(currentError, ctx)
+      if (retried) return retried
+      if (handled && typeof handled === 'object' && '__skip' in handled) {
+        return { ...result, ...(handled as unknown as { result: object }).result }
+      }
+      return { ...result, ...(handled as Record<string, unknown> | undefined) }
+    } catch (failure) {
+      if (!failures.has(failure)) throw failure
+      currentError = failure as Error
+    }
+  }
+  throw currentError
 }
 
 /**

@@ -108,7 +108,8 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           event: event.event,
           properties: {
             token: projectToken,
-            distinct_id: event.userId || event.anonymousId || 'unknown',
+            // Empty is how Mixpanel marks an event of no user
+            distinct_id: event.userId || event.anonymousId || '',
             time: event.timestamp
               ? Math.floor(event.timestamp.getTime() / 1000)
               : Math.floor(Date.now() / 1000),

@@ -380,8 +380,8 @@ describe('ai-database Adapter', () => {
       await memoryProvider.perform('publishedBy', 'book-1', 'pub-1')
     })
 
-    it('should get related entities of specified type via relation', async () => {
-      const books = await adapter.related('Book', 'author-1', 'wrote')
+    it('should get the entities that the given one has the relation to', async () => {
+      const books = await adapter.related('Author', 'author-1', 'wrote')
 
       expect(books).toHaveLength(2)
       expect(books.every((b) => b.$type === 'Book')).toBe(true)
@@ -389,29 +389,26 @@ describe('ai-database Adapter', () => {
       expect(books.map((b) => b.title)).toContain('It')
     })
 
-    it('should filter results by type', async () => {
-      // Even if author has relations to books, asking for Publisher type should return empty
-      const publishers = await adapter.related('Publisher', 'author-1', 'wrote')
-      expect(publishers).toEqual([])
+    it('should give entities of every type', async () => {
+      await memoryProvider.create('Essay', { title: 'On Writing' }, 'essay-1')
+      await memoryProvider.perform('wrote', 'author-1', 'essay-1')
+      const works = await adapter.related('Author', 'author-1', 'wrote')
+      expect(works.map((work) => work.$type)).toEqual(['Book', 'Book', 'Essay'])
     })
 
-    it('should handle inbound relations (both direction)', async () => {
-      // Get authors related to book-1 via 'wrote'
-      const authors = await adapter.related('Author', 'book-1', 'wrote')
-
-      expect(authors).toHaveLength(1)
-      expect(authors[0].name).toBe('Stephen King')
+    it('should not follow a relation backwards', async () => {
+      expect(await adapter.related('Book', 'book-1', 'wrote')).toEqual([])
     })
 
     it('should return empty array for entity with no relations', async () => {
       await memoryProvider.create('Author', { name: 'New Author' }, 'author-2')
 
-      const books = await adapter.related('Book', 'author-2', 'wrote')
+      const books = await adapter.related('Author', 'author-2', 'wrote')
       expect(books).toEqual([])
     })
 
     it('should return empty array for unknown relation', async () => {
-      const items = await adapter.related('Book', 'author-1', 'unknownRelation')
+      const items = await adapter.related('Author', 'author-1', 'unknownRelation')
       expect(items).toEqual([])
     })
   })
@@ -428,7 +425,7 @@ describe('ai-database Adapter', () => {
       await adapter.relate('Person', 'person-1', 'worksOn', 'Project', 'project-1')
 
       // Verify via related
-      const projects = await adapter.related('Project', 'person-1', 'worksOn')
+      const projects = await adapter.related('Person', 'person-1', 'worksOn')
       expect(projects).toHaveLength(1)
       expect(projects[0].$id).toBe('project-1')
     })
@@ -482,8 +479,8 @@ describe('ai-database Adapter', () => {
       await adapter.relate('Person', 'person-1', 'owns', 'Project', 'project-1')
       await adapter.relate('Person', 'person-1', 'manages', 'Project', 'project-1')
 
-      const ownedProjects = await adapter.related('Project', 'person-1', 'owns')
-      const managedProjects = await adapter.related('Project', 'person-1', 'manages')
+      const ownedProjects = await adapter.related('Person', 'person-1', 'owns')
+      const managedProjects = await adapter.related('Person', 'person-1', 'manages')
 
       expect(ownedProjects).toHaveLength(1)
       expect(managedProjects).toHaveLength(1)
@@ -641,8 +638,9 @@ describe('ai-database Adapter', () => {
       await adapter.relate('Member', 'member-1', 'manages', 'Member', 'member-2')
 
       // Query relations
-      const teamMembers = await adapter.related('Member', 'team-1', 'belongsTo')
-      expect(teamMembers).toHaveLength(2)
+      const teams = await adapter.related('Member', 'member-1', 'belongsTo')
+      expect(teams).toMatchObject([{ $id: 'team-1', $type: 'Team' }])
+      expect(await adapter.related('Team', 'team-1', 'belongsTo')).toEqual([])
 
       const managed = await adapter.related('Member', 'member-1', 'manages')
       expect(managed).toHaveLength(1)
@@ -665,7 +663,7 @@ describe('ai-database Adapter', () => {
     it('are all listed, found and related when there is no limit', async () => {
       expect(await adapter.list('Part')).toHaveLength(COUNT)
       expect(await adapter.search('Part', 'part')).toHaveLength(COUNT)
-      const related = await adapter.related('Part', 'hub', 'has')
+      const related = await adapter.related('Hub', 'hub', 'has')
       expect(new Set(related.map(({ $id }) => $id)).size).toBe(COUNT)
     })
 
@@ -712,7 +710,7 @@ describe('ai-database Adapter', () => {
         ++calls > 5
           ? Promise.resolve([])
           : memoryProvider.related('hub', 'has', 'both', { limit: options?.limit })
-      await expect(createDBProviderAdapter(old).related('Part', 'hub', 'has')).rejects.toThrow(
+      await expect(createDBProviderAdapter(old).related('Hub', 'hub', 'has')).rejects.toThrow(
         'Update the NS Worker'
       )
     })
@@ -723,7 +721,7 @@ describe('ai-database Adapter', () => {
       old.related = () => memoryProvider.related('hub', 'has', 'both')
       old.search = (query, options) => memoryProvider.search(query, { limit: options?.limit })
       const adapter = createDBProviderAdapter(old)
-      await expect(adapter.related('Part', 'hub', 'has')).rejects.toThrow('Update the NS Worker')
+      await expect(adapter.related('Hub', 'hub', 'has')).rejects.toThrow('Update the NS Worker')
       await expect(adapter.search('Part', 'part')).rejects.toThrow('Update the NS Worker')
       expect(await adapter.search('Part', 'part', { limit: 200 })).toHaveLength(200)
     })
@@ -740,7 +738,7 @@ describe('ai-database Adapter', () => {
       for (let n = 0; n < COUNT; n++) await memoryProvider.perform('has', 'hub', 'part-0')
       await adapter.unrelate(...link, 'part-0')
       expect(await adapter.hasRelation!(...link, 'part-0')).toBe(false)
-      expect(await adapter.related('Part', 'hub', 'has')).toHaveLength(COUNT - 1)
+      expect(await adapter.related('Hub', 'hub', 'has')).toHaveLength(COUNT - 1)
     })
   })
 })

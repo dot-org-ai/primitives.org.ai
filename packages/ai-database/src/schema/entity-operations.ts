@@ -30,7 +30,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { MAX_ID_LENGTH, validateOrder, validatePaging } from '../validation.js'
+import { MAX_ID_LENGTH, validateListOptions } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -106,8 +106,7 @@ function applyListOptions(
   records: Array<Record<string, unknown>>,
   { orderBy, order, offset = 0, limit = Infinity }: ListOptions = {}
 ): Array<Record<string, unknown>> {
-  validatePaging({ limit, offset })
-  validateOrder(order)
+  validateListOptions({ limit, offset, orderBy, order })
   const sorted = orderBy ? sortByField(records, orderBy, order) : records
   return sorted.slice(offset, offset + limit)
 }

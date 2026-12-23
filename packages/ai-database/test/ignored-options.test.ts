@@ -71,6 +71,18 @@ describe('forEach() of a type', () => {
   })
 })
 
+it('an orderBy that names no field is refused for every type', async () => {
+  const provider = createMemoryProvider()
+  const { db } = DB({ Lead: { status: 'string' } }, { provider })
+  const types = db as unknown as Record<string, { list(options: object): Promise<unknown> }>
+  for (const type of ['Lead', 'Noun', 'Verb', 'Edge']) {
+    for (const orderBy of ['', 'a b', 1]) {
+      await expect(types[type]!.list({ orderBy }), `${type} ${orderBy}`).rejects.toThrow('orderBy')
+    }
+    await expect(types[type]!.list({ orderBy: '$id' })).resolves.toBeDefined()
+  }
+})
+
 describe('where and paging of forEach()', () => {
   const setup = async () => {
     const { db } = DB({ Lead: { status: 'string' } }, { provider: createMemoryProvider() })
