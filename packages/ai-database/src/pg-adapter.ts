@@ -462,8 +462,6 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   private readonly namespace: string
   private readonly schema: string
   private readonly vectorDimensions: number
-  /** Whether the table of embeddings was seen */
-  private hasEmbeddings = false
   private readonly _shardingModel: 'partitioned-by-tenant' | 'unsharded'
   private readonly driver: string
 
@@ -667,14 +665,15 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   /** Delete a record and its embedding in one statement */
   private async deleteThing(where: string, params: unknown[]): Promise<void> {
     const sql = `DELETE FROM ${this.schema}.things WHERE ${where}`
-    // Without pgvector there is no table of embeddings. An error would end a transaction, so ask
-    this.hasEmbeddings ||= !!(
-      await this.executor(`SELECT to_regclass($1::text) IS NOT NULL AS found`, [
-        `${this.schema}.embeddings`,
-      ])
-    )[0]?.['found']
+    // Without pgvector there is no table of embeddings, or one of yours has the name. An error would
+    // end a transaction, so ask. Each time, because the table can come and go.
+    const [embeddings] = await this.executor(
+      `SELECT count(*) = 2 AS found FROM pg_catalog.pg_attribute
+       WHERE attrelid = to_regclass($1::text) AND attname IN ('ns', 'thing_id') AND NOT attisdropped`,
+      [`${this.schema}.embeddings`]
+    )
     await this.executor(
-      this.hasEmbeddings
+      embeddings?.['found']
         ? `WITH gone AS (${sql} RETURNING ns, id)
            DELETE FROM ${this.schema}.embeddings e USING gone
            WHERE e.ns = gone.ns AND e.thing_id = gone.id`
