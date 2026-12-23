@@ -1066,26 +1066,27 @@ try {
 ### Using RDB as the Provider
 
 ```typescript
-import { setProvider, DB, RDBProviderAdapter } from 'ai-database'
+import { DB, RDBProviderAdapter } from 'ai-database'
 import { RDB } from '@dotdo/rdb'
+
+const schema = {
+  Post: { title: 'string', author: '->Author.posts' },
+  Author: { name: 'string' },
+} as const
 
 // Usage in a Durable Object
 export class MyDO extends DurableObject {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env)
-    setProvider(new RDBProviderAdapter(new RDB(ctx.storage.sql)))
+  async publish() {
+    const provider = new RDBProviderAdapter(new RDB(this.ctx.storage.sql))
+    const { db } = DB(schema, { provider })
+
+    const author = await db.Author.create({ name: 'Alice' })
+    return db.Post.create({ title: 'Hello', author: author.$id })
   }
 }
-
-// Now use ai-database schema with RDB backend
-const { db } = DB({
-  Post: { title: 'string', author: '->Author.posts' },
-  Author: { name: 'string' },
-})
-
-const author = await db.Author.create({ name: 'Alice' })
-const post = await db.Post.create({ title: 'Hello', author: author.$id })
 ```
+
+**Do not call `setProvider()` in a Durable Object, or for each request.** It sets one store for the whole process, and the last call wins. Several Durable Objects can run in one process, so one object then writes to the storage of another. Pass `provider` to `DB()`, as above.
 
 ### Limitations with RDB
 
@@ -1160,7 +1161,7 @@ import { createMemoryProvider, setProvider } from 'ai-database'
 const provider = createMemoryProvider({
   embeddingDimensions: 1536,  // Match OpenAI text-embedding-3-small
 })
-setProvider(provider)
+setProvider(provider) // For the whole process. With several stores, use DB(schema, { provider })
 ```
 
 `ClickHouseProvider` keeps vectors in the table `embeddings`, for `vectorSearch()`. Fill it with `upsertEmbedding(type, id, vector)`. If you insert rows yourself, `type` must be the type of the record and `thing_id` its id. A row with another type, or an empty one, is never found.
