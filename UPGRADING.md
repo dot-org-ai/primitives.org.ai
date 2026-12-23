@@ -1,6 +1,6 @@
 # From 2.4.0 to this release
 
-This guide is for you if you use version 2.4.0 of these packages from npm, or version 1.1.0 of `digital-objects`, which has its own version number.
+This guide is for you if you use version 2.4.0 of these packages from npm, version 1.1.0 of `digital-objects` or version 0.1.0 of `autonomous-startups`, which have their own version numbers.
 It has the steps in order: before the update, deploying, after the update, and what to search your code for.
 Each step names the packages that it concerns. The changelog of each package has the details.
 
@@ -20,6 +20,7 @@ Update all packages from this repository at the same time.
 | `digital-workers`                  | [3](#step-3-your-own-implementations) to [6](#step-6-several-customers-in-one-process), [10](#step-10-requests-that-are-still-open), [12](#step-12-costs-and-limits)                   | [digital-workers](#digital-workers)           |
 | `human-in-the-loop`                | [3](#step-3-your-own-implementations) to [5](#step-5-approvals), [10](#step-10-requests-that-are-still-open)                                                                           | [human-in-the-loop](#human-in-the-loop)       |
 | `autonomous-agents`                | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                    | [autonomous-agents](#autonomous-agents)       |
+| `autonomous-startups`              | nothing                                                                                                                                                                                | [autonomous-startups](#autonomous-startups)   |
 | `digital-products`                 | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy)                                                                                                                     | [digital-products](#digital-products)         |
 | `business-as-code`                 | [2](#step-2-workflow-conditions)                                                                                                                                                       | [business-as-code](#business-as-code)         |
 | `services-as-software`             | [12](#step-12-costs-and-limits)                                                                                                                                                        | [services-as-software](#services-as-software) |
@@ -404,6 +405,17 @@ These calls are for code in the sandbox with `sdk`.
 | `plan(`, `execute(`, `coordinate(`                 | Without an answer of the model, `plan()` throws, `execute()` returns `failure` and `coordinate()` returns `failed`. |
 | `getProgress(` of a KPI                            | It returns `null` without a target.                                                                                 |
 | `agent.notify(`, `team.broadcast(`, `team.sendTo(` | They return `sent: false`, because they only write to the console.                                                  |
+
+### autonomous-startups
+
+This is for you if you use version 0.1.0.
+
+| Search for                     | Now                                                                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `canTransition(`               | It takes the kind of the change first: `canTransition('advance', 'idea', 'named')`. The old form returns `false` without an error in JavaScript. |
+| `NonTerminalState`, `DomainOf` | They are gone. Use `AdvanceableState` and `AdvanceDomainOf`.                                                                                     |
+| `switch` over `LifecycleState` | There is a new state, `dissolved`.                                                                                                               |
+| `switch` over `WorkerType`     | It needs the new cases `code` and `generative`.                                                                                                  |
 
 ### digital-products
 
