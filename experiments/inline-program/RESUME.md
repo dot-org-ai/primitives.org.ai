@@ -6933,3 +6933,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `59bd64612c5bb2b2211481570163f2f8bf06249e` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `fc5c264d96f0f9abe5d94a3745d5d5ab18ed9a79`. Independent archive Node/Bun **5/5** each across two files, zero skips; no broad.
 - Original typed, authored erasure, strict actual TS emit and existing lowered/decoded roles correspond on eleven frozen lanes. Static distinctions cover early statement Return vs install, comma discard/select/catch and outer callable with indexed argument owners/order; public equal scalar is not a role witness. Inert checked controls only; no guest evaluation, production change, independent encoder or roundtrip claim.
+
+### Native missing delegate throw and close precedence
+
+- R `2efd5f860580d8aaa7ee947aa0dceebf286bd47c` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all four held files byte-match `d1748792376a114580aaeb3f16ace0493a4e0e24`. Independent archived Node/Bun **2/2** each in one native file, zero skips; no broad.
+- One original-receiver, zero-argument native close in each lane. Normal returned object with done:false still leads to missing-throw TypeError; throwing close wins with 17, independent held origin distinct from equal injected17. No suffix/yield from close, subsequent next has own undefined and done:true. No portable path or runtime change.
