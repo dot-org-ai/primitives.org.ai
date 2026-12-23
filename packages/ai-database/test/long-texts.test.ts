@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { expectFast } from '../../digital-workers/test/support/speed.js'
+import { contextText } from '../src/schema/context-text.js'
 import { validateOperatorSyntax, validateOperatorTarget } from '../src/schema/parse.js'
 import { resolveInstructions } from '../src/schema/resolve.js'
 import { validateEventPattern } from '../src/validation.js'
@@ -33,4 +34,13 @@ it('still refuses texts that look like an injection', () => {
   for (const text of ["a' OR '1'='1", 'a" or 1 = 1', "' OR = ", 'a /* b */', "' OR ''='"]) {
     expect(() => validateEventPattern(text), text).toThrow('injection')
   }
+})
+
+it('reads a record with many blanks after a < in linear time', async () => {
+  const schema = {
+    entities: new Map([['A', { name: 'A', fields: new Map([['note', { name: 'note' }]]) }]]),
+  } as unknown as Parameters<typeof contextText>[1]
+  const text = (note: string) => contextText([['a', { type: 'A', record: { note } }]], schema)
+  await expectFast('blanks', LENGTH, (n) => `<${blanks(n)}a`, text)
+  expect(text('< / Data> <data <  dat')).toContain('"\\u003c / Data> \\u003cdata <  dat"')
 })
