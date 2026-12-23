@@ -79,12 +79,20 @@ function withoutLogins(text: string): string {
       const isClosing = (at: number) =>
         text.startsWith(closing, at) &&
         AFTER_CLOSING.test(text.slice(at + closing.length, at + closing.length + 1))
+      // A list can have an address without a host, but then another text in the same quotes follows.
+      // Anything else after the quote can be a password that begins with it.
+      // The start of an address includes the backslashes of a quote after it.
+      const empty = found.endsWith(escape) ? from - escape.length : from
+      const next = text.startsWith(closing + ',', empty)
+        ? text.slice(empty + closing.length + 1, empty + closing.length + 40).trimStart()
+        : ''
+      if (next.startsWith(escape + quote)) end = from
       const word = text.slice(from, end)
       // Not among quotes at the start: an address has a host
       let at = word.indexOf(closing, Math.max(1, word.search(/[^"'`<>]|$/)))
       while (at >= 0 && !isClosing(from + at)) at = word.indexOf(closing, at + 1)
       if (at >= 0) end = from + at
-      else goesOn = !isClosing(end) && /^\\+["'`]/.test(text.slice(end, end + 20))
+      else if (word) goesOn = !isClosing(end) && /^\\+["'`]/.test(text.slice(end, end + 20))
     }
     const authority = text.slice(from, end)
     // The usual form of an address for git, with a path and no port after the colon
