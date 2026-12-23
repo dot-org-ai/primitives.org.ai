@@ -6527,3 +6527,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact Assign R `b23ad366088ff6bbda8192ff3623b047688e63e5` / P `5ff2828e` scoped terminal **1510/1511** 592 files (397.62 s), sole historical authored-mock provenance. No duplicate.
 - Traversal evidence R `4fcc1fe0e05b933434c84a5e4d484ab17a698b17` / same P, both held files identical to `a47145e7d6ded63e77f41ae00f782275eaa075ba`. Independent archive **3/3** Node and Bun each across exact two named files, no skips/broad. Nine actual paired role projections over prior pins distinguish initial absent index from live deleted own key, sparse Map skip from Find undefined visit, and existing-target Set/abrupt cutoff from fresh own-data Define. No inferred destination ownership from public result and no runtime/admission change.
+
+### Independent abstract protected activation audit
+
+- Exact R `e7b6def8ff83d41a9523d5ea35815a96e510d890` / P unchanged `5ff2828ea602d68dcd99adc16509a2737248cc13`; two JS held files byte-identical to `ffc934da25a175a652aa531bbfc83520726d8f7f`. Independent immutable scoped Node/Bun **3/3** each same two files, no skips/downloads/broad.
+- Existing offline Rust small-step and JS closed-form agree verbatim **80 histories / 760 frames**: shadow mask, install contingent on successful initializer, separate lease release before catch/cleanup, guest Throw catch eligibility and Normal preservation vs abrupt override, exact origin despite equal scalar. Abstract bounded role relation only; not an actual raw runtime bridge, host errors or full static admission proof.
