@@ -526,7 +526,11 @@ export { LifecycleStoreMemory } from './lifecycle-store-memory.js'
 // ChannelAdapter port (#76) — deliver + inbound-response seam
 // ============================================================================
 
-export type { LifecycleChannelKind, LifecycleChannelAdapter } from './lifecycle-channel-adapter.js'
+export type {
+  LifecycleChannelKind,
+  LifecycleChannelAdapter,
+  NotDelivered,
+} from './lifecycle-channel-adapter.js'
 
 export { LifecycleAdapterRegistry, adapterRegistry } from './lifecycle-channel-adapter.js'
 

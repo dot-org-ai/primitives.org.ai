@@ -53,6 +53,8 @@ export const PutThingSchema = z.object({
 
 export const UpdateThingSchema = z.object({
   data: z.record(z.any()),
+  /** The fields to remove, because JSON drops a field that is `undefined` */
+  remove: z.array(z.string()).optional(),
 })
 
 export const PerformActionSchema = z.object({
@@ -70,9 +72,8 @@ export const BatchCreateThingsSchema = z.object({
 
 export const BatchUpdateThingsSchema = z.object({
   updates: z.array(
-    z.object({
+    UpdateThingSchema.extend({
       id: z.string().min(1),
-      data: z.record(z.any()),
     })
   ),
 })

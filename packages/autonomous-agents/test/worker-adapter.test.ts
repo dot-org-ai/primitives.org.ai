@@ -181,12 +181,12 @@ describe('agentAsWorker', () => {
       expect(typeof worker.dispatch?.notify).toBe('function')
     })
 
-    it('defaults to a structured console.log and returns sent=true', async () => {
+    it('defaults to a structured console.log and says that nothing was sent', async () => {
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
       const worker = agentAsWorker(makeAgent())
 
       const result = await worker.dispatch!.notify!({ message: 'deploy done' })
-      expect(result.sent).toBe(true)
+      expect(result).toEqual({ sent: false, notes: expect.stringMatching(/notifyHandler/) })
       expect(logSpy).toHaveBeenCalledWith(
         expect.stringContaining('[autonomous-agents] notify(TestAgent)'),
         'deploy done',
@@ -200,11 +200,12 @@ describe('agentAsWorker', () => {
       const agent = makeAgent('Custom')
       const worker = agentAsWorker(agent, { notifyHandler: handler })
 
-      await worker.dispatch!.notify!({
+      const result = await worker.dispatch!.notify!({
         message: 'm',
         priority: 'urgent',
         metadata: { foo: 'bar' },
       })
+      expect(result).toEqual({ sent: true })
       expect(handler).toHaveBeenCalledOnce()
       const args = handler.mock.calls[0]
       expect(args?.[0]).toBe('m')

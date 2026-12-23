@@ -50,7 +50,7 @@ import type {
   ArtifactRef,
 } from './request-lifecycle.js'
 import type { LifecycleStore } from './lifecycle-store.js'
-import type { LifecycleChannelAdapter } from './lifecycle-channel-adapter.js'
+import type { LifecycleChannelAdapter, NotDelivered } from './lifecycle-channel-adapter.js'
 import { LifecycleStoreMemory } from './lifecycle-store-memory.js'
 
 /**
@@ -120,7 +120,7 @@ export type PersonApproveResolver = (ctx: PersonApproveContext) => Promise<Perso
  * solely on the channel adapter for delivery.
  */
 export interface PersonNotifyContext {
-  /** The created lifecycle item (status='completed' after notify acknowledge). */
+  /** The created lifecycle item. It is still `pending`. */
   item: LifecycleItem
   /** The notification body. */
   message: string
@@ -133,10 +133,9 @@ export interface PersonNotifyContext {
 /**
  * Optional strategy for a Person filler to receive a delivered notification.
  *
- * Notify is fire-and-forget; the lifecycle item is created and immediately
- * resolved with verb='acknowledged'. This handler runs after the channel
- * adapter delivery — useful for in-process subscribers (e.g. an in-app toast
- * queue). It must not throw; throws are logged and swallowed.
+ * This handler runs after the channel adapter — useful for in-process subscribers
+ * (e.g. an in-app toast queue). If it returns, the message counts as sent. If it throws,
+ * the error is logged, and without another way to deliver the message is not sent.
  */
 export type PersonNotifyHandler = (ctx: PersonNotifyContext) => void | Promise<void>
 
@@ -195,11 +194,10 @@ export interface PersonWorkerAdapterOptions {
    */
   escalateOnReject?: boolean
   /**
-   * Optional handler invoked when a notification is delivered. The lifecycle
-   * item is created with kind='notify' and immediately resolved
-   * (verb='acknowledged'); this handler runs after channel-adapter delivery
-   * and after the resolution. Useful for in-process subscribers. Errors
-   * thrown here are logged and swallowed (notify is fire-and-forget).
+   * Optional handler that delivers a notification, after the channel adapter. Useful for
+   * in-process subscribers. If either works, the lifecycle item (kind='notify') is
+   * completed with verb='delivered' in the name of the channel. Otherwise it stays pending.
+   * Errors thrown here are logged.
    */
   notifyHandler?: PersonNotifyHandler
   /**
@@ -600,55 +598,61 @@ function personDispatcher(
     // 1. Persist the pending notify Function.
     const created = await store.create(item)
 
-    let deliveryFailed = false
-    // 2. Deliver via the configured channel (best-effort). Failures do NOT
-    //    break the caller's flow but are reflected in the returned `sent`.
-    if (options.channelAdapter) {
+    // 2. Deliver via the configured channel and the handler. A failure does not break the
+    //    caller's flow, but `sent` and `notes` tell about it.
+    const deliveredBy: string[] = []
+    const notes: string[] = []
+    const attempt = async (name: string, deliver: () => Promise<unknown> | unknown) => {
       try {
-        await options.channelAdapter.deliver(created, store)
+        const result = (await deliver()) as NotDelivered | undefined
+        if (result?.delivered === false) notes.push(result.notes ?? `${name} did not deliver`)
+        else deliveredBy.push(name)
       } catch (err) {
-        deliveryFailed = true
-        console.warn(`[human-in-the-loop] channel delivery failed for ${created.id}:`, err)
+        console.warn(`[human-in-the-loop] ${name} threw for ${created.id}:`, err)
+        notes.push(`${name} threw: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
-
-    // 3. notify is fire-and-forget: claim and resolve immediately with
-    //    verb='acknowledged' (the lifecycle still records who received it).
-    const current = await store.update(created.id, {
-      status: 'claimed',
-      claimedBy: assignee,
-      claimedAt: new Date(),
-    })
-    const completed = await store.complete(current.id, {
-      verb: 'acknowledged',
-      resolvedBy: assignee,
-      comments: input.message,
-      data: {
-        ...(input.priority !== undefined && { priority: input.priority }),
-        ...(input.metadata !== undefined && { metadata: input.metadata }),
-      },
-    })
-
-    // 4. Optional in-process subscriber hook (swallow errors — fire-and-forget).
-    if (options.notifyHandler) {
-      try {
-        await options.notifyHandler({
-          item: completed,
+    const { channelAdapter, notifyHandler } = options
+    if (channelAdapter) {
+      await attempt(channelAdapter.kind, () => channelAdapter.deliver(created, store))
+    }
+    if (notifyHandler) {
+      await attempt('notifyHandler', async () => {
+        await notifyHandler({
+          item: created,
           message: input.message,
           ...(input.priority !== undefined && { priority: input.priority }),
           person,
         })
-      } catch (err) {
-        console.warn(`[human-in-the-loop] notifyHandler threw for ${completed.id}:`, err)
-      }
+      })
     }
 
-    return {
-      sent: !deliveryFailed,
-      ...(deliveryFailed && {
-        notes: 'channel adapter delivery failed — lifecycle item still recorded',
-      }),
+    const [by] = deliveredBy
+    if (!by) {
+      // The item stays pending: nobody has seen it
+      const reason = notes.join('; ') || 'no channelAdapter or notifyHandler, so nobody was told'
+      return { sent: false, notes: reason }
     }
+
+    // 3. Record the delivery, in the name of the channel: the person has not reacted. If they
+    //    did so already, keep what they said.
+    if ((await store.get(created.id))?.status === 'pending') {
+      await store.update(created.id, {
+        status: 'claimed',
+        claimedBy: by,
+        claimedAt: new Date(),
+      })
+      await store.complete(created.id, {
+        verb: 'delivered',
+        resolvedBy: by,
+        comments: input.message,
+        data: {
+          ...(input.priority !== undefined && { priority: input.priority }),
+          ...(input.metadata !== undefined && { metadata: input.metadata }),
+        },
+      })
+    }
+    return { sent: true, ...(notes.length > 0 && { notes: notes.join('; ') }) }
   }
 
   return dispatcher

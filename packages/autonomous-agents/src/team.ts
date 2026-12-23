@@ -260,13 +260,10 @@ export function Team(config: {
   }
 
   /**
-   * Send message to specific team members
+   * Write a message to specific team members to the console, once for each channel of
+   * `channelType`. Like `broadcast()`, it delivers nothing itself.
    */
-  async function sendTo(
-    memberIds: string[],
-    message: string,
-    _channelType?: string
-  ): Promise<void> {
+  async function sendTo(memberIds: string[], message: string, channelType?: string): Promise<void> {
     const members = team.members.filter((m) => memberIds.includes(m.id))
 
     if (members.length === 0) {
@@ -274,8 +271,12 @@ export function Team(config: {
     }
 
     // In a real implementation, this would send via appropriate channels
+    const channels = channelType ? team.channels?.filter((c) => c.type === channelType) : undefined
+    const labels = channels?.length ? channels.map((c) => ` [${c.type}:${c.id}]`) : ['']
     for (const member of members) {
-      console.log(`[Team: ${team.name}] To ${member.name}: ${message}`)
+      for (const label of labels) {
+        console.log(`[Team: ${team.name}]${label} To ${member.name}: ${message}`)
+      }
     }
   }
 
@@ -331,9 +332,9 @@ export interface TeamInstance extends TeamType {
   addChannel(channel: CommunicationChannel): void
   /** Remove a communication channel */
   removeChannel(channelId: string): boolean
-  /** Broadcast message to all team members */
+  /** Write a message to all team members to the console. It delivers nothing itself. */
   broadcast(message: string, channelType?: string): Promise<void>
-  /** Send message to specific members */
+  /** Write a message to specific members to the console, for each channel of `channelType` */
   sendTo(memberIds: string[], message: string, channelType?: string): Promise<void>
   /** Update team context */
   updateContext(key: string, value: unknown): void

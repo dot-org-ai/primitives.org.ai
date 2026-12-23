@@ -1,7 +1,6 @@
 import { createMDX } from 'fumadocs-mdx/next';
 import { initOpenNextCloudflareForDev } from '@opennextjs/cloudflare';
-
-initOpenNextCloudflareForDev();
+import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 
 const withMDX = createMDX();
 
@@ -10,4 +9,8 @@ const config = {
   reactStrictMode: true,
 };
 
-export default withMDX(config);
+export default (phase) => {
+  // Starts a local workerd. `next build` needs none, and left one running after each build.
+  if (phase === PHASE_DEVELOPMENT_SERVER) initOpenNextCloudflareForDev();
+  return withMDX(config);
+};

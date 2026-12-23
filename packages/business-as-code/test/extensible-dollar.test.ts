@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Workflow, createIsolatedContext, createWorkflowRuntime } from 'ai-workflows'
-import { workers } from 'digital-workers'
+import { workers, type Worker } from 'digital-workers'
 import { $, createDollar, getContext, resetContext, updateContext } from '../src/dollar.js'
 import type { DollarExtension } from '../src/dollar.js'
 
@@ -260,9 +260,18 @@ describe('installing handlers', () => {
   it('adds digital-workers in one call, with its verbs on the handler $', async () => {
     const runtime = createWorkflowRuntime()
     const $ = createDollar({ workflow: runtime.$ }).extend(workers)
-    $.on.Expense.submitted(async (_expense, $) => $.notify('nobody', 'New expense'))
-    const result = await runtime.$.do<{ messageId: string }>('Expense.submitted', {})
-    expect(result.messageId).toEqual(expect.any(String))
+    const notify = vi.fn(async () => ({ sent: true }))
+    const ann: Worker = {
+      id: 'ann',
+      name: 'Ann',
+      type: 'human',
+      status: 'available',
+      contacts: {},
+      dispatch: { ask: async () => ({ answer: '' as never }), notify },
+    }
+    $.on.Expense.submitted(async (_expense, $) => $.notify(ann, 'New expense'))
+    expect(await runtime.$.do('Expense.submitted', {})).toMatchObject({ sent: true })
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ message: 'New expense' }))
     expect(runtime.getEventRegistry().filter(({ noun }) => noun === 'Worker')).toHaveLength(5)
   })
 })

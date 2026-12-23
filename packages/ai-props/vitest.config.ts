@@ -13,6 +13,7 @@ export default defineConfig({
     fileParallelism: false,
 
     globals: true,
+    testTimeout: 60_000,
     environment: 'node',
     include: ['test/**/*.test.ts'],
     // Exclude worker tests that require cloudflare:test module

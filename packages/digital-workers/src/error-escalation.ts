@@ -703,8 +703,11 @@ export function calculateBackoff(config: RetryConfig, attemptNumber: number): nu
 }
 
 /**
- * Create initial retry state
+ * Create initial retry state. `shouldRetry()` and `calculateBackoff()` take the retry config.
  */
+export function createRetryState(): RetryState
+/** @deprecated The config has no effect. Pass it to `shouldRetry()` and `calculateBackoff()`. */
+export function createRetryState(config: Partial<RetryConfig>): RetryState
 export function createRetryState(_config: Partial<RetryConfig> = {}): RetryState {
   return {
     attemptNumber: 0,

@@ -1,4 +1,7 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
+
+endWorkerdOnExit()
 
 // The value of miniflare's kCurrentWorker, which is not a direct dependency
 const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')

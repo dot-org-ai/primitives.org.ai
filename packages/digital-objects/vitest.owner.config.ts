@@ -33,6 +33,8 @@ export default defineWorkersConfig({
       'test/wal.integration.ts',
       'test/unrelating.integration.ts',
       'test/verbs.integration.ts',
+      'test/sorting.integration.ts',
+      'test/removing.integration.ts',
     ],
   },
 })

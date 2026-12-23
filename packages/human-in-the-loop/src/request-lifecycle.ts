@@ -157,7 +157,8 @@ export interface CascadeRef {
 export interface Resolution {
   /**
    * Action verb: 'approve' | 'reject' | 'answered' | 'decided' | 'reviewed' | 'done'
-   * For 'notify' kind the typical verb is 'acknowledged'.
+   * For 'notify' kind it is 'delivered' once the channel took the message (`resolvedBy` is
+   * then the channel), or 'acknowledged' if the person said that they saw it.
    */
   verb: string
   /** Who resolved it (personId / assignee identifier) */
@@ -265,6 +266,9 @@ export interface LifecycleItem {
 
   /** When it was claimed */
   claimedAt?: Date
+
+  /** Who returned it to the queue, if released. `updatedAt` says when. */
+  releasedBy?: string
 
   /** When it reached a terminal status */
   completedAt?: Date
@@ -408,7 +412,7 @@ export function startProgress(
  * Strips claimer info so the item is available for re-claiming.
  * Fail-closed: returns Error if item is not claimed or in_progress.
  */
-export function release(item: LifecycleItem, _input: ReleaseInput): LifecycleItem | Error {
+export function release(item: LifecycleItem, input: ReleaseInput): LifecycleItem | Error {
   if (item.status !== 'claimed' && item.status !== 'in_progress') {
     return invalidTransition(item, 'release', ['claimed', 'in_progress'])
   }
@@ -418,6 +422,7 @@ export function release(item: LifecycleItem, _input: ReleaseInput): LifecycleIte
   return {
     ...rest,
     status: 'released',
+    releasedBy: input.releasedBy,
     updatedAt: now,
   }
 }

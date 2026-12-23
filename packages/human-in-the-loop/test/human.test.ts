@@ -195,7 +195,7 @@ describe('Human-in-the-loop', () => {
   })
 
   describe('Notifications', () => {
-    it('should send a notification', async () => {
+    it('should record a notification, and say that it was not sent', async () => {
       const notification = await human.notify({
         type: 'info',
         title: 'Test Notification',
@@ -208,6 +208,7 @@ describe('Human-in-the-loop', () => {
       expect(notification.id).toBeDefined()
       expect(notification.type).toBe('info')
       expect(notification.title).toBe('Test Notification')
+      expect(notification.sent).toBe(false)
     })
   })
 

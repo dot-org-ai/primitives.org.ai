@@ -24,11 +24,14 @@
  * @module
  */
 
+import { askOverChannels } from './channels.js'
+import { generateRequestId } from './utils/id.js'
 import { generateObject } from 'ai-functions'
 import type { SimpleSchema } from 'ai-functions'
 import type {
   Worker,
   WorkerRef,
+  PendingRequest,
   ActionTarget,
   AskTarget,
   RoleTarget,
@@ -118,6 +121,7 @@ async function askWith<T>(
     const recipient = workerToRef(resolved as Worker)
     const out = await dispatcher.ask<T>({
       question,
+      ...(via !== undefined && { via }),
       ...(schema !== undefined && { schema }),
       ...(context !== undefined && { context }),
       ...(timeout !== undefined && { timeout }),
@@ -134,27 +138,25 @@ async function askWith<T>(
   // Resolve target to get contacts and recipient info
   const { contacts, recipient } = resolveTarget(resolved)
 
-  // Determine which channel to use
-  const channel = resolveChannel(via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available to ask question')
-  }
-
-  // Send the question and wait for response
-  const response = await sendQuestion<T>(channel, question, contacts, transports, {
-    ...(schema !== undefined && { schema }),
-    ...(timeout !== undefined && { timeout }),
-    ...(context !== undefined && { context }),
-    recipient,
-    choices,
-  })
+  // The same ID on every channel, because one that failed may still have delivered it
+  const requestId = generateRequestId('ask')
+  const response = await askOverChannels(via, contacts, (channel) =>
+    sendQuestion<T>(channel, question, contacts, transports, {
+      ...(schema !== undefined && { schema }),
+      ...(timeout !== undefined && { timeout }),
+      ...(context !== undefined && { context }),
+      recipient,
+      choices,
+      requestId,
+    })
+  )
 
   return {
     answer: response.answer,
     answeredBy: recipient,
     answeredAt: new Date(),
-    via: channel,
+    via: response.channel,
+    pending: response.pending,
   }
 }
 
@@ -379,26 +381,6 @@ function resolveTarget(target: ActionTarget): {
   }
 }
 
-/**
- * Determine which channel to use
- */
-function resolveChannel(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts
-): ContactChannel | null {
-  if (via) {
-    const requested = Array.isArray(via) ? via[0] : via
-    if (requested && contacts[requested] !== undefined) {
-      return requested
-    }
-  }
-
-  // Default to first available
-  const available = Object.keys(contacts) as ContactChannel[]
-  const first = available[0]
-  return first ?? null
-}
-
 /** Whether Slack can show every choice as a button. It would refuse the message otherwise. */
 function fitButtons(choices: string[]): boolean {
   const fits = (choice: string) => choice.trim() !== '' && choice.length <= MAX_CHOICE_LENGTH
@@ -419,8 +401,9 @@ async function sendQuestion<T>(
     context?: Record<string, unknown>
     recipient: WorkerRef
     choices: string[]
+    requestId: string
   }
-): Promise<{ answer: T }> {
+): Promise<{ answer: T; pending: PendingRequest }> {
   const contact = contacts[channel]
 
   if (!contact) {
@@ -432,8 +415,7 @@ async function sendQuestion<T>(
 
   // If transport is registered, use it for real delivery
   if (transports.has(transport) && address) {
-    const { generateRequestId } = await import('./utils/id.js')
-    const requestId = generateRequestId('ask')
+    const { requestId } = options
 
     const payload = {
       to: address.value,
@@ -462,6 +444,7 @@ async function sendQuestion<T>(
       // For now, return pending state - the response comes via webhook
       return {
         answer: `Question sent via ${transport}. Awaiting response. Request ID: ${requestId}` as T,
+        pending: { sent: true, requestId },
       }
     } else {
       throw new Error(`Failed to send question via ${transport}: ${result.error}`)
@@ -474,5 +457,6 @@ async function sendQuestion<T>(
   return {
     answer:
       `Question pending - no transport registered for ${channel}. Configure a transport handler to enable real delivery.` as T,
+    pending: { sent: false },
   }
 }

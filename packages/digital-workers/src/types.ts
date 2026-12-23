@@ -20,6 +20,7 @@ import type { SimpleSchema } from 'ai-functions'
 import type { Thing, ThingRef } from 'digital-objects'
 import type { ThingRef as SchemaThingRef } from 'schema.org.ai'
 import type { CapabilityTier, CapabilityProfile } from './capability-tiers.js'
+import type { DeliveryOptions } from './transports.js'
 
 // Import consolidated types from @org.ai/types
 import type {
@@ -340,6 +341,11 @@ export interface WorkerAskInput {
   context?: Record<string, unknown>
   /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -371,6 +377,11 @@ export interface WorkerApproveInput {
   timeout?: number
   /** Whether rejection or timeout should escalate to the next tier. */
   escalate?: boolean
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -402,6 +413,11 @@ export interface WorkerNotifyInput {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
   /** Free-form metadata forwarded to the channel adapter. */
   metadata?: Record<string, unknown>
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -661,6 +677,10 @@ export interface NotifyActionData extends WorkerActionData {
   action: 'notify'
   message: string
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /** See `NotifyOptions` */
+  fallback?: boolean
+  /** See `NotifyOptions` */
+  timeout?: number
 }
 
 /**
@@ -681,6 +701,7 @@ export interface AskActionData extends WorkerActionData {
   action: 'ask'
   question: string
   schema?: SimpleSchema
+  context?: Record<string, unknown>
   timeout?: number
 }
 
@@ -690,8 +711,8 @@ export interface AskActionData extends WorkerActionData {
  * @example
  * ```ts
  * const result = await $.do('Worker.approve', {
- *   actor: manager,
- *   object: expense,
+ *   actor: system,
+ *   object: manager,
  *   request: 'Expense: $500 for AWS',
  *   via: 'slack',
  * })
@@ -708,10 +729,13 @@ export interface ApproveActionData extends WorkerActionData {
 /**
  * Decide action data
  *
+ * If `object` is text, it names the subject, and the AI decides. If it is a worker, that
+ * worker decides.
+ *
  * @example
  * ```ts
  * const decision = await $.do('Worker.decide', {
- *   actor: alice,
+ *   actor: 'ai',
  *   object: 'technology choice',
  *   options: ['React', 'Vue', 'Svelte'],
  *   criteria: ['DX', 'Performance', 'Ecosystem'],
@@ -723,17 +747,18 @@ export interface DecideActionData extends WorkerActionData {
   options: unknown[]
   context?: string | Record<string, unknown>
   criteria?: string[]
+  includeReasoning?: boolean
 }
 
 /**
- * Do action data - execute a task
+ * Do action data - give a task to the worker in `object`, which needs a `do` dispatcher
  *
  * @example
  * ```ts
  * const result = await $.do('Worker.do', {
- *   actor: deployBot,
- *   object: 'production',
- *   instruction: 'Deploy v2.1.0',
+ *   actor: system,
+ *   object: deployBot,
+ *   instruction: 'Deploy v2.1.0 to production',
  * })
  * ```
  */
@@ -741,6 +766,7 @@ export interface DoActionData extends WorkerActionData {
   action: 'do'
   instruction: string
   timeout?: number
+  /** @deprecated Has no effect. A repeat could do half-finished work twice. */
   maxRetries?: number
 }
 
@@ -762,27 +788,45 @@ export interface NotifyResult {
     status: 'sent' | 'delivered' | 'failed'
     error?: string
   }>
+  /** What the `notify` dispatcher of the worker says about it, such as why nothing was sent */
+  notes?: string
+}
+
+/**
+ * What is known about a request that nobody has answered yet
+ */
+export interface PendingRequest {
+  /** Whether a transport accepted it. If not, nobody will see it. */
+  sent: boolean
+  /** The ID that the transport sent with it, to match the answer when that arrives */
+  requestId?: string
 }
 
 /**
  * Ask result
  */
 export interface AskResult<T = string> {
+  /** Only an answer if there is no `pending` */
   answer: T
   answeredBy?: WorkerRef
   answeredAt?: Date
   via?: ContactChannel
+  /** Set when nobody has answered yet, as on a channel such as Slack or email */
+  pending?: PendingRequest
 }
 
 /**
  * Approve result
  */
 export interface ApprovalResult {
+  /** Without `pending`, `false` is a refusal. With it, nobody has decided. */
   approved: boolean
   approvedBy?: WorkerRef
   approvedAt?: Date
   notes?: string
   via?: ContactChannel
+  /** Set when nobody has decided yet, as on a channel such as Slack or email */
+  pending?: PendingRequest
 }
 
 /**
@@ -922,7 +966,7 @@ export interface WorkerContext {
   notify(
     target: Worker | Team | WorkerRef | string,
     message: string,
-    options?: NotifyOptions
+    options?: NotifyOptions & DeliveryOptions
   ): Promise<NotifyResult>
 
   /**
@@ -931,7 +975,7 @@ export interface WorkerContext {
   ask<T = string>(
     target: Worker | Team | WorkerRef | string,
     question: string,
-    options?: AskOptions
+    options?: AskOptions & DeliveryOptions
   ): Promise<AskResult<T>>
 
   /**
@@ -940,7 +984,7 @@ export interface WorkerContext {
   approve(
     request: string,
     target: Worker | Team | WorkerRef | string,
-    options?: ApproveOptions
+    options?: ApproveOptions & DeliveryOptions
   ): Promise<ApprovalResult>
 
   /**
@@ -957,6 +1001,7 @@ export interface WorkerContext {
  * Base options for worker actions
  */
 export interface ActionOptions {
+  /** The channels to use. A worker with its own dispatcher receives them, but may use others. */
   via?: ContactChannel | ContactChannel[]
   /** Milliseconds until an answer comes too late. 0 or `Infinity` means no limit. */
   timeout?: number
@@ -968,8 +1013,20 @@ export interface ActionOptions {
  */
 export interface NotifyOptions extends ActionOptions {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /**
+   * If no chosen channel works, try the others that have a transport, one by one, until one
+   * does. A worker with its own `notify` dispatcher picks its channels itself.
+   */
   fallback?: boolean
+  /**
+   * Milliseconds that each channel may take. 0 or `Infinity` means no limit. After it, the
+   * channel counts as failed, but the message may still arrive, so with `fallback` the worker
+   * may get it twice. If a dispatcher takes longer, `notify()` rejects.
+   */
+  timeout?: number
   metadata?: Record<string, unknown>
+  /** @deprecated Has no effect. Use `metadata` for details that the recipient may see. */
+  context?: Record<string, unknown>
 }
 
 /**
@@ -1229,6 +1286,7 @@ export interface DoOptions {
   maxRetries?: number
   /** Milliseconds that each attempt may take. 0 or `Infinity` means no limit. */
   timeout?: number
+  /** @deprecated Has no effect: the call always waits for the result. */
   background?: boolean
   context?: Record<string, unknown>
 }

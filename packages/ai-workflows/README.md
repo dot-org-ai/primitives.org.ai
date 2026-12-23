@@ -255,6 +255,13 @@ result.blocked // Steps skipped because a dependency failed
 await executor.run({ orderId: 'order-123' })
 ```
 
+Inside a Cloudflare Workflow, a failing step without `retries` is called up to 6 times, because
+Workflows adds 5 retries by default. The same holds for `DurableStep`, and for `ctx.step()` of the
+Cloudflare adapter in `ai-workflows/durable-execution`. Set `.retries({ limit: 0 })` on a step that
+must run once, such as a payment or a paid model call. Outside a Workflow there are no default
+retries. `ctx.step.metadata.retries` of a step in a `TopologicalExecutor`, and `ctx.metadata.retries`
+in a `DurableStep`, report the limit that applies.
+
 Set `maxConcurrency` to limit how many steps run at once. To limit how long a step waits for
 a dependency, use `.dependsOn('charge', { timeout: '30 seconds' })`. A hard dependent then
 fails with `DependencyTimeoutError`. A soft one runs without the result. The dependency itself
@@ -451,9 +458,12 @@ deployments, until you destroy them.
   event and for the state, definition and errors of a workflow together. A delay must end
   before the year 2189.
 - History keeps the latest 10,000 entries of each workflow, or about 10 MB if that is less.
-- `getAll()`, `find()` and `emitToAll()` read every workflow with its history, which must fit in
-  the 128 MB of the object. `list()`, `listByName()`, `listByStatus()` and
-  `getAggregateMetrics()` do not read history.
+- `getAll()`, `find()` and `emitToAll()` read the history of every workflow. `find()` and
+  `emitToAll()` do so a part at a time, but a result must fit in the 128 MB of the object and in the
+  32 MB of an RPC message. Read a large scope with `getAll({ limit, offset })`, or with `list()` and
+  `get()`. `list()`, `listByName()`, `listByStatus()` and `getAggregateMetrics()` do not read
+  history.
+- Delayed events have no limit in number. All those of one workflow must fit in memory.
 - An alarm sends delayed events and runs schedules. If the object stops halfway, the alarm runs
   again, but each event enters history **exactly once**.
 - Each workflow is stored separately when its events and schedules are due. If that fails, for

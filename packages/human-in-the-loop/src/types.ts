@@ -238,6 +238,8 @@ export interface Notification {
   data?: unknown
   /** When created */
   createdAt: Date
+  /** Whether it was sent. `Human.notify()` sends nothing, so it says `false`. */
+  sent?: boolean
   /** When delivered */
   deliveredAt?: Date
   /** Whether read */

@@ -775,15 +775,11 @@ export class WorkflowServiceCore extends RpcTarget {
   }
 
   /**
-   * Send an event to every workflow of this service
+   * Send an event to every workflow of this service. WorkflowStateDO stores it for all or for none.
    */
   emitToAll<T = unknown>(event: string, data: T): { eventIds: string[] } {
     assertEventName(event)
-    return {
-      eventIds: Array.from(this.#workflows.values(), ({ instance }) =>
-        instance.$.send(event, data)
-      ),
-    }
+    return { eventIds: this.#workflows.each(({ instance }) => instance.$.send(event, data)) }
   }
 
   // ==================== State Management ====================
@@ -925,26 +921,50 @@ export class WorkflowServiceCore extends RpcTarget {
     return this.#workflows.size
   }
 
-  /** Get info for all workflows */
-  getAll(): WorkflowInstanceInfo[] {
-    return Array.from(this.#workflows.values(), describeEntry)
+  /**
+   * Get info for all workflows, oldest first. The result holds their history, so read a large scope
+   * by page, with `limit` and `offset`. If a workflow may be destroyed meanwhile, which moves the
+   * later ones, use `list()` and `get()` instead.
+   */
+  getAll(options: { limit?: number; offset?: number } = {}): WorkflowInstanceInfo[] {
+    const { limit = Infinity, offset = 0 } = options
+    const ids = [...this.#workflows.keys()].slice(offset, offset + limit)
+    return ids.flatMap((id) => this.get(id) ?? [])
   }
 
   /**
    * Get info for workflows that match a predicate. An async predicate, which
    * every predicate is when called over RPC, gives a promise.
+   *
+   * WorkflowStateDO reads its workflows a part at a time, so a change during an async search can be
+   * in the result or not. The matches must fit in memory together.
    */
   find(predicate: (info: WorkflowInstanceInfo) => boolean): WorkflowInstanceInfo[]
   find(predicate: (info: WorkflowInstanceInfo) => Promise<boolean>): Promise<WorkflowInstanceInfo[]>
   find(
     predicate: (info: WorkflowInstanceInfo) => boolean | Promise<boolean>
   ): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> {
-    const all = this.getAll()
-    const matches = all.map((info) => predicate(info))
-    const select = (results: boolean[]) => all.filter((_, index) => results[index])
-    const isSync = (results: typeof matches): results is boolean[] =>
+    const found: WorkflowInstanceInfo[] = []
+    const pages = this.#workflows.pages()[Symbol.iterator]()
+    const isSync = (results: (boolean | Promise<boolean>)[]): results is boolean[] =>
       results.every((result) => typeof result !== 'object' && typeof result !== 'function')
-    return isSync(matches) ? select(matches) : Promise.all(matches).then(select)
+    const search = (): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> => {
+      for (let page = pages.next(); !page.done; page = pages.next()) {
+        const infos = page.value.map(describeEntry)
+        const matches = infos.map((info) => predicate(info))
+        const keep = (results: boolean[]) => {
+          for (const [index, info] of infos.entries()) if (results[index]) found.push(info)
+        }
+        if (!isSync(matches))
+          return Promise.all(matches).then((results) => {
+            keep(results)
+            return search()
+          })
+        keep(matches)
+      }
+      return found
+    }
+    return search()
   }
 
   // ==================== Batch Operations ====================
@@ -1407,8 +1427,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.customModelOrderTest(step)
     } else if (instanceId.startsWith('model-timeout-test')) {
       return this.modelTimeoutTest(step)
-    } else if (instanceId.startsWith('ai-gateway-cache-test')) {
-      return this.aiGatewayCacheTest(step)
     } else if (instanceId.startsWith('tier-timeout-config-test')) {
       return this.tierTimeoutConfigTest(step)
     } else if (instanceId.startsWith('default-timeout-test')) {
@@ -1475,8 +1493,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.auditPersistTest(step)
     } else if (instanceId.startsWith('ai-gateway-binding-test')) {
       return this.aiGatewayBindingTest(step)
-    } else if (instanceId.startsWith('ai-gateway-caching-test')) {
-      return this.aiGatewayCachingTest(step)
     } else if (instanceId.startsWith('ai-context-test')) {
       return this.aiContextTest(step)
     } else if (instanceId.startsWith('ai-gateway-error-test')) {
@@ -1757,7 +1773,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * No retries test - verifies retries is 0 when not configured
+   * No retries test - without a setting, the metadata has the default of Workflows
    */
   private async noRetriesTest(step: WorkflowStep): Promise<{ retriesLimit: number }> {
     const durableStep = new DurableStep('no-retries-step', async (_input, ctx) => {
@@ -2373,23 +2389,27 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   private async fastSlowModelTest(
     step: WorkflowStep
   ): Promise<{ modelUsed: string; attemptedModels: string[]; response: string }> {
+    const [fast, slow] = ['@cf/meta/llama-3-8b-instruct', '@cf/meta/llama-3-70b-instruct'] as const
     const attemptedModels: string[] = []
+    const messages = [{ role: 'user', content: 'test' }]
     const cascadeStep = DurableStep.cascade('fast-slow-model', {
-      generative: async (_input, ctx) => {
-        attemptedModels.push('@cf/meta/llama-3-8b-instruct')
-        attemptedModels.push('@cf/meta/llama-3-70b-instruct')
-        const result = await ctx.ai.run('@cf/meta/llama-3-70b-instruct', {
-          messages: [{ role: 'user', content: 'test' }],
+      generative: async (_input, { ai }) => {
+        const ask = async (model: string) => ({
+          modelUsed: model,
+          response: (await ai.run(model, { messages })).response ?? '',
         })
-        return { response: result.response ?? 'slow model response' }
+        return ask(fast).catch(() => ask(slow))
       },
     })
-    const result = await cascadeStep.run(step, {})
-    return {
-      modelUsed: '@cf/meta/llama-3-70b-instruct',
-      attemptedModels,
-      response: (result.value as { response: string }).response,
+    const ai = {
+      async run<T>(model: string) {
+        attemptedModels.push(model)
+        if (model === fast) throw new Error('Overloaded')
+        return { response: `Hello from ${model}` } as T & { response: string }
+      },
     }
+    const { value } = await cascadeStep.run(step, {}, { ai })
+    return { ...(value as { modelUsed: string; response: string }), attemptedModels }
   }
 
   private async modelCascadeTest(step: WorkflowStep): Promise<{
@@ -2398,14 +2418,28 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }> {
     const modelAttempts: Array<{ model: string; success: boolean; latencyMs: number }> = []
     const cascadeStep = DurableStep.cascade('model-cascade', {
-      generative: async () => {
-        modelAttempts.push({ model: 'fast', success: false, latencyMs: 10 })
-        modelAttempts.push({ model: 'slow', success: true, latencyMs: 20 })
-        return { result: 'success' }
+      generative: async (_input, { ai }) => {
+        for (const model of ['fast', 'slow']) {
+          const start = Date.now()
+          const success = await ai.run(model, { messages: [] }).then(
+            () => true,
+            () => false
+          )
+          modelAttempts.push({ model, success, latencyMs: Date.now() - start })
+          if (success) return { model }
+        }
+        throw new Error('No model answered')
       },
     })
-    await cascadeStep.run(step, {})
-    return { modelAttempts, finalModel: 'slow' }
+    const ai = {
+      async run<T>(model: string) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        if (model === 'fast') throw new Error('Overloaded')
+        return { response: 'Hello' } as T & { response: string }
+      },
+    }
+    const { value } = await cascadeStep.run(step, {}, { ai })
+    return { modelAttempts, finalModel: (value as { model: string }).model }
   }
 
   private async customModelOrderTest(
@@ -2437,17 +2471,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { modelResults }
   }
 
-  private async aiGatewayCacheTest(
-    step: WorkflowStep
-  ): Promise<{ cacheHit: boolean; cachedResponse: string; responseTime: number }> {
-    const start = Date.now()
-    const cascadeStep = DurableStep.cascade('ai-gateway-cache', {
-      generative: async () => ({ cached: true }),
-    })
-    await cascadeStep.run(step, {})
-    return { cacheHit: true, cachedResponse: 'cached response', responseTime: Date.now() - start }
-  }
-
   private async tierTimeoutConfigTest(
     step: WorkflowStep
   ): Promise<{ tierTimeouts: Record<string, number>; appliedTimeouts: Record<string, number> }> {
@@ -2470,21 +2493,39 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { usedDefaults: true, defaultTimeouts: DEFAULT_CASCADE_TIMEOUTS }
   }
 
-  private async timeoutEscalationTest(
-    step: WorkflowStep
-  ): Promise<{ timedOutTier: string; escalatedToTier: string; timeoutError: string }> {
-    const cascadeStep = DurableStep.cascade('timeout-escalation', {
+  /** A cascade whose code tier takes longer than its timeout */
+  private async runSlowCascade(step: WorkflowStep, name: string, timeout: number) {
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let finished = false
+    const cascadeStep = DurableStep.cascade(name, {
       code: async () => {
-        throw new Error('Tier timed out')
+        await released
+        finished = true
+        return { success: true }
       },
       generative: async () => ({ success: true }),
-      timeouts: { code: 1 },
+      timeouts: { code: timeout },
     })
     const result = await cascadeStep.run(step, {})
+    const outcome = { result, finished }
+    release()
+    return outcome
+  }
+
+  private async timeoutEscalationTest(step: WorkflowStep): Promise<{
+    timedOutTier: string | undefined
+    escalatedToTier: string
+    timeoutError: string | undefined
+    finished: boolean
+  }> {
+    const { result, finished } = await this.runSlowCascade(step, 'timeout-escalation', 50)
+    const timedOut = result.history.find((tier) => tier.timedOut)
     return {
-      timedOutTier: 'code',
+      timedOutTier: timedOut?.tier,
       escalatedToTier: result.tier,
-      timeoutError: 'Tier timed out - timeout',
+      timeoutError: timedOut?.error?.message,
+      finished,
     }
   }
 
@@ -2496,20 +2537,14 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       configuredTimeout: number
     }>
   }> {
-    const cascadeStep = DurableStep.cascade('timeout-record', {
-      code: async () => {
-        throw new Error('timed out')
-      },
-      generative: async () => ({ success: true }),
-      timeouts: { code: 100 },
-    })
-    const result = await cascadeStep.run(step, {})
+    const timeouts = { ...DEFAULT_CASCADE_TIMEOUTS, code: 100 }
+    const { result } = await this.runSlowCascade(step, 'timeout-record', timeouts.code)
     return {
       tierResults: result.history.map((h) => ({
         tier: h.tier,
         timedOut: h.timedOut ?? false,
         duration: h.duration,
-        configuredTimeout: 100,
+        configuredTimeout: timeouts[h.tier],
       })),
     }
   }
@@ -2692,24 +2727,31 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     tierMetadata: Array<{
       tier: string
       startTime: number
-      endTime: number
+      endTime: number | undefined
       latencyMs: number
-      attempts: number
+      attempts: number | undefined
     }>
   }> {
+    let calls = 0
     const cascadeStep = DurableStep.cascade('tier-metadata', {
-      code: async () => ({ success: true }),
+      code: async () => {
+        if (++calls < 3) throw new Error('Not yet')
+        return { success: true }
+      },
+      tierConfig: { code: { retries: { limit: 2, delay: 20 } } },
     })
     const result = await cascadeStep.run(step, {})
-    const now = Date.now()
     return {
-      tierMetadata: result.history.map((h) => ({
-        tier: h.tier,
-        startTime: now - h.duration,
-        endTime: now,
-        latencyMs: h.duration,
-        attempts: h.attempts ?? 1,
-      })),
+      tierMetadata: result.history.map((h, index) => {
+        const { startedAt, completedAt } = result.context.steps[index]!
+        return {
+          tier: h.tier,
+          startTime: startedAt,
+          endTime: completedAt,
+          latencyMs: h.duration,
+          attempts: h.attempts,
+        }
+      }),
     }
   }
 
@@ -3021,7 +3063,8 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
 
   private async aiGatewayBindingTest(
     step: WorkflowStep
-  ): Promise<{ usedAiGateway: boolean; gatewayResponse: unknown }> {
+  ): Promise<{ modelsCalled: string[]; gatewayResponse: unknown }> {
+    const modelsCalled: string[] = []
     const cascadeStep = DurableStep.cascade('ai-gateway-binding', {
       generative: async (_input, ctx) => {
         const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
@@ -3030,19 +3073,14 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
         return { response: result }
       },
     })
-    const result = await cascadeStep.run(step, {})
-    return { usedAiGateway: true, gatewayResponse: result.value }
-  }
-
-  private async aiGatewayCachingTest(
-    step: WorkflowStep
-  ): Promise<{ firstCallCached: boolean; secondCallFromCache: boolean; responsesMatch: boolean }> {
-    const cascadeStep = DurableStep.cascade('ai-gateway-caching', {
-      generative: async () => ({ cached: true }),
-    })
-    await cascadeStep.run(step, {})
-    await cascadeStep.run(step, {})
-    return { firstCallCached: false, secondCallFromCache: true, responsesMatch: true }
+    const ai = {
+      async run<T>(model: string) {
+        modelsCalled.push(model)
+        return { response: 'Hello' } as T & { response: string }
+      },
+    }
+    const result = await cascadeStep.run(step, {}, { ai })
+    return { modelsCalled, gatewayResponse: result.value }
   }
 
   private async aiContextTest(

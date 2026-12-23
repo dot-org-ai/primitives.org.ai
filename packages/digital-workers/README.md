@@ -22,7 +22,7 @@ if (task.requiresHumanJudgment) {
 }
 ```
 
-Your workflow logic becomes tangled with *who* does the work instead of *what* needs to happen.
+Your workflow logic becomes tangled with _who_ does the work instead of _what_ needs to happen.
 
 ## The Solution
 
@@ -32,6 +32,7 @@ await $.approve('Deploy v2.0 to production', alice, { via: 'slack' })
 ```
 
 The same code works whether `alice` is:
+
 - A human product manager who gets a Slack notification
 - An AI agent that evaluates deployment criteria autonomously
 - A supervised AI that escalates to humans for high-risk decisions
@@ -78,7 +79,7 @@ import { Workflow } from 'ai-workflows'
 import { createDollar } from 'business-as-code'
 import { workers } from 'digital-workers'
 
-const workflow = Workflow(workflow => {
+const workflow = Workflow((workflow) => {
   const $ = createDollar({ workflow }).extend(workers)
 
   $.on.Expense.submitted<Expense>(async (expense, $) => {
@@ -92,14 +93,33 @@ const workflow = Workflow(workflow => {
       { via: 'slack' }
     )
 
-    if (approval.approved) {
+    if (approval.pending) {
+      // Slack only took the request. The decision comes later, to your Slack webhook.
+      await saveRequest(approval.pending.requestId, expense)
+    } else if (approval.approved) {
       await $.notify(expense.submitter, 'Your expense was approved!')
+    } else {
+      await $.notify(expense.submitter, 'Your expense was rejected.')
     }
   })
 })
 ```
 
+**Check `pending` before you treat `approved: false` as a rejection.** While a request is pending, `approved` is `false` although nobody has decided. Without that check, the `else` branch above tells somebody that they were rejected, and that message really goes out.
+
 `$.extend(workers)` registers the `Worker.*` handlers and adds the verbs below to `$`. Handlers receive the same extended `$`.
+
+The verbs call the functions of [Standalone Usage](#standalone-usage), but are stricter about what they return:
+
+- **They throw when nothing can reach the target**, so register a transport or use a worker with a `dispatch` port. A target that is only an ID has no contacts. The standalone `notify()` returns `sent: false` instead, and `ask()` and `approve()` return a text about it.
+- **On a channel, such as Slack or email, `$.ask` and `$.approve` return when the message is sent.** The result then has `pending` with the `requestId` that was sent along. There is no answer (`answer` is `undefined` and `approved` is `false`), nobody is named, and no `Worker.answered`, `Worker.approved` or `Worker.rejected` event follows. A worker with a `dispatch` port is waited for.
+- **`via` names the only channels that `ask` and `approve` may use**, also outside `$`. They try a list in order, and throw when none of its channels works. A worker with a `dispatch` port chooses its own channel.
+- **A decision is always one of the `options`**, the same value that you passed. If the AI or the worker chooses something else, `decide` throws and no `Worker.decided` event follows.
+- **`$.do('Worker.do', …)` needs a worker with a `do` dispatcher.** It gives the task once and does not try again.
+
+A step that a durable workflow repeats sends its message again, with a new `requestId`. Keep the result of `$.ask` or `$.approve` before you do anything that can fail.
+
+`$` uses the transports of the whole process. If you serve several customers, pass `transports` with every call, as [below](#transports-for-several-customers).
 
 ## What You Can Do
 
@@ -115,24 +135,28 @@ await $.notify(target, 'Deployment complete', {
 ### Ask - Request Information
 
 ```typescript
-const result = await $.ask<{ priority: string }>(
-  target,
-  'What priority should this be?',
-  { schema: { priority: 'low | normal | high' } }
-)
-console.log(result.answer.priority) // 'high'
+const result = await $.ask<{ priority: string }>(target, 'What priority should this be?', {
+  schema: { priority: 'low | normal | high' },
+})
+
+if (result.pending) {
+  console.log(`Sent as ${result.pending.requestId}, not answered yet`)
+} else {
+  console.log(result.answer.priority) // 'high'
+}
 ```
 
 ### Approve - Get Sign-off
 
 ```typescript
-const result = await $.approve(
-  'Deploy v2.0 to production',
-  manager,
-  { via: 'slack', timeout: 3600000 }
-)
+const result = await $.approve('Deploy v2.0 to production', manager, {
+  via: 'slack',
+  timeout: 3600000,
+})
 
-if (result.approved) {
+if (result.pending) {
+  console.log(`Sent as ${result.pending.requestId}, not decided yet`)
+} else if (result.approved) {
   console.log(`Approved by ${result.approvedBy?.name}`)
 }
 ```
@@ -146,8 +170,8 @@ const result = await $.decide({
   criteria: ['DX', 'Performance', 'Ecosystem'],
 })
 
-console.log(result.choice)     // 'React'
-console.log(result.reasoning)  // 'React offers the best ecosystem...'
+console.log(result.choice) // 'React'
+console.log(result.reasoning) // 'React offers the best ecosystem...'
 console.log(result.confidence) // 0.85
 ```
 
@@ -180,8 +204,8 @@ Use outside of workflows:
 ```typescript
 import { notify, ask, approve, decide } from 'digital-workers'
 
-// Simple notification
-await notify(alice, 'Task completed', { via: 'slack' })
+// Simple notification. Without a transport for Slack, `sent` is false and `delivery` says why.
+const { sent, delivery } = await notify(alice, 'Task completed', { via: 'slack' })
 
 // Ask variants
 await ask(alice, 'What is the status?')
@@ -190,7 +214,7 @@ await ask.yesNo(manager, 'Should we proceed?')
 
 // Approval variants
 await approve('Deploy to production', manager)
-await approve.all('Major change', [cto, vpe, securityLead])  // All must approve
+await approve.all('Major change', [cto, vpe, securityLead])  // All must approve. May be `pending`
 await approve.any('Urgent fix', [alice, bob])                // Any one can approve
 
 // Decision variants
@@ -224,11 +248,11 @@ Give load balancers their own `metricsCollector` for the same reason.
 
 `createHumanRequestProcessor()` sends requests to Slack or email and records the answers. A response counts only when it comes from a person who was asked:
 
-| Request sent to | Who may respond |
-|---|---|
-| A Slack user ID or an email address | That person |
-| A Slack channel or a group address, with `responders` | The people in `responders` |
-| A Slack channel, without `responders` | Nobody for an approval, so `submitRequest()` refuses to send it. Anyone in the channel for a question |
+| Request sent to                                       | Who may respond                                                                                       |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| A Slack user ID or an email address                   | That person                                                                                           |
+| A Slack channel or a group address, with `responders` | The people in `responders`                                                                            |
+| A Slack channel, without `responders`                 | Nobody for an approval, so `submitRequest()` refuses to send it. Anyone in the channel for a question |
 
 ```typescript
 await processor.submitRequest({
@@ -261,20 +285,24 @@ The first decision counts, and later ones return `success: false`. If several pr
 
 Without `updatePending()`, the processor waits at most 30 seconds (`storeTimeoutMs`) for the store to record a decision, and then returns `success: false`. If a write had started, it refuses every other decision for that request at once until the store answers, because two could then count.
 
-With `onTimeout`, the processor also looks for expired requests every 30 seconds (`checkIntervalMs`). If the store fails for one of them, it goes on with the others and tries that one again the next time. **Pass a `logger` to hear of such failures**, for example `createConsoleLogger()`.
+With `onTimeout`, the processor also looks for expired requests every 30 seconds (`checkIntervalMs`). If `listExpired()` takes longer than `storeTimeoutMs`, it logs that and asks again the next time. If the store fails for one request, it goes on with the others and tries that one again the next time. If your `onComplete` or `onTimeout` throws, the decision or the expiry still counts, and the callback does not run again. **Pass a `logger` to hear of such failures**, for example `createConsoleLogger()`.
 
 ### Timeouts
 
 Timeouts are in milliseconds, in this package and in human-in-the-loop:
 
-| Value | Meaning |
-|---|---|
-| Left out | The default of the option, or else no limit |
-| `Infinity` | No limit |
-| `0` | No limit. `submitRequest()` refuses it, because the time left until a deadline is 0 when it has passed |
-| `NaN` or negative | Refused with an error |
+| Value             | Meaning                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| Left out          | The default of the option, or else no limit                                                            |
+| `Infinity`        | No limit                                                                                               |
+| `0`               | No limit. `submitRequest()` refuses it, because the time left until a deadline is 0 when it has passed |
+| `NaN` or negative | Refused with an error                                                                                  |
 
-If you have a date, use `approve.withDeadline(request, target, date)`. It throws a `TimeoutError` when the date has passed, and asks nobody then. For a delay, an interval, a grace period or a target such as `slaMs`, `0` means at once.
+If you have a date, use `approve.withDeadline(request, target, date)`. It waits no longer than that date, throws a `TimeoutError` when the date has passed, and asks nobody then. If the worker failed after the date, `cause` is its error.
+
+The approval must be back before the date. If the store of a person from `personAsWorker()` records it in time, but its `complete()` returns after the date, you get a `TimeoutError` while the store says approved. So look in the store before you ask again, and act on the result of the call, not on the store alone.
+
+For a delay, an interval, a grace period or a target such as `slaMs`, `0` means at once.
 
 ### Email senders
 
@@ -388,9 +416,9 @@ const engine = createEscalationEngine(policy)
 await image('A quiet harbor', { gatewayUrl: 'https://images.example.com' })
 ```
 
-| Primitive | Settings, in order of precedence |
-| --- | --- |
-| `image()` | `gatewayUrl`, `AI_GATEWAY_URL`, `IMAGE_GATEWAY_URL` |
+| Primitive | Settings, in order of precedence                                          |
+| --------- | ------------------------------------------------------------------------- |
+| `image()` | `gatewayUrl`, `AI_GATEWAY_URL`, `IMAGE_GATEWAY_URL`                       |
 | `video()` | `gatewayUrl`, `VIDEO_WORKER_URL` (complete endpoint), `VIDEO_GATEWAY_URL` |
 
 Without a gateway, image calls reject and video calls return a result with `status: 'failed'`.

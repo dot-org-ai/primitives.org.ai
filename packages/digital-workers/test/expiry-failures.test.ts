@@ -27,7 +27,7 @@ async function setup(atomic: boolean, first: () => Promise<never>, options = {})
     })
     ids.push(id)
   }
-  const state = { isBroken: true, listFails: false }
+  const state = { isBroken: true, listFails: false, listHangs: false }
   const broken = (id: string) => state.isBroken && id === ids[0]
   const store: HumanRequestStore = {
     create: (data) => memory.create(data),
@@ -38,7 +38,10 @@ async function setup(atomic: boolean, first: () => Promise<never>, options = {})
     }),
     findByExternalId: (id) => memory.findByExternalId(id),
     listPending: () => memory.listPending(),
-    listExpired: () => (state.listFails ? Promise.reject(offline) : memory.listExpired()),
+    listExpired: () => {
+      if (state.listHangs) return hangs()
+      return state.listFails ? Promise.reject(offline) : memory.listExpired()
+    },
   }
   const onTimeout = vi.fn()
   const error = vi.fn()
@@ -52,7 +55,7 @@ async function setup(atomic: boolean, first: () => Promise<never>, options = {})
     ...options,
   })
   const statuses = async () => Promise.all(ids.map(async (id) => (await memory.get(id))?.status))
-  return { processor, state, ids, onTimeout, error, statuses }
+  return { processor, memory, state, ids, onTimeout, error, statuses }
 }
 
 const fails = () => Promise.reject(offline)
@@ -120,4 +123,109 @@ it('goes on when the logger fails, or there is none', async () => {
     expect(await statuses()).toEqual(['pending', 'expired', 'expired'])
     processor.destroy()
   }
+})
+
+it('reports an onTimeout callback that throws, and still expires every request', async () => {
+  const broken = new Error('no pager')
+  const onTimeout = vi.fn().mockRejectedValueOnce(broken)
+  const { processor, state, ids, error, statuses } = await setup(true, fails, { onTimeout })
+  state.isBroken = false
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect(await statuses()).toEqual(['expired', 'expired', 'expired'])
+  expect(onTimeout).toHaveBeenCalledTimes(3)
+  expect(error.mock.calls).toEqual([
+    [expect.stringMatching(/onTimeout/), broken, { requestId: ids[0] }],
+  ])
+  processor.destroy()
+})
+
+it('reports an onComplete callback that throws, and still counts the decision', async () => {
+  const broken = new Error('no webhook')
+  const onComplete = () => {
+    throw broken
+  }
+  const { processor, memory, error } = await setup(true, fails, { onComplete })
+  const { id: requestId } = await memory.create({
+    type: 'approval',
+    target: 'UANN',
+    content: 'Deploy',
+    transport: 'slack',
+  })
+  const respondedBy = { id: 'UANN' }
+  const answer = { type: 'approval_response', requestId, approved: true, respondedBy } as const
+  expect(await processor.handleWebhook('slack', answer)).toMatchObject({ success: true })
+  expect((await memory.get(requestId))?.status).toBe('completed')
+  expect(error.mock.calls).toEqual([[expect.stringMatching(/onComplete/), broken, { requestId }]])
+  processor.destroy()
+})
+
+it('reports a store with updatePending() that hangs, once and without giving up', async () => {
+  const { processor, state, ids, error, statuses } = await setup(true, hangs, {
+    storeTimeoutMs: 5 * SECOND,
+  })
+  await vi.advanceTimersByTimeAsync(5 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error.mock.calls).toEqual([
+    [expect.stringMatching(/expire/), expect.any(Error), { requestId: ids[0] }],
+  ])
+  expect(error.mock.calls[0]![1].message).toMatch(/not answered/)
+
+  // It still tries again
+  state.isBroken = false
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect((await statuses())[0]).toBe('expired')
+  processor.destroy()
+})
+
+it.each([
+  ['a later attempt works in time', { storeTimeoutMs: 5 * SECOND }],
+  ['there is no limit', { storeTimeoutMs: Infinity }],
+])('reports no hanging store when %s', async (_, options) => {
+  const { processor, state, error } = await setup(true, hangs, options)
+  await vi.advanceTimersByTimeAsync(2 * SECOND)
+  if (options.storeTimeoutMs !== Infinity) state.isBroken = false
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  processor.destroy()
+})
+
+it('does not blame the store when onTimeout takes long', async () => {
+  const onTimeout = () => new Promise(() => {})
+  const { processor, state, error } = await setup(true, hangs, {
+    onTimeout,
+    storeTimeoutMs: 5 * SECOND,
+  })
+  state.isBroken = false
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  processor.destroy()
+})
+
+it('reports a listExpired() that hangs, and goes on with the next check', async () => {
+  const { processor, state, error, statuses } = await setup(true, fails, {
+    checkIntervalMs: 10 * SECOND,
+    storeTimeoutMs: 5 * SECOND,
+  })
+  state.isBroken = false
+  state.listHangs = true
+  await vi.advanceTimersByTimeAsync(14 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect(error.mock.calls).toEqual([[expect.stringMatching(/look for expired/), expect.any(Error)]])
+  expect(error.mock.calls[0]![1].message).toMatch(/not answered for 5000 ms/)
+
+  state.listHangs = false
+  await vi.advanceTimersByTimeAsync(5 * SECOND)
+  expect(await statuses()).toEqual(['expired', 'expired', 'expired'])
+  processor.destroy()
+})
+
+it('reports nothing about listExpired() after destroy()', async () => {
+  const { processor, state, error } = await setup(true, fails, { storeTimeoutMs: 5 * SECOND })
+  state.listHangs = true
+  await vi.advanceTimersByTimeAsync(SECOND)
+  processor.destroy()
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error).not.toHaveBeenCalled()
 })

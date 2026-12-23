@@ -10,8 +10,8 @@
  * focuses on LLM operations rather than communication channel delivery.
  */
 
-import { describe, it, expect, vi } from 'vitest'
-import { notify } from '../src/index.js'
+import { beforeAll, describe, it, expect, vi } from 'vitest'
+import { notify, registerTransport } from '../src/index.js'
 import type { Worker, WorkerRef, WorkerTeam, WorkerDispatcher, RoleTarget } from '../src/types.js'
 
 // Test fixtures
@@ -53,6 +53,12 @@ const engineering: WorkerTeam = {
     email: 'eng@example.com',
   },
 }
+
+beforeAll(() => {
+  for (const transport of ['slack', 'email', 'sms', 'webhook'] as const) {
+    registerTransport(transport, async () => ({ success: true, transport }))
+  }
+})
 
 describe('notify() - Notification Delivery Primitive', () => {
   describe('Unit Tests (no AI)', () => {
@@ -322,39 +328,8 @@ describe('notify() - Notification Delivery Primitive', () => {
   })
 
   describe('Scheduled Notifications', () => {
-    it('should schedule notification with Date', async () => {
-      const futureDate = new Date(Date.now() + 60000) // 1 minute from now
-      const result = await notify.schedule(alice, 'Reminder', futureDate)
-
-      expect(result).toBeDefined()
-      expect(result.scheduled).toBe(true)
-      expect(result.scheduledFor).toEqual(futureDate)
-      expect(result.messageId).toBeDefined()
-    })
-
-    it('should schedule notification with delay in ms', async () => {
-      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
-      try {
-        const result = await notify.schedule(alice, 'Delayed message', 30000)
-
-        expect(result.scheduled).toBe(true)
-        expect(result.scheduledFor).toEqual(new Date(1_030_000))
-      } finally {
-        now.mockRestore()
-      }
-    })
-
-    it('should support options with scheduled notifications', async () => {
-      const result = await notify.schedule(alice, 'Scheduled alert', 60000, { priority: 'high' })
-
-      expect(result.scheduled).toBe(true)
-    })
-
-    it('should include messageId for scheduled notifications', async () => {
-      const result = await notify.schedule(alice, 'Scheduled', 1000)
-
-      expect(result.messageId).toBeDefined()
-      expect(result.messageId.startsWith('scheduled')).toBe(true)
+    it.each([new Date(Date.now() + 60_000), 30_000])('refuses to schedule for %s', async (when) => {
+      await expect(notify.schedule(alice, 'Reminder', when)).rejects.toThrow(/not supported/)
     })
   })
 
@@ -517,7 +492,7 @@ describe('notify() - Notification Delivery Primitive', () => {
       }
 
       const result = await notify(worker, 'Hello')
-      expect(result.sent).toBe(false)
+      expect(result).toMatchObject({ sent: false, notes: 'no surface' })
     })
 
     it('resolves a Role target to its current filler at dispatch time', async () => {

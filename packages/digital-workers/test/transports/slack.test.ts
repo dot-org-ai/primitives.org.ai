@@ -197,14 +197,15 @@ describe('SlackTransport', () => {
     })
 
     it('should handle @user reference when user not found', async () => {
-      // Mock user lookup to return a user ID
       const transportWithUserLookup = createSlackTransport(testConfig)
 
-      // For @user, it will try to find user (returns null), then return error
       const result = await transportWithUserLookup.sendNotification('@alice', 'Hello Alice!')
 
       expect(result.success).toBe(false)
       expect(result.error).toContain('User not found: alice')
+      // It never looked, so it says what works instead
+      expect(result.error).toMatch(/not supported.*user ID/)
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
     it('should send to user ID directly', async () => {

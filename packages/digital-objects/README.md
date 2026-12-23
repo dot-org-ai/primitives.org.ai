@@ -594,12 +594,24 @@ await appendWAL(r2, 'my-namespace', {
   timestamp: Date.now(),
 })
 
+// A field that is undefined in an update is removed, also when the entry is replayed
+await appendWAL(r2, 'my-namespace', {
+  type: 'update',
+  id: post.id,
+  data: { subtitle: undefined },
+  timestamp: Date.now(),
+})
+
 // Replay the WAL entries that the snapshot does not cover
 const replayed = await replayWAL(provider, r2, 'my-namespace', snapshot)
 
 // Delete the WAL entries that it covers
 const deleted = await compactWAL(r2, 'my-namespace', snapshot)
 ```
+
+Await each append before the next write to the same records. This matters most for an action that is
+deleted soon: if its `perform` entry is written only after its `deleteAction` entry, and a snapshot
+starts between the two, a replay on top of that snapshot brings the action back without an error.
 
 ### JSONL Export/Import
 

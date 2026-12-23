@@ -1,25 +1,8 @@
 /**
- * Browser automation functionality for digital workers
- *
- * IMPORTANT: Worker Routing vs Direct Browser Calls
- * -------------------------------------------------
- * This module provides worker-routed browser automation, enabling AI-assisted
- * browser control with human fallback capabilities.
- *
- * - `digital-workers.browse()` - Routes browser automation tasks to Workers
- *   (AI Agents or Humans) based on capability matching and complexity.
- *
- * Use digital-workers.browse when you need:
- * - AI-planned browser automation
- * - Human-in-the-loop for complex interactions
- * - Capability-based worker selection
- * - Screenshot and data extraction with fallback
+ * Browser automation for digital workers: the types, and functions that are not supported yet
  *
  * @module
  */
-
-import { define } from 'ai-functions'
-import { checkDelay, withinTime } from './delay.js'
 
 // ============================================================================
 // Types
@@ -43,7 +26,7 @@ export interface BrowseOptions {
   task: string
   /** Maximum time to wait for task completion (ms) */
   timeout?: number
-  /** Run browser in headless mode */
+  /** @deprecated Has no effect: `browse()` starts no browser itself. */
   headless?: boolean
   /** Browser viewport dimensions */
   viewport?: Viewport
@@ -51,13 +34,13 @@ export interface BrowseOptions {
   context?: Record<string, unknown>
   /** Wait for specific selector before starting */
   waitFor?: string
-  /** Cookies to set before navigation */
+  /** @deprecated Has no effect: `browse()` starts no browser itself. */
   cookies?: Array<{ name: string; value: string; domain?: string }>
-  /** User agent string */
+  /** @deprecated Has no effect: `browse()` starts no browser itself. */
   userAgent?: string
   /** Enable human fallback for complex interactions */
   humanFallback?: boolean
-  /** Worker to route to (defaults to automatic selection) */
+  /** @deprecated Has no effect: `browse()` always uses the AI. */
   worker?: string
 }
 
@@ -188,193 +171,24 @@ export interface ExtractOptions {
 // ============================================================================
 
 /**
- * Execute browser automation by routing to an appropriate Worker (AI Agent or Human).
+ * Not supported: always rejects, because nothing here can open a page. Without a browser, a
+ * language model would invent the page and what it did there.
  *
- * This function uses AI to plan and execute browser actions to accomplish
- * a given task. It supports human fallback for complex interactions that
- * require human judgment.
- *
- * @param url - URL to navigate to
- * @param task - Description of the task to accomplish
- * @param options - Additional options for browser automation
- * @returns Promise resolving to browse result with execution details
- *
- * @example
- * ```ts
- * // Simple navigation and extraction
- * const result = await browse('https://example.com', 'Find the contact email')
- *
- * if (result.success) {
- *   console.log('Email:', result.data)
- * }
- * ```
- *
- * @example
- * ```ts
- * // Form submission
- * const result = await browse('https://example.com/login', 'Log in with test credentials', {
- *   context: {
- *     username: 'testuser',
- *     password: 'testpass123',
- *   },
- *   timeout: 30000,
- * })
- * ```
- *
- * @example
- * ```ts
- * // Complex interaction with human fallback
- * const result = await browse('https://example.com/checkout', 'Complete the purchase', {
- *   humanFallback: true,
- *   timeout: 60000,
- * })
- * ```
+ * Use a browser library such as Playwright or Stagehand in your own code, or give the task to a
+ * worker that has a browser with `do(worker, task)`.
  */
 export async function browse(
-  url: string,
-  task: string,
-  options: Partial<BrowseOptions> = {}
+  _url: string,
+  _task: string,
+  _options: Partial<BrowseOptions> = {}
 ): Promise<BrowseResult> {
-  const {
-    timeout = 30000,
-    viewport = { width: 1280, height: 720 },
-    context,
-    waitFor,
-    humanFallback = false,
-  } = options
-  checkDelay('timeout', timeout)
-
-  const startTime = Date.now()
-  const actions: BrowseAction[] = []
-
-  // Record initial navigation
-  actions.push({
-    type: 'navigate',
-    target: url,
-    timestamp: new Date(),
-    success: true,
-  })
-
-  // Use agentic function for browser automation planning
-  const browserFn = define.agentic({
-    name: 'browserAutomation',
-    description: 'Plan and execute browser actions to accomplish a task',
-    args: {
-      url: 'The URL to navigate to',
-      task: 'The task to accomplish',
-      contextInfo: 'Additional context and parameters',
-      viewportSize: 'Browser viewport dimensions',
-    },
-    returnType: {
-      success: 'Whether the task was completed successfully',
-      data: 'Extracted data or task result',
-      actions: ['List of browser actions taken'],
-      finalUrl: 'The final URL after all actions',
-      title: 'The page title',
-      error: 'Error message if task failed',
-    },
-    instructions: `You are a browser automation agent. Plan and execute browser actions to accomplish the task.
-
-URL: ${url}
-Task: ${task}
-Viewport: ${viewport.width}x${viewport.height}
-${context ? `Context: ${JSON.stringify(context, null, 2)}` : ''}
-${waitFor ? `Wait for selector: ${waitFor}` : ''}
-
-Available actions:
-- navigate(url): Go to a URL
-- click(selector): Click an element
-- type(selector, text): Type text into an input
-- scroll(direction, amount): Scroll the page
-- wait(ms): Wait for a duration
-- waitForSelector(selector): Wait for element to appear
-- screenshot(): Take a screenshot
-- extract(schema): Extract data from the page
-
-Plan your actions step by step to accomplish the task efficiently.`,
-    maxIterations: 10,
-    tools: [], // Browser tools would be provided by the execution environment
-  })
-
-  try {
-    const call: Promise<unknown> = browserFn.call({
-      url,
-      task,
-      contextInfo: context ? JSON.stringify(context) : '',
-      viewportSize: `${viewport.width}x${viewport.height}`,
-    })
-    const response = (await withinTime(call, timeout, 'Browser automation timeout')) as {
-      success: boolean
-      data?: unknown
-      actions?: Array<{ type: string; target?: string; value?: string }>
-      finalUrl?: string
-      title?: string
-      error?: string
-    }
-
-    // Record actions from response
-    if (response.actions) {
-      actions.push(
-        ...response.actions.map((action) => {
-          const browseAction: BrowseAction = {
-            type: action.type as BrowseActionType,
-            timestamp: new Date(),
-            success: true,
-          }
-          if (action.target !== undefined) {
-            browseAction.target = action.target
-          }
-          if (action.value !== undefined) {
-            browseAction.value = action.value
-          }
-          return browseAction
-        })
-      )
-    }
-
-    const duration = Date.now() - startTime
-
-    const result: BrowseResult = {
-      success: response.success,
-      actions,
-      duration,
-      finalUrl: response.finalUrl || url,
-    }
-    if (response.data !== undefined) {
-      result.data = response.data
-    }
-    if (response.error !== undefined) {
-      result.error = response.error
-    }
-    if (response.title !== undefined) {
-      result.title = response.title
-    }
-    return result
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error)
-
-    // If human fallback is enabled and AI fails, route to human
-    if (humanFallback) {
-      return {
-        success: false,
-        actions,
-        error: `AI automation failed, human fallback requested: ${errorMessage}`,
-        duration: Date.now() - startTime,
-        executedBy: 'pending-human-fallback',
-      }
-    }
-
-    return {
-      success: false,
-      actions,
-      error: errorMessage,
-      duration: Date.now() - startTime,
-    }
-  }
+  throw new Error(
+    'browse() is not supported, because it has no browser, so nothing was opened. Use a browser library, or do(worker, task) with a worker that has a browser.'
+  )
 }
 
 // ============================================================================
-// Helper Methods
+// Helper Methods. They reject too, because they all call browse().
 // ============================================================================
 
 /**

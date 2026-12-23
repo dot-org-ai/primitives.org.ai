@@ -346,10 +346,12 @@ describe('DurableStep.cascade()', () => {
         response: string
       }>(instance)
 
-      // Fast model should be tried first
-      expect(result.attemptedModels[0]).toBe('@cf/meta/llama-3-8b-instruct')
-      // If fast fails, slow model
-      expect(result.attemptedModels).toContain('@cf/meta/llama-3-70b-instruct')
+      // The binding records the models that it was asked for. The fast one fails.
+      expect(result).toEqual({
+        modelUsed: '@cf/meta/llama-3-70b-instruct',
+        attemptedModels: ['@cf/meta/llama-3-8b-instruct', '@cf/meta/llama-3-70b-instruct'],
+        response: 'Hello from @cf/meta/llama-3-70b-instruct',
+      })
     })
 
     it('should cascade through model tiers within generative tier', async () => {
@@ -364,8 +366,13 @@ describe('DurableStep.cascade()', () => {
         finalModel: string
       }>(instance)
 
-      expect(result.modelAttempts.length).toBeGreaterThan(1)
-      expect(result.finalModel).toBeDefined()
+      expect(result.modelAttempts.map(({ model, success }) => [model, success])).toEqual([
+        ['fast', false],
+        ['slow', true],
+      ])
+      // Each model takes 20 ms to answer. A timer can be 1 ms early.
+      for (const { latencyMs } of result.modelAttempts) expect(latencyMs).toBeGreaterThanOrEqual(19)
+      expect(result.finalModel).toBe('slow')
     })
 
     it('should support custom model ordering', async () => {
@@ -400,19 +407,6 @@ describe('DurableStep.cascade()', () => {
       const slowModel = result.modelResults.find((m) => m.model.includes('70b'))
 
       expect(fastModel?.timeoutMs).toBeLessThan(slowModel?.timeoutMs ?? 0)
-    })
-
-    it('should use AI Gateway caching for deterministic tests', async () => {
-      const instance = await getWorkflowInstance('ai-gateway-cache-test-1')
-
-      const result = await runWorkflow<{
-        cacheHit: boolean
-        cachedResponse: string
-      }>(instance)
-
-      // Second request should hit cache
-      expect(result.cacheHit).toBe(true)
-      expect(result.cachedResponse).toBe('cached response')
     })
   })
 
@@ -457,11 +451,14 @@ describe('DurableStep.cascade()', () => {
         timedOutTier: string
         escalatedToTier: string
         timeoutError: string
+        finished: boolean
       }>(instance)
 
       expect(result.timedOutTier).toBe('code')
       expect(result.escalatedToTier).toBe('generative')
-      expect(result.timeoutError).toContain('timeout')
+      // The words of the Workflows runtime
+      expect(result.timeoutError).toContain('Execution timed out after 50ms')
+      expect(result.finished).toBe(false)
     })
 
     it('should record timeout in tier result', async () => {
@@ -476,9 +473,13 @@ describe('DurableStep.cascade()', () => {
         }>
       }>(instance)
 
-      const timedOutTier = result.tierResults.find((t) => t.timedOut)
-      expect(timedOutTier).toBeDefined()
-      expect(timedOutTier?.duration).toBeGreaterThanOrEqual(timedOutTier?.configuredTimeout ?? 0)
+      expect(result.tierResults.map(({ tier, timedOut }) => [tier, timedOut])).toEqual([
+        ['code', true],
+        ['generative', false],
+      ])
+      const { duration, configuredTimeout } = result.tierResults[0]!
+      expect(configuredTimeout).toBe(100)
+      expect(duration).toBeGreaterThanOrEqual(configuredTimeout)
     })
 
     it('should support total cascade timeout', async () => {
@@ -552,6 +553,33 @@ describe('DurableStep.cascade()', () => {
       expect(result.partialResult.confidence).toBeLessThan(0.8)
       expect(result.needsHumanReview).toBe(true)
       expect(result.escalatedWithPartialResult).toBe(true)
+    })
+
+    it('uses the timeout of tierConfig, unless timeouts has one', async () => {
+      const instance = await getWorkflowInstance('tier-timeout-test-1')
+
+      // The code tier would take 5 s by default, and the generative tier 60 s by its tierConfig
+      const start = Date.now()
+      expect(await runWorkflow(instance)).toEqual({
+        tier: 'human',
+        timedOut: ['code', 'generative'],
+      })
+      expect(Date.now() - start).toBeLessThan(4_500)
+    })
+
+    it('calls a tier once, and again only for its own retries', async () => {
+      const instance = await getWorkflowInstance('cascade-calls-test-1')
+
+      expect(await runWorkflow(instance)).toEqual({
+        calls: { code: 1, generative: 3, agentic: 1 },
+        tier: 'human',
+        attempts: [
+          ['code', 1],
+          ['generative', 3],
+          ['agentic', 1],
+          ['human', 1],
+        ],
+      })
     })
 
     it('should support retry before escalation', async () => {
@@ -634,6 +662,7 @@ describe('DurableStep.cascade()', () => {
     })
 
     it('should preserve tier metadata in results', async () => {
+      const before = Date.now()
       const instance = await getWorkflowInstance('tier-metadata-test-1')
 
       const result = await runWorkflow<{
@@ -646,8 +675,14 @@ describe('DurableStep.cascade()', () => {
         }>
       }>(instance)
 
-      expect(result.tierMetadata.every((m) => m.latencyMs >= 0)).toBe(true)
-      expect(result.tierMetadata.every((m) => m.attempts >= 1)).toBe(true)
+      // The code tier fails twice, and waits 20 ms after each failure
+      expect(result.tierMetadata.map(({ tier, attempts }) => [tier, attempts])).toEqual([
+        ['code', 3],
+      ])
+      const { startTime, endTime, latencyMs } = result.tierMetadata[0]!
+      expect(startTime).toBeGreaterThanOrEqual(before)
+      expect(endTime - startTime).toBeGreaterThanOrEqual(40)
+      expect(latencyMs).toBeGreaterThanOrEqual(40)
     })
   })
 
@@ -912,30 +947,18 @@ describe('DurableStep.cascade()', () => {
   // ============================================================================
 
   describe('AI Gateway integration', () => {
-    it('should use AI Gateway binding for generative tier', async () => {
+    it('should give the AI binding of the caller to the generative tier', async () => {
       const instance = await getWorkflowInstance('ai-gateway-binding-test-1')
 
       const result = await runWorkflow<{
-        usedAiGateway: boolean
+        modelsCalled: string[]
         gatewayResponse: unknown
       }>(instance)
 
-      expect(result.usedAiGateway).toBe(true)
-      expect(result.gatewayResponse).toBeDefined()
-    })
-
-    it('should support AI Gateway caching for deterministic tests', async () => {
-      const instance = await getWorkflowInstance('ai-gateway-caching-test-1')
-
-      const result = await runWorkflow<{
-        firstCallCached: boolean
-        secondCallFromCache: boolean
-        responsesMatch: boolean
-      }>(instance)
-
-      // First call should cache, second should hit cache
-      expect(result.secondCallFromCache).toBe(true)
-      expect(result.responsesMatch).toBe(true)
+      expect(result).toEqual({
+        modelsCalled: ['@cf/meta/llama-3-8b-instruct'],
+        gatewayResponse: { response: { response: 'Hello' } },
+      })
     })
 
     it('should provide AI context to tier handlers', async () => {

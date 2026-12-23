@@ -15,6 +15,7 @@ import { parseEvent, scheduleName } from '../workflow.js'
 import {
   WorkflowEntry,
   notify,
+  type Failure,
   type PendingEvent,
   type SerializableWorkflowDefinition,
   type WorkflowErrorRecord,
@@ -29,6 +30,9 @@ export const MAX_HISTORY_BYTES = 10_000_000
 
 /** When the loaded workflows exceed this, those that were not used lately are released. */
 const MAX_LOADED_BYTES = 32_000_000
+
+/** How much `pages()` gives at a time, or one workflow if that is more */
+const PAGE_BYTES = 8_000_000
 
 /** What a workflow without any data takes, roughly */
 const EMPTY_BYTES = 4000
@@ -222,12 +226,20 @@ export class HostedWorkflow extends WorkflowEntry {
     for (const entry of history) this.history.push(entry)
     this.pending.clear()
     for (const event of delayed) this.pending.set(event.id, event)
-    this.failures = stored.failures.map(({ record, index }) => ({
-      record,
-      ...(index !== undefined && {
-        source: this.#conversionFailure(index, new Error(record.message)),
-      }),
-    }))
+    // A retry that still runs records its outcome in the failure that it began with
+    const retrying = this.failures.filter((failure) => failure.retrying)
+    this.failures = stored.failures.map(({ record, index }) => {
+      if (index === undefined) return { record }
+      const same = ({ record: old, source }: Failure) =>
+        (source as ConversionFailure).index === index &&
+        old.timestamp.getTime() === record.timestamp.getTime()
+      return (
+        retrying.find(same) ?? {
+          record,
+          source: this.#conversionFailure(index, new Error(record.message)),
+        }
+      )
+    })
     this.createdAt = stored.createdAt
     this.started = stored.started
     this.paused = stored.paused
@@ -382,10 +394,52 @@ export class WorkflowStore implements WorkflowRegistry {
     return [...this.#index.keys()]
   }
 
-  *values(): Iterable<HostedWorkflow> {
+  *pages(): Iterable<HostedWorkflow[]> {
+    let page: HostedWorkflow[] = []
+    let bytes = 0
     for (const id of this.keys()) {
       const entry = this.get(id)
-      if (entry) yield entry
+      if (!entry) continue
+      page.push(entry)
+      bytes += this.#saved.get(id)?.bytes ?? 0
+      if (bytes < PAGE_BYTES) continue
+      yield page
+      page = []
+      bytes = 0
+    }
+    if (page.length) yield page
+  }
+
+  /**
+   * Writes each workflow before it reads the next, all in one transaction, so that they need not fit
+   * in memory together. A `change()` around it has nothing left to write.
+   */
+  each<T>(operation: (entry: HostedWorkflow) => T): T[] {
+    const touched = this.#touched
+    const dueKeys = new Map(this.#dueKeys)
+    const ids: string[] = []
+    this.#touched = undefined
+    try {
+      const results = this.#storage.transactionSync(() => {
+        const results: T[] = []
+        for (const id of this.keys()) {
+          const entry = this.get(id)
+          if (!entry) continue
+          ids.push(id)
+          results.push(operation(entry))
+          this.#write(id)()
+        }
+        return results
+      })
+      for (const id of ids) this.#loaded.get(id)?.flush()
+      return results
+    } catch (error) {
+      this.#dueKeys.clear()
+      for (const [id, key] of dueKeys) this.#dueKeys.set(id, key)
+      this.#rollback(ids)
+      throw error
+    } finally {
+      this.#touched = touched
     }
   }
 

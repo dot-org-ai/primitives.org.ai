@@ -30,7 +30,7 @@ pnpm add human-in-the-loop
 ## Quick Start
 
 ```typescript
-import { Human, approve, ask, notify } from 'human-in-the-loop'
+import { Human, approve } from 'human-in-the-loop'
 
 // Create a Human-in-the-loop manager
 const human = Human({
@@ -50,12 +50,6 @@ const result = await approve({
 
 if (result.approved) {
   await deploy()
-  await notify({
-    type: 'success',
-    title: 'Deployment complete',
-    message: 'v2.0.0 deployed to production',
-    recipient: 'team@example.com',
-  })
 }
 ```
 
@@ -178,7 +172,7 @@ const valid = await is({
 
 #### `notify(params)`
 
-Send a notification to a human.
+Deprecated. This makes the record of a notification, and **sends and stores nothing**: `sent` in the result is `false`. To tell somebody something, use `notify()` of `digital-workers`, as in [Human as Worker Target](#human-as-worker-target).
 
 ```typescript
 await notify({
@@ -235,7 +229,7 @@ const alice = registerHuman({
   roles: ['tech-lead'],
   teams: ['engineering'],
   channels: {
-    slack: '@alice',
+    slack: 'U012AB3CD', // The Slack user ID. A name such as @alice does not work.
     email: 'alice@example.com',
   },
 })
@@ -245,7 +239,7 @@ const alice = registerHuman({
 
 #### `defineGoals(goals)`
 
-Define goals for a team or individual.
+Define goals for a team or individual. This and the two functions below return what you give, and store nothing.
 
 ```typescript
 const q1Goals = defineGoals([
@@ -466,6 +460,7 @@ If you write your own `HumanStore`, make `complete()`, `reject()` and `escalate(
 ## Integration with digital-workers
 
 Human-in-the-loop implements the `Worker` interface from `digital-workers`, enabling humans to:
+
 - Receive notifications, questions, and approval requests via Worker Actions
 - Be targeted by workflow actions
 - Communicate through configured contact channels
@@ -475,7 +470,7 @@ Human-in-the-loop implements the `Worker` interface from `digital-workers`, enab
 ```typescript
 import { Workflow } from 'ai-workflows'
 import { createDollar } from 'business-as-code'
-import { workers } from 'digital-workers'
+import { createEmailTransport, createSlackTransport, workers } from 'digital-workers'
 import type { Worker } from 'digital-workers'
 
 // Define a human worker with contacts
@@ -491,7 +486,11 @@ const alice: Worker = {
   },
 }
 
-const workflow = Workflow(workflow => {
+// Without a transport, the actions throw, because nothing can reach Alice
+createSlackTransport({ botToken, signingSecret }).register()
+createEmailTransport({ apiKey, from: 'approvals@company.com' }).register()
+
+const workflow = Workflow((workflow) => {
   const $ = createDollar({ workflow }).extend(workers)
 
   $.on.Expense.submitted<Expense>(async (expense, $) => {
@@ -502,12 +501,11 @@ const workflow = Workflow(workflow => {
       { via: 'slack', timeout: 86400000 }
     )
 
-    if (approval.approved) {
-      await $.notify(
-        expense.submitter,
-        'Your expense has been approved!',
-        { via: 'email' }
-      )
+    // Slack only takes the request. The answer comes later, to your Slack webhook.
+    if (approval.pending) {
+      await saveRequest(approval.pending.requestId, expense)
+    } else if (approval.approved) {
+      await $.notify(expense.submitter, 'Your expense has been approved!', { via: 'email' })
     }
   })
 
@@ -519,17 +517,19 @@ const workflow = Workflow(workflow => {
       { schema: { proceed: 'boolean', notes: 'string' } }
     )
 
-    if (confirmed.answer.proceed) {
+    if (!confirmed.pending && confirmed.answer.proceed) {
       $.send('Deployment.approved', deploy)
     }
   })
 })
 ```
 
+An action waits for the answer only if the worker has a `dispatch` port, such as one from `personAsWorker()` below.
+
 ### Human as Worker Target
 
 ```typescript
-import { registerHuman } from 'human-in-the-loop'
+import { personAsWorker, registerHuman } from 'human-in-the-loop'
 import { notify, ask, approve } from 'digital-workers'
 
 // Register a human worker
@@ -540,20 +540,28 @@ const manager = registerHuman({
   roles: ['approver'],
   teams: ['finance'],
   channels: {
-    slack: '@manager',
+    slack: 'U012AB3CE', // The Slack user ID
     email: 'manager@company.com',
   },
 })
 
-// Use digital-workers actions directly
-await notify(manager, 'Weekly report ready', { via: 'email' })
+// A `Human` has `channels` and no `contacts`, so make a worker of it first.
+// You write the functions that wait for the answer of the person.
+const managerWorker = personAsWorker(manager, {
+  channelAdapter, // Delivers the message. `slackAdapter` and `emailAdapter` are stubs that only log.
+  resolve: ({ item }) => waitForAnswer(item.id),
+  approveResolver: ({ item }) => waitForDecision(item.id),
+})
 
-const answer = await ask(manager, 'What is the Q2 budget?', {
+// Use digital-workers actions directly
+await notify(managerWorker, 'Weekly report ready', { via: 'email' })
+
+const answer = await ask(managerWorker, 'What is the Q2 budget?', {
   via: 'slack',
   schema: { amount: 'number', notes: 'string' },
 })
 
-const approval = await approve('Hire contractor', manager, {
+const approval = await approve('Hire contractor', managerWorker, {
   via: 'slack',
   context: { role: 'Senior Developer', rate: '$150/hr' },
 })
