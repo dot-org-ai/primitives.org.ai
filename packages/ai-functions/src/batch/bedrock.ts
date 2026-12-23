@@ -309,7 +309,8 @@ async function processBedrockItem(
   const bodyStr = JSON.stringify(body)
   const headers = await signRequest('POST', url, bodyStr, config, 'bedrock')
 
-  const response = await fetch(url, { method: 'POST', headers, body: bodyStr })
+  // On a redirect to another host fetch() would send the tokens along
+  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: bodyStr })
   if (!response.ok) {
     const error = await response.text()
     throw new Error(`Bedrock API error: ${response.status} ${error}`)
@@ -347,7 +348,8 @@ async function processBedrockItemViaGateway(
   const headers = await signRequest('POST', amazonUrl, bodyStr, config, 'bedrock')
   headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`)
 
-  const response = await fetch(url, { method: 'POST', headers, body: bodyStr })
+  // On a redirect to another host fetch() would send the tokens along
+  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: bodyStr })
   if (!response.ok) {
     const error = await response.text()
     throw new Error(`Bedrock via Gateway error: ${response.status} ${error}`)

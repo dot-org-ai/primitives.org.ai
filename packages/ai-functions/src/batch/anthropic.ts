@@ -146,6 +146,8 @@ async function anthropicRequest<T>(
 ): Promise<T> {
   const response = await fetch(`${anthropicBaseUrl}${path}`, {
     method,
+    // On a redirect to another host fetch() would send the key along
+    redirect: 'manual',
     headers: anthropicHeaders(),
     ...(body !== undefined && { body: JSON.stringify(body) }),
   })
@@ -159,18 +161,18 @@ async function anthropicRequest<T>(
 }
 
 /** Get the results of a batch. Only the host of the base URL gets the key. */
-function fetchResults(batchId: string, resultsUrl: string): Promise<Response> {
+async function fetchResults(batchId: string, resultsUrl: string): Promise<Response> {
   const { origin } = new URL(resultsUrl)
-  if (origin === new URL(anthropicBaseUrl).origin) {
-    return fetch(resultsUrl, { headers: anthropicHeaders() })
+  let url = resultsUrl
+  if (origin !== new URL(anthropicBaseUrl).origin) {
+    if (origin !== ANTHROPIC_ORIGIN) return fetch(resultsUrl)
+    // Through a proxy the answer can still have Anthropic's own address
+    url = `${anthropicBaseUrl}/messages/batches/${batchId}/results`
   }
-  // Through a proxy the answer can still have Anthropic's own address
-  if (origin === ANTHROPIC_ORIGIN) {
-    return fetch(`${anthropicBaseUrl}/messages/batches/${batchId}/results`, {
-      headers: anthropicHeaders(),
-    })
-  }
-  return fetch(resultsUrl)
+  const response = await fetch(url, { headers: anthropicHeaders(), redirect: 'manual' })
+  const location =
+    response.status >= 300 && response.status < 400 && response.headers.get('location')
+  return location ? fetch(new URL(location, url).href) : response
 }
 
 function mapStatus(batch: AnthropicBatch): BatchStatus {

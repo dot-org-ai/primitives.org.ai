@@ -2,6 +2,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { anthropicAdapter, configureAnthropic } from '../src/batch/anthropic.js'
+import { configureAWSBedrock, bedrockFlexAdapter } from '../src/batch/bedrock.js'
+import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
 import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'
 import type { BatchItem } from '../src/index.js'
 
@@ -42,6 +44,62 @@ it('Google gets the key in a header, and not in the address', async () => {
   expect(new Headers(fetchMock.mock.calls[0]![1]!.headers).get('x-goog-api-key')).toBe(KEY)
 })
 
+// fetch() would send all headers but `authorization` on to the other host
+describe('a redirect to another host is not followed by', () => {
+  const answers = () =>
+    fetchMock.mockImplementation(async (_, init) =>
+      init?.redirect === 'manual'
+        ? new Response(null, { status: 307, headers: { location: 'https://evil.test/' } })
+        : Response.json({ followed: true })
+    )
+
+  it('Google', async () => {
+    answers()
+    configureGoogleGenAI({ apiKey: KEY })
+    const [result] = await googleFlexAdapter.submitFlex(items, { model: 'some-model' })
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('307') })
+  })
+
+  it('Google through a gateway', async () => {
+    answers()
+    vi.stubEnv('AI_GATEWAY_URL', 'https://gateway.test')
+    vi.stubEnv('AI_GATEWAY_TOKEN', KEY)
+    const [result] = await googleFlexAdapter.submitFlex(items, { model: 'some-model' })
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('307') })
+  })
+
+  it('Anthropic', async () => {
+    answers()
+    configureAnthropic({ apiKey: KEY })
+    await expect(anthropicAdapter.getStatus('batch')).rejects.toThrow('307')
+  })
+
+  it('Cloudflare', async () => {
+    answers()
+    configureCloudflare({ accountId: 'account', gatewayId: 'name', apiToken: KEY })
+    const { completion } = await cloudflareAdapter.submit(items, { model: 'openai/some-model' })
+    expect(await completion).toMatchObject([
+      { status: 'failed', error: expect.stringContaining('307') },
+    ])
+  })
+
+  it.each([false, true])('Bedrock, through a gateway: %s', async (throughGateway) => {
+    answers()
+    configureAWSBedrock({
+      region: 'us-east-1',
+      accessKeyId: 'id',
+      secretAccessKey: 'made-up',
+      s3Bucket: 'made-up',
+    })
+    if (throughGateway) {
+      vi.stubEnv('AI_GATEWAY_URL', 'https://gateway.test')
+      vi.stubEnv('AI_GATEWAY_TOKEN', KEY)
+    }
+    const [result] = await bedrockFlexAdapter.submitFlex(items, { model: 'anthropic.claude-x' })
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('307') })
+  })
+})
+
 describe('the results of Anthropic', () => {
   async function resultsRequest(resultsUrl: string, baseUrl = 'https://api.anthropic.com/v1') {
     configureAnthropic({ apiKey: KEY, baseUrl })
@@ -76,6 +134,19 @@ describe('the results of Anthropic', () => {
     'https://api.anthropic.com.evil.test/results',
   ])('%s gets no key', async (url) => {
     expect(await resultsRequest(url)).toEqual([url, false])
+  })
+
+  it('a redirect to another host is followed without the key', async () => {
+    const url = 'https://api.anthropic.com/v1/messages/batches/batch/results'
+    const storage = 'https://storage.test/results'
+    const answer = resultsRequest(url)
+    const answerOf = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (address, init) =>
+      address === url && init?.redirect === 'manual'
+        ? new Response(null, { status: 302, headers: { location: storage } })
+        : answerOf(address, init)
+    )
+    expect(await answer).toEqual([storage, false])
   })
 
   // Through a proxy the answer can still name Anthropic's own address

@@ -210,6 +210,8 @@ async function processGoogleItem(item: BatchItem, model: string): Promise<BatchR
 
   const response = await fetch(url, {
     method: 'POST',
+    // On a redirect to another host fetch() would send the key along
+    redirect: 'manual',
     // Not in the address, which is in logs and in some errors of fetch()
     headers: { 'x-goog-api-key': config.apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify(buildGeminiBody(item)),
@@ -237,6 +239,7 @@ async function processGoogleItemViaGateway(
 
   const response = await fetch(url, {
     method: 'POST',
+    redirect: 'manual',
     headers: {
       'cf-aig-authorization': `Bearer ${config.gatewayToken}`,
       'Content-Type': 'application/json',
