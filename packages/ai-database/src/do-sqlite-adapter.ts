@@ -780,6 +780,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     )
   }
 
+  /** An object holds no two records with the same id, so `toId` is enough and a union can be wrong */
   async unrelate(
     fromType: string,
     fromId: string,

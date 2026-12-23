@@ -1,4 +1,5 @@
 import { matchedType, typesOfGivenIds } from '../dataloader.js'
+import { ValidationError } from '../errors.js'
 import type { ParsedEntity, ParsedField } from '../types.js'
 import type { PendingRelation } from './entity-operations.js'
 import type { DBProvider } from './provider.js'
@@ -78,6 +79,8 @@ export async function withUnionTypes(
  *
  * The one id of a record that does not exist yet gets no type, because a read finds it in any type of
  * the union once it exists. A `->` field then has no relation either.
+ *
+ * @throws ValidationError for an empty id, or an item of a list that is no text
  */
 export async function relationsOfGivenIds(
   row: Row,
@@ -89,6 +92,15 @@ export async function relationsOfGivenIds(
   const value = row[fieldName]
   if (field.isArray ? !Array.isArray(value) : typeof value !== 'string') return []
   const ids = [value].flat() as string[]
+  const wrong = ids.findIndex((id) => typeof id !== 'string' || id === '')
+  if (wrong >= 0) {
+    const given = JSON.stringify(ids[wrong])
+    const advice = field.isArray ? 'Leave it out of the list' : 'Leave the field out'
+    throw new ValidationError(
+      `An id must be a string and not empty, but this is ${given}. ${advice} if there is no record`,
+      ...(['Input', fieldName, value] as const)
+    )
+  }
   const types = await typesOfGivenIds(field, ids, get, {
     known: (index) =>
       matchedType(row, fieldName, field.unionTypes!, field.isArray ? index : undefined),

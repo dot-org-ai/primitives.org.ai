@@ -35,6 +35,8 @@ import {
   storesTheTypeOfAGivenId,
   searchesVectorsOfTheType,
   tellsTypesApart,
+  unrelatesOnlyTheType,
+  unrelatesWithTheWrongType,
   updatesFromACopy,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
@@ -1288,6 +1290,8 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
 
 for (const check of [
   tellsTypesApart,
+  unrelatesOnlyTheType,
+  unrelatesWithTheWrongType,
   updatesFromACopy,
   writesEdgesOfLongIds,
   acceptsTheWrongType,

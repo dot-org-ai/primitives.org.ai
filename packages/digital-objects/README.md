@@ -735,8 +735,8 @@ const admins = await dbProvider.list('User', {
 // Create relationships
 await dbProvider.relate('User', user.$id, 'author', 'Post', post.$id)
 
-// Query relationships
-const userPosts = await dbProvider.related('Post', user.$id, 'author')
+// Query relationships: the type is that of `user`, and the result has every type
+const userPosts = await dbProvider.related('User', user.$id, 'author')
 ```
 
 Without a `limit`, `list()`, `search()` and `related()` return every record. `list()` and `search()`

@@ -8,9 +8,12 @@ import { filtersActions } from '../action-filters.js'
 import { linksEqualText } from '../exact-references.js'
 import { storesCopiesOfRecords } from '../record-copies.js'
 import {
+  acceptsTheWrongType,
+  findsRelationsWithTheWrongType,
   findsTheEdgeOfALongId,
   followsAChangedMatch,
   followsAChangedReference,
+  unrelatesWithTheWrongType,
   updatesFromACopy,
 } from '../relations-of-two-types.js'
 import { findsRelationsOfOlderVersions, storesRelationsOnce } from '../repeated-cascade.js'
@@ -62,6 +65,28 @@ it(
   () => findsRelationsOfOlderVersions(open('c')),
   60_000
 )
+
+it.each([acceptsTheWrongType, findsRelationsWithTheWrongType, unrelatesWithTheWrongType])(
+  '%o',
+  (check) => check(open()),
+  60_000
+)
+
+it('holds no two records with the same id, so an id is enough to delete a relation', async () => {
+  const provider = open()
+  await provider.create('Skill', 't', {})
+  await expect(provider.create('Tool', 't', {})).rejects.toThrow('already exists')
+  await expect(provider.relate('Job', 'j', 'main', 'Skill', 't')).rejects.toThrow('does not exist')
+
+  // One object per type: a relation cannot leave its object
+  const perType = createDOSqliteAdapter({ namespace: env.DATABASE, sharding: 'per-type' } as never)
+  const id = crypto.randomUUID()
+  for (const type of ['Job', 'Skill', 'Tool']) await perType.create(type, id, {})
+  await perType.create('Skill', `${id}-2`, {})
+  await expect(perType.relate('Job', id, 'main', 'Skill', `${id}-2`)).rejects.toThrow(
+    'does not exist'
+  )
+})
 
 it('links equal text only', () => linksEqualText(open()), 60_000)
 

@@ -217,6 +217,12 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
 
     async createEvent(calendarId: string, event: CreateEventOptions): Promise<EventData> {
       refuseOptions('cal-com.createEvent', event, ['reminders', 'recurrence', 'conferenceData'])
+      const [email, ...guests] = event.attendees ?? []
+      if (!email) {
+        throw new Error(
+          'cal-com.createEvent() needs attendees, because a booking is for the first of them. Nothing was booked.'
+        )
+      }
       // In Cal.com, creating a booking is done through the booking endpoint
       const body = {
         eventTypeId: parseInt(calendarId, 10),
@@ -224,7 +230,8 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
         end: event.end.toISOString(),
         responses: {
           name: event.summary,
-          email: event.attendees?.[0] || 'guest@example.com',
+          email,
+          ...(guests.length > 0 && { guests }),
           notes: event.description,
           location: event.location,
         },
