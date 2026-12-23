@@ -24,11 +24,11 @@ const local = [
   '.turbo/turbo-build.log',
   'npm-debug.log',
   'coverage/index.html',
-  'src/.env',
-  'src/.dev.vars',
   'src/debug.log',
   'test/planted.test.ts',
 ]
+/** Files that can be in any folder, also in one that a list names */
+const anywhere = ['.env', '.env.local', '.env.js', '.dev.vars', '.dev.vars.json', '.wrangler/a.js']
 const unwanted =
   /(^|\/)(\.env|\.dev\.vars|\.wrangler|\.turbo|coverage|tests?|__tests__|e2e)([./]|$)|\.log$|\.(test|spec)\.|(^|\/)(vitest|evalite)\.|(^|\/)(spec|[a-z-]+-contracts?)\.mjs$/
 // Entry points and sources with such a name that are no tests
@@ -52,7 +52,14 @@ async function pack(dir, index) {
         file.replace(/^src/, 'dist').replace(/\.tsx?$/, end)
       )
     )
-  for (const file of [...files, ...output, ...local]) {
+  const folders = new Set(
+    [...files, ...output].flatMap((file) => {
+      const parts = posix.dirname(file).split('/')
+      return parts.map((_, index) => parts.slice(0, index + 1).join('/'))
+    })
+  )
+  const planted = [...folders].flatMap((folder) => anywhere.map((file) => `${folder}/${file}`))
+  for (const file of [...files, ...output, ...local, ...planted]) {
     mkdirSync(dirname(join(copy, file)), { recursive: true })
     writeFileSync(join(copy, file), '')
   }
@@ -120,25 +127,34 @@ test('every file that a source imports is published', () => {
         .filter((file) => /^src\/.*\.tsx?$/.test(file))
         .flatMap((file) => {
           const text = readFileSync(join(dir, file), 'utf8').replace(/^\s*\/\/.*$/gm, '')
-          return [...text.matchAll(/^(?:import|export)\b[^'"]*?from '(\.[^']+)'/gm)]
-            .map(([, path]) => posix.join(posix.dirname(file), path))
-            .filter((path) => !path.startsWith('src/') && !packed.has(path))
-            .map((path) => `${file} imports ${path}`)
+          return (
+            [...text.matchAll(/^(?:import|export)\b[^'"]*?from '(\.[^']+)'/gm)]
+              .map(([, path]) => posix.join(posix.dirname(file), path))
+              .filter((path) => !path.startsWith('src/'))
+              // The types of an imported .js file are in the .d.ts file beside it
+              .flatMap((path) => [path, path.replace(/\.js$/, '.d.ts')])
+              .filter((path) => !packed.has(path) && (files.includes(path) || path.endsWith('.js')))
+              .map((path) => `${file} imports ${path}`)
+          )
         })
     ),
     []
   )
 })
 
-test('the changelog, the license and what the README links to in the package are published', () => {
+test('the changelog, the license and what the README links to or names are published', () => {
   assert.deepEqual(
     problems(({ dir, files, packed }) => {
       const readme = readFileSync(join(dir, 'README.md'), 'utf8')
       const links = [...readme.matchAll(/\]\((?!https?:|mailto:|#)([^)\s#]+)/g)]
         .map(([, link]) => posix.normalize(link).replace(/\/$/, ''))
         .filter((link) => !link.startsWith('../'))
+      // A folder of the package that the text names, such as `harnesses/`, and not as a link
+      const folders = [...readme.matchAll(/(?<!\[)`([\w-]+)\/`/g)]
+        .map(([, folder]) => folder)
+        .filter((folder) => files.some((file) => file.startsWith(`${folder}/`)))
       const always = files.filter((file) => /^(CHANGELOG\.md|LICENSE)$/.test(file))
-      return ['README.md', ...always, ...links].filter(
+      return ['README.md', ...always, ...links, ...folders].filter(
         (link) =>
           !packed.has(link) &&
           // A folder: all of its files

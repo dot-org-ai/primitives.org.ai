@@ -88,10 +88,20 @@ Worker of your own; read the notes at the top of
 
 ### Deploy Your Own
 
+The example is in the repository, not in the npm package:
+
 ```bash
-cd example
+git clone https://github.com/dot-org-ai/primitives.org.ai.git
+cd primitives.org.ai
 pnpm install
-pnpm deploy
+pnpm --filter ai-evaluate build
+cd packages/ai-evaluate/example
+```
+
+In `wrangler.jsonc`, set `account_id` to your account and remove `routes`. Then deploy:
+
+```bash
+npx wrangler@4 deploy
 ```
 
 See [`example/`](https://github.com/dot-org-ai/primitives.org.ai/tree/main/packages/ai-evaluate/example) for a complete working Worker.

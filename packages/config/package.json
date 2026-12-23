@@ -20,7 +20,8 @@
     "eslint/*.js",
     "mocks/*.ts",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!**/.*"
   ],
   "scripts": {
     "test": "node --import tsx --test test/*.test.mjs",

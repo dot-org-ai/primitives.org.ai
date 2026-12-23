@@ -20,7 +20,8 @@
     "src/**/*.ts",
     "examples.ts",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!**/.*"
   ],
   "scripts": {
     "build": "tsc",

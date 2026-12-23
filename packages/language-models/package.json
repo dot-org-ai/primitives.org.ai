@@ -21,7 +21,8 @@
     "data/models.js",
     "data/models.d.ts",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!**/.*"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

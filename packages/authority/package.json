@@ -14,10 +14,12 @@
   "files": [
     "dist",
     "src/**/*.ts",
-    "harnesses",
+    "harnesses/**/*.ts",
+    "harnesses/**/*.json",
     "scripts/*.mjs",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!**/.*"
   ],
   "sideEffects": false,
   "scripts": {

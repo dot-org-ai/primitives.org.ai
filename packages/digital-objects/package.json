@@ -68,7 +68,8 @@
     "src/**/*.ts",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "!**/.*"
   ],
   "keywords": [
     "digital-objects",

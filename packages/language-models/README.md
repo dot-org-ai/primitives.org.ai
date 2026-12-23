@@ -142,6 +142,8 @@ if (supportsDirectRouting) {
 
 ## Updating the Model Catalog
 
+In a clone of the repository:
+
 ```bash
 pnpm fetch-models
 ```

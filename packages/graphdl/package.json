@@ -24,7 +24,8 @@
     "src/**/*.ts",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "!**/.*"
   ],
   "repository": {
     "type": "git",

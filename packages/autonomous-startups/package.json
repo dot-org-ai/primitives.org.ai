@@ -19,7 +19,8 @@
     "dist",
     "src/**/*.ts",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!**/.*"
   ],
   "sideEffects": false,
   "scripts": {
