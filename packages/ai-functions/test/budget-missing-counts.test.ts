@@ -1,5 +1,6 @@
 /** Answers whose token counts are missing or have other names must not stop a budget from counting */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bedrockFlexAdapter, configureAWSBedrock } from '../src/batch/bedrock.js'
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
 import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
 import { BatchMapPromise } from '../src/batch-map.js'
@@ -9,6 +10,7 @@ import {
   BudgetTracker,
   configure,
   createBatch,
+  generateText,
   registerBatchAdapter,
   registerFlexAdapter,
   resetContext,
@@ -150,6 +152,65 @@ it('a provider of your own can give counts that are no numbers', async () => {
   })
 })
 
+/** A model that says that it used this */
+const answering = (usage: { inputTokens: number; outputTokens: number }) =>
+  ({
+    specificationVersion: 'v3',
+    provider: 'test',
+    modelId: 'gpt-4o',
+    supportedUrls: {},
+    doGenerate: async () => ({
+      content: [{ type: 'text', text: 'Yes' }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: {
+        inputTokens: { total: usage.inputTokens },
+        outputTokens: { total: usage.outputTokens },
+      },
+      warnings: [],
+    }),
+  } as never)
+
+it.each([
+  [1, 5, 2, 200],
+  [50, 500, 50, 500],
+])('a batch adds the rest of the estimate to calls inside that used %i + %i', async (...counts) => {
+  const [inputTokens, outputTokens, input, output] = counts
+  const submit = async () => {
+    await generateText({ model: answering({ inputTokens, outputTokens }), prompt: 'Hi' })
+    const results = ['item_1', 'item_2'].map(
+      (id): BatchResult => ({ id, status: 'completed', result: text })
+    )
+    return { job: { id: 'b' } as never, completion: Promise.resolve(results) }
+  }
+  registerBatchAdapter('openai', { ...cloudflareAdapter, submit })
+  await withBudget({}, async (tracker) => {
+    await sendBatch('openai', 'gpt-4o', 'Hi', 'Hi')
+    expect([tracker.getTotalInputTokens(), tracker.getTotalOutputTokens()]).toEqual([input, output])
+  })
+})
+
+it('Bedrock with an empty usage of Claude has no usage, not a NaN', async () => {
+  configureAWSBedrock({
+    region: 'us-east-1',
+    s3Bucket: 'b',
+    accessKeyId: 'test',
+    secretAccessKey: 'test',
+  })
+  const item = { id: '1', prompt: 'Hi', status: 'pending' as const }
+  const send = async (usage: unknown) => {
+    answer(claude(usage))
+    const [result] = await bedrockFlexAdapter.submitFlex([item], { model: 'anthropic.claude' })
+    expect(result).toMatchObject({ status: 'completed', result: text })
+    return result!.usage
+  }
+  expect(await send({})).toBeUndefined()
+  expect(await send({ output_tokens: 3 })).toEqual({
+    promptTokens: 0,
+    completionTokens: 3,
+    totalTokens: 3,
+  })
+})
+
 describe('AgenticLoop', () => {
   const run = (usage: unknown) =>
     withBudget({}, async (tracker) => {
@@ -165,6 +226,30 @@ describe('AgenticLoop', () => {
     expect(await run({ promptTokens: 12 })).toEqual([12, 0])
     expect(await run({ promptTokens: NaN, completionTokens: 5 })).toEqual([0, 5])
   })
+
+  it.each([
+    [10, 5, 100],
+    [10_000, 500, 500],
+  ])(
+    'adds the rest of the estimate to a call inside that used %i + %i',
+    async (input, output, sum) => {
+      await withBudget({}, async (tracker) => {
+        const helper = answering({ inputTokens: input, outputTokens: output })
+        const generate = async () => {
+          await generateText({ model: helper, prompt: 'Is this allowed?' })
+          return { text, finishReason: 'stop' as const } as never
+        }
+        const prompt = 'x'.repeat(4000)
+        await new AgenticLoop({ tools: [], maxSteps: 2 } as never).run({
+          model: { generate },
+          prompt,
+        })
+        expect(tracker.getTotalOutputTokens()).toBe(sum)
+        if (input === 10) expect(tracker.getTotalInputTokens()).toBeGreaterThan(1000)
+        else expect(tracker.getTotalInputTokens()).toBe(input)
+      })
+    }
+  )
 
   it('estimates an answer without usage', async () => {
     for (const usage of [undefined, {}]) {

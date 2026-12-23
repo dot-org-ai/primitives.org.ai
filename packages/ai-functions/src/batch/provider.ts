@@ -148,7 +148,6 @@ export async function processConcurrently(
   return results
 }
 
-/** Build a `failed` BatchResult from an unknown thrown value. */
 /**
  * The usage of a result, with 0 for a number that the provider left out. Without any number there is no usage,
  * and then a budget counts an estimate.
@@ -165,6 +164,7 @@ export function usageOf(
   }
 }
 
+/** Build a `failed` BatchResult from an unknown thrown value. */
 export function failedResult(item: BatchItem, error: unknown): BatchResult {
   return {
     id: item.id,

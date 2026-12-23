@@ -261,6 +261,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 - **`recordUsage()` always counts**, so do not use it for the calls that `withBudget()` counts. They would count twice, and the first time there is a warning. With `budgetMiddleware()` for the same budget, a call still counts once. Both throw as soon as a limit is passed.
 - **Calls inside a model or a middleware** count as calls of their own, such as a guardrail that asks another model first. So a model of your own whose `doGenerate` only passes on to `generateText()` counts twice.
 - **`AgenticLoop`:** the `usage` that `generate` returns is for the whole step. What calls inside `generate` have counted already does not count again, so include their usage. Set `modelId` next to `generate`, or the price of an unknown model counts.
+- **A batch provider of your own** that calls this package should give the `usage` of those calls in its results. Without it, an estimate counts where it is higher than what the calls have counted.
 - **Prices:** a batch counts at the full price, without the discount of the provider.
 - **In a Cloudflare Worker**, this package needs the compatibility flag `nodejs_compat`. In another runtime without `AsyncLocalStorage`, `withBudget()` warns once and counts only what you record.
 

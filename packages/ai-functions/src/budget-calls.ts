@@ -130,15 +130,12 @@ export function countGroup(model?: string) {
       tracker.assertSomethingLeft()
       const step = openGroup(group)
       const response = await runInCall(step, send)
-      const usage = toTokenUsage(response.usage)
-      if (usage) recordRest(tracker, step, [named(usage)])
-      else if (step.covered.size === 0) {
-        const { text, toolCalls } = response
-        const output = estimateText(text ?? '') + (toolCalls?.length ? estimate(toolCalls) : 0)
-        recordRest(tracker, step, [
-          named({ inputTokens: estimate(messages), outputTokens: output }),
-        ])
+      const { text, toolCalls } = response
+      const usage = toTokenUsage(response.usage) ?? {
+        inputTokens: estimate(messages),
+        outputTokens: estimateText(text ?? '') + (toolCalls?.length ? estimate(toolCalls) : 0),
       }
+      recordRest(tracker, step, [named(usage)])
       return response
     },
     /**
@@ -148,11 +145,10 @@ export function countGroup(model?: string) {
     record(results: BatchAnswer[], items: Map<string, BatchEntry>) {
       if (!tracker || isDone) return
       isDone = true
-      const areCounted = group.covered.size > 0
       const usages = results.flatMap(({ id, customId = '', status, result, usage: reported }) => {
         const usage = toTokenUsage(reported)
         if (usage) return [named(usage)]
-        if (areCounted || (status !== 'completed' && result === undefined)) return []
+        if (status !== 'completed' && result === undefined) return []
         const { prompt = '', options } = items.get(id) ?? items.get(customId) ?? {}
         const inputTokens = estimateText(prompt) + estimateText(options?.system ?? '')
         return [named({ inputTokens, outputTokens: estimateText(result ?? '') })]

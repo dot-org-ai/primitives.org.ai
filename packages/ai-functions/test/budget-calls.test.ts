@@ -735,8 +735,13 @@ describe('batches', () => {
     })
   })
 
-  it('in memory count the calls that they make', async () => {
+  it('in memory count the calls that they make, and give their usage', async () => {
     const run = async () => (await createBatchOf('One', 'Two').submit()).completion
+    expect(await tokensOf(run)).toBe(30)
+    for (const result of await run()) expect(result.usage).toEqual(usage)
+    replies.push({ text: 'Once upon', finish: 'length' })
+    const [cutOff] = await run()
+    expect(cutOff).toMatchObject({ status: 'failed', result: 'Once upon', usage })
     expect(await tokensOf(run)).toBe(30)
   })
 

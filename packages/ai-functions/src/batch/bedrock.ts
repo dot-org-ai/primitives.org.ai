@@ -20,6 +20,7 @@ import {
   registerFlexAdapter,
   checkCutOff,
   tryParseJson,
+  usageOf,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -420,13 +421,7 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
 
   if (data.content) {
     content = data.content.find((c) => c.type === 'text')?.text
-    if (data.usage) {
-      usage = {
-        promptTokens: data.usage.input_tokens,
-        completionTokens: data.usage.output_tokens,
-        totalTokens: data.usage.input_tokens + data.usage.output_tokens,
-      }
-    }
+    usage = usageOf(data.usage?.input_tokens, data.usage?.output_tokens).usage
   } else if (data.results?.[0]) {
     content = data.results[0].outputText
     usage = {
