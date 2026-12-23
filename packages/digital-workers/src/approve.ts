@@ -25,7 +25,7 @@
  * @module
  */
 
-import { askOverChannels, tookTooLong } from './channels.js'
+import { askOverChannels, lateRequestId, TookTooLong } from './channels.js'
 import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
@@ -152,7 +152,7 @@ async function requestApproval(
         requestId,
       }),
       options.timeout,
-      tookTooLong(channel, options.timeout)
+      new TookTooLong(channel, options.timeout, requestId)
     )
   )
 
@@ -324,8 +324,11 @@ async function beforeDeadline<T>(pending: Promise<T>, deadline: Date): Promise<T
  *
  * `approvals` has what each approver answered so far, in the order of `targets`, without those
  * whose request failed. Several people can have a request, each with its own `requestId`.
+ * A request that took too long may still arrive, so it is there too, with `sent: false` and its
+ * `requestId`.
  *
- * @throws If every request fails, with the error of the first
+ * @throws If every request fails, with the error of the first. If some may still arrive, it is
+ *   the first of those errors, with `requestId`, and all of them are in its `approvals`.
  *
  * @example
  * ```ts
@@ -355,7 +358,9 @@ approve.any = async (
       answers.push(result)
       if (result.pending?.sent === false) missed.push(notReached(target, result.pending.reason))
     } catch (error) {
-      missed.push(notReached(target, error instanceof Error ? error.message : String(error)))
+      const failed = notAsked(target, error)
+      if (failed.pending?.requestId) byTarget[i] = failed
+      missed.push(notReached(target, failed.pending?.reason))
       throw error
     }
     throw new Error('Not approved')
@@ -370,7 +375,7 @@ approve.any = async (
       decided.find((answer) => answer.approved) ??
       decided[0]
     const answer = answers.find((answer) => answer.pending?.sent) ?? verdict ?? answers[0]
-    if (!answer) throw (error as AggregateError).errors[0]
+    if (!answer) throw firstError((error as AggregateError).errors, approvals())
     if (answer !== verdict || missed.length === 0) {
       return { ...answer, approvals: approvals() }
     }
@@ -384,9 +389,11 @@ approve.any = async (
  *
  * If nobody refused but somebody has not answered yet, the result has `pending`, with the
  * first request that was sent. All of them are in `approvals`. `notes` name who could not be
- * reached, and without them the approval can never be complete.
+ * reached, and without them the approval can never be complete. If a request took too long, it
+ * may still arrive: it has `sent: false` and its `requestId` in `approvals`.
  *
- * @throws If every request fails, with the error of the first
+ * @throws If every request fails, with the error of the first. If some may still arrive, it is
+ *   the first of those errors, with `requestId`, and all of them are in its `approvals`.
  *
  * @example
  * ```ts
@@ -407,14 +414,17 @@ approve.all = async (
   const settled = await Promise.allSettled(
     targets.map((target) => approve(request, target, options))
   )
-  const errors = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as unknown] : []))
-  if (errors.length === targets.length) throw errors[0]
   // The others may have the request already, so one that failed must not hide theirs
-  const results = settled.map((s): ApprovalResult => {
-    if (s.status === 'fulfilled') return s.value
-    const reason = s.reason instanceof Error ? s.reason.message : String(s.reason)
-    return { approved: false, pending: { sent: false, reason } }
-  })
+  const results = settled.map((s, i) =>
+    s.status === 'fulfilled' ? s.value : notAsked(targets[i]!, s.reason)
+  )
+  const errors = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as unknown] : []))
+  if (errors.length === targets.length) {
+    throw firstError(
+      errors,
+      results.filter(({ pending }) => pending?.requestId)
+    )
+  }
 
   const rejections = results.filter((r) => !r.approved && !r.pending && !r.byDefault).length
   const defaults = results.filter((r) => r.byDefault).length
@@ -447,6 +457,23 @@ approve.all = async (
 // ============================================================================
 // Internal Helpers
 // ============================================================================
+
+/** The result of a request that failed. It has its ID if it may still arrive. */
+function notAsked(target: ApproveTarget, error: unknown): ApprovalResult {
+  const reason = error instanceof Error ? error.message : String(error)
+  const requestId = lateRequestId(error)
+  return {
+    approved: false,
+    notes: notReached(target, reason),
+    pending: { sent: false, reason, ...(requestId !== undefined && { requestId }) },
+  }
+}
+
+/** What to throw when every request failed: an error with the IDs of `late` requests, if any */
+function firstError(errors: unknown[], late: ApprovalResult[]): unknown {
+  const error = errors.find((error) => lateRequestId(error) !== undefined)
+  return error instanceof Error ? Object.assign(error, { approvals: late }) : errors[0]
+}
 
 /** Who could not be reached, and why */
 function notReached(target: ApproveTarget, reason: string | undefined): string {

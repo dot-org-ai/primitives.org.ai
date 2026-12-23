@@ -5,7 +5,8 @@
  * Round-6 status: the walker now performs **real LLM dispatch for Generative
  * FunctionRefs** via `ai-functions.generateObject` (see
  * {@link ./cascade-walker.ts}). Code Functions execute their inline handlers.
- * Agentic and Human Functions remain mocked pending round-7 work.
+ * Agentic Functions run a model with its tools, and Human Functions wait for
+ * `handle.clarify()`.
  *
  * The runtime keeps the FSM-transition emissions inline (so the state-machine
  * narrative reads top-to-bottom in this file); per-step cascade events are
@@ -24,6 +25,7 @@
  * @packageDocumentation
  */
 
+import { checkDelay } from 'digital-workers/delay'
 import type { ServiceInstance } from '../service.js'
 import { CascadeAlreadyFailedError, runCascade } from './cascade-walker.js'
 import { ClarificationInbox } from './clarification-inbox.js'
@@ -63,13 +65,16 @@ function mintInvocationId(): string {
  * `handle.events` before the first event fires.
  *
  * Generative cascade steps trigger real LLM calls via `ai-functions`; Code
- * steps invoke their inline handlers; Agentic and Human steps are mocked.
+ * steps invoke their inline handlers; Human steps wait for `handle.clarify()`.
+ *
+ * @throws If `clarificationTimeout` is negative or NaN
  */
 export function createInvocationHandle<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   input: TIn,
   opts?: InvokeOpts
 ): InvocationHandle<TOut> {
+  checkDelay('clarificationTimeout', opts?.clarificationTimeout)
   const handle = new InvocationHandleImpl<TOut>(mintInvocationId())
   const terms = captureDisputeTerms(svc, opts)
 
@@ -187,6 +192,9 @@ async function driveInvocation<TIn, TOut>(
       inbox,
       signal,
       ...(opts?.tenantRef !== undefined ? { tenantRef: opts.tenantRef } : {}),
+      ...(opts?.clarificationTimeout !== undefined && {
+        clarificationTimeout: opts.clarificationTimeout,
+      }),
     })
     if (signal.aborted) return
 

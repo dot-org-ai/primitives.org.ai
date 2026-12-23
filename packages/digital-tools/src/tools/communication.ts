@@ -59,6 +59,12 @@ function needed<K extends keyof CommunicationProviders>(
   )
 }
 
+/** Throws unless there is an input, so that a tool without one says what it needs */
+function checkInput(input: unknown, toolId: string, fields: string): void {
+  if (typeof input === 'object' && input !== null && !Array.isArray(input)) return
+  throw new Error(`${toolId}: the input must be an object with ${fields}. Nothing was sent.`)
+}
+
 /** The recipients as a list. A single text is one recipient, not one for each character. */
 function recipientsOf(value: unknown, toolId: string, field: string): string[] {
   const list: unknown[] = Array.isArray(value) ? value : [value]
@@ -70,9 +76,19 @@ function recipientsOf(value: unknown, toolId: string, field: string): string[] {
 
 /** Only the described fields of the attachments. An unknown one could name a file to read. */
 function filesOf(value: unknown, toolId: string): NonNullable<EmailInput['attachments']> {
-  const isFile = (item: unknown) => typeof item === 'object' && item !== null
+  const isFile = (item: unknown) => {
+    const { filename, content, contentType } = (item ?? {}) as Record<string, unknown>
+    return (
+      typeof filename === 'string' &&
+      filename.trim() !== '' &&
+      typeof content === 'string' &&
+      (contentType === undefined || typeof contentType === 'string')
+    )
+  }
   if (!Array.isArray(value) || !value.every(isFile)) {
-    throw new Error(`${toolId}: "attachments" must be a list of files. Nothing was sent.`)
+    throw new Error(
+      `${toolId}: "attachments" must be a list of files with filename and content. Nothing was sent.`
+    )
   }
   return (value as NonNullable<EmailInput['attachments']>).map(
     ({ filename, content, contentType }) => ({
@@ -100,27 +116,27 @@ interface EmailInput {
   }>
 }
 
-const emailHandler =
-  (providers: CommunicationProviders) =>
-  async ({ to, cc, bcc, subject, body, html, attachments }: EmailInput) => {
-    const id = 'communication.email.send'
-    const provider = needed(id, providers, 'email')
-    // Only what the tool describes, so that an agent cannot choose the sender
-    const result = await provider.send({
-      to: recipientsOf(to, id, 'to'),
-      ...(cc && { cc: recipientsOf(cc, id, 'cc') }),
-      ...(bcc && { bcc: recipientsOf(bcc, id, 'bcc') }),
-      subject,
-      text: body,
-      ...(html !== undefined && { html }),
-      ...(attachments && { attachments: filesOf(attachments, id) }),
-    })
-    if (!result.success) return { success: false, error: failure(result.error) }
-    return {
-      success: true,
-      ...(result.messageId !== undefined && { messageId: result.messageId }),
-    }
+const emailHandler = (providers: CommunicationProviders) => async (input: EmailInput) => {
+  const id = 'communication.email.send'
+  checkInput(input, id, 'to, subject, body')
+  const { to, cc, bcc, subject, body, html, attachments } = input
+  const provider = needed(id, providers, 'email')
+  // Only what the tool describes, so that an agent cannot choose the sender
+  const result = await provider.send({
+    to: recipientsOf(to, id, 'to'),
+    ...(cc && { cc: recipientsOf(cc, id, 'cc') }),
+    ...(bcc && { bcc: recipientsOf(bcc, id, 'bcc') }),
+    subject,
+    text: body,
+    ...(html !== undefined && { html }),
+    ...(attachments && { attachments: filesOf(attachments, id) }),
+  })
+  if (!result.success) return { success: false, error: failure(result.error) }
+  return {
+    success: true,
+    ...(result.messageId !== undefined && { messageId: result.messageId }),
   }
+}
 
 /**
  * Send an email
@@ -179,20 +195,20 @@ interface SlackMessageInput {
 }
 
 /** `unfurlLinks` has no effect: `MessagingProvider` has no option for it. */
-const slackHandler =
-  (providers: CommunicationProviders) =>
-  async ({ channel, text, blocks, threadTs }: SlackMessageInput) => {
-    const provider = needed('communication.slack.send', providers, 'slack')
-    const result = await provider.send({
-      channel,
-      text,
-      ...(blocks !== undefined && { blocks }),
-      ...(threadTs !== undefined && { threadId: threadTs }),
-    })
-    if (!result.success) return { success: false, error: failure(result.error) }
-    const ts = result.timestamp ?? result.messageId
-    return { success: true, channel: result.channel ?? channel, ...(ts !== undefined && { ts }) }
-  }
+const slackHandler = (providers: CommunicationProviders) => async (input: SlackMessageInput) => {
+  checkInput(input, 'communication.slack.send', 'channel, text')
+  const { channel, text, blocks, threadTs } = input
+  const provider = needed('communication.slack.send', providers, 'slack')
+  const result = await provider.send({
+    channel,
+    text,
+    ...(blocks !== undefined && { blocks }),
+    ...(threadTs !== undefined && { threadId: threadTs }),
+  })
+  if (!result.success) return { success: false, error: failure(result.error) }
+  const ts = result.timestamp ?? result.messageId
+  return { success: true, channel: result.channel ?? channel, ...(ts !== undefined && { ts }) }
+}
 
 /**
  * Send a Slack message
@@ -251,8 +267,9 @@ interface NotificationResult {
 const notificationHandler =
   (providers: CommunicationProviders) =>
   async (input: NotificationInput): Promise<NotificationResult> => {
-    const { channel, title, message, priority = 'normal', data } = input
     const id = 'communication.notify'
+    checkInput(input, id, 'channel, recipients, title, message')
+    const { channel, title, message, priority = 'normal', data } = input
     const send = async (to: string): Promise<{ success: boolean; error?: SendError }> => {
       switch (channel) {
         case 'email':
@@ -341,17 +358,17 @@ interface SmsInput {
   from?: string
 }
 
-const smsHandler =
-  (providers: CommunicationProviders) =>
-  async ({ to, message, from }: SmsInput) => {
-    const provider = needed('communication.sms.send', providers, 'sms')
-    const result = await provider.send({ to, body: message, ...(from !== undefined && { from }) })
-    if (!result.success) return { success: false, error: failure(result.error) }
-    return {
-      success: true,
-      ...(result.messageId !== undefined && { messageId: result.messageId }),
-    }
+const smsHandler = (providers: CommunicationProviders) => async (input: SmsInput) => {
+  checkInput(input, 'communication.sms.send', 'to, message')
+  const { to, message, from } = input
+  const provider = needed('communication.sms.send', providers, 'sms')
+  const result = await provider.send({ to, body: message, ...(from !== undefined && { from }) })
+  if (!result.success) return { success: false, error: failure(result.error) }
+  return {
+    success: true,
+    ...(result.messageId !== undefined && { messageId: result.messageId }),
   }
+}
 
 /**
  * Send an SMS

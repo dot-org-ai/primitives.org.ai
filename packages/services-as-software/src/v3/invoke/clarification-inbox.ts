@@ -15,12 +15,13 @@
  * workflow-signal park/resume mechanism (CF Workflows + ai-workflows
  * `DurableExecutionAdapter`), so the dwell timer becomes the configured
  * NEEDS_CLARIFICATION cap (per ADR-0008: 30 days). The 30-second cap below
- * is a *mock* tunable suited to the in-memory walker only; production code
- * paths must NOT use this cap.
+ * is only the default for the in-memory walker. A caller that asks a person
+ * must set `clarificationTimeout` in `InvokeOpts`.
  *
  * @packageDocumentation
  */
 
+import { startTimer } from 'digital-workers/delay'
 import type { ClarificationResponse } from './invocation-event.js'
 
 // ============================================================================
@@ -32,8 +33,7 @@ import type { ClarificationResponse } from './invocation-event.js'
  * production NEEDS_CLARIFICATION at 30 *days*; this short cap exists so
  * test runs and developer ergonomics don't block on a missing reply.
  *
- * TODO(round 9): make this a per-invocation tunable read from
- * {@link InvokeOpts}, with the production default = 30 days.
+ * `clarificationTimeout` in `InvokeOpts` sets another one.
  */
 export const MOCK_CLARIFICATION_DWELL_MS = 30_000
 
@@ -82,6 +82,7 @@ export class ClarificationInbox {
    * Walker side: register a request id and receive a Promise that resolves
    * when the matching {@link ClarificationResponse} arrives via
    * {@link deliver}, or rejects when the dwell timer expires or `signal` aborts.
+   * A `dwellMs` of 0 or `Infinity` means no limit.
    *
    * Caller is responsible for cleaning up via {@link forget} on resume or
    * timeout — `await` semantics make this easy with a `try/finally`.
@@ -96,14 +97,14 @@ export class ClarificationInbox {
 
     // Race the response against the dwell timer. On timeout, reject with a
     // sentinel error the walker translates to a typed `'failed'` event.
-    const timer = setTimeout(() => {
+    const timer = startTimer(() => {
       // Only reject if the request is still pending (not already resolved).
       const still = this.pending.get(requestId)
       if (still === d) {
         this.pending.delete(requestId)
         d.reject(new ClarificationTimeoutError(requestId, dwellMs))
       }
-    }, dwellMs)
+    }, dwellMs || Infinity)
 
     const onAbort = () => {
       this.pending.delete(requestId)

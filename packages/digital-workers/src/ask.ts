@@ -24,7 +24,7 @@
  * @module
  */
 
-import { askOverChannels, tookTooLong } from './channels.js'
+import { askOverChannels, TookTooLong } from './channels.js'
 import { generateRequestId } from './utils/id.js'
 import { generateObject } from 'ai-functions'
 import type { SimpleSchema } from 'ai-functions'
@@ -151,7 +151,7 @@ async function askWith<T>(
         requestId,
       }),
       timeout,
-      tookTooLong(channel, timeout)
+      new TookTooLong(channel, timeout, requestId)
     )
   )
 
