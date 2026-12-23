@@ -39,6 +39,16 @@ import {
   createBatchMap,
   BatchMapPromise,
 } from './batch-map.js'
+import {
+  createPlaceholder,
+  assertFilled,
+  fill,
+  notSettled,
+  placeholdersIn,
+  promisesIn,
+  promptText,
+  settle,
+} from './prompt.js'
 
 // ============================================================================
 // Streaming Types
@@ -88,7 +98,12 @@ export const RECORDING_MODE = Symbol.for('ai-promise-recording')
 interface Dependency {
   promise: AIPromise<unknown>
   path: string[]
+  /** What the prompt has in its place. Without it: `${dep_0}` by position, or `${path}`. */
+  placeholder?: string
 }
+
+/** The fields that were read, and the fields that were read of them */
+type Fields = Map<string, Fields>
 
 /** What a function asks of the model, and what it makes of the answer, however it is called */
 export interface ResultRules {
@@ -143,6 +158,9 @@ export class AIPromise<T> implements PromiseLike<T> {
 
   /** Properties accessed on this promise (for schema inference) */
   private _accessedProps = new Set<string>()
+
+  /** The same with the properties accessed on those, which each new promise for a field shares */
+  private _fields: Fields = new Map()
 
   /** Property path from parent (for nested access) */
   private _propertyPath: string[]
@@ -203,9 +221,17 @@ export class AIPromise<T> implements PromiseLike<T> {
 
   /**
    * Add a dependency (another AIPromise used in this one's prompt)
+   *
+   * @param placeholder - What the prompt has in its place. By default `${dep_0}`, with the number of
+   *   this dependency, or `${path}` if it has a path.
    */
-  addDependency(promise: AIPromise<unknown>, path: string[] = []): void {
-    this._dependencies.push({ promise, path })
+  addDependency(promise: AIPromise<unknown>, path: string[] = [], placeholder?: string): void {
+    this._dependencies.push({ promise, path, ...(placeholder !== undefined && { placeholder }) })
+  }
+
+  /** A template or a text that is not for an AI function cannot wait for the value */
+  [Symbol.toPrimitive](): never {
+    throw notSettled()
   }
 
   /**
@@ -237,20 +263,7 @@ export class AIPromise<T> implements PromiseLike<T> {
       return this._resolvedValue
     }
 
-    // Resolve dependencies first
-    const resolvedDeps: Record<string, unknown> = {}
-    for (const dep of this._dependencies) {
-      const value = await dep.promise.resolve()
-      const key =
-        dep.path.length > 0 ? dep.path.join('.') : `dep_${this._dependencies.indexOf(dep)}`
-      resolvedDeps[key] = value
-    }
-
-    // Substitute resolved dependencies into prompt
-    let finalPrompt = this._prompt
-    for (const [key, value] of Object.entries(resolvedDeps)) {
-      finalPrompt = finalPrompt.replace(new RegExp(`\\$\\{${key}\\}`, 'g'), String(value))
-    }
+    const finalPrompt = await this._fillPrompt()
 
     // Build schema from accessed properties
     const schema = this._buildSchema()
@@ -306,6 +319,22 @@ export class AIPromise<T> implements PromiseLike<T> {
     return this._resolvedValue
   }
 
+  /** The prompt with the values of its dependencies. Throws if one is missing. */
+  private async _fillPrompt(): Promise<string> {
+    const own = placeholdersIn(this._prompt)
+    const texts = new Map<string, string>()
+    for (const [i, { promise, path, placeholder }] of this._dependencies.entries()) {
+      const text = promptText(await settle(promise))
+      const byPosition = [own[i], `\${${path.length > 0 ? path.join('.') : `dep_${i}`}}`]
+      for (const key of placeholder === undefined ? byPosition : [placeholder]) {
+        if (key !== undefined && !texts.has(key)) texts.set(key, text)
+      }
+    }
+    const prompt = fill(this._prompt, texts)
+    assertFilled(prompt)
+    return prompt
+  }
+
   /**
    * Build schema from accessed properties and base schema
    */
@@ -313,8 +342,11 @@ export class AIPromise<T> implements PromiseLike<T> {
     if (this._options.rules) return this._options.rules.schema(this._accessedProps)
     const baseSchema = this._options.baseSchema || {}
 
-    // If no properties accessed, use base schema or infer from type
-    if (this._accessedProps.size === 0) {
+    const isList = this._options.type === 'list' || this._options.type === 'extract'
+    const item = isList ? itemFields(this._fields) : undefined
+
+    // If no properties accessed, use base schema or infer from type. An item is not a property.
+    if (this._accessedProps.size === 0 || item) {
       if (typeof baseSchema === 'object' && Object.keys(baseSchema).length > 0) {
         return baseSchema
       }
@@ -322,11 +354,13 @@ export class AIPromise<T> implements PromiseLike<T> {
       // Infer from type
       switch (this._options.type) {
         case 'list':
-          return { items: ['List items'] }
+          return { items: [item?.size ? inferSchema(item) : 'List items'] }
         case 'extract':
           return {
             items: [
-              'Array of extracted items as strings - extract ALL matching items from the text',
+              item?.size
+                ? inferSchema(item)
+                : 'Array of extracted items as strings - extract ALL matching items from the text',
             ],
           }
         case 'lists':
@@ -340,48 +374,7 @@ export class AIPromise<T> implements PromiseLike<T> {
       }
     }
 
-    // Build schema from accessed properties
-    const schema: { [key: string]: SimpleSchema } = {}
-
-    for (const prop of this._accessedProps) {
-      // Check if base schema has this property
-      if (typeof baseSchema === 'object' && !Array.isArray(baseSchema) && prop in baseSchema) {
-        const propSchema = (baseSchema as { [key: string]: SimpleSchema })[prop]
-        if (propSchema !== undefined) {
-          schema[prop] = propSchema
-          continue
-        }
-      }
-
-      // Infer type from property name patterns
-      const lowerProp = prop.toLowerCase()
-      if (
-        lowerProp.endsWith('s') ||
-        lowerProp.includes('list') ||
-        lowerProp.includes('items') ||
-        lowerProp.includes('array')
-      ) {
-        schema[prop] = [`List of ${prop}`]
-      } else if (
-        lowerProp.includes('is') ||
-        lowerProp.includes('has') ||
-        lowerProp.includes('can') ||
-        lowerProp.includes('should')
-      ) {
-        schema[prop] = `Whether ${prop} (true/false)`
-      } else if (
-        lowerProp.includes('count') ||
-        lowerProp.includes('number') ||
-        lowerProp.includes('total') ||
-        lowerProp.includes('amount')
-      ) {
-        schema[prop] = `The ${prop} (number)`
-      } else {
-        schema[prop] = `The ${prop}`
-      }
-    }
-
-    return schema
+    return inferSchema(this._fields, baseSchema)
   }
 
   /**
@@ -663,13 +656,17 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
 
     // Track property access for schema inference
     target.accessedProps.add(prop)
+    const fields: Fields = target['_fields'].get(prop) ?? new Map()
+    target['_fields'].set(prop, fields)
 
     // Return a new AIPromise for the property path
-    return new AIPromise<unknown>(target.prompt, {
+    const field = new AIPromise<unknown>(target.prompt, {
       ...target['_options'],
       parent: target,
       propertyPath: [...target.path, prop],
     })
+    getRawPromise(field)['_fields'] = fields
+    return field
   },
 
   // Prevent mutation
@@ -695,6 +692,56 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
 // ============================================================================
 // Helper Functions
 // ============================================================================
+
+/** The fields read of the items of a list, or undefined if the fields are not those of a list */
+function itemFields(fields: Fields): Fields | undefined {
+  const items = [...fields].filter(([name]) => /^\d+$/.test(name))
+  const others = [...fields.keys()].filter((name) => !/^\d+$|^length$/.test(name))
+  if (items.length === 0 || others.length > 0) return undefined
+  const merged: Fields = new Map()
+  const merge = (into: Fields, from: Fields): void => {
+    for (const [name, inner] of from) {
+      const known = into.get(name) ?? new Map()
+      into.set(name, known)
+      merge(known, inner)
+    }
+  }
+  for (const [, inner] of items) merge(merged, inner)
+  return merged
+}
+
+/** A schema for the fields that were read. The type of each comes from its use and its name. */
+function inferSchema(fields: Fields, baseSchema: SimpleSchema = {}): SimpleSchema {
+  const schema: { [key: string]: SimpleSchema } = {}
+  for (const [prop, inner] of fields) {
+    const base =
+      typeof baseSchema === 'object' && !Array.isArray(baseSchema) && prop in baseSchema
+        ? (baseSchema as { [key: string]: SimpleSchema })[prop]
+        : undefined
+    const item = itemFields(inner)
+    if (base !== undefined) schema[prop] = base
+    else if (item) schema[prop] = [item.size > 0 ? inferSchema(item) : `List of ${prop}`]
+    else if ([...inner.keys()].some((name) => name !== 'length')) schema[prop] = inferSchema(inner)
+    else schema[prop] = inferFromName(prop)
+  }
+  return schema
+}
+
+function inferFromName(prop: string): SimpleSchema {
+  const name = prop.toLowerCase()
+  const has = (...parts: string[]) => parts.some((part) => name.includes(part))
+  if (name.endsWith('s') || has('list', 'items', 'array')) return [`List of ${prop}`]
+  if (has('is', 'has', 'can', 'should')) return `Whether ${prop} (true/false)`
+  if (has('count', 'number', 'total', 'amount')) return `The ${prop} (number)`
+  return `The ${prop}`
+}
+
+/** The promise that asks the model, for a promise of one of its fields */
+function getRoot(promise: AIPromise<unknown>): AIPromise<unknown> {
+  let root = getRawPromise(promise)
+  while (root['_parent']) root = getRawPromise(root['_parent'])
+  return root
+}
 
 /**
  * Get a nested value from an object by path
@@ -799,28 +846,62 @@ export function parseTemplateWithDependencies(
   ...values: unknown[]
 ): { prompt: string; dependencies: Dependency[] } {
   const dependencies: Dependency[] = []
-  let prompt = ''
+  let prompt = strings[0] ?? ''
 
-  for (let i = 0; i < strings.length; i++) {
-    prompt += strings[i]
-
-    if (i < values.length) {
-      const value = values[i]
-
-      if (isAIPromise(value)) {
-        // Track as dependency
-        const rawPromise = getRawPromise(value)
-        const depKey = `dep_${dependencies.length}`
-        dependencies.push({ promise: rawPromise, path: rawPromise.path })
-        prompt += `\${${depKey}}`
-      } else {
-        // Inline the value
-        prompt += String(value)
-      }
+  for (const [i, value] of values.entries()) {
+    const promises = promisesIn(value)
+    if (promises.length === 0) {
+      prompt += promptText(value)
+    } else {
+      // A rejection is reported when the prompt needs the value
+      for (const each of promises) if (each instanceof Promise) each.catch(() => {})
+      const promise = isAIPromise(value) ? getRawPromise(value) : laterValue(value)
+      const placeholder = createPlaceholder(`dep_${dependencies.length}`)
+      dependencies.push({ promise, path: isAIPromise(value) ? promise.path : [], placeholder })
+      prompt += placeholder
     }
+    prompt += strings[i + 1] ?? ''
   }
 
   return { prompt, dependencies }
+}
+
+/** A value with promises in it, or another thenable. Only `_fillPrompt` reads it, with settle(). */
+const laterValue = (value: unknown): AIPromise<unknown> => value as AIPromise<unknown>
+
+/**
+ * An AIPromise for a prompt with dependencies. In the callback of `.map()` it is also one of the
+ * operations of the batch.
+ */
+export function createPromptPromise<T>(
+  { prompt, dependencies }: { prompt: string; dependencies: Dependency[] },
+  options: AIPromiseOptions
+): AIPromise<T> {
+  const promise = new AIPromise<T>(prompt, options)
+  for (const { promise: other, path, placeholder } of dependencies) {
+    promise.addDependency(other, path, placeholder)
+  }
+
+  if (isInRecordingMode()) {
+    const { type, rules } = options
+    const raw = getRawPromise(promise)
+    captureOperation({
+      prompt,
+      type: type === 'text' || type === 'boolean' || type === 'list' ? type : 'object',
+      schema: rules ? rules.schema(new Set()) : options.baseSchema,
+      system: options.system,
+      finish: rules?.finish,
+      source: {
+        promise: raw,
+        uses: dependencies.flatMap((dep) =>
+          promisesIn(dep.promise).filter(isAIPromise).map(getRoot)
+        ),
+        fillPrompt: () => raw['_fillPrompt'](),
+        resolve: () => raw.resolve(),
+      },
+    })
+  }
+  return promise
 }
 
 /**
@@ -830,7 +911,7 @@ export function parseTemplateWithDependencies(
  */
 export function createAITemplateFunction<T>(
   type: AIPromiseOptions['type'],
-  baseOptions?: FunctionOptions,
+  baseOptions?: FunctionOptions & { baseSchema?: SimpleSchema },
   makeRules?: (options: FunctionOptions) => ResultRules
 ): ((strings: TemplateStringsArray, ...values: unknown[]) => AIPromise<T>) &
   ((prompt: string, options?: FunctionOptions) => AIPromise<T>) {
@@ -858,32 +939,10 @@ export function createAITemplateFunction<T>(
     // Last, so that no option of the caller can replace them
     const rules = makeRules?.(options)
 
-    // If we're in recording mode (inside a .map() callback), capture this operation
-    if (isInRecordingMode()) {
-      const batchType =
-        type === 'text'
-          ? 'text'
-          : type === 'boolean'
-          ? 'boolean'
-          : type === 'list'
-          ? 'list'
-          : 'object'
-      const schema = rules ? rules.schema(new Set()) : options.baseSchema
-      captureOperation(prompt, batchType, schema, options.system, rules?.finish)
-    }
-
-    const promise = new AIPromise<T>(prompt, {
-      ...options,
-      ...(type !== undefined && { type }),
-      ...(rules && { rules }),
-    })
-
-    // Add dependencies
-    for (const dep of dependencies) {
-      promise.addDependency(dep.promise, dep.path)
-    }
-
-    return promise
+    return createPromptPromise<T>(
+      { prompt, dependencies },
+      { ...options, ...(type !== undefined && { type }), ...(rules && { rules }) }
+    )
   }
 
   // Return type matches the declared intersection type
@@ -909,8 +968,11 @@ function createStreamingAIPromise<T>(
   options?: StreamOptions
 ): StreamingAIPromise<T> {
   const rawPromise = getRawPromise(promise)
-  const promiseOptions = (rawPromise as unknown as { _options: AIPromiseOptions })._options
-  const dependencies = (rawPromise as unknown as { _dependencies: Dependency[] })._dependencies
+  // A field streams from the answer to the prompt of its root
+  const root = getRoot(rawPromise)
+  const { path } = rawPromise
+  const promiseOptions = root['_options']
+  const isText = promiseOptions.type === 'text' && path.length === 0
 
   // Result promise state
   let resultResolve: (value: T) => void
@@ -927,34 +989,9 @@ function createStreamingAIPromise<T>(
   let streamError: unknown = null
   let finalValue: T | undefined
 
-  // Resolve dependencies and prepare the final prompt
-  const preparePrompt = async (): Promise<string> => {
-    const resolvedDeps: Record<string, unknown> = {}
-
-    for (const dep of dependencies) {
-      const value = await dep.promise.resolve()
-      const key = dep.path.length > 0 ? dep.path.join('.') : `dep_${dependencies.indexOf(dep)}`
-      resolvedDeps[key] = value
-    }
-
-    let finalPrompt = rawPromise.prompt
-    for (const [key, value] of Object.entries(resolvedDeps)) {
-      finalPrompt = finalPrompt.replace(new RegExp(`\\$\\{${key}\\}`, 'g'), String(value))
-    }
-
-    return finalPrompt
-  }
-
-  // Build schema from accessed properties
-  const buildSchema = (): SimpleSchema => {
-    return (rawPromise as unknown as { _buildSchema: () => SimpleSchema })._buildSchema()
-  }
-
-  // Apply the rules of the function. A field of its promise streams that field.
+  // Apply the rules of the function
   const finish = (value: unknown, done: boolean): unknown =>
-    promiseOptions.rules
-      ? getNestedValue(promiseOptions.rules.finish(value, done), rawPromise.path)
-      : value
+    promiseOptions.rules ? promiseOptions.rules.finish(value, done) : value
 
   // Extract value based on type (same logic as resolve())
   // Type assertions here are safe because:
@@ -989,7 +1026,7 @@ function createStreamingAIPromise<T>(
     ) {
       value = (value as { items: T }).items
     }
-    return finish(value, true) as T
+    return getNestedValue(finish(value, true), path) as T
   }
 
   // Create text stream that collects chunks for result
@@ -1010,7 +1047,7 @@ function createStreamingAIPromise<T>(
     cachedTextChunks = []
 
     try {
-      const finalPrompt = await preparePrompt()
+      const finalPrompt = await root['_fillPrompt']()
 
       const result = await streamText({
         model: promiseOptions.model || 'sonnet',
@@ -1057,8 +1094,8 @@ function createStreamingAIPromise<T>(
     cachedPartialObjects = []
 
     try {
-      const finalPrompt = await preparePrompt()
-      const schema = buildSchema()
+      const finalPrompt = await root['_fillPrompt']()
+      const schema = root['_buildSchema']()
 
       const result = await streamObject({
         model: promiseOptions.model || 'sonnet',
@@ -1074,9 +1111,10 @@ function createStreamingAIPromise<T>(
 
       let lastPartial: Partial<T> = {} as Partial<T>
       for await (const partial of result.partialObjectStream) {
-        const part = finish(partial, false) as Partial<T>
-        cachedPartialObjects!.push(part)
+        const part = getNestedValue(finish(partial, false), path) as Partial<T>
         lastPartial = partial as Partial<T>
+        if (part === undefined) continue // The field is not there yet
+        cachedPartialObjects!.push(part)
         yield part
       }
 
@@ -1091,12 +1129,12 @@ function createStreamingAIPromise<T>(
 
   // Create main stream based on type
   async function* createMainStream(): AsyncGenerator<T extends string ? string : Partial<T>> {
-    if (promiseOptions.type === 'text') {
+    if (isText) {
       for await (const chunk of createTextStream()) {
         // When type is 'text', T is string, so the conditional type resolves to string
         yield chunk as T extends string ? string : Partial<T>
       }
-    } else if (promiseOptions.type === 'list') {
+    } else if (promiseOptions.type === 'list' && path.length === 0) {
       // For lists, yield new items as they appear
       let lastLength = 0
       for await (const partial of createPartialObjectStream()) {
@@ -1119,7 +1157,7 @@ function createStreamingAIPromise<T>(
   const ensureStreamStarted = (): void => {
     if (!streamStarted) {
       // Start consuming the appropriate stream to populate result
-      if (promiseOptions.type === 'text') {
+      if (isText) {
         ;(async () => {
           try {
             for await (const _ of createTextStream()) {

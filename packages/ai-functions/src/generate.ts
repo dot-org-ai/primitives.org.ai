@@ -17,10 +17,19 @@ import {
 } from 'ai'
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
+import { assertFilled } from './prompt.js'
 import type { ZodTypeAny } from 'zod'
 
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema
+
+/** Never send a prompt that still has a placeholder for the value of a promise */
+const checkPrompts = ({
+  prompt,
+  system,
+  messages = [],
+}: Pick<GenerateTextOptions, 'prompt' | 'system' | 'messages'>): void =>
+  assertFilled(prompt, system, ...messages.map(({ content }) => content))
 
 interface GenerateObjectOptions<T> {
   model: ModelArg
@@ -135,6 +144,7 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
 export async function generateObject<T>(
   options: GenerateObjectOptions<T>
 ): Promise<{ object: T; usage?: unknown; warnings?: unknown[] | undefined }> {
+  checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = options
@@ -173,6 +183,7 @@ export async function generateObject<T>(
 export async function generateText(
   options: GenerateTextOptions
 ): Promise<Awaited<ReturnType<typeof sdkGenerateText>>> {
+  checkPrompts(options)
   const model = await resolveModel(options.model)
   return sdkGenerateText({
     ...options,
@@ -201,6 +212,7 @@ export async function generateText(
 export async function streamObject<T>(
   options: GenerateObjectOptions<T>
 ): Promise<{ partialObjectStream: AsyncIterable<T> }> {
+  checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = options
@@ -235,6 +247,7 @@ export async function streamObject<T>(
 export async function streamText(
   options: GenerateTextOptions
 ): Promise<ReturnType<typeof sdkStreamText>> {
+  checkPrompts(options)
   const model = await resolveModel(options.model)
   return sdkStreamText({
     ...options,

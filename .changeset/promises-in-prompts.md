@@ -1,0 +1,19 @@
+---
+'ai-functions': minor
+---
+
+A field of an AI result works in the template of another function. `` ai`why ${book.author}` `` sent the text `${dep_0}` to the model instead of the author.
+
+- **Values:** fields, fields of fields, items of a list, and objects or arrays with such values in them work in every function that takes a template, also with `stream()` and in `.map()`. `decide` takes them as options too. Several fields of one result need one call of the model.
+- **Schema:** `book.author.name` asks the model for an author with a name, and `ideas[0]` of `list` asks for a list. Before, the first asked for a text and the second for a field with the name "0".
+- **Objects and arrays** in a prompt are YAML. An object was `[object Object]`, and an array was its items with commas.
+- **`.map()`:** `do` and `decide` work in the callback. They gave no result.
+- **`stream()` of a field** gives that field.
+
+**Breaking:** these now throw, and send nothing:
+
+- a prompt with a field that the other answer does not have. It said "undefined".
+- a prompt with the `prompt` text of another promise that has such values. Use the promise itself.
+- `parseTemplate` and `withTemplate` with a promise as value, because they cannot wait. `createTemplateFunction` waits.
+
+The placeholders in `prompt` have a new form, so that text of yours such as `${dep_0}` is never replaced. `${dep_0}` still works with `addDependency()`.
