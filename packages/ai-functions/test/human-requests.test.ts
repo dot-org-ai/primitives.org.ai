@@ -1,6 +1,18 @@
 /** ask, approve and review ask nobody, so no model may give an answer in the name of a person. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ai, approve, ask, configure, list, resetContext, review } from '../src/index.js'
+import {
+  ai,
+  approve,
+  ask,
+  configure,
+  define,
+  defineFunction,
+  functions,
+  list,
+  resetContext,
+  review,
+} from '../src/index.js'
+import { isPendingHumanResult } from '../src/types.js'
 import { clearBatches, configureMemoryAdapter } from '../src/batch/memory.js'
 import { generateObject, streamObject, streamText } from '../src/generate.js'
 
@@ -136,4 +148,35 @@ it('takes a text that a batch returns instead of JSON as the text of the request
   configureMemoryAdapter({ handler: async () => 'May we deploy?' })
   vi.mocked(generateObject).mockResolvedValue({ object: { items: ['v1'] } } as never)
   expect(await list`versions`.map((version) => approve`Deploy ${version}?`)).toEqual([request])
+})
+
+describe('a function of the type human', () => {
+  const isOnlyPending = (result: unknown) => {
+    expect(isPendingHumanResult(result)).toBe(true)
+    for (const field of ['approved', 'response', 'respondedBy', 'respondedAt']) {
+      expect(result).not.toHaveProperty(field)
+    }
+  }
+
+  it('is pending when it is defined', async () => {
+    const approveRefund = defineFunction({
+      type: 'human',
+      name: 'approveRefund',
+      args: { amount: 'The amount (number)' },
+      returnType: { approved: 'Whether it is approved (boolean)' },
+      channel: 'web',
+      instructions: 'Approve the refund',
+    })
+    isOnlyPending(await approveRefund.call({ amount: 5 }))
+  })
+
+  it('is pending when it is defined by its name', async () => {
+    functions.clear()
+    vi.mocked(generateObject).mockResolvedValueOnce({
+      object: { type: 'human', returnType: { approved: 'Approved? (boolean)' }, channel: 'slack' },
+    } as never)
+    const approveRefund = await define('approveRefund', { amount: 5 })
+    expect(approveRefund.definition.type).toBe('human')
+    isOnlyPending(await approveRefund.call({ amount: 5 }))
+  })
 })
