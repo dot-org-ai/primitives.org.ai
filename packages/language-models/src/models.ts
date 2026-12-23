@@ -35,6 +35,10 @@ export interface ModelInfo {
   provider_model_id?: string
   /** Provider endpoint info for direct routing */
   endpoint?: ProviderEndpoint
+  /** The day on which the list first had this model. The oldest models of the list have none. */
+  added?: string
+  /** OpenRouter no longer has this model. Its price and details are the last known ones. */
+  delisted?: boolean
 }
 
 /**
@@ -62,13 +66,18 @@ export function search(query: string): ModelInfo[] {
   )
 }
 
+/** `anthropic/claude-opus-4.5:batch` for a batch, or `~anthropic/claude-opus-latest` for the newest */
+export const isVariant = ({ id }: ModelInfo): boolean => id.includes(':') || id.startsWith('~')
+
 /**
  * Resolve a model alias or partial name to a full model ID
  *
  * Resolution order:
  * 1. Check aliases (e.g., 'opus' -> 'anthropic/claude-opus-4.5')
  * 2. Check if it's already a full ID (contains '/')
- * 3. Search for first matching model
+ * 3. Search for the newest matching model without `added`, so that a name keeps its model when the
+ *    list gets newer ones
+ * 4. Search the other models, first for the whole name
  *
  * @example
  * resolve('opus')           // 'anthropic/claude-opus-4.5'
@@ -93,7 +102,11 @@ export function resolve(input: string): string {
 
   // Search for matching model
   const matches = search(normalized)
-  const firstMatch = matches[0]
+  const firstMatch =
+    matches.find((m) => !m.added) ??
+    matches.find((m) => m.id.slice(m.id.indexOf('/') + 1).toLowerCase() === normalized) ??
+    matches.find((m) => !isVariant(m)) ??
+    matches[0]
   if (firstMatch) {
     return firstMatch.id
   }

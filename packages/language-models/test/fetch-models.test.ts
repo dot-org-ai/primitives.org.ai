@@ -195,9 +195,91 @@ describe('fetchModels', () => {
       /3 of the 10 known models are missing: openai\/m7, openai\/m8, openai\/m9.*--allow-lost/
     )
     expect(readFileSync(output, 'utf8')).toBe('before')
-    expect(Object.keys(await run(first(7), catalog, current, true))).toHaveLength(7)
+    const delisted = (written: Record<string, Model>) =>
+      Object.values(written).filter((item) => item.delisted).length
+    const written = await run(first(7), catalog, current, true)
+    expect(delisted(written)).toBe(3)
     // Models retire, so a few may go
-    expect(Object.keys(await run(first(8), catalog, current))).toHaveLength(8)
+    expect(delisted(await run(first(8), catalog, current))).toBe(2)
+    // Those that went before do not count again
+    expect(delisted(await run(first(6), catalog, Object.values(written)))).toBe(4)
+  })
+
+  it('keeps a model that left the list, with its price, until it returns', async () => {
+    const catalog = [entry('openai/new', 'new')]
+    const gone = model('openai/gone', '7', { provider: 'openai', provider_model_id: 'gone' })
+    const current = [gone, ...['a', 'b', 'c', 'd'].map((id) => model(`openai/${id}`))]
+    const listed = ['new', 'a', 'b', 'c', 'd'].map((id) => model(`openai/${id}`))
+
+    const first = await run(listed, catalog, current)
+    expect(first['openai/gone']).toEqual({ ...gone, delisted: true })
+    expect(first['openai/a']).not.toHaveProperty('delisted')
+
+    const back = model('openai/gone', '8')
+    const second = await run(
+      [...listed, back],
+      [...catalog, entry('openai/gone', 'gone')],
+      Object.values(first)
+    )
+    expect(second['openai/gone']).toMatchObject({ pricing: { prompt: '8' } })
+    expect(second['openai/gone']).not.toHaveProperty('delisted')
+    expect(second['openai/gone']).not.toHaveProperty('added')
+  })
+
+  it('writes when the list first had a model, but not for the models it has now', async () => {
+    const catalog = [entry('openai/new', 'new')]
+    const listed = [model('openai/new'), model('openai/old')]
+    const first = await run(listed, catalog, [model('openai/old')])
+    expect(first['openai/new']!.added).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(first['openai/old']).not.toHaveProperty('added')
+
+    const earlier = [model('openai/old'), model('openai/new', '1', { added: '2026-01-02' })]
+    expect((await run(listed, catalog, earlier))['openai/new']!.added).toBe('2026-01-02')
+  })
+
+  it('does not move a known model between its provider and the gateway', async () => {
+    const azure = { slug: 'azure', baseUrl: 'https://azure.example' }
+    const direct = (id: string) => ({
+      provider: 'openai',
+      provider_model_id: `${id}-2025`,
+      endpoint: { baseUrl: 'https://api.openai.com/v1', modelId: `${id}-2025` },
+    })
+    const written = await run(
+      ['direct', 'gateway', 'same', 'new'].map((id) => model(`openai/${id}`, '2')),
+      [
+        entry('openai/direct', 'direct', 'standard', azure),
+        entry('openai/gateway', 'gateway'),
+        entry('openai/same', 'same-2026'),
+        entry('openai/new', 'new'),
+      ],
+      [
+        model('openai/direct', '1', direct('direct')),
+        model('openai/gateway', '1', { provider: 'azure' }),
+        model('openai/same', '1', direct('same')),
+      ]
+    )
+    expect(written['openai/direct']).toMatchObject({
+      ...direct('direct'),
+      pricing: { prompt: '2' },
+    })
+    expect(written['openai/gateway']).toMatchObject({ provider: 'azure' })
+    expect(written['openai/gateway']).not.toHaveProperty('provider_model_id')
+    expect(written['openai/same']!.provider_model_id).toBe('same-2026')
+    expect(written['openai/new']).toMatchObject({ provider: 'openai', provider_model_id: 'new' })
+  })
+
+  it('keeps the name and age of a known model, by which partial names find it', async () => {
+    const changed = model('openai/a', '2', { name: 'New', created: 9 })
+    const known = model('openai/a', '1', { name: 'Old', created: 1 })
+    const written = await run([changed], [entry('openai/a', 'a')], [known])
+    expect(written['openai/a']).toMatchObject({ name: 'Old', created: 1, pricing: { prompt: '2' } })
+  })
+
+  it('writes no benchmarks or other large fields that nothing here reads', async () => {
+    const large = { benchmarks: { elo: 1 }, links: {} } as Partial<Model>
+    const written = await run([model('openai/a', '1', large)], [entry('openai/a', 'a')])
+    expect(written['openai/a']).not.toHaveProperty('benchmarks')
+    expect(written['openai/a']).not.toHaveProperty('links')
   })
 
   it('stops if a model would lose its native ID, unless that is allowed', async () => {
