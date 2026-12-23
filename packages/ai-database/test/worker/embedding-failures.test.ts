@@ -113,6 +113,24 @@ describe.each(failures)('with an AI binding that %s', (_, fails) => {
     expect(await rows()).toMatchObject([{ vector: [1, 0, 0.1] }])
   })
 
+  it('restoring a record from its events drops the embedding of another text', async () => {
+    await bindAI(works)
+    await post('a', 'Cooking pasta')
+    await search('pasta')
+    // Only the history knows the new text
+    const event = { event: 'Post.updated', actor: 'test', object: 'Post/a' }
+    await doJSON(stub, '/events', { ...event, data: { title: 'Repairing cars' } })
+    await bindAI(fails)
+    expect((await doJSON(stub, '/events/rebuild', { object: 'Post/a' })).status).toBe(200)
+    expect(await rows()).toEqual([])
+
+    await bindAI(works)
+    expect(await idsOf(await search('car'))).toEqual(['a'])
+    await bindAI(fails)
+    await doJSON(stub, '/events/rebuild', { object: 'Post/a' })
+    expect(await rows()).toMatchObject([{ vector: [0, 1, 0.1] }])
+  })
+
   it('asking for an embedding says that there is none', async () => {
     await bindAI(fails)
     await post('a', 'Cooking pasta')
@@ -125,6 +143,57 @@ describe.each(failures)('with an AI binding that %s', (_, fails) => {
     expect(await ask('batch', { ids: ['a'] })).toMatchObject({ processed: 0, errors: 1 })
     expect(await rows()).toEqual([])
   })
+})
+
+it('restoring a record from its events embeds the new text, as an update does', async () => {
+  await bindAI(works)
+  await post('a', 'Cooking pasta')
+  await search('pasta')
+  const event = { event: 'Post.updated', actor: 'test', object: 'Post/a' }
+  await doJSON(stub, '/events', { ...event, data: { title: 'Repairing cars' } })
+  await doJSON(stub, '/events/rebuild', { object: 'Post/a' })
+  expect(await rows()).toMatchObject([{ vector: [0, 1, 0.1] }])
+})
+
+it('restoring a deleted record drops an embedding that was left behind', async () => {
+  await bindAI(works)
+  await post('a', 'Cooking pasta')
+  await search('pasta')
+  await inside((_, { storage }) => {
+    storage.sql.exec(`DELETE FROM _data WHERE id = 'a'`)
+  })
+  await bindAI(failures[0]![1])
+  await doJSON(stub, '/events/rebuild', { object: 'Post/a' })
+  expect(await rows()).toEqual([])
+})
+
+it('a default of the schema drops the embeddings of the texts that it changes', async () => {
+  await bindAI(works)
+  await insertData(stub, { id: 'a', type: 'Post', data: { title: 'Cooking pasta' } })
+  await insertData(stub, { id: 'b', type: 'Post', data: { title: 'Pasta', topic: 'food' } })
+  await insertData(stub, { id: 'c', type: 'Note', data: { title: 'Pasta' } })
+  await search('pasta')
+  await doJSON(stub, '/search/semantic', { type: 'Note', query: 'pasta' })
+  const run = vi.fn(works)
+  await bindAI(run)
+  const set = (topic: string) =>
+    doJSON(stub, '/schema', { Post: { title: 'string', topic }, Note: { title: 'string' } })
+  expect((await set('string = "car"')).status).toBe(200)
+  // Not embedded again before the next search, because there can be many
+  expect(run).not.toHaveBeenCalled()
+  expect((await rows()).map(({ entity_id }) => entity_id)).toEqual(['b', 'c'])
+  expect(await idsOf(await search('car'))).toContain('a')
+  expect(await rows()).toMatchObject([{ vector: [1, 1, 0.1] }, {}, {}])
+})
+
+it('a schema that is refused keeps the embeddings', async () => {
+  await bindAI(works)
+  await post('a', 'Pasta')
+  await post('b', 'Pasta')
+  await search('pasta')
+  const Post = { title: 'string', topic: 'string = "car"', code: 'string = "x" @unique' }
+  expect((await doJSON(stub, '/schema', { Post })).status).toBeGreaterThanOrEqual(400)
+  expect((await rows()).map(({ entity_id }) => entity_id)).toEqual(['a', 'b'])
 })
 
 it('a search leaves out the record that the model cannot embed', async () => {

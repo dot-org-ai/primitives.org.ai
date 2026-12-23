@@ -1233,7 +1233,12 @@ export class DatabaseDO extends DurableObjectBase {
   constructor(state: MockDurableObjectState, env: unknown) {
     super(state, env)
     this.sql = state.storage.sql
-    this.schemas = new SchemaRegistry(state.storage)
+    this.schemas = new SchemaRegistry(state.storage, (type, id, before, after) => {
+      // There can be many, so the next search embeds them
+      if (this.extractEmbeddableText(before) !== this.extractEmbeddableText(after)) {
+        this.deleteEmbedding(type, id)
+      }
+    })
   }
 
   private ensureSchema(): void {
@@ -1728,18 +1733,7 @@ export class DatabaseDO extends DurableObjectBase {
       previousData: existing.data,
     })
 
-    // If embedding exists, update it with new content
-    const embedding = this.embeddingRow(existing.type, id)
-    if (embedding) {
-      const isOfOldText =
-        this.extractEmbeddableText(existing.data) !== this.extractEmbeddableText(mergedData)
-      await this.tryToEmbed(
-        existing.type,
-        id,
-        mergedData,
-        isOfOldText ? embedding.updated_at : undefined
-      )
-    }
+    await this.updateEmbedding(existing.type, id, existing.data, mergedData)
 
     const result = {
       id: existing.id,
@@ -1749,6 +1743,20 @@ export class DatabaseDO extends DurableObjectBase {
       updated_at: now,
     }
     return Response.json(result)
+  }
+
+  /** Embed a record again that has an embedding. If that fails, only one of the same text stays. */
+  private async updateEmbedding(
+    type: string,
+    id: string,
+    before: Record<string, unknown> | undefined,
+    after: Record<string, unknown>
+  ): Promise<void> {
+    const embedding = this.embeddingRow(type, id)
+    if (!embedding) return
+    const isOfOldText =
+      !before || this.extractEmbeddableText(before) !== this.extractEmbeddableText(after)
+    await this.tryToEmbed(type, id, after, isOfOldText ? embedding.updated_at : undefined)
   }
 
   /**
@@ -3000,8 +3008,9 @@ export class DatabaseDO extends DurableObjectBase {
     const dataJson = JSON.stringify(entityData)
 
     // Check if entity already exists
-    const existing = this.sql.exec('SELECT id FROM _data WHERE id = ?', id).toArray()
-    if (existing.length > 0) {
+    const [row] = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
+    const existing = row ? this.deserializeDataRow(row) : undefined
+    if (existing) {
       // Update existing
       this.sql.exec('UPDATE _data SET data = ?, updated_at = ? WHERE id = ?', dataJson, now, id)
     } else {
@@ -3015,6 +3024,7 @@ export class DatabaseDO extends DurableObjectBase {
         now
       )
     }
+    await this.updateEmbedding(existing?.type ?? type, id, existing?.data, entityData)
 
     return Response.json({
       id,
