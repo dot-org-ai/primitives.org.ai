@@ -455,9 +455,8 @@ describe('Provider-specific batch behavior', () => {
     const { job: oaiJob } = await openAIBatch.submit()
     const { job: antJob } = await anthropicBatch.submit()
 
-    // Memory adapter simulates OpenAI for all providers
     expect(oaiJob.provider).toBe('openai')
-    expect(antJob.provider).toBe('openai')
+    expect(antJob.provider).toBe('anthropic')
   })
 
   it('respects model configuration', async () => {

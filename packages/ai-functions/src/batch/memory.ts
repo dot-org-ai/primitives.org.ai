@@ -102,7 +102,7 @@ const memoryAdapter: BatchAdapter = {
 
     const job: BatchJob = {
       id: batchId,
-      provider: 'openai', // Simulating OpenAI
+      provider: options.provider ?? 'openai',
       status: 'pending',
       totalItems: items.length,
       completedItems: 0,
@@ -125,7 +125,7 @@ const memoryAdapter: BatchAdapter = {
 
     return {
       id: batch.id,
-      provider: 'openai',
+      provider: batch.options.provider ?? 'openai',
       status:
         batch.status === 'completed'
           ? 'completed'

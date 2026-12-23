@@ -44,37 +44,103 @@ export class BrokenStreamError extends Error {
   }
 }
 
+type StreamPart = {
+  type: string
+  text?: string
+  error?: unknown
+  reason?: string
+  /** What the provider sent, of a part of the type `raw` */
+  rawValue?: unknown
+  /** Only a text up to version 2 of the models */
+  finishReason?: string | { unified?: string; raw?: string | undefined }
+}
+
 interface Model {
   doStream(options: {
     abortSignal?: AbortSignal
+    includeRawChunks?: boolean
   }): PromiseLike<{ stream: ReadableStream<StreamPart> }>
+}
+
+/** Whether the finish part has no reason of the provider */
+const isWithoutReason = ({ finishReason }: StreamPart): boolean =>
+  typeof finishReason === 'object'
+    ? finishReason.unified === 'other' && finishReason.raw === undefined
+    : finishReason === 'unknown'
+
+/**
+ * Whether what a provider sent is a part of an answer or its end. Nothing if it is neither, or in a form
+ * that this does not know.
+ */
+function kindOf(sent: unknown): 'part' | 'end' | undefined {
+  const { type, choices, usage, candidates, promptFeedback, ...rest } = (sent ?? {}) as {
+    type?: unknown
+    choices?: Array<{ finish_reason?: unknown }>
+    usage?: unknown
+    candidates?: Array<{ finishReason?: unknown }>
+    promptFeedback?: unknown
+  }
+  // OpenAI, responses
+  // https://platform.openai.com/docs/api-reference/responses-streaming
+  if (typeof type === 'string' && type.startsWith('response.')) {
+    return /^response\.(completed|incomplete|failed)$/.test(type) ? 'end' : 'part'
+  }
+  // OpenAI, chat: the usage comes last
+  // https://platform.openai.com/docs/api-reference/chat-streaming
+  if (Array.isArray(choices)) {
+    return usage || choices.some((choice) => choice?.finish_reason) ? 'end' : 'part'
+  }
+  // Google: without a reason, the model has not stopped. A blocked prompt has no candidate.
+  // https://ai.google.dev/api/generate-content#candidate
+  if (promptFeedback) return 'end'
+  if (Array.isArray(candidates)) {
+    return candidates.some((candidate) => candidate?.finishReason) ? 'end' : 'part'
+  }
+  // Bedrock
+  // https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStreamOutput.html
+  if ('messageStop' in rest) return 'end'
+  return 'messageStart' in rest || 'contentBlockDelta' in rest ? 'part' : undefined
 }
 
 /**
  * The model, whose streams have an error if they close before the model said that it is done. The AI SDK
  * takes such a part as a whole answer. If the model said so without a reason, that is no error.
+ *
+ * The packages for OpenAI, Google and Bedrock say so in any case. For them, what the provider sent counts.
  */
 export function requireFinish(model: LanguageModel): LanguageModel {
   if (typeof model === 'string') return model
   const target = model as unknown as Model
   const doStream: Model['doStream'] = async (options) => {
-    const result = await target.doStream(options)
+    const result = await target.doStream({ ...options, includeRawChunks: true })
     const reader = result.stream.getReader()
     let hasEnd = false
+    /** What the provider sent until now, if we know its form */
+    let sent: 'part' | 'end' | undefined
+    const isBroken = (part: StreamPart) =>
+      part.type === 'finish' && sent === 'part' && isWithoutReason(part)
     const stream = new ReadableStream<StreamPart>(
       {
         async pull(controller) {
-          const { done, value } = await reader.read()
-          if (!done) {
-            if (value.type === 'finish' || value.type === 'error') hasEnd = true
-            controller.enqueue(value)
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (!done) {
+              if (value.type === 'raw') {
+                if (sent !== 'end') sent = kindOf(value.rawValue) ?? sent
+                if (!options.includeRawChunks) continue
+              }
+              if (isBroken(value) && !options.abortSignal?.aborted) continue
+              if (value.type === 'finish' || value.type === 'error') hasEnd = true
+              controller.enqueue(value)
+              return
+            }
+            if (!hasEnd && !options.abortSignal?.aborted) {
+              const error = new Error('The connection was closed before the end of the answer')
+              controller.enqueue({ type: 'error', error })
+            }
+            controller.close()
             return
           }
-          if (!hasEnd && !options.abortSignal?.aborted) {
-            const error = new Error('The connection was closed before the end of the answer')
-            controller.enqueue({ type: 'error', error })
-          }
-          controller.close()
         },
         cancel: (reason) => reader.cancel(reason),
       },
@@ -86,8 +152,6 @@ export function requireFinish(model: LanguageModel): LanguageModel {
     get: (object, key) => (key === 'doStream' ? doStream : Reflect.get(object, key, object)),
   })
 }
-
-type StreamPart = { type: string; text?: string; error?: unknown; reason?: string }
 
 /**
  * The text of a stream of the AI SDK, which ends without an error when it breaks off. This one ends

@@ -15,7 +15,7 @@
  * - **Stream support:** cached entries store the `LanguageModelV3StreamPart[]`
  *   array; `wrapStream` replays them via `simulateReadableStream` so consumers
  *   see the same chunked event sequence on a hit. (`wrapGenerate` is the
- *   common path; both share the same cache map.)
+ *   common path; both share the same cache map, but a stream has its own key.)
  *
  * - **Complete answers only:** an answer that was cut off, failed or was stopped is not kept, so a
  *   new try asks the model again.
@@ -87,7 +87,7 @@ export interface CacheMiddlewareOptions {
   ttlMs?: number
   /**
    * Custom hash function for cache keys. Defaults to a stable hash of
-   * `{ prompt, modelId, responseFormat }`.
+   * `{ prompt, modelId, responseFormat }`. The key of a stream gets `:stream` at its end.
    */
   keyHash?: (params: LanguageModelV3CallOptions, modelId: string) => string
   /**
@@ -336,7 +336,8 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
     },
     async wrapStream({ doStream, params, model }) {
       if (!enabled) return doStream()
-      const key = keyHash(params, model.modelId)
+      // Not the key of a generated answer, which would overwrite this one
+      const key = `${keyHash(params, model.modelId)}:stream`
       const cached = store.get(key)
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {
@@ -361,7 +362,8 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       const transformedStream = result.stream.pipeThrough(
         new TransformStream<LanguageModelV3StreamPart, LanguageModelV3StreamPart>({
           transform(chunk, controller) {
-            chunks.push(chunk)
+            // streamText() always asks for what the provider sent, which would double the entry
+            if (chunk.type !== 'raw') chunks.push(chunk)
             controller.enqueue(chunk)
           },
           flush() {

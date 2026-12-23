@@ -11,5 +11,5 @@ The `result` of `.stream()` comes only from the stream that somebody read first,
 
 - If you read only the `textStream` and then wait for the promise, it makes a second request, for the object. If you do not wait for it, there is no second request.
 - If you stopped the `partialObjectStream`, or it failed, the promise rejects, even if the `textStream` got to its end.
-- If you stopped the `textStream`, the promise no longer rejects for that. If the `textStream` was read first and failed, the promise still rejects.
+- If you stopped the `textStream`, the promise no longer rejects for that. If the `textStream` was read first and failed, the promise rejects, unless the `partialObjectStream` was already on its way.
 - For a text, the first of the two streams that gets to its end gives the value.

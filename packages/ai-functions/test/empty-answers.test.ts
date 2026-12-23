@@ -51,7 +51,9 @@ describe.each([
   ['bedrock', 'flex'],
   ['bedrock', 'deferred'],
 ] as const)('%s, %s', (provider, batchMode) => {
-  beforeEach(() => configure({ provider, model: 'm', batchMode }))
+  // The answers from Bedrock below have the form of Claude
+  const model = provider === 'bedrock' ? 'anthropic.m' : 'm'
+  beforeEach(() => configure({ provider, model, batchMode }))
   const map = <T>(callback: (item: string) => T) =>
     createBatchMap(['one', 'two'], callback, { deferred: batchMode === 'deferred' })
 
