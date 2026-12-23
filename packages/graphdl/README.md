@@ -500,7 +500,7 @@ topologicalSort(team, 'User')  // => ['Team', 'User']
 
 #### Unions
 
-A union such as `->Person|Company` has an edge to each of its types, with `isUnion: true`. They are soft dependencies, because a record needs only one of them. So a union makes a cycle only if each of its types needs the record.
+A union such as `->Person|Company` has an edge to each of its types, with `isUnion: true`. They are soft dependencies, because a record needs only one of them. So a union makes a cycle only if none of its types can be created.
 
 ```typescript
 const unionSchema = Graph({

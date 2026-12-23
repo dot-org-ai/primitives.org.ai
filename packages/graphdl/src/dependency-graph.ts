@@ -499,7 +499,9 @@ export interface DetectCyclesOptions {
 }
 
 /**
- * Detect all cycles in the dependency graph
+ * Detect cycles in the dependency graph
+ *
+ * If there is a cycle, at least one is reported. Of cycles that share types, some can be missing.
  *
  * These are required types that need each other, so that no record of them can be created. A list makes
  * no cycle, because it can be empty. A union makes one only if no record of any of its types can be
@@ -507,7 +509,7 @@ export interface DetectCyclesOptions {
  *
  * @param graph - The dependency graph to check
  * @param options - Detection options
- * @returns Array of cycles, where each cycle is an array of type names
+ * @returns Array of cycles, empty if there is none, where each cycle is an array of type names
  *          The first and last element of each cycle are the same (showing the loop)
  */
 export function detectCycles(
@@ -530,67 +532,51 @@ export function detectCycles(
  * can be generated in parallel (they have no dependencies on each other).
  * Groups are ordered so that earlier groups must complete before later ones.
  *
+ * If the root cannot be created, the result has only the groups before the cycle, without the root.
+ * Use `topologicalSort()` for an error.
+ *
  * @param graph - The dependency graph
  * @param rootType - The root type to start from
  * @returns Array of parallel groups, in execution order
  */
 export function getParallelGroups(graph: DependencyGraph, rootType: string): string[][] {
-  const inDegree: Record<string, number> = {}
-  const relevantNodes = new Set<string>()
   const { after } = orderOf(graph, rootType)
   const dependenciesOf = (type: string) => after.get(type) ?? []
-  const dependents = new Map<string, string[]>()
 
-  // First, find all nodes reachable from root
-  function findReachable(node: string): void {
-    if (relevantNodes.has(node)) return
-    relevantNodes.add(node)
-    for (const dep of dependenciesOf(node)) {
-      findReachable(dep)
-    }
+  // All types reachable from the root, with their place in a group
+  const places = new Map<string, number>()
+  function findReachable(type: string): void {
+    if (places.has(type)) return
+    places.set(type, places.size)
+    for (const dep of dependenciesOf(type)) findReachable(dep)
   }
   findReachable(rootType)
 
-  // Initialize in-degrees for relevant nodes only
-  for (const node of relevantNodes) {
-    inDegree[node] = 0
-  }
-
-  // Count incoming edges (dependencies)
-  for (const node of relevantNodes) {
-    for (const dep of dependenciesOf(node)) {
-      inDegree[node] = (inDegree[node] ?? 0) + 1
+  const open = new Map<string, number>()
+  const dependents = new Map<string, string[]>()
+  for (const type of places.keys()) {
+    const dependencies = dependenciesOf(type)
+    open.set(type, dependencies.length)
+    for (const dep of dependencies) {
       if (!dependents.has(dep)) dependents.set(dep, [])
-      dependents.get(dep)!.push(node)
+      dependents.get(dep)!.push(type)
     }
   }
 
   const groups: string[][] = []
-
-  while (Object.keys(inDegree).length > 0) {
-    // Find all nodes with in-degree 0 (no remaining dependencies)
-    const group = Object.entries(inDegree)
-      .filter(([, degree]) => degree === 0)
-      .map(([node]) => node)
-
-    if (group.length === 0) {
-      // Remaining nodes have cycles - break to avoid infinite loop
-      break
-    }
-
+  let group = [...places.keys()].filter((type) => open.get(type) === 0)
+  // Types in a cycle, or behind one, never get into a group
+  while (group.length > 0) {
     groups.push(group)
-
-    // Remove processed nodes and update in-degrees
-    for (const node of group) {
-      delete inDegree[node]
-      // Reduce in-degree of nodes that depend on this node
-      for (const dependent of dependents.get(node) ?? []) {
-        if (dependent in inDegree) {
-          const currentDegree = inDegree[dependent] ?? 0
-          inDegree[dependent] = currentDegree - 1
-        }
+    const next: string[] = []
+    for (const type of group) {
+      for (const dependent of dependents.get(type) ?? []) {
+        const left = open.get(dependent)! - 1
+        open.set(dependent, left)
+        if (left === 0) next.push(dependent)
       }
     }
+    group = next.sort((a, b) => places.get(a)! - places.get(b)!)
   }
 
   return groups

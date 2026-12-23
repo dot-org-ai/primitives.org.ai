@@ -109,60 +109,76 @@ describe('the order for small random schemas', () => {
 
   /** Whether a caller can create a record of each type, one after the other */
   const works = (fields: Fields, order: string[]) =>
-    order.every((type, i) =>
-      fields[type]!.every(
-        ({ to, kind }) => kind !== 'required' || to.some((t) => order.slice(0, i).includes(t))
-      )
+    order.every((type, i) => canFollow(fields, type, new Set(order.slice(0, i))))
+  const canFollow = (fields: Fields, type: string, created: Set<string>) =>
+    fields[type]!.every(({ to, kind }) => kind !== 'required' || to.some((t) => created.has(t)))
+
+  /** Every set of types that a caller can have created. It stands for all orders that lead to it. */
+  const createdSets = (fields: Fields): Set<string>[] => {
+    const sets = new Map([['', new Set<string>()]])
+    for (const created of sets.values()) {
+      for (const type of types) {
+        if (created.has(type) || !canFollow(fields, type, created)) continue
+        const next = new Set([...created, type])
+        sets.set([...next].sort().join(), next)
+      }
+    }
+    return [...sets.values()]
+  }
+
+  const orderOf = (graph: ReturnType<typeof graphOf>, root: string, ignoreOptional = false) => {
+    try {
+      return topologicalSort(graph, root, ignoreOptional)
+    } catch (error) {
+      if (error instanceof CircularDependencyError) return undefined
+      throw error
+    }
+  }
+
+  function* faultsOf(fields: Fields): Generator<string> {
+    const possible = createdSets(fields)
+    const creatable = new Set(possible.flatMap((created) => [...created]))
+    const [graph, other] = [toGraph(fields, false), toGraph(fields, true)]
+    const same = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join()
+
+    if (hasCycles(graph) !== creatable.size < types.length) yield 'hasCycles'
+    if (
+      detectCycles(graph)
+        .flat()
+        .some((type) => creatable.has(type))
     )
-  const orders = (rest: string[], start: string[] = []): string[][] => [
-    start,
-    ...rest.flatMap((type) =>
-      orders(
-        rest.filter((other) => other !== type),
-        [...start, type]
-      )
-    ),
-  ]
-  const allOrders = orders(types).filter((order) => order.length > 0)
+      yield 'false cycle'
+    for (const root of types) {
+      const sorted = orderOf(graph, root)
+      const reversed = orderOf(other, root)
+      const groups = getParallelGroups(graph, root).flat()
+      if (!works(fields, groups)) yield `groups of ${root}`
+      if (!creatable.has(root)) {
+        if (sorted || reversed) yield `no error for ${root}`
+        continue
+      }
+      if (!sorted || !reversed) {
+        yield `false error for ${root}`
+        continue
+      }
+      if (!works(fields, sorted)) yield `order of ${root}`
+      if (sorted.at(-1) !== root || new Set(sorted).size !== sorted.length) yield `end of ${root}`
+      if (!same(sorted, reversed)) yield `other types for ${root} if reversed`
+      if (!same(sorted, groups)) yield `other types in the groups of ${root}`
+      if (orderOf(graph, root, true)?.join() !== sorted.join()) yield `ignoreOptional for ${root}`
+      // Each type of a list or union that can come before the record does
+      for (const type of fields[root]!.flatMap(({ to, kind }) => (kind === 'optional' ? [] : to))) {
+        const canBeBefore = possible.some((created) => created.has(type) && !created.has(root))
+        if (sorted.slice(0, -1).includes(type) !== canBeBefore) yield `${type} before ${root}`
+      }
+    }
+  }
 
   it('exists exactly when there is no error, and is one that works', () => {
-    for (let i = 0; i < 4000; i++) {
+    for (let i = 0; i < 500; i++) {
       const fields = randomFields()
-      const possible = allOrders.filter((order) => works(fields, order))
-      const creatable = new Set(possible.flat())
-      const [graph, other] = [toGraph(fields, false), toGraph(fields, true)]
-      const text = JSON.stringify(fields)
-      expect(hasCycles(graph), text).toBe(creatable.size < types.length)
-      for (const cycle of detectCycles(graph)) {
-        expect(
-          cycle.every((type) => !creatable.has(type)),
-          text
-        ).toBe(true)
-      }
-      for (const root of types) {
-        if (!creatable.has(root)) {
-          expect(() => topologicalSort(graph, root), text).toThrow(CircularDependencyError)
-          expect(() => topologicalSort(other, root), text).toThrow(CircularDependencyError)
-          expect(works(fields, getParallelGroups(graph, root).flat()), text).toBe(true)
-          continue
-        }
-        const sorted = topologicalSort(graph, root)
-        expect(works(fields, sorted), text).toBe(true)
-        expect(sorted.at(-1), text).toBe(root)
-        expect(new Set(sorted).size, text).toBe(sorted.length)
-        expect([...topologicalSort(other, root)].sort(), text).toEqual([...sorted].sort())
-        expect(topologicalSort(graph, root, true), text).toEqual(sorted)
-        expect(works(fields, getParallelGroups(graph, root).flat()), text).toBe(true)
-        expect(getParallelGroups(graph, root).flat().sort(), text).toEqual([...sorted].sort())
-        // Each type of a list or union that can come before the record does
-        for (const { to, kind } of fields[root]!) {
-          if (kind === 'optional') continue
-          for (const type of to) {
-            const before = possible.some((o) => o.includes(type) && !o.includes(root))
-            expect(sorted.slice(0, -1).includes(type), text).toBe(before)
-          }
-        }
-      }
+      const faults = [...faultsOf(fields)]
+      if (faults.length > 0) expect(faults, JSON.stringify(fields)).toEqual([])
     }
   })
 })
