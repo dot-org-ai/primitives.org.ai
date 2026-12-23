@@ -7099,3 +7099,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `3b255a33a4abdd4d5c2d7349a9417acbdbb3a85f` / unchanged P `709faf33d3795cc09a0a26984c4337f6b17c51a8`: all six held files byte-match `36f028974270f8e49fd721bd51f02e43c9106efe`. Independently archived Node/Bun **2/2** each one native scope, zero skips/no broad.
 - Three fixed strict .mjs originals differ only in mode. Normal [1,2,3,4,5,6]/6; key Throw [1,2,5], setter Throw [1,2,3,4,5], both outward 17 despite authored close Throw29. Held target Reference exists before Next only after successful key, and normal write belongs inside setter before completion. Close provenance/receiver/call identity are held roles, not native pointer observations. No portable admission or runtime.
+
+### Exact finite array member target / IteratorClose phase product
+
+- R `3c5abfdc8872c08a35e3a9e7abe52c07044e12c6` / unchanged P `709faf33d3795cc09a0a26984c4337f6b17c51a8`: both held files match `44c98f8a955d3d5c1ef6f703ecb7f6d4a6677949`. Independent archive Node/Bun **3/3** each two files, zero skips/no broad. Full 12-row JSONL SHA-256 `5d91d77854b6538dff7153817959d4bd6f009ccbd77aee5325d050aaa8c23014`.
+- Rust operational versus independent JS closed form: target acquisition before Next; step abrupt and true exhaustion no close (latter sends Undefined to setter); still-open close can take precedence only over Normal, never prior key/setter Throw. Inert wrong order/owner/selection/close falsifiers. Model-only, no generated inputs or new runtime observation; separate existing native anchors, exact normative algorithm text was not present in targeted offline repo docs.
