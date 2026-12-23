@@ -8,8 +8,8 @@
   Bedrock, which have the name in the address, refuse one with `.` or `..` as a part, a control character, or one of
   `\`, `?`, `#` and `%`, before any request.
 
-  Update if others can choose the model in your app. If they could before, also replace the token of your gateway and
-  the keys of your providers.
+  Before, the token of the gateway or the key of Google could go to another address. Update if others can choose the
+  model in your app. If they could before, also replace these keys.
 
 - 0877fd9: **Breaking:** `decide` throws when the model does not give the number of one of the options. It returned `undefined`. Its stream now also ends with the option, not with the raw answer of the model.
 

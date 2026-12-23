@@ -6,10 +6,11 @@
 
 - **Security, Breaking:** the name of a model can no longer change the address of a request. `ai` in the sandbox asks
   Bedrock, which has the name in the address. It refuses a name with `.` or `..` as a part, a control character, or one
-  of `\`, `?`, `#` and `%`, before any request.
+  of `\`, `?`, `#` and `%`, before any request. It also encodes the name, so the ARN of an inference profile works. An
+  ARN that you encoded yourself still works.
 
-  Update if others can choose the model, or the code that you evaluate. If they could before, also replace the token of
-  your gateway and the keys of your providers.
+  Before, the token of the gateway could go to another address. Update if others can choose the model, or the code that
+  you evaluate. If they could before, also replace this token.
 
 - `ai-evaluate/node` uses exactly `miniflare@5.20261217.1`, the version that it is tested with. The range `^5.20260907.0-alpha` of 3.0 also allowed the stable versions of Miniflare 5, and these refuse the options of that alpha, so every local evaluation failed with `Unrecognized key: "type"`.
 

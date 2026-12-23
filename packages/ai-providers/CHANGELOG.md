@@ -9,8 +9,8 @@
   of `\`, `?`, `#` and `%` is refused before any request. OpenAI, Anthropic and OpenRouter get it only in the body, so
   a server of your own can still have names such as `./models/llama`.
 
-  Update if others can choose the model in your app. If they could before, also replace the token of your gateway and
-  the keys of your providers.
+  Before, the token of the gateway, `CLOUDFLARE_API_TOKEN` or the key of Google could go to another address. Update if
+  others can choose the model in your app. If they could before, also replace these keys.
 
 - c770190: Declarations now type-check for users who turn `skipLibCheck` off.
 
