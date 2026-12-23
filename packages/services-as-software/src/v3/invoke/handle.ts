@@ -63,8 +63,10 @@ export interface InvocationHandle<TOut> {
 
   /**
    * Reply to the most recent {@link ClarificationRequest}. Resumes the
-   * cascade from `NEEDS_CLARIFICATION`. A step that needs a sign-off goes on
-   * only with the choice `'approve'`. Nothing here checks who answers.
+   * cascade from `NEEDS_CLARIFICATION`. A step that needs a sign-off, and a human
+   * step with the rationale `'approval'` or `'regulatory'`, goes on only with
+   * the choice `'approve'`. In each step, `'reject'` ends the invocation.
+   * Nothing here checks who answers.
    */
   clarify(response: ClarificationResponse): Promise<void>
   /**

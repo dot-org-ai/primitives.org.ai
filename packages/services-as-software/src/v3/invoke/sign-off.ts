@@ -4,7 +4,7 @@
  * @packageDocumentation
  */
 
-import type { FunctionRef } from 'digital-tools'
+import type { FunctionRef, HumanFunctionRef } from 'digital-tools'
 import type { ServiceInstance } from '../service.js'
 
 /** The reviews of `signOff` that the runtime does not do yet */
@@ -34,6 +34,15 @@ export function needsSignOff(
     modes.some((mode) => mode !== 'autonomous') ||
     (signOff !== 'none' && !NOT_DONE.includes(signOff))
   )
+}
+
+/**
+ * Whether a human step only approves or refuses what it gets. The law can ask for a person who does
+ * the work, or for one who signs. The stricter reading counts, also for a rationale that does not
+ * exist: only the choice `'approve'` goes on.
+ */
+export function isApproval({ rationale }: HumanFunctionRef): boolean {
+  return !['physical', 'trust', 'premium'].includes(rationale)
 }
 
 /** Whether this step names a review by the agent itself, another agent or a panel. Nothing does it. */

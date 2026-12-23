@@ -6,8 +6,10 @@ import {
   Agentic,
   Code,
   Generative,
+  Human,
   type AgenticFunctionSpec,
   type FunctionRef,
+  type HumanRationale,
 } from 'digital-tools'
 import {
   Service,
@@ -226,6 +228,73 @@ it.each(['self', 'peer', 'panel'] as const)(
 it('does not call an approved step unreviewed', async () => {
   const { last } = await run(define([agent({ mode: 'supervised' })]), approve)
   expect(last).toEqual({ kind: 'delivered', payload: 'draft' })
+})
+
+describe('a human step', () => {
+  const draft = Code({ name: 'draft', handler: () => 'draft' })
+  const human = (rationale: string, options: object = {}) =>
+    Human({
+      name: 'check',
+      rationale: rationale as HumanRationale,
+      expirationPolicy: {},
+      ...options,
+    })
+
+  // A reason that does not exist counts as an approval too
+  describe.each(['approval', 'regulatory', 'Trust'])('for the reason %s', (rationale) => {
+    it('asks for an approval of what it got, and passes that on', async () => {
+      const { requests, last } = await run(define([draft, human(rationale)]), {
+        choice: 'approve',
+        payload: 'looks good',
+      })
+      expect(requests).toMatchObject([{ choices: ['approve', 'reject'], output: 'draft' }])
+      expect(last).toEqual({ kind: 'delivered', payload: 'draft' })
+    })
+
+    it.each<[string, Answer]>([
+      ['an acknowledgement', {}],
+      ['another choice', { choice: 'signed' }],
+      ['only a payload', { payload: 'approve' }],
+      ['another choice with a payload', { choice: 'no', payload: { approved: true } }],
+    ])('does not take %s for an approval', async (_name, answer) => {
+      const { last } = await run(define([draft, human(rationale)]), answer)
+      expect(last).toMatchObject({ kind: 'failed', detail: expect.stringContaining("'approve'") })
+    })
+  })
+
+  const reasons = ['approval', 'regulatory', 'physical', 'trust', 'premium']
+  it.each(reasons)('ends like a refused sign-off for the reason %s', async (rationale) => {
+    const next = vi.fn()
+    const service = define([draft, human(rationale), Code({ name: 'next', handler: next })])
+    const { handle, last } = await run(service, { choice: 'reject', payload: 'wrong total' })
+    expect(last).toEqual({
+      kind: 'failed',
+      reason: 'evaluator-blocked',
+      detail: expect.stringMatching(/'check'.*wrong total/),
+    })
+    expect(handle.state).toBe('FAILED')
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Answer, string]>([
+    ['a payload', { payload: 'my text' }, 'my text'],
+    ['a payload with a choice', { choice: 'long', payload: 'my text' }, 'my text'],
+    ['a choice', { choice: 'long' }, 'long'],
+    ['an approval', { choice: 'approve' }, 'draft'],
+    ['an acknowledgement', {}, 'draft'],
+  ])('that is work passes on %s', async (_name, answer, payload) => {
+    for (const rationale of ['physical', 'trust', 'premium']) {
+      const { requests, last } = await run(define([draft, human(rationale)]), answer)
+      expect(requests[0]).not.toHaveProperty('choices')
+      expect(last).toEqual({ kind: 'delivered', payload })
+    }
+  })
+
+  it('asks with its description', async () => {
+    const step = human('approval', { description: 'Is the total right?' })
+    const { requests } = await run(define([draft, step]), approve)
+    expect(requests).toMatchObject([{ question: 'Is the total right?' }])
+  })
 })
 
 describe('verify()', () => {

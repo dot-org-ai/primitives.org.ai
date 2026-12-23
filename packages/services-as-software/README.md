@@ -178,8 +178,9 @@ const result = await translate.do('translate', { text: 'Hello', to: 'es' })
 
 In the `./v3` API, an agentic step with `mode: 'manual'`, `mode: 'supervised'` or
 `signOff: 'human'` needs the approval of a person, and so does any agentic, code
-or generative step with an `oversight` in one of these modes. After its work, the
-invocation waits for the answer:
+or generative step with an `oversight` in one of these modes. A `Human` step with
+the `rationale` `'approval'` or `'regulatory'` asks in the same way for what it
+got. The invocation waits for the answer:
 
 ```typescript
 const handle = service.invoke(input, { clarificationTimeout: 24 * 60 * 60 * 1000 })

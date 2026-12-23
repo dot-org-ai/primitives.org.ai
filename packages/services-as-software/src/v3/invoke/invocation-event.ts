@@ -47,7 +47,7 @@ export interface ClarificationRequest<_TOut = unknown> {
   schema?: Schema<unknown>
   /**
    * The output that the person approves or refuses, for a step that needs a
-   * sign-off. The request then has the choices `'approve'` and `'reject'`.
+   * sign-off or a human step that is an approval. The request then has the choices `'approve'` and `'reject'`.
    */
   output?: unknown
 }
@@ -62,11 +62,14 @@ export interface ClarificationRequest<_TOut = unknown> {
 export interface ClarificationResponse {
   /** {@link ClarificationRequest.id} this response answers. */
   requestId: string
-  /** Selected enum value; required when the request offered `choices`. */
+  /**
+   * Selected enum value; required when the request offered `choices`. Also
+   * without them, `'reject'` refuses, and `'approve'` alone changes nothing.
+   */
   choice?: string
   /**
    * Typed payload validating against the request's `schema` (or free text).
-   * With the choice `'reject'` it is the reason. `'approve'` ignores it.
+   * With the choice `'reject'` it is the reason. An approval ignores it.
    */
   payload?: unknown
 }
