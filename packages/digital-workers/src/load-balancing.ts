@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+import { checkDelay } from './delay.js'
 import type { WorkerStatus, Contacts } from './types.js'
 
 // ============================================================================
@@ -938,6 +939,7 @@ export function createPriorityQueueBalancer(
 // ============================================================================
 
 interface AvailabilityTrackerOptions {
+  /** How long an agent may send no heartbeat (ms). 0 or `Infinity` means no limit. */
   heartbeatTimeout?: number
 }
 
@@ -980,6 +982,7 @@ export function createAgentAvailabilityTracker(
   const availability = new Map<string, AgentAvailability>()
   const handlers: Array<(event: StatusChangeEvent) => void> = []
   const { heartbeatTimeout = 30000 } = options
+  checkDelay('heartbeatTimeout', heartbeatTimeout)
 
   // Initialize
   initialAgents.forEach((a) => {
@@ -1046,6 +1049,7 @@ export function createAgentAvailabilityTracker(
   }
 
   function checkTimeouts(): void {
+    if (heartbeatTimeout === 0) return
     const now = Date.now()
     availability.forEach((avail, agentId) => {
       if (avail.status !== 'offline') {

@@ -207,14 +207,11 @@ describe('approve() - Approval Workflow Primitive', () => {
       expect(result.approvedBy).toBeDefined()
     })
 
-    it('should handle past deadline gracefully', async () => {
+    it('should time out at once after the deadline', async () => {
       const pastDeadline = new Date(Date.now() - 1000) // 1 second ago
-      const result = await approve.withDeadline('Expired deadline', manager, pastDeadline, {
-        via: 'email',
-      })
-
-      expect(result).toBeDefined()
-      // Should still process even with past deadline
+      await expect(
+        approve.withDeadline('Expired deadline', manager, pastDeadline, { via: 'email' })
+      ).rejects.toMatchObject({ name: 'TimeoutError' })
     })
   })
 

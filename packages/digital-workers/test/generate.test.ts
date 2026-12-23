@@ -19,9 +19,7 @@ import type {
   WorkerGenerateOutput,
   RoleTarget,
 } from '../src/types.js'
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+import { hasGateway } from './support/live.js'
 
 describe('generate() - Content Generation Primitive', () => {
   describe('Unit Tests (no AI)', () => {

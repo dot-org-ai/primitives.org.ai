@@ -43,8 +43,10 @@ punctuation, `&hearts;`, `&check;`, `&larr;` and `&rarr;`, and all numbers. `Per
 a refusal: a name that is not known here, such as `&omicron;`, one that was encoded twice, as in
 `&amp;ograve;`, or one without its semicolon. Links are not checked for this.
 
-Text whose inline style holds a backslash counts as hidden, because `d\69splay:none` hides text
-as `display:none` does.
+CSS escapes in an inline style are decoded before the check for hidden text, because
+`d\69splay:none` hides text as `display:none` does. A font name with escapes, as mail clients write
+for Chinese fonts, does not hide text. A style with both a comment and a quote mark, bracket or
+backslash counts as hidden.
 
 In an HTML reply, a line that starts with ">" outside a quote element is kept in `notes` and
 checked for conditions: `APPROVED<br>&gt; but not yet` no longer approves. In plain text, a line

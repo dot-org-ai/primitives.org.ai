@@ -24,6 +24,7 @@
  * @module
  */
 
+import { checkDelay, withinTime } from './delay.js'
 import type { TaskResult, DoOptions, Worker, ActionTarget, RoleTarget } from './types.js'
 
 /**
@@ -122,6 +123,7 @@ export async function doTask<T = unknown>(
     task = taskOrOptions as string
     options = maybeOptions ?? {}
   }
+  checkDelay('timeout', options.timeout)
 
   // If a target is supplied, resolve a Role + try the Worker dispatcher first.
   if (target !== undefined) {
@@ -214,14 +216,7 @@ Return a detailed result that fulfills the task requirements.`,
         return { result: obj.result, steps: obj.steps }
       }
 
-      const response = await Promise.race([
-        executeTask(),
-        timeout
-          ? new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error('Task timeout')), timeout)
-            )
-          : new Promise<never>(() => {}), // Never resolves if no timeout
-      ])
+      const response = await withinTime(executeTask(), timeout, 'Task timeout')
 
       // Track steps if provided
       if (response.steps) {

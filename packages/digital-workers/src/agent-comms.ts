@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { checkDelay, startTimer } from './delay.js'
 import type { Worker, WorkerRef } from './types.js'
 
 // =============================================================================
@@ -240,6 +241,11 @@ export class AgentMessageBus {
     if (this.disposed) {
       return this.createFailedEnvelope(message, 'Message bus disposed')
     }
+    try {
+      checkDelay('ttl', message.ttl)
+    } catch (error) {
+      return this.createFailedEnvelope(message, (error as Error).message)
+    }
 
     const envelope: MessageEnvelope<T> = {
       message,
@@ -272,7 +278,7 @@ export class AgentMessageBus {
 
     // Setup TTL expiration
     if (message.ttl) {
-      setTimeout(() => {
+      startTimer(() => {
         if (!this.isSettled(message.id)) {
           this.messageStatus.set(message.id, 'expired')
         }
@@ -428,6 +434,7 @@ export class AgentMessageBus {
    * Register a handoff
    */
   registerHandoff(request: HandoffRequest, originalMessage?: AgentMessage): void {
+    checkDelay('timeout', request.timeout)
     const state: HandoffState = {
       request,
       status: 'pending',
@@ -437,7 +444,7 @@ export class AgentMessageBus {
 
     // Setup timeout if specified
     if (request.timeout) {
-      state.timeoutId = setTimeout(() => {
+      const timeoutId = startTimer(() => {
         const currentState = this.handoffs.get(request.id)
         if (currentState && currentState.status === 'pending') {
           currentState.status = 'expired'
@@ -457,6 +464,7 @@ export class AgentMessageBus {
           }
         }
       }, request.timeout)
+      if (timeoutId !== undefined) state.timeoutId = timeoutId
     }
 
     this.handoffs.set(request.id, state)
@@ -699,6 +707,7 @@ export async function requestFromAgent<TReq, TRes>(
   const recipientId = resolveAgentId(recipient)
   const messageId = generateMessageId()
   const timeout = options?.timeout ?? 30000
+  checkDelay('timeout', timeout)
 
   return new Promise<AgentMessage<TRes>>((resolve, reject) => {
     // Set after the handler that uses them is registered
@@ -720,11 +729,13 @@ export async function requestFromAgent<TReq, TRes>(
       }
     })
 
-    // Setup timeout
-    timeoutId = setTimeout(() => {
-      unsubscribe?.()
-      reject(new Error('Request timeout'))
-    }, timeout)
+    // Setup timeout, where 0 means none
+    if (timeout > 0) {
+      timeoutId = startTimer(() => {
+        unsubscribe?.()
+        reject(new Error('Request timeout'))
+      }, timeout)
+    }
 
     // Send request
     const message: AgentMessage<TReq> = {
@@ -746,13 +757,13 @@ export async function requestFromAgent<TReq, TRes>(
       .then((envelope) => {
         // Fail fast if delivery failed (recipient not found, etc.)
         if (envelope.status === 'failed') {
-          clearTimeout(timeoutId)
+          if (timeoutId !== undefined) clearTimeout(timeoutId)
           unsubscribe?.()
           reject(new Error(envelope.error ?? 'Message delivery failed'))
         }
       })
       .catch((error) => {
-        clearTimeout(timeoutId)
+        if (timeoutId !== undefined) clearTimeout(timeoutId)
         unsubscribe?.()
         reject(error)
       })
