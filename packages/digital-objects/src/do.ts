@@ -27,6 +27,7 @@
  */
 
 import { printableError, thrownError } from '@org.ai/types'
+import { firstBrackets, splitAtOperator, textOfLine } from './operator-text.js'
 
 // ============================================
 // Type Inference from Description Strings
@@ -252,18 +253,16 @@ interface ParsedDefinition {
 // Parsing Utilities
 // ============================================
 
-// Regex with optional description before operator. Operators are ordered longest first so that the
-// longest one matches. In these three, a run of blanks is only read from its start, so that a long
-// one takes linear time.
-const CASCADE_REGEX = /^(.*?)(?<!\s)\s*(<~>|<->|<~|~>|<-|->)\s*(.+)$/
+// Longest first, so that the longest one matches
+const CASCADE_OPERATORS: readonly CascadeOperator[] = ['<~>', '<->', '<~', '~>', '<-', '->']
+// In these, a run of blanks is only read from its start, so that a long one takes linear time
 const TYPE_SUFFIX_REGEX = /(?<!\s)\s*\((number|date|boolean)\)\s*$/i
 const ENUM_REGEX = /^[\w\s]+(\|[\w\s]+)+$/
 const CRON_REGEX = /^([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)$/
 const MIGRATE_REGEX = /^migrate\.(\d+)$/
-const ROUTE_PARAM_REGEX = /^:(\w+)\s+(.+)$/ // :tenant ->Type
+const ROUTE_PARAM_REGEX = /^:(\w+)\s/ // :tenant ->Type
 const TARGET_PREDICATE_REGEX = /^(\w+)\.(\w+)$/ // Type.predicate
-const FILTER_REGEX = /\[([^\]]+)\]/ // [status=active, plan=Pro]
-const FILTER_CONDITION_REGEX = /(\w+)\s*(=|!=|>=|<=|>|<)\s*(.+)/
+const FILTER_CONDITION_REGEX = /(?<!\w)(\w+)\s*(=|!=|>=|<=|>|<)\s*(.+)/
 const TEMPLATE_VAR_REGEX = /\{(\w+)\}/g
 
 /**
@@ -322,18 +321,17 @@ export function parseCascade(value: string): { description: string; cascade?: Ca
   let parseValue = value
 
   const routeMatch = value.match(ROUTE_PARAM_REGEX)
-  if (routeMatch && routeMatch[1] && routeMatch[2]) {
+  const routed = routeMatch && textOfLine(value.slice(routeMatch[0].length))
+  if (routed) {
     routeParam = routeMatch[1]
-    parseValue = routeMatch[2]
+    parseValue = routed
   }
 
   // Match cascade operator
-  const match = parseValue.match(CASCADE_REGEX)
+  const match = splitAtOperator(parseValue, CASCADE_OPERATORS)
   if (!match) return { description: value }
 
-  const [, rawDescription = '', operator, targetPart = ''] = match
-  const op = operator as CascadeOperator
-  const description = rawDescription.trim()
+  const { before: description, operator: op } = match
 
   // Parse target: could be 'Type', 'Type.predicate', or 'Type[filters]'
   let targetType: string
@@ -341,11 +339,11 @@ export function parseCascade(value: string): { description: string; cascade?: Ca
   let filters: FilterCondition[] | undefined
 
   // Extract filters if present
-  let targetClean = targetPart.trim()
-  const filterMatch = targetClean.match(FILTER_REGEX)
-  if (filterMatch && filterMatch[1]) {
-    filters = parseFilters(filterMatch[1])
-    targetClean = targetClean.replace(FILTER_REGEX, '').trim()
+  let targetClean = match.after
+  const brackets = firstBrackets(targetClean)
+  if (brackets) {
+    filters = parseFilters(brackets.content)
+    targetClean = (targetClean.slice(0, brackets.start) + targetClean.slice(brackets.end)).trim()
   }
 
   // Check for Type.predicate format

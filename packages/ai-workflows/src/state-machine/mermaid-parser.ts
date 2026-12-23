@@ -936,11 +936,13 @@ function crossBoundaryHistoryTarget(target: string): string | undefined {
  *   - `EVENT [guard]`   → `{ event: 'EVENT', guard: 'guard' }`
  */
 function parseLabel(label: string, line: SourceLine): { event: string; guard?: string } {
-  // Reads a run of blanks only from its start, so that a long one takes linear time
-  const guardMatch = label.match(/^(.*?)(?<!\s)\s*\[([^\]]*)\]\s*$/)
-  if (guardMatch) {
-    const event = (guardMatch[1] ?? '').trim()
-    const guard = (guardMatch[2] ?? '').trim()
+  // Not with one pattern, which would read the rest of a label again for each `[` in it
+  const text = label.trimEnd()
+  const body = text.slice(0, -1)
+  const open = body.indexOf('[', body.lastIndexOf(']') + 1)
+  const event = body.slice(0, Math.max(open, 0)).trim()
+  if (text.endsWith(']') && open >= 0 && !/[\n\r\u2028\u2029]/.test(event)) {
+    const guard = body.slice(open + 1).trim()
     if (event === '') {
       throw new MermaidParseError(
         `Guarded transition is missing an event name before "[${guard}]"`,
