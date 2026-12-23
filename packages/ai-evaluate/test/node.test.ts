@@ -737,7 +737,7 @@ describe('ai-evaluate/node', () => {
       'missing-miniflare.ts'
     )
 
-    async function runFixture(failure: 'missing' | 'broken', node = '') {
+    async function runFixture(failure: 'missing' | 'broken' | 'no-zstd' | 'none', node = '') {
       const { stdout } = await execFileAsync(process.execPath, ['--import', 'tsx', fixture], {
         cwd: join(dirname(fixture), '..', '..'),
         env: { ...process.env, MINIFLARE_FAILURE: failure, NODE_VERSION_SHOWN: node },
@@ -763,12 +763,18 @@ describe('ai-evaluate/node', () => {
       }
     })
 
-    it('names an old Node also when miniflare is installed and fails on it', async () => {
+    it('runs on an old Node on which miniflare works', async () => {
+      const { shared, explicit } = await runFixture('none', '22.15.0')
+      expect([shared.value, explicit.value]).toEqual([2, 2])
+    })
+
+    it.each(['22.12.0', '23.0.0'])('names Node %s when miniflare fails on it', async (node) => {
       const { MINIFLARE_UNAVAILABLE_ERROR } = await import('../src/node.js')
-      const { shared, explicit } = await runFixture('broken', '22.12.0')
+      const { shared, explicit } = await runFixture('no-zstd', node)
       for (const result of [shared, explicit]) {
         expect(result.success).toBe(false)
-        expect(result.error).toBe(`${MINIFLARE_UNAVAILABLE_ERROR} (running Node 22.12.0)`)
+        expect(result.error).toContain(`${MINIFLARE_UNAVAILABLE_ERROR} (running Node ${node}): `)
+        expect(result.error).toContain("reading 'bind'")
       }
     })
 

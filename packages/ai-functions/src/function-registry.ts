@@ -22,6 +22,7 @@ import type {
 import { PENDING_HUMAN_RESULT_SYMBOL } from './types.js'
 import { type SimpleSchema as SimpleSchemaType } from './schema.js'
 import { getLogger } from './logger.js'
+import type { FetchConfig } from 'ai-evaluate'
 import { runInSandbox, type SandboxEnv } from './sandbox.js'
 
 // ============================================================================
@@ -156,14 +157,14 @@ async function executeCodeFunction<TOutput, TInput>(
   args: TInput,
   env?: SandboxEnv
 ): Promise<TOutput> {
-  const { handler, code, language = 'typescript', name } = definition
+  const { handler, code, language = 'typescript', name, fetch } = definition
 
   if (typeof handler === 'function') {
     return await handler(args)
   }
 
   if (typeof code === 'string' && code.length > 0) {
-    return await runInlineCode<TOutput, TInput>(code, args, language, name, env)
+    return await runInlineCode<TOutput, TInput>(code, args, language, name, env, fetch)
   }
 
   throw new Error(
@@ -200,7 +201,8 @@ async function runInlineCode<TOutput, TInput>(
   args: TInput,
   language: string,
   name: string,
-  env?: SandboxEnv
+  env?: SandboxEnv,
+  fetch?: FetchConfig
 ): Promise<TOutput> {
   if (language !== 'typescript' && language !== 'javascript') {
     throw new Error(
@@ -226,7 +228,7 @@ async function runInlineCode<TOutput, TInput>(
 
   const script = `const args = JSON.parse(${JSON.stringify(argsJson)});\n${body}`
 
-  const result = await runInSandbox({ script }, env)
+  const result = await runInSandbox({ script, ...(fetch !== undefined && { fetch }) }, env)
 
   if (result.success === false) {
     throw new Error(
@@ -337,6 +339,7 @@ export interface GeneratedCodeRunResult<TOutput = unknown> {
  *
  * @param definition - The code-authoring spec ({@link CodeGenerationDefinition}).
  *   Set `includeTests: false` to skip test authoring (default: tests included).
+ *   Set `fetch: false` to give the authored code no network (default: it has one).
  * @param args - Concrete inputs the authored code is invoked with.
  * @param env - Optional host Workers env. When it carries `loader` **and**
  *   `test`, tests run on the real Dynamic Workers loader; otherwise execution
@@ -368,6 +371,7 @@ export async function generateAndRunCode<TOutput = unknown, TInput = unknown>(
     returnType,
     includeTests = true,
     model = 'sonnet',
+    fetch,
   } = definition
 
   const argsDescription = JSON.stringify(args ?? definition.args, null, 2)
@@ -429,6 +433,7 @@ Requirements:
         argsJson
       )}); if (typeof ${name} !== 'function') { throw new Error("authored module did not export a callable '${name}'"); } return await ${name}(__args__);`,
       ...(tests !== undefined && { tests }),
+      ...(fetch !== undefined && { fetch }),
     },
     env
   )

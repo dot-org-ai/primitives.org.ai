@@ -2,7 +2,7 @@
  * Core types for AI functions
  */
 
-import type { SandboxEnv } from 'ai-evaluate'
+import type { FetchConfig, SandboxEnv } from 'ai-evaluate'
 import type { FunctionKind } from '@org.ai/types'
 
 /**
@@ -433,6 +433,12 @@ export interface CodeFunctionDefinition<TOutput = unknown, TInput = unknown>
   code?: string
   /** Target programming language of `code` (default: `'typescript'`). Metadata only. */
   language?: CodeLanguage
+  /**
+   * What `code` may reach over the network: `false` for nothing, or a list of hosts. By default it
+   * can reach everything that the sandbox can. On Node, that includes `localhost` and the private
+   * network of your machine. In a Worker, a list needs `OutboundGateway` of `ai-evaluate/worker`.
+   */
+  fetch?: FetchConfig
   /** Optional human-readable note about what the handler does. Metadata only. */
   instructions?: string
 }
@@ -462,6 +468,13 @@ export interface CodeGenerationDefinition<TInput = unknown> {
   language?: CodeLanguage
   /** Additional context or requirements for code generation */
   instructions?: string
+  /**
+   * What the code and its tests may reach over the network when `generateAndRunCode()` runs them:
+   * `false` for nothing, or a list of hosts. By default they can reach everything that the sandbox
+   * can. On Node, that includes `localhost` and the private network of your machine. In a Worker, a
+   * list needs `OutboundGateway` of `ai-evaluate/worker`.
+   */
+  fetch?: FetchConfig
   /** Whether to include vitest tests (default: true) */
   includeTests?: boolean
   /** Whether to include example usage (default: true) */

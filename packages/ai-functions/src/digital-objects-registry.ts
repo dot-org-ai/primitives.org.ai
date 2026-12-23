@@ -67,6 +67,8 @@ export interface StoredFunctionDefinition {
   /** Inline deterministic code body for a `code` function (handlers are not persistable). */
   code?: string
   language?: string
+  /** What the inline `code` may reach over the network */
+  fetch?: CodeFunctionDefinition['fetch']
   instructions?: string
   /** @deprecated Legacy code-authoring fields; retained only for back-compat reads. */
   includeTests?: boolean
@@ -143,6 +145,7 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
         ...base,
         ...(codeDef.code !== undefined && { code: codeDef.code }),
         ...(codeDef.language !== undefined && { language: codeDef.language }),
+        ...(codeDef.fetch !== undefined && { fetch: codeDef.fetch }),
         ...(codeDef.instructions !== undefined && { instructions: codeDef.instructions }),
       }
     }
@@ -202,6 +205,7 @@ function dataToDefinition(data: StoredFunctionDefinition): FunctionDefinition {
       if (data.language !== undefined)
         (def as { language: CodeFunctionDefinition['language'] }).language =
           data.language as CodeFunctionDefinition['language']
+      if (data.fetch !== undefined) def.fetch = data.fetch
       if (data.instructions !== undefined)
         (def as { instructions: string }).instructions = data.instructions
       return def

@@ -59,8 +59,11 @@ export const WEDGED_HOST_ERROR =
 /** Error reported by evaluations caught in flight when the runtime is disposed */
 export const DISPOSED_HOST_ERROR = 'Host worker disposed while this evaluation was in flight'
 
-/** Lowest Node that Miniflare 5 (`engines.node`) runs on */
-const MINIFLARE_MIN_NODE = '22.19'
+/** Whether Miniflare 5 supports this Node: its `engines.node`, and 23 only with zstd, which it loads */
+function isNodeSupported(): boolean {
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number)
+  return major > 23 || (major === 23 && minor >= 8) || (major === 22 && minor >= 19)
+}
 
 /**
  * Error reported when the local runtime cannot load `miniflare`.
@@ -73,8 +76,8 @@ const MINIFLARE_MIN_NODE = '22.19'
  */
 export const MINIFLARE_UNAVAILABLE_ERROR =
   "ai-evaluate/node needs 'miniflare' (Miniflare 5, an optional dependency that requires " +
-  `Node >= ${MINIFLARE_MIN_NODE}); install it with your package manager on Node ` +
-  `${MINIFLARE_MIN_NODE}+ - older Node skips the optional dependency at install time`
+  'Node >= 22.19, and on Node 23 at least 23.8); install it with your package manager on such a ' +
+  'Node - an older one can skip the optional dependency at install time'
 
 function isModuleNotFound(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code
@@ -83,18 +86,18 @@ function isModuleNotFound(error: unknown): boolean {
 
 /** `import('miniflare')`, with a missing package or an old Node explained rather than passed through */
 async function loadMiniflare(): Promise<typeof MiniflareModule> {
-  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number)
-  const [minMajor = 0, minMinor = 0] = MINIFLARE_MIN_NODE.split('.').map(Number)
-  // npm can install it on an older Node, where it fails with an error that does not tell why
-  if (major < minMajor || (major === minMajor && minor < minMinor)) {
-    throw new Error(`${MINIFLARE_UNAVAILABLE_ERROR} (running Node ${process.versions.node})`)
-  }
   try {
     return await import('miniflare')
   } catch (error) {
-    if (!isModuleNotFound(error)) throw error
+    // npm can install it on an older Node, where some versions work, and others fail with an error
+    // that does not tell why
+    const supported = isNodeSupported()
+    if (supported && !isModuleNotFound(error)) throw error
+    const running = supported ? '' : ` (running Node ${process.versions.node})`
     throw new Error(
-      `${MINIFLARE_UNAVAILABLE_ERROR}: ${error instanceof Error ? error.message : String(error)}`,
+      `${MINIFLARE_UNAVAILABLE_ERROR}${running}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
       { cause: error }
     )
   }

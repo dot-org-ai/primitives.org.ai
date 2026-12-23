@@ -40,8 +40,8 @@ const result = eval(userCode) // Could do ANYTHING
 // After: Sandboxed execution
 import { evaluate } from 'ai-evaluate'
 
-const result = await evaluate({ script: userCode }, env)
-// Runs in isolated V8 context - your system is protected
+const result = await evaluate({ script: userCode, fetch: false }, env)
+// Runs in isolated V8 context, without network - your system is protected
 ```
 
 ## Quick Start
@@ -160,8 +160,9 @@ version that ai-evaluate is tested with, `5.20261217.1`. Miniflare changes how a
 worker is described between releases of 5.x, and each release brings another
 `workerd`, so a range could break local evaluation without a change here. If you
 name `miniflare` in your own package.json, use the same version. Miniflare 5
-declares `engines.node >= 22.19.0`, so on older Node your package manager skips
-the optional dependency at install time and the first `evaluate()` fails with
+declares `engines.node >= 22.19.0` (on Node 23, it needs 23.8), so on older Node
+your package manager can skip the optional dependency at install time, and the
+first `evaluate()` fails with
 `MINIFLARE_UNAVAILABLE_ERROR` (exported from `ai-evaluate/node`) saying so.
 The `.` export runs inside Workers and is unaffected.
 
@@ -769,6 +770,7 @@ const result = await evaluate(
       })
     })
   `,
+    fetch: false, // Users' code gets no network
   },
   env
 )
@@ -927,7 +929,7 @@ interface ReplSessionConfig {
   sdk?: SDKConfig | boolean // Enable platform primitives ($, db, ai)
   prelude?: string // Module code every eval runs with (its exports are in scope)
   timeout?: number // Eval timeout in ms (default: 5000)
-  allowNetwork?: boolean // Allow fetch (default: true)
+  allowNetwork?: boolean // Allow fetch, locally also to localhost (default: true)
   sandboxId?: string // Sandbox holding the session's variables (default: random, dropped on close)
 }
 ```
@@ -1063,7 +1065,7 @@ Ensure your wrangler.jsonc has the worker_loaders config and you're passing `env
 ```
 
 ```typescript
-await evaluate({ script: code }, env) // Don't forget env!
+await evaluate({ script: code, fetch: false }, env) // Don't forget env!
 ```
 
 ## Exports

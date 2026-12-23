@@ -444,6 +444,21 @@ await calculateTax.call({ amount: 100, rate: 0.2 }) // => 20
 >
 > The `generate('code', prompt)` primitive is unchanged — it is a string-prompt code-authoring helper, distinct from the `FunctionDefinition` union.
 
+#### Network access of the code
+
+An inline `code` body, and the code that a model writes for `generateAndRunCode()`, run in the sandbox of [`ai-evaluate`](../ai-evaluate). **By default they can reach the network.** On Node, that includes `localhost` and the private network of your machine. Set `fetch: false` for code that you do not trust, or give a list of hosts:
+
+```typescript
+import { generateAndRunCode } from 'ai-functions'
+
+const { value } = await generateAndRunCode(
+  { name: 'fib', args: { n: '(number)' }, fetch: false }, // or ['api.example.com']
+  { n: 10 }
+)
+```
+
+A `handler` is your own function: it does not run in the sandbox, and `fetch` has no effect on it.
+
 ## API Reference
 
 ### Core Primitives
