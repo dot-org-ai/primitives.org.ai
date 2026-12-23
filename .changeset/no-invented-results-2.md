@@ -7,7 +7,7 @@
 
 Results that nobody produced are no longer reported.
 
-**Breaking:** in `services-as-software`, an agentic step with `mode: 'supervised'` emits no `evaluator-signoff` event with the verdict `advisory`, because nobody supervised it. The `delivered` event has `notReviewed: true` then. The verdict of an `EvaluatorPanel` has `estimated: true` if a model call reported neither its cost nor its tokens.
+**Breaking:** in `services-as-software`, an agentic step with `mode: 'supervised'` emits no `evaluator-signoff` event with the verdict `advisory`, because no reviewer gave one. It asks a person for an approval instead. The verdict of an `EvaluatorPanel` has `estimated: true` if a model call reported neither its cost nor its tokens.
 
 **Breaking:** `DO()` of `digital-objects` throws where it returned a stand-in or did only log:
 
