@@ -15,6 +15,7 @@ import { App, Route, State, Auth, API, Endpoint } from 'digital-products'
 const myApp = App({
   id: 'my-app',
   name: 'My App',
+  description: 'What the app is for',
   version: '1.0.0',
   framework: 'react',
   routes: [
@@ -28,6 +29,8 @@ const myApp = App({
 const myAPI = API({
   id: 'my-api',
   name: 'My API',
+  description: 'What the API is for',
+  version: '1.0.0',
   style: 'rest',
   endpoints: [
     Endpoint('GET', '/users', 'List users'),
@@ -49,7 +52,7 @@ const myAPI = API({
 
 ## Entity Definitions (Nouns)
 
-Comprehensive semantic entities following the Noun pattern with properties, relationships, actions, and events:
+Comprehensive semantic entities following the Noun pattern with properties, relationships, actions, and events. They are in `Nouns`, such as `Nouns.SaaSProduct`:
 
 | Category | Entities |
 |----------|----------|
@@ -63,7 +66,7 @@ Comprehensive semantic entities following the Noun pattern with properties, rela
 ```typescript
 import { Nouns, ProductEntities } from 'digital-products'
 
-console.log(Nouns.App.actions)  // ['create', 'update', 'deploy', ...]
+console.log(Nouns.App.actions)  // ['create', 'update', 'build', ...]
 ```
 
 ## Related

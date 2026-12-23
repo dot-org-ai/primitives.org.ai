@@ -310,8 +310,6 @@ export interface HandleErrorOptions {
   previousError?: ClassifiedError
   context?: ErrorContext
   availableAgents?: AgentForFallback[]
-  simulateRetrySuccess?: boolean
-  simulateRetryFailure?: boolean
 }
 
 /**
@@ -321,8 +319,11 @@ export interface EscalationMetrics {
   totalErrors: number
   bySeverity: Record<ErrorSeverity, number>
   escalationsByTier: Record<string, number>
+  /** The share of the retries reported with `recordRetry()` that succeeded, or 0 without any */
   retrySuccessRate: number
+  /** How often `handleError()` advised a retry */
   retriesTotal: number
+  /** How many retries `recordRetry()` reported as successful */
   retriesSuccessful: number
 }
 
@@ -331,6 +332,8 @@ export interface EscalationMetrics {
  */
 export interface EscalationEngine {
   handleError(error: Error, options: HandleErrorOptions): Promise<EscalationResult>
+  /** Report how a retry ended. The engine only advises one, so it cannot know. */
+  recordRetry(succeeded: boolean): void
   getMetrics(): EscalationMetrics
   reset(): void
 }
@@ -999,16 +1002,6 @@ export function createEscalationEngine(options: EscalationEngineOptions = {}): E
     let fallbackAgent: AgentForFallback | undefined
     let degradationLevel: DegradationLevel | undefined
 
-    // Check for simulated retry results
-    if (opts.simulateRetrySuccess) {
-      metrics.retriesTotal++
-      metrics.retriesSuccessful++
-      metrics.retrySuccessRate = metrics.retriesSuccessful / metrics.retriesTotal
-    } else if (opts.simulateRetryFailure) {
-      metrics.retriesTotal++
-      metrics.retrySuccessRate = metrics.retriesSuccessful / metrics.retriesTotal
-    }
-
     // Should we retry?
     if (!retryState.exhausted && shouldRetry(effectiveRetryConfig, retryState, classifiedError)) {
       action = 'retry'
@@ -1069,11 +1062,19 @@ export function createEscalationEngine(options: EscalationEngineOptions = {}): E
     }
   }
 
+  let retriesReported = 0
+  function recordRetry(succeeded: boolean): void {
+    retriesReported++
+    if (succeeded) metrics.retriesSuccessful++
+    metrics.retrySuccessRate = metrics.retriesSuccessful / retriesReported
+  }
+
   function getMetrics(): EscalationMetrics {
     return { ...metrics }
   }
 
   function reset(): void {
+    retriesReported = 0
     metrics = {
       totalErrors: 0,
       bySeverity: { low: 0, medium: 0, high: 0, critical: 0 },
@@ -1086,6 +1087,7 @@ export function createEscalationEngine(options: EscalationEngineOptions = {}): E
 
   return {
     handleError,
+    recordRetry,
     getMetrics,
     reset,
   }

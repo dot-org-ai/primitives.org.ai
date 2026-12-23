@@ -805,11 +805,14 @@ export interface NotifyResult {
  * What is known about a request that nobody has answered yet
  */
 export interface PendingRequest {
-  /** Whether a transport accepted it. If not, nobody will see it. */
+  /** Whether a transport accepted it. If not, nobody will see it, unless it has a `requestId`. */
   sent: boolean
   /** If not sent, why each channel could not be used */
   reason?: string
-  /** The ID that the transport sent with it, to match the answer when that arrives */
+  /**
+   * The ID that the transport sent with it, to match the answer when that arrives. With
+   * `sent: false`, the transport took too long, and the request may still arrive.
+   */
   requestId?: string
 }
 
