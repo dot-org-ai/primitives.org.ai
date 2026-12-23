@@ -20,6 +20,7 @@ import { bedrockFlexAdapter, configureAWSBedrock } from '../src/batch/bedrock.js
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
 import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
 import { configureOpenAI, openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
+import { unreadUsage } from '../src/unread-answer.js'
 
 const fetchMock = vi.fn<typeof fetch>()
 beforeEach(async () => {
@@ -290,6 +291,56 @@ describe('a batch', () => {
       const adapter = provider === 'openai' ? openaiFlexAdapter : googleFlexAdapter
       const [result] = await adapter.submitFlex([item], { model })
       expect(result!.usage).toEqual(inside)
+    })
+  })
+
+  // LiteLLM sends this for Claude: `prompt_tokens` is the whole prompt, unlike `input_tokens`
+  describe.each([
+    [
+      'both fields of the cache',
+      { cache_read_input_tokens: 100_000, cache_creation_input_tokens: 2000 },
+    ],
+    ['only the field for writing', { cache_creation_input_tokens: 2000 }],
+    [
+      'the count of Anthropic too',
+      { input_tokens: 1000, cache_read_input_tokens: 100_000, cache_creation_input_tokens: 2000 },
+    ],
+  ])('with prompt_tokens and %s', (_, cache) => {
+    const read = 'cache_read_input_tokens' in cache ? 100_000 : 0
+    const parts = { cachedInputTokens: read, cacheWriteInputTokens: 2000 }
+    const cost = ((101_000 - read) * 3 + read * 0.3 + 2000 * 3.75 + 10 * 15) / 1e6
+    const body = {
+      choices: [{ message: { content: 'Hi' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 103_000, completion_tokens: 10, total_tokens: 103_010, ...cache },
+    }
+
+    it('counts the cache once in a batch', async () => {
+      const line = { custom_id: 'item_1', response: { status_code: 200, body }, error: null }
+      const status = { id: 'b', status: 'completed', output_file_id: 'f', request_counts: {} }
+      configureOpenAI({ apiKey: 'test' })
+      registerBatchAdapter('openai', openaiAdapter)
+      fetchMock.mockImplementation(async (url) =>
+        Response.json(String(url).endsWith('/content') ? line : status)
+      )
+      await withBudget({}, async (tracker) => {
+        const requests = createBatch({ provider: 'openai', model: 'claude-sonnet-4-5' })
+        requests.add('Hi')
+        const [result] = await (await requests.submit()).completion
+        expect(result!.usage).toEqual({ ...usage, ...parts })
+        expect(tracker.getTotalCost()).toBeCloseTo(cost, 9)
+      })
+    })
+
+    it('counts the cache once with flex', async () => {
+      configureOpenAI({ apiKey: 'test' })
+      fetchMock.mockImplementation(async () => Response.json(body))
+      const [result] = await openaiFlexAdapter.submitFlex([item], { model: 'claude-sonnet-4-5' })
+      expect(result!.usage).toEqual({ ...usage, ...parts })
+    })
+
+    it('counts the cache once in an answer that the package cannot read', () => {
+      const error = { name: 'AI_APICallError', statusCode: 200, responseBody: JSON.stringify(body) }
+      expect(unreadUsage(error)).toEqual({ inputTokens: 103_000, outputTokens: 10, ...parts })
     })
   })
 

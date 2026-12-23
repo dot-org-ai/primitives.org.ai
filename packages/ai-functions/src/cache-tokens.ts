@@ -68,12 +68,8 @@ export interface SentInput extends CacheTokens {
  */
 export function sentInput(usage: object | null | undefined): SentInput {
   const sent = (usage ?? {}) as Record<string, unknown>
-  const input = [
-    sent['input_tokens'],
-    sent['prompt_tokens'],
-    sent['inputTokens'],
-    sent['promptTokenCount'],
-  ].find(isCount)
+  const whole = [sent['prompt_tokens'], sent['promptTokenCount']].find(isCount)
+  const input = [sent['input_tokens'], sent['inputTokens']].find(isCount)
   const read = sent['cache_read_input_tokens'] ?? sent['cacheReadInputTokens']
   const written = sent['cache_creation_input_tokens'] ?? sent['cacheWriteInputTokens']
   const details = (sent['input_tokens_details'] ?? sent['prompt_tokens_details']) as
@@ -83,11 +79,12 @@ export function sentInput(usage: object | null | undefined): SentInput {
   const inside = details?.cached_tokens ?? sent['cachedContentTokenCount']
 
   const apart = [read, written].filter(isCount)
-  if (input === undefined && apart.length === 0) return {}
+  if (whole === undefined && input === undefined && apart.length === 0) return {}
   const cached = [read, inside].find(isCount) ?? 0
   const cacheWrite = isCount(written) ? written : 0
   return {
-    inputTokens: apart.reduce((sum, count) => sum + count, input ?? 0),
+    // LiteLLM sends `prompt_tokens` for Claude with the fields of Anthropic, and it has the cache in it
+    inputTokens: whole ?? apart.reduce((sum, count) => sum + count, input ?? 0),
     ...(cached + cacheWrite > 0 && {
       cachedInputTokens: cached,
       cacheWriteInputTokens: cacheWrite,
