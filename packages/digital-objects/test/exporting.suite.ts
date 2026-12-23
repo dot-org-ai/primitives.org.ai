@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest'
 import { MemoryProvider } from '../src/memory-provider.js'
 import { exportJSONL, exportLines, createSnapshot, importJSONL } from '../src/r2-persistence.js'
-import type { DigitalObjectsProvider } from '../src/types.js'
+import type { DigitalObjectsProvider, ExportFilter, Thing } from '../src/types.js'
 
 type Run = (work: (source: DigitalObjectsProvider) => Promise<void>) => Promise<void>
 
@@ -42,7 +42,7 @@ async function contents(provider: DigitalObjectsProvider, nouns: string[], verbs
 }
 
 /** `open` runs `work` on a provider. Another test may have left records in it. */
-export function exportsEverything(open: () => Promise<Run> | Run) {
+export function exportsEverything(open: () => Promise<Run> | Run, { find = true } = {}) {
   it('keeps every record through export, import and snapshot', async () => {
     const run = `${crypto.randomUUID().slice(0, 8)}`
     // Nothing requires a noun or a verb to be defined, so the second of each is not
@@ -79,13 +79,51 @@ export function exportsEverything(open: () => Promise<Run> | Run) {
       expect(await contents(streamed, nouns, verbs)).toEqual(expected)
 
       let stored = ''
-      const bucket = { put: async (_: string, value: string) => void (stored = value) }
+      const bucket = {
+        put: async (_: string, value: string) => void (stored = value),
+        list: async () => ({ objects: [] }),
+      }
       await createSnapshot(source, bucket as never, 'shop')
       const snapshot = JSON.parse(stored) as { things: unknown[]; actions: unknown[] }
       expect([snapshot.things.length, snapshot.actions.length]).toEqual([
         stats.things,
         stats.actions,
       ])
+    })
+  }, 60_000)
+
+  it('finds every match, and exports only what a filter asks for', async () => {
+    const noun = `Found${crypto.randomUUID().slice(0, 8)}`
+    await (
+      await open()
+    )(async (source) => {
+      for (const n of count(COUNT)) {
+        await source.create(noun, { n, even: n % 2 === 0, text: `Item ${n}` }, `${noun}-${n}`)
+        if (n < 5) await source.create(`${noun}Other`, { even: true, text: 'item' })
+      }
+      const numbers = (things: { data: unknown }[]) =>
+        things.map(({ data }) => (data as { n: number }).n)
+      const even = count(COUNT).filter((n) => n % 2 === 0)
+      if (find) {
+        expect(numbers(await source.find(noun, {}))).toEqual(count(COUNT))
+        expect(numbers(await source.find(noun, { even: true }))).toEqual(even)
+        expect(await source.find(noun, { even: 'true' })).toEqual([])
+      }
+
+      const exported = async (filter: ExportFilter) => {
+        const all: Thing<unknown>[] = []
+        for (let after: number | undefined; ; ) {
+          const page = await source.exportPage!('things', after, filter)
+          all.push(...page.items)
+          if (page.next === undefined) return numbers(all)
+          after = page.next
+        }
+      }
+      expect(await exported({ noun })).toEqual(count(COUNT))
+      expect(await exported({ noun, where: { even: true } })).toEqual(even)
+      expect(await exported({ noun, query: 'ITEM 12', where: { even: true } })).toEqual(
+        even.filter((n) => String(n).startsWith('12'))
+      )
     })
   }, 60_000)
 

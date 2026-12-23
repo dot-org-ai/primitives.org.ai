@@ -214,10 +214,9 @@ describe('R2 Persistence', () => {
 
       // Compact (create snapshot + delete old WAL)
       await createSnapshot(provider, r2, 'test-ns')
-      await compactWAL(r2, 'test-ns')
+      expect(await compactWAL(r2, 'test-ns')).toBe(10)
 
-      const walFiles = await r2.list({ prefix: 'wal/test-ns/' })
-      expect(walFiles.objects).toHaveLength(0)
+      expect(await replayWAL(createMemoryProvider(), r2, 'test-ns')).toBe(0)
     })
   })
 

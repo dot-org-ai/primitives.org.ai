@@ -42,10 +42,14 @@ export function validateDirection(direction: string): Direction {
 }
 
 /** Refuses anything but the kinds that exportPage() knows */
-export function validateExportKind(kind: unknown): void {
+export function validateExportKind(kind: unknown, filter?: ExportFilter): void {
   if (kind !== 'things' && kind !== 'actions')
     throw new ValidationError('Export things or actions', [
       { field: 'kind', message: 'Expected things or actions' },
+    ])
+  if (kind === 'actions' && filter)
+    throw new ValidationError('Only an export of things has a filter', [
+      { field: 'filter', message: 'Not allowed for actions' },
     ])
 }
 
@@ -333,6 +337,14 @@ export interface ExportPage<Item> {
   next?: number
 }
 
+/** Which things to export: those that meet all of these */
+export interface ExportFilter {
+  noun?: string | undefined
+  where?: Record<string, unknown> | undefined
+  /** Text that the data must contain, as in search() */
+  query?: string | undefined
+}
+
 /** A page of an export ends once its data has this many characters: one RPC call carries 32 MiB */
 export const EXPORT_PAGE_SIZE = 4_000_000
 
@@ -357,6 +369,7 @@ export interface DigitalObjectsProvider {
   create<T>(noun: string, data: T, id?: string, options?: ValidationOptions): Promise<Thing<T>>
   get<T>(id: string): Promise<Thing<T> | null>
   list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]>
+  /** Every match, however many there are. Use `list()` with `where` for one page. */
   find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]>
   update<T>(id: string, data: Partial<T>, options?: ValidationOptions): Promise<Thing<T>>
   /**
@@ -400,7 +413,11 @@ export interface DigitalObjectsProvider {
    * not defined. Records that stay are read exactly once, whatever is created or deleted between
    * two pages. `exportJSONL()` and `createSnapshot()` also work without this method.
    */
-  exportPage?(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  exportPage?(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
   exportPage?(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
 
   // Token strata (L0 — orthogonal to Frame)

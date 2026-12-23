@@ -169,6 +169,33 @@ describe('ai-database Adapter', () => {
       expect(await search({ orderBy: 'rank', order: 'desc', limit: 1, offset: 1 })).toEqual([2])
     })
 
+    it('should look only in the given fields', async () => {
+      const add = (id: string, data: object) => memoryProvider.create('Article', data, id)
+      await add('title', { title: 'A Needle', body: 'hay', rank: 2 })
+      await add('body', { title: 'hay', body: 'needle', rank: 1 })
+      await add('both', { title: 'needle', body: 'needle', rank: 3 })
+      await add('other', { needle: 'hay', tags: ['needle', 'say "hi"'], count: 42 })
+      const search = async (query: string, options: object) =>
+        (await adapter.search('Article', query, options)).map(({ $id }) => $id)
+      expect(await search('needle', { fields: ['title'] })).toEqual(['title', 'both'])
+      expect(await search('needle', { fields: ['title', 'body'] })).toEqual([
+        'title',
+        'body',
+        'both',
+      ])
+      expect(await search('needle', { fields: ['needle'] })).toEqual([])
+      expect(await search('needle', { fields: ['tags'] })).toEqual(['other'])
+      expect(await search('42', { fields: ['count'] })).toEqual(['other'])
+      expect(await search('oth', { fields: ['$id'] })).toEqual(['both', 'other'])
+      for (const fields of [['$all'], undefined])
+        expect(await search('needle', { fields })).toHaveLength(4)
+      expect(await search('needle', { fields: ['__proto__', 'constructor'] })).toEqual([])
+      expect(await search('needle', { fields: [] })).toEqual([])
+      const paged = { fields: ['title', 'body'], orderBy: 'rank', offset: 1, limit: 1 }
+      expect(await search('needle', paged)).toEqual(['title'])
+      expect(await search('needle', { fields: ['title'], where: { rank: 3 } })).toEqual(['both'])
+    })
+
     it('should apply where to the matches', async () => {
       const where = { title: 'TypeScript Guide' }
       const search = (query: string) => adapter.search('Article', query, { where, limit: 1 })
@@ -642,6 +669,31 @@ describe('ai-database Adapter', () => {
       expect(new Set(related.map(({ $id }) => $id)).size).toBe(COUNT)
     })
 
+    it('are all read when others are deleted meanwhile', async () => {
+      for (const read of [
+        () => adapter.list('Part'),
+        () => adapter.list('Part', { where: { text: 'part' }, limit: 5_000 }),
+        () => adapter.search('Part', 'part'),
+      ]) {
+        const gone = new Set<string>()
+        const exportPage = memoryProvider.exportPage.bind(memoryProvider)
+        memoryProvider.exportPage = (async (...args: Parameters<typeof exportPage>) => {
+          const page = await exportPage(...args)
+          // The first page has been read, so these leave no gap in what follows
+          for (const { id } of (page.next ? page.items.slice(0, 20) : []) as { id: string }[]) {
+            gone.add(id)
+            await memoryProvider.delete(id)
+          }
+          return page
+        }) as typeof exportPage
+        const before = (await memoryProvider.find('Part', {})).map(({ id }) => id)
+        const ids = (await read()).map(({ $id }) => $id)
+        memoryProvider.exportPage = exportPage as typeof memoryProvider.exportPage
+        expect(gone.size).toBe(20)
+        expect(ids).toEqual(before)
+      }
+    })
+
     it('are counted from the offset to the limit', async () => {
       const numbers = async (options: object) =>
         (await adapter.list('Part', options)).map(({ n }) => n as number)
@@ -666,7 +718,7 @@ describe('ai-database Adapter', () => {
     })
 
     it('are never cut short in silence by an NS from before the offset', async () => {
-      const old = new MemoryProvider()
+      const old = Object.assign(new MemoryProvider(), { exportPage: undefined })
       // It gave 100 related things, whatever the limit, and always the first
       old.related = () => memoryProvider.related('hub', 'has', 'both')
       old.search = (query, options) => memoryProvider.search(query, { limit: options?.limit })
