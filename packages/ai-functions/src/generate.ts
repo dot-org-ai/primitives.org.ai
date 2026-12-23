@@ -23,13 +23,19 @@ import type { ZodTypeAny } from 'zod'
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema
 
+/** The texts of a message, whose content can also be a list of parts */
+const textsOf = (content: unknown): unknown[] =>
+  Array.isArray(content)
+    ? content.map((part: { text?: unknown } | null | undefined) => part?.text)
+    : [content]
+
 /** Never send a prompt that still has a placeholder for the value of a promise */
 const checkPrompts = ({
   prompt,
   system,
   messages = [],
 }: Pick<GenerateTextOptions, 'prompt' | 'system' | 'messages'>): void =>
-  assertFilled(prompt, system, ...messages.map(({ content }) => content))
+  assertFilled(prompt, system, ...messages.flatMap(({ content }) => textsOf(content)))
 
 interface GenerateObjectOptions<T> {
   model: ModelArg

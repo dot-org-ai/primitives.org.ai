@@ -268,7 +268,14 @@ describe('the guard', () => {
         '../src/generate.js'
       )
       const messages = [{ role: 'user', content: prompt }]
-      for (const input of [{ prompt }, { messages }, { prompt: 'x', system: prompt }]) {
+      const parts = [{ role: 'user', content: [{ type: 'text', text: prompt }] }]
+      const inputs = [
+        { prompt },
+        { messages },
+        { messages: parts },
+        { prompt: 'x', system: prompt },
+      ]
+      for (const input of inputs) {
         await expect(actual[name]!({ model: 'sonnet', schema: {}, ...input })).rejects.toThrow(
           /placeholder/
         )
