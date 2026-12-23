@@ -53,7 +53,7 @@ console.log(post.title)     // 'Hello World'
 
 ## Partial Upsert
 
-On update, only specified fields change. TypeScript lets you leave out optional fields only, because `upsert()` can also create the record:
+On update, only specified fields change:
 
 ```typescript
 const { db } = DB({

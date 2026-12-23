@@ -21,7 +21,13 @@ export async function replacesRecords(provider: DBProvider): Promise<void> {
   await db.Person.create('ann', { name: 'Ann' })
   await db.Team.create('red', { name: 'Red' })
   const fields = async () => {
-    const { $id, $type, createdAt, updatedAt, ...rest } = (await provider.get('Post', 'p')) ?? {}
+    const {
+      $id,
+      $type,
+      createdAt: _c,
+      updatedAt: _u,
+      ...rest
+    } = (await provider.get('Post', 'p')) ?? {}
     expect([$id, $type]).toEqual(['p', 'Post'])
     return Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined))
   }

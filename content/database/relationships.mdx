@@ -140,7 +140,7 @@ Every relationship of the schema creates an Edge record:
 
 ```typescript
 // Query edges for introspection
-const edges = await (db as any).Edge.find({ to: 'Author' })
+const edges = await db.Edge.find({ to: 'Author' })
 // What types reference Author?
-// [{ from: 'Post', name: 'author', to: 'Author', backref: 'posts', cardinality: 'many-to-one', ... }]
+// [{ $id: 'Post:author', from: 'Post', name: 'author', to: 'Author', backref: 'posts', cardinality: 'many-to-one', ... }]
 ```

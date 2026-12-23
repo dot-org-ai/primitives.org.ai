@@ -104,7 +104,7 @@ const embedding = await artifacts.get('Post/hello', 'embedding')
 
 ### Typed Fields
 
-TypeScript knows the names of the fields, but not their types. Add `as const` to the schema to get those too:
+TypeScript knows the names of the fields, but not their types. Add `as const` to the schema to get those too. `create()` then also asks for the required fields:
 
 ```typescript
 const { db } = DB({

@@ -9,10 +9,9 @@ When AI generates a "Software Developer" for your customer profile, does it matc
 **ai-database grounds AI generation against your domain.**
 
 ```typescript
-import { DB, type DatabaseSchema } from 'ai-database'
+import { DB } from 'ai-database'
 
-// With DB<DatabaseSchema>(), create() may leave fields out. DB() asks for all of them.
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   IdealCustomerProfile: {
     as: 'Who are they? <~Occupation',      // Ground against O*NET occupations
     at: 'Where do they work? <~Industry',  // Ground against NAICS industries
@@ -193,7 +192,7 @@ IdealCustomerProfile: {
 The forward and backward exact operators create hierarchical content. This is the **cascading generation** pattern.
 
 ```typescript
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   Blog: {
     title: 'string',
     description: 'string',
@@ -275,7 +274,7 @@ Post: {
 Searches existing entities first, creates if not found:
 
 ```typescript
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   Campaign: {
     audience: 'Target audience ~>Audience',  // Find existing or create new
   },
@@ -303,7 +302,7 @@ const audience = await campaign.audience
 A complete example with three of the four operators. The idea has `->`, because `<-` creates nothing:
 
 ```typescript
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   Startup: {
     $instructions: 'Generate a B2B SaaS startup',
     name: 'string',
@@ -381,7 +380,7 @@ Thresholds apply only to a provider with semantic search.
 Build complex entity graphs from a single `create()` call:
 
 ```typescript
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   Company: { name: 'string', departments: ['A department ->Department'] },
   Department: { name: 'string', teams: ['A team ->Team'] },
   Team: { name: 'string' },
@@ -912,7 +911,7 @@ Node: {
 ### Union Types for Polymorphic References
 
 ```typescript
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   Comment: {
     content: 'string',
     target: '->Post|Article|Video',
@@ -1059,7 +1058,7 @@ When using a provider without semantic search support (e.g., RDB), some features
 **Fuzzy operators match equal names**: without semantic search, `~>` and `<~` link a record only if its `name`, `title` or `label` is equal to the hint. Case, space around the text and the way Unicode composes a letter do not matter:
 
 ```typescript
-const { db } = DB<DatabaseSchema>({
+const { db } = DB({
   Trip: {
     to: '~>Country?',
     seen: '<~Country',
@@ -1281,6 +1280,8 @@ Understanding token usage is critical for production deployments. Here's what tr
 **Example: Cascade Cost Estimation**
 
 ```typescript
+import { DB, type DatabaseSchema } from 'ai-database'
+
 const { db } = DB<DatabaseSchema>({
   Blog: {
     title: 'string',
