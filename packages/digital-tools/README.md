@@ -471,6 +471,24 @@ E-commerce entities for products, orders, and customers.
 | **Discount** | create, update, delete, apply, expire | created, updated, deleted, applied, expired |
 | **Review** | create, update, delete, publish, hide, respond | created, updated, deleted, published, hidden, responded |
 
+#### Shopify
+
+The provider `ecommerce.shopify` uses the GraphQL Admin API, version `2026-10`, and REST only for `createProduct()`. The access token needs these scopes:
+
+| Methods | Scopes |
+|---------|--------|
+| `getProduct`, `listProducts` | `read_products` |
+| `createProduct`, `updateProduct`, `deleteProduct` | `write_products` |
+| `createProduct` with `inventory` | `write_products`, `write_inventory` |
+| `updateInventory` | `read_products`, `write_inventory` |
+| `getOrder`, `listOrders` | `read_orders`, `read_customers`, `read_products` |
+| `updateOrderStatus` | `write_orders`, `read_customers`, `read_products` |
+| `getEcommerceCustomer`, `listEcommerceCustomers` | `read_customers` |
+
+A write scope includes the read scope. Orders older than 60 days also need `read_all_orders`. All IDs are the numbers of Shopify, without `gid://`.
+
+An error can say that Shopify may have made a change all the same. Look at the record before you try again.
+
 ---
 
 ### Analytics
