@@ -6613,3 +6613,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `78f498251a9cd056278f0b623c949ed6a59d453b` / unchanged P `21b39c80aaf7760603ed6890a16399e08005802f`; all four held files byte-identical to `66421a3162aa2237453d90a33db4eeb43eddb801`. Independent isolated Node/Bun **11/11** each across six exact files, no skips/broad.
 - Native hit returns9/[4,9,9,1]; miss throws ReferenceError/[9]. Actual checked exact source/artifact paired raw frames keep discriminant outer9 before case scope; hit initializes scoped4 and falls into case body with no second selector; miss enters selector1, reads physically distinct uninitialized case slot before any body, then exits scope before finally reads outer9. Wrong slot with same public trace fails; old CFG and body TDZ remain separate controls. No runtime/admission changes.
+
+### Exact linked local prefix/postfix increment
+
+- Exact R `ef2d6f62280c1903f28e6f87d3f83eca51021865` / P `ec8b91086eac9803811c55bc942a1dff472db88a`; all 30 authored fixture and hold files exact vs `8c08de332ed6e9086e3c018ef033d0deffdea7e2`. Independent archive Node/Bun **9/9** each four scoped files, no skips/broad.
+- Per-lane typed, erased and GraphDL YAML source lower to identical byte pins; neutral/socketless paired observations show one active local read4 and same slot write4→5, selection of old4/new5, then separate saved installation and read. Both publish [5]/5, native public confirmation from strict real TS emission/erased source. Same-public wrong result phase/physical target rejected; static readonly and wrong-role variants never executed. Update is constrained to exact initializer geometry, not a generic scalar expression or property/coercion carrier.
