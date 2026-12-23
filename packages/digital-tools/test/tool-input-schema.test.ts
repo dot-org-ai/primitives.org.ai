@@ -113,6 +113,12 @@ describe('what a schema says beside its properties', () => {
     expect(toolInputSchema(define(input))).not.toHaveProperty('$schema')
   })
 
+  it('names a required field once', () => {
+    const input = { ...contact, required: ['fax', 'email', 'fax', 'email'] }
+    expect(toMCP(define(input)).inputSchema.required).toEqual(['email', 'fax'])
+    expect(toolInputSchema(define(input))).toMatchObject({ required: ['email'] })
+  })
+
   it.each(['$defs', 'definitions'])('keeps %s where the references point', (key) => {
     const defs = { orders: { type: 'array', items: { type: 'string' } } }
     const input = { $ref: `#/${key}/orders`, [key]: defs }

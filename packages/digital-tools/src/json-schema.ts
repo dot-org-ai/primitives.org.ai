@@ -248,7 +248,9 @@ export function inputRules(schema: Schema, toolId: string): JSONSchema | undefin
   // With an address of its own they start at the schema itself, so its definitions stay in it.
   if (!fields) return hasOwnAddress(whole) ? undefined : definitionsOf(whole)
 
-  const unknown = (whole.required ?? []).filter((name) => !Object.hasOwn(fields.properties, name))
+  const unknown = [...new Set(whole.required)].filter(
+    (name) => !Object.hasOwn(fields.properties, name)
+  )
   const rules = { ...others, ...(unknown.length > 0 && { required: unknown }) }
   return Object.keys(rules).length > 0 ? rules : undefined
 }
