@@ -7017,3 +7017,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 - R `639917a4163f325044249b1198356eeac3b5f483` / P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a`, inert red `bc8dd02b`, all 26 held files match `8cf45ba545497739d8830c422aab21502de042d6`. Independent archived Node/Bun **10/10** each across five named files (native, portable, three predecessor scopes), zero skips/no broad. Initial concurrent Bun timed out in native subprocess time budget; preserved failed log and verified sequential scoped Bun with 15s test timeout, no code/artifact change.
 - Four typed/erased byte pins `e8a7f4dc`, `59765959`, `588913aa`, `f2471bc4`. Real paired same-Re­ceiver scalar Get/total and one loan close before pending body Completion and one cleaned write; selector distinguishes body Throw17 from cleanup Throw17 even with same rejection/publication. Method closes after selection and before publish/reject. Native cleaned1 and outward value only, no internal origin claim.
 - Prior normal cleanup, method arrow and saved-catch-finally byte assertions remain green in scope. Other receiver, exact guard/cleanup and checked shape are inert denials, no new Completion op/scheduler.
+
+### Method cleanup override broad provenance
+
+- Exact R `639917a4163f325044249b1198356eeac3b5f483` / P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a` scoped broad **1753/1754** across 728 files (558.26s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Abstract cleanup receipt observational separation
+
+- R `f9451213983f1a249dbbcecd495d8b94a391047e` / unchanged P `70386e19f8e8760a1c16dacd0e2d5e469eb2d84a`: both held files byte-match `077553710caeeda89c2497b14c36e030d6f9941c`. Independent archive Node/Bun **3/3** each, two files, zero skips/no broad.
+- Seven abstract receipt rows; independent model and Rust agree on public/selected/pending/custody partitions with 3/4/5/6 groups. Prior abrupt and new normal-throw stay equivalent even at custody; cleanup vs body origin and pending Return vs Throw refine same-public pairs, late loan mutant rejects despite equal values and origin. No global minimality, actual receipt or runtime claim in this layer.
