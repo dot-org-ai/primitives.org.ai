@@ -120,11 +120,27 @@ const __logText__ = (value) => {
     return '[a value without a text]';
   }
 };
-// What the console of the host gets of an Error: its stack
+// A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
+// in it, so without a port, all up to the last '@' within 500 characters of the line goes.
+const __withoutLogins__ = (text) =>
+  text.replace(/\\/\\/(?:[^\\s/@:[]*:(?!\\d*(?:[/?#\\s]|$))[^\\n]{0,500}@|[^\\s/]+@)/g, '//');
+// The code and message of the cause of an Error, or ''
+const __causeText__ = (error) => {
+  try {
+    const { cause } = error;
+    const texts = typeof cause === 'object' && cause !== null ? [cause.code, cause.message] : [cause];
+    return texts.filter((text) => typeof text === 'string' && text).map(__withoutLogins__).join(': ');
+  } catch {
+    return '';
+  }
+};
+// What the console of the host gets of an Error: its stack, and the text of its cause
 const __hostError__ = (error) => {
   let stack;
   try { stack = error.stack; } catch {}
-  return typeof stack === 'string' && stack ? stack : __errorText__(error);
+  const text = __withoutLogins__(typeof stack === 'string' && stack ? stack : __errorText__(error));
+  const cause = __causeText__(error);
+  return cause ? text + '\\nCause: ' + cause : text;
 };
 // What it gets of another object that a handler threw. The other fields can hold secrets.
 const __hostThrown__ = (thrown) => {
@@ -133,7 +149,8 @@ const __hostThrown__ = (thrown) => {
   };
   const inner = read(thrown, 'error');
   const texts = [read(thrown, 'message'), inner, read(inner, 'message')];
-  const text = texts.find((value) => typeof value === 'string' && value) ?? 'an object without a message';
+  const found = texts.find((value) => typeof value === 'string' && value);
+  const text = found ? __withoutLogins__(found) : 'an object without a message';
   const details = ['code', 'status'].flatMap((field) => {
     const value = read(thrown, field);
     const isShort = typeof value === 'number' || (typeof value === 'string' && value && value.length <= 50);

@@ -221,6 +221,9 @@ export function printableThrown(thrown: unknown): unknown {
     : thrownMessage(thrown)
 }
 
+/** What stands for a value that throws when it is read */
+const UNREADABLE = '[a value that cannot be read]'
+
 /** How many levels of objects and lists `printableValue()` looks into */
 const MAX_LEVELS = 10
 
@@ -293,8 +296,21 @@ export function printableValue(value: unknown): unknown {
   // A proxy can also fail at the second look
   return (
     attempt(() => ({ value: mustCopy(value, 1) ? copy(value, 1) : value }))?.value ??
-    (value == null ? value : '[a value that cannot be read]')
+    (value == null ? value : UNREADABLE)
   )
+}
+
+/** The fields of a log entry for the console. The later ones win. A getter is read, and may throw. */
+export function printableFields(
+  ...sources: Array<Record<string, unknown> | undefined>
+): Record<string, unknown> {
+  const fields = sources.flatMap((source = {}) =>
+    (attempt(() => Object.keys(source)) ?? []).map((name): [string, unknown] => {
+      const read = attempt(() => ({ value: source[name] }))
+      return [name, read ? read.value : UNREADABLE]
+    })
+  )
+  return printableValue(Object.fromEntries(fields)) as Record<string, unknown>
 }
 
 /** The error itself, or for anything else that was thrown an error with it as its `cause` */

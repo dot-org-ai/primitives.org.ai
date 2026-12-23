@@ -1,4 +1,5 @@
 /** What the sandbox puts in the logs, and what it passes on to the console of the host. */
+import { readFile } from 'node:fs/promises'
 import { inspect } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import { SCAFFOLD_TEMPLATE, WORKER_TEMPLATE } from '../src/static/index.js'
@@ -87,15 +88,36 @@ it('passes only the message, code and status of a thrown object on', async () =>
     on: { Order: { placed: (handler: () => void) => void } }
     send: (event: string, data: object) => Promise<void>
   }
-  const thrown = { message: 'refused', status: 403, config: { key: 's3cret' } }
+  const thrown = {
+    message: 'refused by https://u:s3cret@h',
+    status: 403,
+    config: { key: 's3cret' },
+  }
   on.Order.placed(() => {
     throw thrown
   })
   await send('Order.placed', {})
   expect(host.error).toHaveBeenCalledExactlyOnceWith(
     'Error in handler for Order.placed:',
-    'refused (status 403)'
+    'refused by https://h (status 403)'
   )
   // The caller of evaluate() gets it as before
   expect(logs[0]!.message).toContain('"status":403')
+})
+
+it.each(['scaffold.mjs', 'index.mjs'])('is the same in the published %s', async (file) => {
+  const text = await readFile(new URL(`../public/${file}`, import.meta.url), 'utf8')
+  expect(text).toContain(CONSOLE_CAPTURE)
+  expect(text.match(/captureConsole = /g)).toHaveLength(1)
+})
+
+it('passes the cause of an error on, and no login of an address', () => {
+  const { host, sandbox } = capture()
+  const cause = Object.assign(new Error('connect to https://u:s3/cret@h'), { code: 'ECONNREFUSED' })
+  sandbox.error(new TypeError('fetch of https://u:s3cret@h failed', { cause }))
+  sandbox.error(new Error('a', { cause: { headers: 's3cret' } }))
+  const [[first], [second]] = host.error.mock.calls as [[string], [string]]
+  expect(first).toMatch(/^TypeError: fetch of https:\/\/h failed\n +at /)
+  expect(first).toMatch(/\nCause: ECONNREFUSED: connect to https:\/\/h$/)
+  expect(second).not.toMatch(/Cause|s3cret/)
 })

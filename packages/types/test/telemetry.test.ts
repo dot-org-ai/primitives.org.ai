@@ -2,6 +2,7 @@
  * Tests for OpenTelemetry integration
  */
 
+import { inspect } from 'node:util'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   parseTraceparent,
@@ -312,6 +313,30 @@ describe('Console Implementations', () => {
     const [, attributes] = warn.mock.calls[0] as [string, Record<string, unknown>]
     expect(attributes).toMatchObject({ error: { message: 'offline' }, attempt: 2 })
     expect(attributes['error']).not.toHaveProperty('config')
+    warn.mockRestore()
+  })
+
+  it('prints an error at any place in the attributes safely, and a getter that throws', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = Object.assign(new Error('offline'), { config: { headers: 'hidden' } })
+    const attributes = {
+      ctx: { error },
+      errors: [error],
+      get broken() {
+        throw new Error('trap')
+      },
+      get total() {
+        return 3
+      },
+    }
+    createConsoleLogger('x').warn('failed', attributes)
+    expect(warn.mock.calls[0]![1]).toMatchObject({
+      ctx: { error: { message: 'offline' } },
+      errors: [{ message: 'offline' }],
+      broken: '[a value that cannot be read]',
+      total: 3,
+    })
+    expect(inspect(warn.mock.calls, { depth: 9 })).not.toContain('hidden')
     warn.mockRestore()
   })
 
