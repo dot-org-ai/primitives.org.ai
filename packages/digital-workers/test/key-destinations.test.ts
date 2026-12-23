@@ -108,6 +108,97 @@ describe('image()', () => {
   })
 })
 
+describe('image() with OpenAI itself as the gateway', () => {
+  it.each(['https://api.openai.com/v1', 'https://eu.api.openai.com/v1/'])(
+    '%s',
+    async (gatewayUrl) => {
+      const bodies: unknown[] = []
+      const record = globalThis.fetch
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        const { body } = init!
+        bodies.push(
+          typeof body === 'string' ? JSON.parse(body).model : (body as FormData).get('model')
+        )
+        return record(url, init)
+      })
+      // The token of AI_GATEWAY_URL is not for OpenAI
+      await image('A tree', { gatewayUrl, model: 'gpt-image-1' })
+      await image('A tree', { gatewayUrl, model: 'openai/gpt-image-1' })
+      await image('A tree', { gatewayUrl })
+      await image.variations(DATA_URL, { gatewayUrl })
+      await image.edit(DATA_URL, { gatewayUrl, prompt: 'Add snow', model: 'openai/gpt-image-1' })
+      const base = `OpenAI key > ${new URL(gatewayUrl).host}/v1/images`
+      expect(sent).toEqual([
+        `${base}/generations`,
+        `${base}/generations`,
+        `${base}/generations`,
+        `${base}/variations`,
+        `${base}/edits`,
+      ])
+      // The prefix is only for a gateway
+      expect(bodies).toEqual(['gpt-image-1', 'gpt-image-1', 'dall-e-3', 'dall-e-2', 'gpt-image-1'])
+    }
+  )
+
+  it.each([
+    'https://evil-api.openai.com',
+    'https://api.openai.com.evil.test',
+    'https://openai.com',
+  ])('not %s', async (gatewayUrl) => {
+    await image('A tree', { gatewayUrl, model: 'gpt-image-1' })
+    expect(sent).toEqual([`nothing > ${new URL(gatewayUrl).host}/images/generations`])
+  })
+})
+
+describe('image() with an address that is not complete', () => {
+  const calls = (gatewayUrl?: string) => {
+    const options = gatewayUrl === undefined ? {} : { gatewayUrl }
+    return [
+      () => image('A tree', options),
+      () => image.variations(DATA_URL, options),
+      () => image.edit(DATA_URL, { ...options, prompt: 'Add snow' }),
+      () => image.upscale('https://source.test/1.png', options),
+    ]
+  }
+
+  it.each(['/api/images', 'gateway.test/v1', 'localhost:8787', 'ftp://gateway.test'])(
+    '%s',
+    async (address) => {
+      for (const call of calls(address))
+        await expect(call()).rejects.toThrow('options.gatewayUrl must')
+      vi.stubEnv('AI_GATEWAY_URL', address)
+      for (const call of calls()) await expect(call()).rejects.toThrow('AI_GATEWAY_URL must')
+      // It says to which host the token belongs
+      for (const call of calls('https://option.test'))
+        await expect(call()).rejects.toThrow('AI_GATEWAY_URL must')
+      vi.stubEnv('AI_GATEWAY_URL', '')
+      vi.stubEnv('IMAGE_GATEWAY_URL', address)
+      for (const call of calls()) await expect(call()).rejects.toThrow('IMAGE_GATEWAY_URL must')
+      expect(sent).toEqual([])
+    }
+  )
+})
+
+it.each([
+  ['webhook', 'https://hooks.test/made-up-secret?key=made-up-secret'],
+  ['webhook', { url: 'https://me:made-up-secret@hooks.test/made-up-secret' }],
+  ['api', { endpoint: 'https://hooks.test/made-up-secret' }],
+  ['slack', 'https://hooks.test/made-up-secret'],
+  ['webhook', 'hooks.test/made-up-secret'],
+])('prints no address of a %s contact that can be a secret', async (via, contact) => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const worker = { id: 'ann', type: 'human', name: 'Ann', status: 'available' }
+  const contacts = { [via]: contact }
+  await notify({ ...worker, contacts } as never, 'Down', {
+    via: via as never,
+    transports: new Map(),
+  })
+  expect(log).toHaveBeenCalledOnce()
+  const printed = JSON.stringify(log.mock.calls)
+  expect(printed).not.toContain('made-up-secret')
+  if (JSON.stringify(contact).includes('https://')) expect(printed).toContain('https://hooks.test')
+})
+
 it('does not print the secret of a webhook contact when nothing was sent', async () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {})
   const worker = {
@@ -120,6 +211,6 @@ it('does not print the secret of a webhook contact when nothing was sent', async
   await notify(worker, 'Down', { via: 'webhook', transports: new Map() })
   expect(log).toHaveBeenCalledOnce()
   const printed = JSON.stringify(log.mock.calls)
-  expect(printed).toContain('https://hooks.test/1')
+  expect(printed).toContain('https://hooks.test')
   expect(printed).not.toContain('made-up-secret')
 })

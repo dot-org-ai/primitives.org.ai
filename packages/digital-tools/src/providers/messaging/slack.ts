@@ -568,7 +568,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         try {
           const body = { channel: channel.id, ...text }
           const { ok, error } = await slackApi<SlackApiResponse>(method, body)
-          if (!ok) throw new Error(error)
+          if (!ok) throw new Error(error || 'Slack gave no reason')
         } catch (error) {
           failed.push(`${name} (${error instanceof Error ? error.message : 'Unknown error'})`)
           causes.push(error)

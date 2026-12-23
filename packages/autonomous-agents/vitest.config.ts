@@ -12,7 +12,8 @@ import {
 prepareModelEnvironment([resolve(__dirname, '../../.env')])
 
 const live = liveTestsRequested()
-const skipReason = liveSkipReason('AI_GATEWAY_URL+AI_GATEWAY_TOKEN', 'OPENROUTER_API_KEY')
+// The tests ask `haiku`, which goes to Anthropic itself and not to OpenRouter
+const skipReason = liveSkipReason('AI_GATEWAY_URL+AI_GATEWAY_TOKEN', 'ANTHROPIC_API_KEY')
 // The reporters do not print the names of skipped suites
 if (skipReason) console.log(`Skipping the live tests of autonomous-agents: ${skipReason}`)
 
@@ -49,7 +50,7 @@ export default defineWorkersConfig({
             LIVE_MODEL_ENVIRONMENT: liveEnvironment(
               'AI_GATEWAY_TOKEN',
               'AI_GATEWAY_URL',
-              'OPENROUTER_API_KEY'
+              'ANTHROPIC_API_KEY'
             ),
             AGENT_SCOPE: {
               tenant: 'test-tenant',

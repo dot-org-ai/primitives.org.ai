@@ -428,7 +428,7 @@ Without a gateway, image calls reject and video calls return a result with `stat
 
 `image()` sends these keys, if they are set:
 
-- **`OPENAI_API_KEY`** for OpenAI only: with models named `dall-e…` or `openai/…`, `image.variations()` and `image.edit()`, or when the gateway is `api.openai.com`. For all other models the gateway must supply the provider's key.
+- **`OPENAI_API_KEY`** for OpenAI only: with models named `dall-e…` or `openai/…`, `image.variations()` and `image.edit()`, or when the gateway is `api.openai.com` or the host of a region, such as `eu.api.openai.com`. For all other models the gateway must supply the provider's key.
 - **`AI_GATEWAY_TOKEN`** to the host of `AI_GATEWAY_URL`, or to the gateway you configure if that is not set.
 
 ### Agent Communication

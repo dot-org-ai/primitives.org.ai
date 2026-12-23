@@ -23,13 +23,14 @@ export default defineWorkersConfig({
     poolOptions: {
       workers: {
         main: './test/worker/fixtures/workflow-worker.ts',
-        wrangler: { configPath: './wrangler.jsonc' },
+        // Not wrangler.jsonc: with it, the tests get what is in .dev.vars
         // Disable isolated storage for Workflows tests
         // Workflows require non-isolated mode due to how miniflare handles them
         isolatedStorage: false,
         singleWorker: true,
         miniflare: {
           kvNamespaces: ['CASCADE_FAILURES'],
+          workflows: { WORKFLOW: { name: 'test-workflow', className: 'TestWorkflow' } },
           bindings: {
             NS_NAMESPACE: 'artifacts',
             // The one scope that WorkflowService.open() serves
@@ -62,9 +63,9 @@ export default defineWorkersConfig({
     setupFiles: ['./test/support/offline.ts'],
     // Only include worker-specific tests
     include: ['test/worker/**/*.test.ts'],
-    // These need the STATE_MACHINE_DO binding, which this config's wrangler.jsonc
+    // These need the STATE_MACHINE_DO binding, which this config
     // does not declare. They run under vitest.sm-workers.config.ts and
-    // vitest.sm-kv-workers.config.ts (wrangler.sm.jsonc) via `test:sm-workers`.
+    // vitest.sm-kv-workers.config.ts via `test:sm-workers`.
     // Excluding it here keeps `test:workers` green (otherwise its DO namespace is
     // undefined and every case errors with "Cannot read properties of undefined").
     exclude: [

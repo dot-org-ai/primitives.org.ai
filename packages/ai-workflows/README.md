@@ -34,7 +34,7 @@ npm install ai-workflows
 
 ### Event Handlers
 
-React to events with the `$.on` pattern. Events follow `Noun.verb` naming. Their data has the type `unknown`, so give the parameter a type of `any`, or check the data:
+React to events with the `$.on` pattern. Events follow `Noun.verb` naming. Their data has the type `unknown`. Give the parameter the type that you expect, such as `(order: Order, $)`. Nothing checks the data against that type, so check data that you do not trust:
 
 ```typescript
 Workflow($ => {
