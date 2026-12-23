@@ -414,6 +414,7 @@ export class StartupObject extends DurableObject {
 `Startup.create()` also works after `bind()`, but only until a second object binds `Startup`. It throws then. Until then it also works after that object restarts, unless its `$bound` was lost: after `deleteAll()`, or if the constructor failed for another reason. The definition itself then throws. What `bind()` returns always works.
 
 - `bind()` returns a copy, so assignments such as `Startup.$version = 5` after it do not reach that copy.
+- An extension of what `bind()` returns, such as `startups({ … })`, has no storage until you bind it too. Until then it keeps its records in memory.
 - A subclass of `DigitalObjectDefinition` with `#private` fields does not work with `bind()`, because the copy does not have them.
 - Tests that bind one definition of a module to a new storage each time must use what `bind()` returns.
 

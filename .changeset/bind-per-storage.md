@@ -19,5 +19,6 @@ Code that uses the definition itself after `bind()` still works while there is o
 To recognise an object after a restart, `bind()` stores a random ID under the key `$bound`. Do not copy that entry to another object. The `$` of an event handler or a migration also stays with its own storage. Records that you made before `bind()` stay in memory, and the definition does not show them after it. This is as before.
 
 - What `bind()` returns is a copy, so assignments such as `Startup.$version = 5` after `bind()` do not reach it.
+- What `bind()` returns can be called to extend it, as what `DO()` returns. The extension has no storage until you bind it too.
 - A subclass of `DigitalObjectDefinition` with `#private` fields does not work with `bind()`, because the copy does not have them.
 - Test suites that bind one definition of a module to a new storage for each test must use what `bind()` returns.

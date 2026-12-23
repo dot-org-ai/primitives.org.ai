@@ -1,6 +1,6 @@
 /** One module-level definition for several SQLite Durable Objects of one isolate. */
 import { env, runInDurableObject } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DO, type DOContext, type DOStorage } from '../src/do.js'
 import type { EffectWriter, NoteObject } from './owner.fixture.js'
 import { keepsStoragesApart, type InObject } from './binding.suite.js'
@@ -12,6 +12,9 @@ declare module 'cloudflare:test' {
     EFFECTS: DurableObjectNamespace<EffectWriter>
   }
 }
+
+// The test pool waits forever for a log of an object that was aborted before the log was sent
+vi.spyOn(console, 'log').mockImplementation(() => {})
 
 const wait = async (isTrue: () => boolean) => {
   while (!isTrue()) await new Promise((resolve) => setTimeout(resolve, 2))

@@ -636,8 +636,9 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
    * What `bind()` returns always works. Do not copy `$bound` to the storage of another object.
    *
    * What it returns is a copy. Assignments such as `Startup.$version = 5` after `bind()` do not reach it.
-   * A subclass with `#private` fields does not work with it, because the copy does not have them. Tests
-   * that bind one definition of a module to a new storage each time must use what `bind()` returns.
+   * An extension of it, `startups({ … })`, has no storage until you bind that too. A subclass with
+   * `#private` fields does not work with it, because the copy does not have them. Tests that bind one
+   * definition of a module to a new storage each time must use what `bind()` returns.
    *
    * Migrations run in order. The version of each is recorded after it finished. The first that fails
    * stops them, and the next start goes on with it. A migration does not run in a transaction. If it
