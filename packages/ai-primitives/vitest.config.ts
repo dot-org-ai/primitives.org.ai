@@ -1,42 +1,15 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
-import { existsSync, readFileSync } from 'fs'
+import {
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
 
-// Load .env files manually (dotenv may not be available)
-function loadEnvFile(filePath: string): void {
-  if (!existsSync(filePath)) return
-
-  try {
-    const content = readFileSync(filePath, 'utf-8')
-    const lines = content.split('\n')
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed || trimmed.startsWith('#')) continue
-      const [key, ...valueParts] = trimmed.split('=')
-      if (key && valueParts.length > 0) {
-        const value = valueParts.join('=').replace(/^["']|["']$/g, '')
-        if (!process.env[key]) {
-          process.env[key] = value
-        }
-      }
-    }
-  } catch {
-    // Ignore errors loading env files
-  }
-}
-
-// Load .env from current directory, parent directories, and root
-// This supports primitives being used as a submodule
-const envPaths = [
-  resolve(process.cwd(), '.env'),
-  resolve(process.cwd(), '..', '.env'),
-  resolve(process.cwd(), '..', '..', '.env'),
-  resolve(process.cwd(), '..', '..', '..', '.env'),
-]
-
-for (const envPath of envPaths) {
-  loadEnvFile(envPath)
-}
+// Offline unless AI_LIVE_TESTS=true. A live run also reads .env from parent directories, which
+// supports primitives being used as a submodule
+prepareModelEnvironment(
+  ['.env', '../.env', '../../.env', '../../../.env'].map((path) => resolve(process.cwd(), path))
+)
 
 export default defineConfig({
   test: {
@@ -48,6 +21,7 @@ export default defineConfig({
 
     globals: false,
     environment: 'node',
+    setupFiles: liveTestsRequested() ? [] : ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // Exclude e2e tests (they have their own config)
     exclude: ['e2e/**', 'node_modules/**'],

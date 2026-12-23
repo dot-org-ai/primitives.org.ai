@@ -49,7 +49,7 @@ const refused: [provider: string, method: string, args: unknown[], names: string
   ['Mailchimp', 'createCampaign', [{ name: 'x', templateId: 't' }], 'templateId'],
   ['Mailchimp', 'listCampaigns', [{ cursor: 'x' }], 'cursor'],
   ['Cloudinary', 'list', [page], 'offset'],
-  ['Todoist', 'listTasks', [{ cursor: 'x' }], 'cursor'],
+  ['Todoist', 'listTasks', [page], 'offset'],
   ['Stripe', 'listInvoices', [page], 'offset'],
   ['Stripe', 'createPayment', [{ amount: 1, invoiceId: 'in_1' }], 'invoiceId'],
   ['Stripe', 'listPayments', [{ status: 'failed' }], 'status'],

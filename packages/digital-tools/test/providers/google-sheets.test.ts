@@ -808,9 +808,7 @@ describe('Google Sheets Provider', () => {
         mockErrorResponse(googleSheetsMocks.error('Permission denied', 403), 403)
       )
 
-      const spreadsheet = await provider.get('sheet-123')
-
-      expect(spreadsheet).toBeNull()
+      await expect(provider.get('sheet-123')).rejects.toThrow('Permission denied')
     })
 
     it('should handle rate limit errors', async () => {

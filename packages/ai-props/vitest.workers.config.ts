@@ -55,7 +55,7 @@ export default defineWorkersConfig({
     // Only include worker-specific tests
     include: ['test/worker/**/*.test.ts'],
     // Setup file to configure AI providers from bindings
-    setupFiles: ['./test/worker/setup.ts'],
+    setupFiles: [...(live ? [] : ['./test/support/offline.ts']), './test/worker/setup.ts'],
     testTimeout: 60000,
     hookTimeout: 30000,
 

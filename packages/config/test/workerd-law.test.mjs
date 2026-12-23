@@ -1,59 +1,27 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { staysAlive, withWorkerd } from './support/fake-workerd.mjs'
 import { getPackageDirs } from '../../../scripts/packages.ts'
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const here = (path) => fileURLToPath(new URL(path, import.meta.url))
-const scratch = mkdtempSync(join(tmpdir(), 'workerd-law-'))
-after(() => rmSync(scratch, { recursive: true, force: true }))
-
-// A program with the name of workerd, which stays until something ends it
-const workerd = join(scratch, 'workerd')
-symlinkSync(process.execPath, workerd)
-
-/** Ends like Vitest 3.0: a listener for `exit` calls process.exit(), so no later listener runs */
-const vitest = `
-  import { spawn } from 'node:child_process'
-  import { endWorkerdOnExit } from ${JSON.stringify(here('../testing/end-workerd.ts'))}
-  const onExit = () => process.exit()
-  for (const event of ['SIGINT', 'SIGTERM', 'exit']) process.once(event, onExit)
-  if (process.argv.includes('guarded')) endWorkerdOnExit() // The config loads after that
-  const child = spawn(${JSON.stringify(workerd)}, ['-e', 'setInterval(() => {}, 1000)'])
-  process.once('exit', () => child.kill('SIGKILL')) // As Miniflare does
-  child.once('spawn', () => console.log(child.pid))
-  process.stdin.once('data', () => Promise.reject(new Error('connect EADDRNOTAVAIL')))
-`
+const SUPPORT = JSON.stringify(new URL('./support/fake-workerd.mjs', import.meta.url).href)
 
 /** Whether workerd still runs after its parent has ended */
-async function outlives(end, ...args) {
-  const parent = spawn(
-    process.execPath,
-    ['--import', 'tsx', '--input-type=module', '-e', vitest, 'x', ...args],
-    { cwd: here('..'), stdio: ['pipe', 'pipe', 'ignore'] }
-  )
-  const pid = Number(String((await once(parent.stdout, 'data'))[0]))
-  const ended = once(parent, 'exit')
-  end(parent)
-  await ended
-  for (let tries = 0; tries < 20; tries++) {
-    try {
-      process.kill(pid, 0)
-    } catch {
-      return false
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  process.kill(pid, 'SIGKILL')
-  return true
-}
+const outlives = (end, ...args) =>
+  withWorkerd(args, async ({ parent, pid }) => {
+    const ended = once(parent, 'exit')
+    end(parent)
+    await ended
+    return staysAlive(pid)
+  })
 
 const ways = {
   'a rejection that nothing handles': (parent) => parent.stdin.write('x'),
@@ -67,6 +35,36 @@ for (const [name, end] of Object.entries(ways)) {
     assert.equal(await outlives(end, 'guarded'), false)
   })
 }
+
+/** Runs a test that starts workerd and then does `then`, and gives the ID of that workerd and the end of the test */
+async function endOfTest(then) {
+  const script = `
+    import { withWorkerd } from ${SUPPORT}
+    await withWorkerd([], async ({ pid, parent }) => { console.log(pid); ${then} })
+  `
+  const run = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  const ended = once(run, 'exit')
+  const pid = Number(String((await once(run.stdout, 'data'))[0]))
+  return { run, ended, pid }
+}
+const forever = 'await new Promise((resolve) => setTimeout(resolve, 60_000))'
+
+for (const signal of ['SIGKILL', 'SIGTERM', 'SIGINT']) {
+  test(`these tests leave no workerd when ${signal} ends them`, async () => {
+    const { run, ended, pid } = await endOfTest(`parent.kill('SIGKILL'); ${forever}`)
+    run.kill(signal)
+    await ended
+    assert.equal(await staysAlive(pid), false)
+  })
+}
+
+test('these tests leave no workerd when they fail', async () => {
+  const { ended, pid } = await endOfTest(`throw new Error('failed')`)
+  assert.equal((await ended)[0], 1)
+  assert.equal(await staysAlive(pid), false)
+})
 
 test('endWorkerdOnExit listens once, however often watch mode loads the config again', async () => {
   // Vite puts this file into the config, so each load has a module of its own

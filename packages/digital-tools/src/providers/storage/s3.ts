@@ -449,7 +449,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
         return {
           items,
           hasMore: isTruncated,
-          ...(nextTokenMatch?.[1] !== undefined && { nextCursor: decodeXml(nextTokenMatch[1]) }),
+          ...(nextTokenMatch?.[1] != null && { nextCursor: decodeXml(nextTokenMatch[1]) }),
         }
       } catch (error) {
         throw new Error(

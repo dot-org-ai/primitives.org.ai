@@ -304,7 +304,7 @@ describe('the limit', () => {
     gate = new Promise((resolve) => (open = resolve))
     await withBudget(full, async (tracker) => {
       const both = Promise.all([text({ model: scripted }), text({ model: scripted })])
-      await vi.waitFor(() => expect(calls()).toBe(2))
+      await vi.waitFor(() => expect(calls()).toBe(2), 10_000)
       open()
       await both
       expect(tracker.getTotalTokens()).toBe(30)

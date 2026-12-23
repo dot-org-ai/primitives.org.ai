@@ -13,7 +13,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 // Import from the module that will be created (doesn't exist yet)
 // This import will cause the tests to fail until the module is extracted
@@ -31,6 +31,9 @@ import type {
   DraftOptions,
   ResolveOptions,
 } from '../../src/schema/types.js'
+
+// resolve() generates what a reference has no match for
+vi.mock('ai-functions', () => import('../utils/fixture-model.js'))
 
 describe('Entity Operations Module Interface', () => {
   beforeEach(() => {

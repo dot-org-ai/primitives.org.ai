@@ -9,6 +9,7 @@ import {
   createEmailTransportWithProvider,
   generateApprovalEmail,
 } from '../../src/transports/email.js'
+import { expectFast } from '../support/speed.js'
 import { parseApprovalReply } from './verified.js'
 import { createSlackTransport } from '../../src/transports/slack.js'
 
@@ -246,22 +247,18 @@ describe('quoted text', () => {
   })
 })
 
-it('stays fast on hostile input', () => {
-  // One parse takes about 0.1 s, and ten times that on a busy CI machine. A pattern whose time
-  // grows with the square of the length takes far longer than this limit.
-  const inTime = <T>(read: () => T): T => {
-    const started = Date.now()
-    const result = read()
-    expect(Date.now() - started).toBeLessThan(10_000)
-    return result
-  }
+it('stays fast on hostile input', async () => {
   for (const part of ['\n', ' ', 'On 1 a\n', 'From: a\n', '_', 'no ', ', ', ' thanks']) {
     // Almost the longest body that is read. A longer one is refused unread, which proves nothing.
-    const many = part.repeat(Math.floor(199_000 / part.length))
-    for (const text of [`APPROVED\n${many}x`, `APPROVED${many}x`, `Hi ${many}x`]) {
-      expect(inTime(() => parse(text)).rawContent).toHaveLength(text.length)
+    const fast = (before: string, after: string, read: (text: string) => unknown) => {
+      const fill = (length: number) =>
+        before + part.repeat(Math.floor(length / part.length)) + after
+      return expectFast(JSON.stringify([before, part]), 199_000, fill, read)
     }
-    inTime(() => parseHtml(`<s>${many}`))
+    for (const before of ['APPROVED\n', 'APPROVED', 'Hi ']) {
+      await fast(before, 'x', (text) => expect(parse(text).rawContent).toHaveLength(text.length))
+    }
+    await fast('<s>', '', (html) => parseHtml(html))
   }
 })
 

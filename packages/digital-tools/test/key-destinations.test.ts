@@ -52,7 +52,12 @@ it('each provider asks only its own host', async () => {
   const asked: Record<string, string[]> = {}
   for (const { info, factory } of builtinProviders) {
     fetchMock.mockClear()
-    const config = Object.fromEntries(info.requiredConfig.map((name) => [name, 'made-up']))
+    // Zendesk takes this or an API key, so it requires neither
+    const names = [
+      ...info.requiredConfig,
+      ...(info.id === 'support.zendesk' ? ['accessToken'] : []),
+    ]
+    const config = Object.fromEntries(names.map((name) => [name, 'made-up']))
     const provider = await factory(config)
     await provider.initialize(config)
     await provider.healthCheck()
@@ -116,12 +121,85 @@ describe('a host made from the config', () => {
   )
 })
 
-// Cal.com's API v1 takes the key only in the address, which some errors of fetch() quote
+// fetch() would send X-Shopify-Access-Token on to the other host
+describe('a redirect of Shopify', () => {
+  type Shopify = ReturnType<typeof createShopifyProvider>
+
+  async function redirected(location: string, status = 301): Promise<Shopify> {
+    fetchMock.mockImplementation(async (_, init) =>
+      init?.redirect === 'manual' && fetchMock.mock.calls.length === 1
+        ? new Response(null, { status, headers: { location } })
+        : Response.json({ product: { id: 1, title: 'followed' } })
+    )
+    const provider = createShopifyProvider({})
+    await provider.initialize({ shopDomain: 'old', accessToken: 'made-up' })
+    return provider
+  }
+
+  // Also the calls that answer null for a missing record, or false for an error
+  it.each<[string, (shop: Shopify) => Promise<unknown>]>([
+    ['createProduct', (shop) => shop.createProduct({ title: 'a', price: 1 })],
+    ['getProduct', (shop) => shop.getProduct('1')],
+    ['deleteProduct', (shop) => shop.deleteProduct('1')],
+    ['listProducts', (shop) => shop.listProducts()],
+    ['getOrder', (shop) => shop.getOrder('1')],
+    ['getEcommerceCustomer', (shop) => shop.getEcommerceCustomer('1')],
+    ['updateInventory', (shop) => shop.updateInventory!('1', '2', 3)],
+  ])('to a renamed shop stops %s with its new host', async (_, call) => {
+    const shop = await redirected('https://new.myshopify.com/admin/x.json')
+    await expect(call(shop)).rejects.toThrow(/shopDomain.*new\.myshopify\.com/)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('makes the shop unhealthy, with its new host', async () => {
+    const shop = await redirected('https://new.myshopify.com/admin/x.json')
+    const { healthy, message } = await shop.healthCheck()
+    expect(healthy).toBe(false)
+    expect(message).toContain('new.myshopify.com')
+  })
+
+  it('to a host that is not of Shopify asks for the permanent name', async () => {
+    const shop = await redirected('https://www.example.com/')
+    await expect(shop.getProduct('1')).rejects.toThrow(/www\.example\.com.*permanent/)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('to http on the same host is not blamed on shopDomain', async () => {
+    const shop = await redirected('http://old.myshopify.com/admin/x.json')
+    const error: Error = await shop.getProduct('1').then(
+      () => expect.fail('It was followed'),
+      (error) => error
+    )
+    expect(error.message).toContain('to http://old.myshopify.com')
+    expect(error.message).not.toMatch(/set shopDomain/i)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [303, 'GET'],
+    [307, 'POST'],
+  ])('with status %i on the same host is followed with %s', async (status, method) => {
+    const shop = await redirected('/admin/other.json', status)
+    await shop.createProduct({ title: 'a', price: 1 })
+    const [url, init] = fetchMock.mock.calls[1]!
+    expect(url).toBe('https://old.myshopify.com/admin/other.json')
+    expect(init?.method).toBe(method)
+    expect(init?.body !== undefined).toBe(method === 'POST')
+    expect(new Headers(init?.headers).get('x-shopify-access-token')).toBe('made-up')
+  })
+})
+
+// Cal.com's API v2 takes the key in a header, which an error of fetch() can quote
 describe('Cal.com', () => {
   const apiKey = 'made-up/key+1'
 
   it.each([
-    ['an error of fetch()', async (url: string) => Promise.reject(new TypeError(`Bad URL ${url}`))],
+    [
+      'an error of fetch()',
+      async (_url: string, init?: RequestInit) => {
+        throw new TypeError(`Bad header ${new Headers(init?.headers).get('authorization')}`)
+      },
+    ],
     [
       'an answer that repeats the key',
       async () => Response.json({ message: `No such key: ${apiKey}` }, { status: 401 }),
@@ -132,7 +210,7 @@ describe('Cal.com', () => {
     await provider.initialize({ apiKey })
     const { healthy, message } = await provider.healthCheck()
     expect(healthy).toBe(false)
-    expect(message).toMatch(/^(Bad URL|No such key)/)
+    expect(message).toMatch(/^(Bad header Bearer|Cal\.com: No such key)/)
     expect(message).not.toContain(apiKey)
     expect(message).not.toContain(encodeURIComponent(apiKey))
   })

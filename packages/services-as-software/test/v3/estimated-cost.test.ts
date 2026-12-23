@@ -75,6 +75,7 @@ it.each([
 it('keeps the amount for a call without usage', async () => {
   const [cost] = await costsOf('generative', undefined)
   // A tenth of a cent
+  expect(cost!.costUsd).toBe(0.001)
   expect(cost!.cost.amount).toBe(100_000n)
 })
 
@@ -94,10 +95,19 @@ it.each(['generative', 'agentic'] as const)(
     providerMetadata = charged
     const costs = await costsOf(kind, undefined)
     expect(costs).toHaveLength(2)
+    expect(costs[0]!.costUsd).toBe(0.5)
     expect(costs[0]!.cost.amount).toBe(50_000_000n)
+    // The code step after it
+    expect(costs[1]).toMatchObject({ costUsd: 0, cost: { amount: 0n } })
     expect(costs[0]).not.toHaveProperty('estimated')
   }
 )
+
+it('adds up what the calls of an agentic step cost, also below a millionth of a cent', async () => {
+  providerMetadata = { openrouter: { usage: { cost: 1e-9, isByok: false } } }
+  const [cost] = await costsOf('agentic', known, known)
+  expect(cost!.costUsd).toBeCloseTo(2e-9, 15)
+})
 
 it('sends one event for a generative step, also when its answer is of no use', async () => {
   // The other one is that of the code step

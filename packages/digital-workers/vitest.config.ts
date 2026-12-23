@@ -55,7 +55,7 @@ export default defineWorkersConfig({
     poolOptions: {
       workers: {
         main: './test/fixtures/host.ts',
-        wrangler: { configPath: './wrangler.jsonc' },
+        // Not wrangler.jsonc: that binds the hosted Workers AI and loads .dev.vars
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],

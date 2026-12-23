@@ -100,7 +100,12 @@ export interface ClarificationResponse {
  *                            `pct` is `0..100`. Multiple events per Function.
  *                            `skipped` is set for a human step in autonomous
  *                            mode, which asks nobody.
- * - `cost-incurred`        — a cascade step booked a {@link Money} cost.
+ * - `cost-incurred`        — a cascade step cost `costUsd` US dollars, exact
+ *                            also below a cent. Use it to add up and compare.
+ *                            `cost` has the same cost, rounded, but its amount
+ *                            is **not in cents** as that of every other
+ *                            {@link Money}. It is in millionths of a cent:
+ *                            `100_000_000n` is 1 US dollar.
  *                            `functionRef` (when present) attributes it to a
  *                            cascade step; `model` (when present) attributes
  *                            it to the LLM that incurred the cost so
@@ -136,7 +141,16 @@ export interface ClarificationResponse {
 export type InvocationEvent<TOut> =
   | { kind: 'state-changed'; state: InvocationState; at: Date }
   | { kind: 'cascade-progress'; functionRef: string; pct: number; skipped?: true }
-  | { kind: 'cost-incurred'; cost: Money; functionRef?: string; model?: string; estimated?: true }
+  | {
+      kind: 'cost-incurred'
+      /** In US dollars */
+      costUsd: number
+      /** In millionths of a cent, not in cents: `100_000_000n` is 1 US dollar */
+      cost: Money
+      functionRef?: string
+      model?: string
+      estimated?: true
+    }
   | { kind: 'preview-available'; slot: string; payload: Partial<TOut> }
   | { kind: 'clarification-needed'; request: ClarificationRequest<TOut> }
   | {

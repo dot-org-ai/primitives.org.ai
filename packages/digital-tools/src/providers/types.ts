@@ -1026,7 +1026,8 @@ export interface TaskData {
   dueDate?: Date
   completed: boolean
   labels: string[]
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
   completedAt?: Date
 }
 
@@ -1040,8 +1041,10 @@ export interface CommentData {
   id: string
   taskId: string
   content: string
-  authorId: string
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  authorId?: string
+  /** Missing if the provider does not give it */
+  createdAt?: Date
 }
 
 // =============================================================================
@@ -1209,7 +1212,8 @@ export interface CreateActivityOptions {
 
 export interface CRMActivityData {
   id: string
-  type: string
+  /** Missing if the provider does not give it */
+  type?: string
   subject: string
   body?: string
   contactId: string
@@ -1769,7 +1773,7 @@ export interface EcommerceProductData {
   sku?: string
   inventory?: number
   images: string[]
-  variants?: Array<{ id: string; title: string; price: number; sku?: string; inventory?: number }>
+  variants?: Array<{ id: string; title: string; price?: number; sku?: string; inventory?: number }>
   tags: string[]
   status: string
   url?: string
@@ -1791,7 +1795,7 @@ export interface OrderData {
   fulfillmentStatus: string
   customerId?: string
   email: string
-  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price: number }>
+  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price?: number }>
   subtotal: number
   tax: number
   shipping: number
@@ -1876,8 +1880,7 @@ export interface AnalyticsReportData {
   id: string
   name: string
   description?: string
-  /** Missing if the provider does not give it */
-  query?: AnalyticsQueryOptions
+  query: AnalyticsQueryOptions
   result?: AnalyticsQueryResult
   /** Missing if the provider does not give it */
   createdAt?: Date

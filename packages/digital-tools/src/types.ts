@@ -524,8 +524,8 @@ export interface Tool<TInput = unknown, TOutput = unknown> {
   parameters: ToolParameter[]
 
   /**
-   * What the JSON Schema of the input says beside `properties` and `required`, such as `anyOf` or
-   * `$defs`. `defineTool()` sets it.
+   * What the JSON Schema of the input says beside `parameters`, such as `anyOf` or `$defs`. Its
+   * `required` has the names that are no parameter. `defineTool()` sets it.
    */
   inputRules?: JSONSchema
 
@@ -602,7 +602,10 @@ export interface DefineToolOptions<TInput, TOutput> {
   category: ToolCategory
   /** Subcategory */
   subcategory?: ToolSubcategory
-  /** Input schema (Zod or JSON Schema) */
+  /**
+   * Input schema (Zod or JSON Schema). The fields of an object become the parameters. Any other input,
+   * such as a list or a dictionary, becomes the parameter `input`, and the handler gets `{ input }`.
+   */
   input: Schema
   /** Output schema (optional) */
   output?: Schema

@@ -4,7 +4,7 @@
  * These tests use REAL AI calls via the Cloudflare AI Gateway.
  * The gateway caches responses, so repeated test runs are fast and free.
  *
- * Required env vars:
+ * They run only with AI_LIVE_TESTS=true, and cost money. Required env vars:
  * - AI_GATEWAY_URL: Cloudflare AI Gateway URL
  * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
  */
@@ -24,14 +24,14 @@ import {
   configure,
   resetContext,
 } from '../src/index.js'
+import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
 
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 // Use haiku model for fast/cheap tests
 const TEST_MODEL = 'haiku'
 
-describe.skipIf(!hasGateway)('ai-primitives integration', () => {
+describe.skipIf(skipReason)(liveTitle('ai-primitives integration', skipReason), () => {
   // Reset context before tests to ensure clean state
   beforeAll(() => {
     resetContext()
@@ -357,7 +357,7 @@ describe.skipIf(!hasGateway)('ai-primitives integration', () => {
 // Edge cases and error handling
 // ============================================================================
 
-describe.skipIf(!hasGateway)('ai-primitives edge cases', () => {
+describe.skipIf(skipReason)(liveTitle('ai-primitives edge cases', skipReason), () => {
   describe('handling special characters', () => {
     it('should handle prompts with special characters', async () => {
       const result = await write`what is 2+2? answer with just the number`
@@ -412,7 +412,7 @@ describe.skipIf(!hasGateway)('ai-primitives edge cases', () => {
 // Performance and caching verification
 // ============================================================================
 
-describe.skipIf(!hasGateway)('ai-primitives caching', () => {
+describe.skipIf(skipReason)(liveTitle('ai-primitives caching', skipReason), () => {
   it('should return consistent results for identical prompts (cached)', async () => {
     // First call
     const result1 = await write`what is 1+1? answer only with the number`

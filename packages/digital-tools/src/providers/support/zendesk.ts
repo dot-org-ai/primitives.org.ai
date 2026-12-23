@@ -179,17 +179,16 @@ export const zendeskInfo: ProviderInfo = {
   category: 'support',
   website: 'https://www.zendesk.com',
   docsUrl: 'https://developer.zendesk.com/api-reference/',
-  requiredConfig: ['subdomain', 'apiKey', 'email'],
-  optionalConfig: ['apiVersion'],
+  requiredConfig: ['subdomain'],
+  // Either `accessToken`, or `email` and `apiKey`
+  optionalConfig: ['accessToken', 'apiKey', 'email', 'apiVersion'],
 }
 
 /**
  * Create Zendesk support provider
  */
 export function createZendeskProvider(config: ProviderConfig): SupportProvider {
-  let subdomain: string
-  let apiKey: string
-  let email: string
+  let authorization: string
   let baseUrl: string
 
   return {
@@ -197,13 +196,18 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
 
     async initialize(cfg: ProviderConfig): Promise<void> {
       cfg = withDefaults(cfg, config)
-      subdomain = cfg['subdomain'] as string
-      apiKey = cfg['apiKey'] as string
-      email = cfg['email'] as string
+      const { subdomain, accessToken, apiKey, email } = cfg as Record<string, string | undefined>
 
-      if (!subdomain || !apiKey || !email) {
-        throw new Error('Zendesk subdomain, API key, and email are required')
+      if (!subdomain || !(accessToken || (apiKey && email))) {
+        throw new Error(
+          'Zendesk needs a subdomain, and either an accessToken or an API key (apiKey) with its email'
+        )
       }
+
+      // Zendesk ends all API tokens on April 30, 2027. An access token of OAuth stays.
+      authorization = accessToken
+        ? `Bearer ${accessToken}`
+        : `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`
 
       baseUrl = urlAt(
         '.zendesk.com',
@@ -217,7 +221,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/users/me.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -260,7 +264,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets.json`, {
           method: 'POST',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -281,24 +285,20 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async getTicket(ticketId: string): Promise<TicketData | null> {
-      try {
-        const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
-            'Content-Type': 'application/json',
-          },
-        })
+      const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const data = (await response.json()) as ZendeskTicketResponse
-        return mapZendeskTicket(data.ticket)
-      } catch {
-        return null
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
       }
+
+      const data = (await response.json()) as ZendeskTicketResponse
+      return mapZendeskTicket(data.ticket)
     },
 
     async updateTicket(
@@ -328,7 +328,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -364,7 +364,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(url, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -378,9 +378,9 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
 
         return {
           items: tickets,
-          ...(data.count !== undefined && { total: data.count }),
+          ...(data.count != null && { total: data.count }),
           hasMore: data.next_page !== null,
-          ...(data.after_cursor !== undefined && { nextCursor: data.after_cursor }),
+          ...(data.after_cursor != null && { nextCursor: data.after_cursor }),
         }
       } catch (error) {
         throw new Error(
@@ -394,7 +394,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -419,7 +419,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -459,7 +459,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}/comments.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -485,24 +485,20 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async getUser(userId: string): Promise<SupportUserData | null> {
-      try {
-        const response = await fetch(`${baseUrl}/users/${userId}.json`, {
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
-            'Content-Type': 'application/json',
-          },
-        })
+      const response = await fetch(`${baseUrl}/users/${userId}.json`, {
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const data = (await response.json()) as ZendeskUserResponse
-        return mapZendeskUser(data.user)
-      } catch {
-        return null
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
       }
+
+      const data = (await response.json()) as ZendeskUserResponse
+      return mapZendeskUser(data.user)
     },
 
     async searchUsers(query: string): Promise<SupportUserData[]> {
@@ -510,7 +506,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const params = new URLSearchParams({ query })
         const response = await fetch(`${baseUrl}/users/search.json?${params.toString()}`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -540,9 +536,9 @@ function mapZendeskTicket(ticket: ZendeskTicket): TicketData {
     description: ticket.description || '',
     status: mapZendeskStatus(ticket.status),
     priority: ticket.priority || 'normal',
-    ...(ticket.type !== null && { type: ticket.type }),
-    ...(ticket.requester_id !== null && { requesterId: ticket.requester_id.toString() }),
-    ...(ticket.assignee_id !== null && { assigneeId: ticket.assignee_id.toString() }),
+    ...(ticket.type != null && { type: ticket.type }),
+    ...(ticket.requester_id != null && { requesterId: ticket.requester_id.toString() }),
+    ...(ticket.assignee_id != null && { assigneeId: ticket.assignee_id.toString() }),
     tags: ticket.tags || [],
     createdAt: new Date(ticket.created_at),
     updatedAt: new Date(ticket.updated_at),

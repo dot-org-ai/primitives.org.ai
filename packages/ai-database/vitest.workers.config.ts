@@ -1,8 +1,12 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
-import { liveTestsRequested } from '../ai-functions/test/support/model-environment.js'
+import {
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
 import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
 
 endWorkerdOnExit()
+prepareModelEnvironment([])
 
 export default defineWorkersConfig({
   test: {
@@ -12,6 +16,7 @@ export default defineWorkersConfig({
     minWorkers: 1,
     fileParallelism: false,
 
+    setupFiles: liveTestsRequested() ? [] : ['./test/support/offline.ts'],
     include: ['test/worker/**/*.test.ts'],
     testTimeout: 60_000,
     hookTimeout: 30_000,

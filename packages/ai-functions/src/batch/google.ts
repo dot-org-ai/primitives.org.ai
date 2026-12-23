@@ -14,6 +14,7 @@
 
 import {
   DEFAULT_BATCH_MODELS,
+  checkGatewayToken,
   LocalJobStore,
   processConcurrently,
   promptWithSchema,
@@ -234,6 +235,7 @@ async function processGoogleItemViaGateway(
   config: GoogleConfig,
   model: string
 ): Promise<BatchResult> {
+  checkGatewayToken(config.gatewayToken)
   const modelName = model.startsWith('models/') ? model.replace('models/', '') : model
   const url = `${config.gatewayUrl}/google-ai-studio/v1beta/models/${modelName}:generateContent`
 

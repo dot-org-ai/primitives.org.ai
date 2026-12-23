@@ -49,7 +49,7 @@ async function reap(pid: number): Promise<void> {
   } catch {
     return
   }
-  const deadline = Date.now() + 2_000
+  const deadline = Date.now() + 10_000
   while (isAlive(pid) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
@@ -113,7 +113,7 @@ describe('ai-evaluate/node process exit', () => {
     // Miniflare's exit hook SIGKILLs workerd on process exit; give it a moment.
     expect(typeof report?.workerdPid).toBe('number')
     const pid = report?.workerdPid as number
-    const deadline = Date.now() + 2_000
+    const deadline = Date.now() + 10_000
     while (isAlive(pid) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }

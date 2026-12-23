@@ -10,3 +10,5 @@ The error handler of a step in `workflow()` does what it says:
 - A value that the handler returns after a failed `ctx.retry()`, which it caught itself, becomes the result.
 
 The error handler of the workflow is no longer called with an error that it threw itself. The workflow ends with that error.
+
+After `ctx.abort()`, another error of the handler of a step, or the `timeout()` of the workflow, the error handler of the workflow knows the step in `ctx.currentStep`. What it returns is added to the results of the earlier steps, as after any other error. It replaced them.

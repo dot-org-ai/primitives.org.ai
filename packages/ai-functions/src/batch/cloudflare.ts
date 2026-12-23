@@ -31,6 +31,7 @@ import {
   type BatchResult,
   type BatchSubmitResult,
 } from './provider.js'
+import { workersAIName } from 'language-models/workers-ai'
 import { claudeOutputTokens, DEFAULT_OUTPUT_TOKENS } from './output-tokens.js'
 
 // ============================================================================
@@ -100,13 +101,14 @@ const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
     const model = options.model || DEFAULT_BATCH_MODELS.cloudflare
+    const route = routeForModel(model)
     const { id, state } = jobs.create(items, options)
 
     const completion = (async () => {
       state.status = 'in_progress'
       const results = await processConcurrently(
         items,
-        (item) => processCloudflareItem(item, config, model),
+        (item) => processCloudflareItem(item, config, model, route),
         {
           concurrency: 10,
           onWaveComplete: (partial) => {
@@ -160,10 +162,10 @@ const cloudflareAdapter: BatchAdapter = {
 async function processCloudflareItem(
   item: BatchItem,
   config: CloudflareConfig,
-  model: string
+  model: string,
+  { provider, endpoint, name }: Route
 ): Promise<BatchResult> {
   const gatewayUrl = `https://gateway.ai.cloudflare.com/v1/${config.accountId}/${config.gatewayId}`
-  const { provider, endpoint } = routeForModel(model)
   const url = `${gatewayUrl}/${provider}${endpoint}`
 
   // Its API has the system prompt in a field of its own, and no response_format
@@ -183,7 +185,7 @@ async function processCloudflareItem(
       ? undefined
       : DEFAULT_OUTPUT_TOKENS)
   const body: Record<string, unknown> = {
-    model: model.replace(`${provider}/`, ''),
+    model: name,
     messages,
     ...(limit !== undefined && { max_tokens: limit }),
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
@@ -251,19 +253,27 @@ async function processCloudflareItem(
   )
 }
 
-/** Map a model id to the AI Gateway provider segment + endpoint path. */
-function routeForModel(model: string): { provider: string; endpoint: string } {
-  if (model.startsWith('openai/') || model.startsWith('gpt-')) {
-    return { provider: 'openai', endpoint: '/chat/completions' }
+interface Route {
+  /** The part of the gateway's address that names the provider */
+  provider: string
+  endpoint: string
+  /** The name of the model there */
+  name: string
+}
+
+/** Where the AI Gateway has a model. Throws for a name that Workers AI does not have. */
+function routeForModel(model: string): Route {
+  const onWorkersAI = workersAIName(model)
+  if (onWorkersAI) {
+    return { provider: 'workers-ai', endpoint: '/v1/chat/completions', name: onWorkersAI }
   }
   if (model.startsWith('anthropic/') || model.startsWith('claude-')) {
-    return { provider: 'anthropic', endpoint: '/messages' }
-  }
-  if (model.startsWith('@cf/') || model.startsWith('workers-ai/')) {
-    return { provider: 'workers-ai', endpoint: '/v1/chat/completions' }
+    const name = model.replace(/^anthropic\//, '')
+    return { provider: 'anthropic', endpoint: '/messages', name }
   }
   // Default: assume an OpenAI-compatible downstream.
-  return { provider: 'openai', endpoint: '/chat/completions' }
+  const name = model.replace(/^openai\//, '')
+  return { provider: 'openai', endpoint: '/chat/completions', name }
 }
 
 // ============================================================================

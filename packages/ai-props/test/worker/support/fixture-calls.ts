@@ -2,7 +2,7 @@
 
 import type { FixtureCall } from './fixture-gateway.js'
 
-const CALLS_URL = 'https://models.fixture/calls'
+const CALLS_URL = 'http://models.localhost/calls'
 
 /** Forget earlier calls. Call this before the code under test. */
 export async function clearFixtureCalls(): Promise<void> {

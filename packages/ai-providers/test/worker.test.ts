@@ -4,7 +4,7 @@
  * Tests the /worker export which provides ProviderService as a WorkerEntrypoint.
  * Uses @cloudflare/vitest-pool-workers for real Workers environment testing.
  *
- * NO MOCKS - tests use real AI Gateway binding for cached responses.
+ * No test calls a model: `model()` only looks one up, and the AI binding is a stub.
  *
  * These tests will FAIL until src/worker.ts is implemented (GREEN phase).
  */
@@ -16,11 +16,14 @@ import { env } from 'cloudflare:test'
 // Note: Using .ts extension for source imports in test files
 import { ProviderService, ProviderServiceCore } from '../src/worker'
 
+/** The hosted Workers AI is billed, also in a test */
+const hostEnv = { ...env, AI: { run: async () => ({ data: [[0.1, 0.2]] }) } } as any
+
 describe('ProviderServiceCore (RpcTarget)', () => {
   let core: ProviderServiceCore
 
   beforeAll(() => {
-    core = new ProviderServiceCore(env)
+    core = new ProviderServiceCore(hostEnv)
   })
 
   describe('constructor', () => {
@@ -29,7 +32,7 @@ describe('ProviderServiceCore (RpcTarget)', () => {
     })
 
     it('accepts env with AI binding', () => {
-      const serviceWithEnv = new ProviderServiceCore(env)
+      const serviceWithEnv = new ProviderServiceCore(hostEnv)
       expect(serviceWithEnv).toBeDefined()
     })
   })
@@ -120,13 +123,13 @@ describe('ProviderService (WorkerEntrypoint)', () => {
   describe('connect()', () => {
     it('returns a ProviderServiceCore instance', () => {
       // Create a mock context to instantiate ProviderService
-      const service = new ProviderService({ env } as any, {} as any)
+      const service = new ProviderService({ env: hostEnv } as any, {} as any)
       const core = service.connect()
       expect(core).toBeInstanceOf(ProviderServiceCore)
     })
 
     it('returns RpcTarget that can be used over RPC', () => {
-      const service = new ProviderService({ env } as any, {} as any)
+      const service = new ProviderService({ env: hostEnv } as any, {} as any)
       const core = service.connect()
       // RpcTarget instances should have these characteristics
       expect(core).toBeDefined()
@@ -149,26 +152,24 @@ describe('Real AI Gateway integration', () => {
   let core: ProviderServiceCore
 
   beforeAll(() => {
-    core = new ProviderServiceCore(env)
+    core = new ProviderServiceCore(hostEnv)
   })
 
   it('can access AI Gateway through env binding', () => {
     // env.AI should be available in workers environment
-    expect(env).toBeDefined()
+    expect(hostEnv.AI).toBeDefined()
   })
 
   it('model() works with real gateway (cached response)', async () => {
-    // This test uses a real AI Gateway call
-    // The gateway should cache responses for repeated calls
     const m = await core.model('anthropic:claude-sonnet-4-20250514')
     expect(m).toBeDefined()
     expect(m.specificationVersion).toBe('v2')
   })
 
   it('embeddingModel() works with AI binding', async () => {
-    // Uses Cloudflare AI binding for embeddings
     const em = await core.embeddingModel('cloudflare:@cf/baai/bge-m3')
     expect(em).toBeDefined()
     expect(em.maxEmbeddingsPerCall).toBeGreaterThan(0)
+    expect((await em.doEmbed({ values: ['x'] })).embeddings).toEqual([[0.1, 0.2]])
   })
 })

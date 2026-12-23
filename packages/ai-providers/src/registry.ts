@@ -24,6 +24,7 @@ import {
   type LanguageModel,
   type EmbeddingModel,
 } from 'ai'
+import { workersAIName } from 'language-models/workers-ai'
 import { openRouterUsage } from './openrouter-usage.js'
 import { sameHostFetch } from './same-host-fetch.js'
 
@@ -414,11 +415,14 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
 
   return {
     languageModel: async (modelId: string) => {
-      // It goes through CLOUDFLARE_AI_GATEWAY, not `gatewayUrl`, whose token may be for another host
-      const isSameHost = config.gatewayUrl && sameOrigin(config.gatewayUrl, CLOUDFLARE_GATEWAY)
+      // It goes through CLOUDFLARE_AI_GATEWAY, not `gatewayUrl`, whose token may be for another
+      // host or account
+      const isSameAccount = config.gatewayUrl?.startsWith(
+        `${CLOUDFLARE_GATEWAY}/v1/${config.cloudflareAccountId}/`
+      )
       return cloudflareLanguageModel(modelId, {
         ...cloudflareConfig,
-        ...(isSameHost && { gatewayToken: config.gatewayToken }),
+        ...(isSameAccount && { gatewayToken: config.gatewayToken }),
       })
     },
     textEmbeddingModel: (modelId: string) => {
@@ -544,6 +548,7 @@ export async function configureRegistry(config: ProviderConfig): Promise<void> {
  * - openai/* → OpenAI SDK (via gateway) when provider_model_id is available
  * - anthropic/* → Anthropic SDK (via gateway) when provider_model_id is available
  * - google/* → Google AI SDK (via gateway) when provider_model_id is available
+ * - @cf/*, @hf/* and workers-ai/@cf/* → Cloudflare Workers AI
  * - All others → OpenRouter (via gateway)
  *
  * Direct routing to native SDKs enables provider-specific features like:
@@ -566,6 +571,12 @@ export async function configureRegistry(config: ProviderConfig): Promise<void> {
  * ```
  */
 export async function model(id: string): Promise<LanguageModel> {
+  const onWorkersAI = workersAIName(id)
+  if (onWorkersAI) {
+    const { cloudflareLanguageModel } = await import('./providers/cloudflare.js')
+    return cloudflareLanguageModel(onWorkersAI)
+  }
+
   const registry = await getRegistry()
 
   // Check for direct provider:model format (e.g., bedrock:us.anthropic.claude-*)
@@ -633,6 +644,9 @@ export async function model(id: string): Promise<LanguageModel> {
  * ```
  */
 export async function embeddingModel(id: string): Promise<EmbeddingModel<string>> {
+  const onWorkersAI = workersAIName(id)
   const registry = await getRegistry()
-  return registry.textEmbeddingModel(id as `${string}:${string}`)
+  return registry.textEmbeddingModel(
+    (onWorkersAI ? `cloudflare:${onWorkersAI}` : id) as `${string}:${string}`
+  )
 }

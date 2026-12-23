@@ -4,6 +4,7 @@
 
 import models from '../data/models.js'
 import { ALIASES } from './aliases.js'
+import { workersAIName } from './workers-ai.js'
 
 /**
  * Provider endpoint information for direct API access
@@ -204,6 +205,9 @@ export interface ResolvedModel {
 /**
  * Resolve a model alias and get full routing information
  *
+ * The provider of a model on Workers AI, such as `@cf/meta/x` or `workers-ai/@cf/meta/x`, is
+ * `cloudflare`. Throws for `workers-ai/` without `@cf/` or `@hf/`, because no such model exists.
+ *
  * @example
  * const info = resolveWithProvider('opus')
  * // {
@@ -215,6 +219,16 @@ export interface ResolvedModel {
  * // }
  */
 export function resolveWithProvider(input: string): ResolvedModel {
+  const onWorkersAI = workersAIName(input)
+  if (onWorkersAI) {
+    return {
+      id: onWorkersAI,
+      provider: 'cloudflare',
+      providerModelId: onWorkersAI,
+      supportsDirectRouting: false,
+    }
+  }
+
   const id = resolve(input)
   const model = get(id)
 
