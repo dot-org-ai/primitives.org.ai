@@ -488,6 +488,16 @@ function pageClause({ limit, offset }: ListOptions = {}): string {
 // ClickHouseProvider
 // =============================================================================
 
+/** The HTTP interface has the code in the text. `@clickhouse/client` takes it out, into fields. */
+function isUnknownTable(error: unknown): boolean {
+  const { code, type } = Object(error) as { code?: unknown; type?: unknown }
+  return (
+    type === 'UNKNOWN_TABLE' ||
+    String(code) === '60' ||
+    /UNKNOWN_TABLE|Code: 60\b/.test(String(error))
+  )
+}
+
 /**
  * ClickHouse adapter implementing {@link DBProviderPort} and
  * {@link DBProviderSVO}.
@@ -793,7 +803,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       )
     } catch (error) {
       // A database of an older version does not have the table
-      if (!/UNKNOWN_TABLE|Code: 60\b/.test(String(error))) throw error
+      if (!isUnknownTable(error)) throw error
     }
   }
 
