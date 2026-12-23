@@ -47,6 +47,10 @@ point that does not load. `notForNode` in [its source](./installable/check.mjs) 
 that Node cannot load, most of them because they need Workers: for those it only checks the files. It
 does not run install scripts.
 
+This install gets the newest versions that our ranges allow, and the lockfile can have older ones. So
+it also runs `installable/<package>.mjs`, if there is one, which uses the package: `ai-evaluate` runs
+a script in its sandbox, and `ai-functions` asks a made-up model for an object.
+
 It also type-checks a program that imports every entry point, with `skipLibCheck` off. Entry points
 that need Workers are checked with the types of Workers, and there only errors in our own packages
 count. `brokenDeclarations` lists the packages of others whose declarations have errors of their own.
