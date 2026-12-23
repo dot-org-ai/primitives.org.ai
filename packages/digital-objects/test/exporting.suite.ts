@@ -51,7 +51,7 @@ export function exportsEverything(open: () => Promise<Run> | Run, { find = true 
     await (
       await open()
     )(async (source) => {
-      for (const n of count(COUNT)) {
+      const add = async (n: number) => {
         await source.defineNoun({ name: n ? `${nouns[0]}${n}` : nouns[0]! })
         await source.defineVerb({ name: n ? `${verbs[0]}${n}` : verbs[0]! })
         for (const i of [0, 1]) {
@@ -59,6 +59,9 @@ export function exportsEverything(open: () => Promise<Run> | Run, { find = true 
           await source.perform(verbs[i]!, `${run}-0-${n}`, `${run}-1-0`, { n })
         }
       }
+      // Thousands of requests in a row would take too long on a busy machine
+      const all = count(COUNT)
+      while (all.length) await Promise.all(all.splice(0, 50).map(add))
       const expected = await contents(source, nouns, verbs)
       expect(Object.values(expected).map((all) => all.length)).toEqual([
         COUNT,

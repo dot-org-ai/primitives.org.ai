@@ -662,13 +662,12 @@ describe('publicText', () => {
     ['escaped addresses', '%2525252F'],
     ['line breaks', '\n'],
     ['line breaks and letters', '\na'],
-  ])('is quick with a megabyte of %s, and short', (_name, part) => {
-    const text = '//%' + part.repeat(2 ** 20 / part.length)
+  ])('is quick with 100 KB of %s, and short', (_name, part) => {
+    const text = '//%' + part.repeat(100_000 / part.length)
     const start = performance.now()
     const shown = [publicText(text), publicText(text.slice(3))]
-    // Far above what a slow machine needs. If the time grew with the square of the length, a text of
-    // this length would take minutes.
-    expect(performance.now() - start).toBeLessThan(20_000)
+    // It takes less than 20 ms, and more than 5 s if the time grows with the square of the length
+    expect(performance.now() - start).toBeLessThan(2_000)
     for (const { length } of shown) expect(length).toBeLessThanOrEqual(2001)
   }, 60_000)
 

@@ -203,9 +203,44 @@ describe('a line that is not JSON', () => {
     }
   })
 
+  it('is found in lines that are Buffers', async () => {
+    const lines = (...texts: string[]) =>
+      texts.map((text) => Buffer.from(text)) as unknown as AsyncIterable<string>
+    expect(await importJSONL(createMemoryProvider(), lines(good, ''))).toMatchObject({ things: 1 })
+    await expect(importJSONL(createMemoryProvider(), lines(good, 'oops'))).rejects.toThrow(
+      'Line 2 is not valid JSON'
+    )
+  })
+
   it('is counted from the start of the text', async () => {
     await expect(importJSONL(createMemoryProvider(), '\n\noops')).rejects.toThrow('Line 3 is')
     expect(await importJSONL(createMemoryProvider(), `\n${good}\n \n`)).toMatchObject({ things: 1 })
+  })
+})
+
+describe('a line that is JSON but no record', () => {
+  it.each([
+    'null',
+    '1',
+    '"text"',
+    '[]',
+    '{"type":"thing"}',
+    '{"type":"noun","data":null}',
+    '{"type":"verb","data":"post"}',
+    '{"type":"action","data":[]}',
+  ])('is named: %s', async (bad) => {
+    const provider = createMemoryProvider()
+    const good = JSON.stringify({ type: 'thing', data: { id: 'one', noun: 'Post', data: {} } })
+    await expect(importJSONL(provider, `${good}\n${bad}`)).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Line 2 is not a record',
+    })
+    expect(await provider.get('one')).not.toBeNull()
+  })
+
+  it('is skipped if its type is unknown', async () => {
+    const jsonl = '{"type":"later","data":{}}\n{"type":"later"}'
+    expect(await importJSONL(createMemoryProvider(), jsonl)).toMatchObject({ things: 0 })
   })
 })
 

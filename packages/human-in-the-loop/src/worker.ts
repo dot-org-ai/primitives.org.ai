@@ -12,7 +12,7 @@
 
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import { dateAfter } from 'digital-workers/delay'
-import { bindOwner, type Scope, type ScopeGrant } from 'digital-objects/scope'
+import { bindOwner, putAll, type Scope, type ScopeGrant } from 'digital-objects/scope'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
@@ -267,7 +267,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
 
   // Storage operations hold the input gate. Publish the cache only after the write.
   async #save(record: ReviewRecord): Promise<void> {
-    await this.ctx.storage.put(`review:${record.request.id}`, record)
+    await putAll(this.ctx.storage, [[`review:${record.request.id}`, record]])
     this.#reviews.set(record.request.id, record)
   }
 

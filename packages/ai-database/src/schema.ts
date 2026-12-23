@@ -186,6 +186,7 @@ import {
   markPlaceholders,
 } from './schema/cascade.js'
 import { generateId, recordWrites } from './schema/recorded-writes.js'
+import { withReferenceIds } from './schema/reference-ids.js'
 import { upsertEntity } from './schema/upsert.js'
 
 // Import entity operation factories for internal use
@@ -1498,7 +1499,8 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async set(type: string, id: string, data: Record<string, unknown>) {
-      return upsertEntity(await getProvider(), type, id, data)
+      const stored = withReferenceIds(parsedSchema.entities.get(type), data)
+      return upsertEntity(await getProvider(), type, id, stored)
     },
 
     async generate(options: GenerateOptions) {
@@ -1855,7 +1857,7 @@ function createSchemaOperations(
   const resolveProvider = providerFor(schema)
   const hydrate = (row: Row) => hydrateEntity(row, entity, schema, resolveProvider, 'references')
   const ops = {
-    ...storedEntityOperations<Row>(typeName, resolveProvider, hydrate),
+    ...storedEntityOperations<Row>(typeName, entity, resolveProvider, hydrate),
 
     async create(
       first: unknown,
@@ -1877,7 +1879,7 @@ function createSchemaOperations(
       const [id, input, opts] =
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
       const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
-      const supplied = isPlainObject(input) ? input : {}
+      const supplied = withReferenceIds(entity, isPlainObject(input) ? input : {})
       if (!options?.draftOnly) refuseRequiredCycle(typeName, schema, supplied)
       const draft = await ops.draft(supplied)
       if (options?.draftOnly) return draft

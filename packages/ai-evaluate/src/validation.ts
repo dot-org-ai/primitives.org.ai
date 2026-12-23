@@ -159,6 +159,16 @@ export function validateOptions(options: EvaluateOptions): void {
     throw new ValidationError('jsx must be an object')
   }
 
+  // Not repeated in the error, because it can hold a login. An empty one is none.
+  const aiGatewayUrl: unknown =
+    typeof options.sdk === 'object' && options.sdk !== null ? options.sdk.aiGatewayUrl : undefined
+  if (
+    aiGatewayUrl &&
+    (typeof aiGatewayUrl !== 'string' || /\s/.test(aiGatewayUrl) || !isValidUrl(aiGatewayUrl))
+  ) {
+    throw new ValidationError('sdk.aiGatewayUrl must be an http(s) URL')
+  }
+
   // Validate limits (Dynamic Workers resource limits)
   if (options.limits !== undefined && options.limits !== null) {
     if (typeof options.limits !== 'object' || Array.isArray(options.limits)) {

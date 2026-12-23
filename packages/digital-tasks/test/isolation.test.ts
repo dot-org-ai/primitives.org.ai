@@ -284,7 +284,7 @@ describe('storage', () => {
       })
       await expect(
         tasks.finishTask('parent', { status: 'failed', error: 'offline' })
-      ).rejects.toThrow('TOOBIG')
+      ).rejects.toThrow('The stored entry "task:child')
     })
     await restarted(base, async (tasks) => {
       expect(await tasks.getTask('parent')).toMatchObject({ status: 'pending' })
