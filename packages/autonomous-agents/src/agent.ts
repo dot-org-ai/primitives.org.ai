@@ -17,7 +17,8 @@ import type {
   ApprovalRequest,
   ApprovalResult,
 } from './types.js'
-import { executeApproval, ONLY_LOGGED } from './actions.js'
+import { executeApproval } from './actions.js'
+import { ONLY_LOGGED } from './only-logged.js'
 import type { WorkerNotifyOutput } from 'digital-workers'
 import type { AIFunctionDefinition } from 'ai-functions'
 

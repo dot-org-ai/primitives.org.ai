@@ -24,6 +24,7 @@ import type {
 import { warnDeprecatedOnce, resetDeprecationTelemetry } from 'digital-workers/deprecation'
 import type { ApprovalRequest, ApprovalResult, NotificationOptions } from './types.js'
 import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
+import { ONLY_LOGGED } from './only-logged.js'
 
 // Re-export the shared telemetry surface so existing callers
 // (`import { warnDeprecatedOnce } from '../src/actions.js'`) keep working.
@@ -273,12 +274,6 @@ export async function is(value: unknown, type: string | SimpleSchema): Promise<b
   )
   return runIs(value, type)
 }
-
-/** What a notification returns that went to the console. @internal */
-export const ONLY_LOGGED: WorkerNotifyOutput = Object.freeze({
-  sent: false,
-  notes: 'only written to the console; to deliver it, use `notify` from digital-workers',
-})
 
 /**
  * Let the model format a notification, and write it to the console. This delivers
