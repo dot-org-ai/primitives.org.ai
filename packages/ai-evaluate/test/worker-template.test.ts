@@ -499,3 +499,11 @@ describe('generateWorkerCode({ testRunner: "embedded" }) (the former dev templat
     })
   })
 })
+
+it('prepares a script with many blanks in it in linear time', () => {
+  const script = `1 +${' '.repeat(200_000)}1;`
+  const start = performance.now()
+  const code = generateWorkerCode({ script })
+  expect(performance.now() - start).toBeLessThan(10_000)
+  expect(code).toContain(`return ${script.slice(0, -1)}`)
+})
