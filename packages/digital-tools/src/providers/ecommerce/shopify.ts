@@ -312,8 +312,9 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
 
     async createProduct(product: CreateProductOptions): Promise<EcommerceProductData> {
       // Shopify ignores `inventory_quantity`, which apps can only read. updateInventory() sets it.
-      for (const item of [product, ...(product.variants ?? [])]) {
-        refuseOptions('shopify.createProduct', item, ['inventory'])
+      refuseOptions('shopify.createProduct', product, ['inventory'])
+      for (const variant of product.variants ?? []) {
+        refuseOptions('shopify.createProduct with variants', variant, ['inventory'])
       }
       const shopifyProduct: {
         title: string
