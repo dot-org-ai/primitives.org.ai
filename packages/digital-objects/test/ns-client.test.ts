@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { NSClient, createNSClient } from '../src/ns-client.js'
-import { ServerError, UnsupportedError } from '../src/errors.js'
+import { ServerError, UnsupportedError, ValidationError } from '../src/errors.js'
 
 // Mock fetch globally
 const mockFetch = vi.fn()
@@ -202,6 +202,28 @@ describe('NSClient', () => {
   // ==================== Error Handling ====================
 
   describe('Error handling', () => {
+    it('refuses an id that an address cannot have, and sends nothing', async () => {
+      for (const id of ['.', '..']) {
+        const uses = [
+          () => client.create('Post', {}, id),
+          () => client.put('Post', {}, id),
+          () => client.get(id),
+          () => client.update(id, {}),
+          () => client.delete(id),
+          () => client.getNoun(id),
+          () => client.getVerb(id),
+          () => client.getAction(id),
+          () => client.deleteAction(id),
+          () => client.related(id),
+          () => client.edges(id),
+        ]
+        for (const use of uses) await expect(use()).rejects.toThrow(ValidationError)
+      }
+      expect(mockFetch).not.toHaveBeenCalled()
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: '...' }) })
+      expect(await client.get('...')).toEqual({ id: '...' })
+    })
+
     it('says that NS must be updated if it has no PUT route', async () => {
       const body = JSON.stringify({ error: 'NOT_FOUND', message: 'Endpoint not found' })
       mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: async () => body })
