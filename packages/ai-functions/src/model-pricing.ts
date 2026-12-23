@@ -70,6 +70,10 @@ const BEDROCK =
 const OTHER_BEDROCK =
   /^(?:arn:aws:bedrock:us-(?!gov-)[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:(?:us|global)\.)?([a-z0-9]+\.[^/]+)$/
 
+/** A model in GovCloud, where the prices differ from those in the US */
+const GOV_CLOUD =
+  /^arn:aws-us-gov:|^arn:[^:]*:bedrock:us-gov-|^(?:(?:amazon-)?bedrock[/:])?us-gov\./
+
 /** The path or URL of a Claude model on Google Cloud, which has the region. Its bare ID has none. */
 const GOOGLE_CLOUD =
   /^(?:.*\/)?locations\/([a-z0-9-]+)\/publishers\/anthropic\/models\/([^/:]+)(?::\w+)?$/
@@ -197,6 +201,7 @@ function catalogPricing(name: string): ModelPricing | undefined {
  */
 export function findModelPricing(model: string): ModelPricing | undefined {
   const name = model.trim().toLowerCase()
+  if (GOV_CLOUD.test(name)) return undefined
   const [, location, claude] = GOOGLE_CLOUD.exec(name) ?? []
   const [, region, vendor, id] = claude
     ? [undefined, location, 'anthropic', claude]
