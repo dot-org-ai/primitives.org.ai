@@ -56,7 +56,7 @@ describe('the token of AI_GATEWAY_URL', () => {
   const HOST = 'https://gateway.ai.cloudflare.com/v1'
 
   /** Asks both providers through a gateway from the settings, and gives their errors */
-  async function ask(gateway: { gatewayUrl: string; gatewayToken?: string }) {
+  async function ask(gateway: { gatewayUrl?: string; gatewayToken?: string }) {
     vi.resetModules() // the settings stay in the modules
     const google = await import('../src/batch/google.js')
     const bedrock = await import('../src/batch/bedrock.js')
@@ -100,6 +100,21 @@ describe('the token of AI_GATEWAY_URL', () => {
 
       await ask({ gatewayUrl, gatewayToken: 'made-up-other' })
       expect(withToken()).toEqual([false, false])
+    }
+  )
+
+  it.each(['gateway.test/v1', 'made-up-address', `${HOST}/`])(
+    'does not go anywhere if AI_GATEWAY_URL is only "%s"',
+    async (address) => {
+      vi.stubEnv('AI_GATEWAY_URL', address)
+      for (const settings of [{}, { gatewayUrl: 'https://gateway.test' }]) {
+        const errors = await ask(settings)
+        for (const error of errors) {
+          expect(error).toMatch(/^AI_GATEWAY_URL must be the complete address of a gateway/)
+          expect(error).not.toContain(address)
+        }
+      }
+      expect(fetchMock).not.toHaveBeenCalled()
     }
   )
 

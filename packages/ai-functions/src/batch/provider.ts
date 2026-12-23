@@ -283,6 +283,12 @@ export function gatewayOf(settings: {
   const gatewayToken = settings.gatewayToken || process.env['AI_GATEWAY_TOKEN']
   if (!gatewayUrl || !gatewayToken) return undefined
   if (!settings.gatewayToken && envUrl && !isOfSameGateway(gatewayUrl, envUrl)) {
+    // An address that is not complete is not even of its own gateway
+    if (!isOfSameGateway(envUrl, envUrl)) {
+      throw new Error(
+        'AI_GATEWAY_URL must be the complete address of a gateway that starts with https://, so no request was sent. At Cloudflare it has the account and the name of the gateway.'
+      )
+    }
     throw new Error(
       'AI_GATEWAY_TOKEN is for the gateway of AI_GATEWAY_URL, and `gatewayUrl` is another one, so no request was sent. Set `gatewayToken` too.'
     )
