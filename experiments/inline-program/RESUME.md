@@ -6890,3 +6890,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `834e18ff74bf72316a73192a9927ff66fee69d8d` / unchanged P `9a7315f14e15b874bdac25fa650a83a59090c4b1`, both held files byte-match `97b0b1d79db9d66a5c859e47775d047be8699323`. Independent archive Node/Bun **3/3** each across two files, zero skips; no broad.
 - Across 512 typed originals and independently formed inert carriers, both intake paths agree: 132 admitted with exact matching bytes (62 at charge48), 380 refused under existing guard. Accepted checked plans keep the same owner and four syntactic sites; selector changes only two selected sites, not admission. No matrix input runs. No runtime exhaustion/termination or budget-change claim.
+
+### Exact numeric logical value initializer
+
+- R `e9cb670bdaa274726fb25c88ae226c2b5943b46d` / P `94631873d0b1022295afb098c8ff3faac95d6964`: all 17 held files byte-match `858f0d91b0c7b8b34bb9f17b68f2be2f18ed36f7`. Independent archive Node/Bun **8/8** each across four named files, zero skips; no broad.
+- Actual paired typed/erased/YAML artifact pins and held roles agree on original left4 vs selected right4 then readonly install plus suffix, seen10/11; Throw17 cuts install/suffix/publication and keeps seen1. No property Reference, Get or Put for the expression; explicit module writes are separate. Exact helper/operand/placement reject inertly even dormant, original logical-assignment and conditional paths unchanged. No general logical expression admission.
