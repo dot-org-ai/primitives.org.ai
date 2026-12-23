@@ -11,6 +11,7 @@ export {
   SystemSchema,
   createEdgeRecords,
   type InferEntity,
+  type EntityInput,
   type PipelineEntityOperations,
   type TypedDB,
   type DBResult,

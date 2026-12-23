@@ -426,6 +426,11 @@ await image('A quiet harbor', { gatewayUrl: 'https://images.example.com' })
 
 Without a gateway, image calls reject and video calls return a result with `status: 'failed'`.
 
+`image()` sends these keys, if they are set:
+
+- **`OPENAI_API_KEY`** for OpenAI only: with models named `dall-e…` or `openai/…`, `image.variations()` and `image.edit()`, or when the gateway is `api.openai.com`. For all other models the gateway must supply the provider's key.
+- **`AI_GATEWAY_TOKEN`** to the host of `AI_GATEWAY_URL`, or to the gateway you configure if that is not set.
+
 ### Agent Communication
 
 Direct agent-to-agent messaging:

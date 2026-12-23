@@ -80,6 +80,11 @@ it.each([
   await db.Parent.update('bob', { children: ['kim'] })
   expect([await parentOf('kim'), await parentOf('lee')]).toEqual(['bob', 'ann'])
 
+  // No list, no parent
+  await db.Parent.update('ann', { children: null })
+  await db.Parent.upsert('bob', { children: null })
+  expect([await parentOf('kim'), await parentOf('lee')]).toEqual([undefined, undefined])
+
   // A record without the list still counts by its relations
   await provider.create('Parent', 'cy', { name: 'Cy' })
   await provider.relate('Parent', 'cy', 'children', 'Child', 'max')

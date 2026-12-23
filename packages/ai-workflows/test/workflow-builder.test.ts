@@ -848,6 +848,23 @@ describe('Error Handlers', () => {
       expect(result.error).toBe('Step 2 failed')
     })
 
+    it('ends with the error of the handler, and does not call it again for that', async () => {
+      for (const limit of [undefined, 1000]) {
+        const seen: string[] = []
+        const builder = workflow('failing-handler').onError(async (error) => {
+          seen.push(error.message)
+          throw new Error('from the handler')
+        })
+        const built = (limit ? builder.timeout(limit) : builder)
+          .step('step1', async () => {
+            throw new Error('from the step')
+          })
+          .build()
+        await expect(built.execute({})).rejects.toThrow('from the handler')
+        expect(seen).toEqual(['from the step'])
+      }
+    })
+
     it('step-level error handler takes precedence over workflow-level', async () => {
       let workflowHandlerCalled = false
 

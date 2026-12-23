@@ -137,6 +137,11 @@ export const hubspotInfo: ProviderInfo = {
   optionalConfig: ['baseUrl'],
 }
 
+/** A date of a record, if HubSpot gives it. It gives `null` for a property without a value. */
+function dateOf<Name extends string>(name: Name, value: string | null | undefined) {
+  return (value ? { [name]: new Date(value) } : {}) as { [Key in Name]?: Date }
+}
+
 /**
  * Map HubSpot contact properties to CRMContactData
  */
@@ -151,8 +156,8 @@ function mapContactFromHubSpot(contact: HubSpotContact): CRMContactData {
     ...(props['company'] !== undefined && { company: props['company'] }),
     ...(props['jobtitle'] !== undefined && { title: props['jobtitle'] }),
     ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
-    createdAt: new Date(props['createdate'] || contact.createdAt || Date.now()),
-    updatedAt: new Date(props['lastmodifieddate'] || contact.updatedAt || Date.now()),
+    ...dateOf('createdAt', props['createdate'] || contact.createdAt),
+    ...dateOf('updatedAt', props['lastmodifieddate'] || contact.updatedAt),
   }
 }
 
@@ -164,24 +169,20 @@ function mapDealFromHubSpot(deal: HubSpotDeal): DealData {
   return {
     id: deal.id,
     name: props['dealname'] || '',
-    ...(props['amount'] !== undefined && { value: parseFloat(props['amount']) }),
+    ...(props['amount'] && { value: parseFloat(props['amount']) }),
     ...(props['deal_currency_code'] !== undefined && { currency: props['deal_currency_code'] }),
     stage: props['dealstage'] || '',
-    ...(props['hs_deal_stage_probability'] !== undefined && {
+    ...(props['hs_deal_stage_probability'] && {
       probability: parseFloat(props['hs_deal_stage_probability']),
     }),
     ...(props['associatedcontactid'] !== undefined && { contactId: props['associatedcontactid'] }),
     ...(props['associatedcompanyid'] !== undefined && { companyId: props['associatedcompanyid'] }),
     ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
-    ...(props['closedate'] !== undefined && { closeDate: new Date(props['closedate']) }),
-    createdAt: new Date(props['createdate'] || deal.createdAt || Date.now()),
-    updatedAt: new Date(props['hs_lastmodifieddate'] || deal.updatedAt || Date.now()),
-    ...(props['hs_date_entered_closedwon'] !== undefined && {
-      wonAt: new Date(props['hs_date_entered_closedwon']),
-    }),
-    ...(props['hs_date_entered_closedlost'] !== undefined && {
-      lostAt: new Date(props['hs_date_entered_closedlost']),
-    }),
+    ...dateOf('closeDate', props['closedate']),
+    ...dateOf('createdAt', props['createdate'] || deal.createdAt),
+    ...dateOf('updatedAt', props['hs_lastmodifieddate'] || deal.updatedAt),
+    ...dateOf('wonAt', props['hs_date_entered_closedwon']),
+    ...dateOf('lostAt', props['hs_date_entered_closedlost']),
   }
 }
 
@@ -197,13 +198,9 @@ function mapActivityFromHubSpot(engagement: HubSpotEngagement, contactId: string
     body: props['hs_note_body'] || props['hs_email_text'] || '',
     contactId,
     ownerId: props['hubspot_owner_id'] || '',
-    ...(props['hs_task_due_date'] !== undefined && {
-      dueDate: new Date(props['hs_task_due_date']),
-    }),
-    ...(props['hs_engagement_completed_at'] !== undefined && {
-      completedAt: new Date(props['hs_engagement_completed_at']),
-    }),
-    createdAt: new Date(props['hs_createdate'] || engagement.createdAt || Date.now()),
+    ...dateOf('dueDate', props['hs_task_due_date']),
+    ...dateOf('completedAt', props['hs_engagement_completed_at']),
+    ...dateOf('createdAt', props['hs_createdate'] || engagement.createdAt),
   }
 }
 

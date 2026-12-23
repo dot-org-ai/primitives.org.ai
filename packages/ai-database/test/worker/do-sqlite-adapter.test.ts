@@ -6,7 +6,9 @@ import { DB } from '../../src/index.js'
 import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { filtersActions } from '../action-filters.js'
 import { linksEqualText } from '../exact-references.js'
+import { refusesHandlers } from '../db-on.js'
 import { storesCopiesOfRecords } from '../record-copies.js'
+import { replacesRecords } from '../replaces-records.js'
 import {
   acceptsTheWrongType,
   findsRelationsWithTheWrongType,
@@ -16,6 +18,7 @@ import {
   unrelatesWithTheWrongType,
   updatesFromACopy,
 } from '../relations-of-two-types.js'
+import { followsIds } from '../follows-ids.suite.js'
 import { findsRelationsOfOlderVersions, storesRelationsOnce } from '../repeated-cascade.js'
 import { sortsRecords } from '../sort-order.js'
 import { doJSON, doRequest } from './test-helpers.js'
@@ -44,6 +47,10 @@ it('search() filters before it applies offset and limit', async () => {
 
 it('sorts as every provider does', () => sortsRecords(open()))
 
+it('refuses a handler of db.on(), because it has no events', () => refusesHandlers(open()))
+
+it('replaces a record with db.set()', () => replacesRecords(open()), 60_000)
+
 it('stores copies of records', () => storesCopiesOfRecords(open()), 60_000)
 
 it('follows a changed reference', () => followsAChangedReference(open()), 60_000)
@@ -53,6 +60,8 @@ it('finds the Edge of a long id', () => findsTheEdgeOfALongId(open()), 60_000)
 it('follows a changed match', () => followsAChangedMatch(open()), 60_000)
 
 it('updates from a copy', () => updatesFromACopy(open()), 60_000)
+
+it.each(followsIds)('%s', (_name, check) => check(async () => open()), 120_000)
 
 it(
   'stores the relations of a repeated cascade once',

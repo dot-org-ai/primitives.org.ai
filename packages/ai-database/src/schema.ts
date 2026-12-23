@@ -185,8 +185,17 @@ import {
   dropFields,
   markPlaceholders,
 } from './schema/cascade.js'
-import { generateId, recordWrites } from './schema/recorded-writes.js'
+import {
+  checkMaxGenerated,
+  countGenerated,
+  generateId,
+  recordWrites,
+  refuseTooMany,
+} from './schema/recorded-writes.js'
 import { withReferenceIds } from './schema/reference-ids.js'
+import type { SystemEntities } from './schema/system-records.js'
+export type { NounEntity, VerbEntity, EdgeEntity } from './schema/system-records.js'
+import { replaceEntity } from './schema/replace.js'
 import { upsertEntity } from './schema/upsert.js'
 
 // Import entity operation factories for internal use
@@ -207,6 +216,8 @@ import {
   hasSemanticSearch,
   hasEmbeddingsConfig,
   type DBProvider,
+  knownProvider,
+  noteHandler,
 } from './schema/provider.js'
 import {
   createRelationHydrator,
@@ -214,7 +225,7 @@ import {
   isPromptField,
   resolveNestedPending,
 } from './schema/resolve.js'
-import { refuseRequiredCycle } from './schema/required-cycle.js'
+import { countRequired, refuseRequiredCycle } from './schema/required-cycle.js'
 import { readHint } from './schema/exact-match.js'
 import { createNLQueryFn } from './schema/nl-query.js'
 import {
@@ -274,6 +285,7 @@ import type {
   SearchOptions,
   SemanticSearchOptions,
   HybridSearchOptions,
+  DBEvent,
   EventsAPI,
   ActionsAPI,
   ArtifactsAPI,
@@ -700,6 +712,13 @@ export interface CascadeError {
 export interface CreateEntityOptions extends CascadeOptions {
   /** Only create a draft, don't resolve references */
   draftOnly?: boolean
+  /**
+   * The most records that this create() may generate for references, not counting the record itself.
+   * No limit unless it is set. With more, it rejects and undoes what it stored. If required `->`
+   * references alone need more, that is before the first model call. Otherwise the calls made until
+   * then are paid for. Replaces the `maxGenerated` of `DB()`.
+   */
+  maxGenerated?: number
 }
 
 // =============================================================================
@@ -782,6 +801,62 @@ export type InferEntity<TSchema extends DatabaseSchema, TEntity extends keyof TS
     : unknown
 }
 
+/** A field that a caller can leave out: optional, or `create()` generates or loads it */
+type IsOptional<Definition> = Definition extends readonly [infer Inner]
+  ? IsOptional<Inner>
+  : Definition extends string
+  ? string extends Definition
+    ? true // Without `as const` the definition is not known
+    : Definition extends
+        | `${string}?`
+        | `->${string}`
+        | `~>${string}`
+        | `<-${string}`
+        | `<~${string}`
+    ? true
+    : Definition extends `${string} | ${string}`
+    ? false
+    : Definition extends `${string}.${string}`
+    ? true
+    : unknown extends FieldToTS<Definition extends `${infer Item}[]` ? Item : Definition>
+    ? true // A description, or the name of a type
+    : false
+  : true
+
+/** A record, or a list of records, can also be given by id */
+type OrId<Value> = Value extends { $id: string }
+  ? Value | string
+  : Value extends Array<infer Item>
+  ? Item extends { $id: string }
+    ? Array<Item | string>
+    : Value
+  : Value
+
+/**
+ * The data for `create()` and `upsert()`. Fields that are optional can be left out, and so can
+ * relations and described fields, which `create()` generates or loads.
+ */
+export type EntityInput<TSchema extends DatabaseSchema, TEntity extends keyof TSchema> = Flat<
+  {
+    [K in keyof TSchema[TEntity] as IsOptional<TSchema[TEntity][K]> extends true ? never : K]: OrId<
+      InferEntity<TSchema, TEntity>[K]
+    >
+  } & {
+    [K in keyof TSchema[TEntity] as IsOptional<TSchema[TEntity][K]> extends true ? K : never]?:
+      | OrId<InferEntity<TSchema, TEntity>[K]>
+      | null
+      | undefined
+  } & {
+    /** What to search for, for a `~>` or `<~` field */
+    [K in keyof TSchema[TEntity] & string as `${K}Hint`]?: unknown
+  }
+>
+/** What `create()` returns. `$errors` is there if a cascade with `stopOnError: false` failed in part */
+export type Created<T> = T & { $errors?: CascadeError[] }
+
+/** One type in place of an intersection, which would accept a text if all fields are optional */
+type Flat<T> = { [K in keyof T]: T[K] }
+
 // =============================================================================
 // Typed Operations
 // =============================================================================
@@ -862,8 +937,10 @@ export interface EntityOperations<T> {
  *   customer: o.customer,  // Batch loaded!
  * }))
  * ```
+ *
+ * `TInput` is the data that `create()` and `upsert()` take, and `update()` in part.
  */
-export interface PipelineEntityOperations<T> {
+export interface PipelineEntityOperations<T, TInput = Omit<T, '$id' | '$type'>> {
   /** Get an entity by ID */
   get(id: string): DBPromise<T | null>
 
@@ -879,13 +956,21 @@ export interface PipelineEntityOperations<T> {
   /** Get first matching entity */
   first(): DBPromise<T | null>
 
-  /** Create a new entity */
-  create(data: Omit<T, '$id' | '$type'>, options?: CreateEntityOptions): Promise<T | Draft<T>>
+  /** Create a new entity. With `draftOnly: true` this is a draft, which is not stored */
+  create(data: TInput, options: CreateEntityOptions & { draftOnly: true }): Promise<Draft<T>>
   create(
     id: string,
-    data: Omit<T, '$id' | '$type'>,
-    options?: CreateEntityOptions
-  ): Promise<T | Draft<T>>
+    data: TInput,
+    options: CreateEntityOptions & { draftOnly: true }
+  ): Promise<Draft<T>>
+  create(data: TInput, options?: CreateEntityOptions & { draftOnly?: false }): Promise<Created<T>>
+  create(
+    id: string,
+    data: TInput,
+    options?: CreateEntityOptions & { draftOnly?: false }
+  ): Promise<Created<T>>
+  create(data: TInput, options?: CreateEntityOptions): Promise<T | Draft<T>>
+  create(id: string, data: TInput, options?: CreateEntityOptions): Promise<T | Draft<T>>
 
   /**
    * Create a draft entity with natural language placeholders for references
@@ -900,7 +985,7 @@ export interface PipelineEntityOperations<T> {
    * // draft.$refs.idea contains reference spec for resolution
    * ```
    */
-  draft(data: Partial<Omit<T, '$id' | '$type'>>, options?: DraftOptions): Promise<Draft<T>>
+  draft(data: Partial<TInput>, options?: DraftOptions): Promise<Draft<T>>
 
   /**
    * Resolve a draft entity by converting natural language references to entity IDs
@@ -918,10 +1003,10 @@ export interface PipelineEntityOperations<T> {
   resolve(draft: Draft<T>, options?: ResolveOptions): Promise<Resolved<T>>
 
   /** Update an entity */
-  update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T>
+  update(id: string, data: Partial<TInput>): Promise<T>
 
   /** Upsert an entity */
-  upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T>
+  upsert(id: string, data: TInput): Promise<T>
 
   /** Delete an entity */
   delete(id: string): Promise<boolean>
@@ -1028,6 +1113,13 @@ export interface DBOptions {
    * ```
    */
   aiGeneration?: Partial<AIGenerationConfig>
+  /**
+   * The most records that one create() may generate for references, not counting the record itself.
+   * No limit unless it is set. With more, it rejects and undoes what it stored. If required `->`
+   * references alone need more, that is before the first model call. Otherwise the calls made until
+   * then are paid for. With `stopOnError: false`, the cascade keeps what is within the limit.
+   */
+  maxGenerated?: number
 }
 
 // =============================================================================
@@ -1053,81 +1145,86 @@ export interface DBOptions {
  * ```
  */
 export type TypedDB<TSchema extends DatabaseSchema> = {
-  [K in keyof TSchema]: PipelineEntityOperations<InferEntity<TSchema, K>> &
+  [K in keyof TSchema]: PipelineEntityOperations<InferEntity<TSchema, K>, EntityInput<TSchema, K>> &
     NLQueryFn<InferEntity<TSchema, K>>
-} & {
-  /** The parsed schema */
-  readonly $schema: ParsedSchema
+} & SystemEntities & {
+    /** The parsed schema */
+    readonly $schema: ParsedSchema
 
-  /** Get any entity by URL */
-  get(url: string): Promise<unknown>
+    /** Get any entity by URL */
+    get(url: string): Promise<unknown>
 
-  /** Search across all entities */
-  search(query: string, options?: SearchOptions): Promise<unknown[]>
+    /** Search across all entities */
+    search(query: string, options?: SearchOptions): Promise<unknown[]>
 
-  /** Count entities of a type */
-  count(type: string, where?: Record<string, unknown>): Promise<number>
+    /** Count entities of a type */
+    count(type: string, where?: Record<string, unknown>): Promise<number>
 
-  /** Iterate over entities with a callback */
-  forEach(
-    options: { type: string; where?: Record<string, unknown>; concurrency?: number },
-    callback: (entity: unknown) => void | Promise<void>
-  ): Promise<void>
+    /** Iterate over entities with a callback */
+    forEach(
+      options: { type: string; where?: Record<string, unknown>; concurrency?: number },
+      callback: (entity: unknown) => void | Promise<void>
+    ): Promise<void>
 
-  /** Set entity data by ID (creates or replaces) */
-  set(type: string, id: string, data: Record<string, unknown>): Promise<unknown>
+    /** Set entity data by ID (creates or replaces). A field that `data` leaves out is removed. */
+    set(type: string, id: string, data: Record<string, unknown>): Promise<unknown>
 
-  /**
-   * Create one record. A model gives the described fields and required relations that `data` leaves
-   * out, as in `db.Post.create()`. Throws if the model fails. A field with only a type, such as
-   * `'string'`, stays empty.
-   *
-   * With a `count` above 1, this creates the records one after another and returns an array. If one
-   * fails, the earlier ones stay, and a {@link PartialGenerationError} has them in `created`.
-   *
-   * With `mode: 'background'`, this stores a pending `generate` action and returns it. Nothing in this
-   * package runs that action: a worker of the host must.
-   */
-  generate(options: GenerateOptions): Promise<unknown | { id: string }>
+    /**
+     * Create one record. A model gives the described fields and required relations that `data` leaves
+     * out, as in `db.Post.create()`. Throws if the model fails. A field with only a type, such as
+     * `'string'`, stays empty.
+     *
+     * With a `count` above 1, this creates the records one after another and returns an array. If one
+     * fails, the earlier ones stay, and a {@link PartialGenerationError} has them in `created`.
+     *
+     * With `mode: 'background'`, this stores a pending `generate` action and returns it. Nothing in this
+     * package runs that action: a worker of the host must.
+     */
+    generate(options: GenerateOptions): Promise<unknown | { id: string }>
 
-  /**
-   * Natural language query across all types
-   *
-   * @example
-   * ```ts
-   * const results = await db`what orders are pending for customers in california?`
-   * const results = await db`show me joe's recent activity`
-   * const results = await db`what changed in the last hour?`
-   * ```
-   */
-  ask: NLQueryFn
+    /**
+     * Natural language query across all types
+     *
+     * @example
+     * ```ts
+     * const results = await db`what orders are pending for customers in california?`
+     * const results = await db`show me joe's recent activity`
+     * const results = await db`what changed in the last hour?`
+     * ```
+     */
+    ask: NLQueryFn
 
-  /**
-   * Global semantic search across all entity types
-   *
-   * @example
-   * ```ts
-   * const results = await db.semanticSearch('artificial intelligence')
-   * // Returns results from all types with $type and $score fields
-   * ```
-   */
-  semanticSearch(
-    query: string,
-    options?: SemanticSearchOptions
-  ): Promise<Array<{ $id: string; $type: string; $score: number; [key: string]: unknown }>>
+    /**
+     * Global semantic search across all entity types
+     *
+     * @example
+     * ```ts
+     * const results = await db.semanticSearch('artificial intelligence')
+     * // Returns results from all types with $type and $score fields
+     * ```
+     */
+    semanticSearch(
+      query: string,
+      options?: SemanticSearchOptions
+    ): Promise<Array<{ $id: string; $type: string; $score: number; [key: string]: unknown }>>
 
-  /**
-   * Subscribe to database events (draft, resolve, create, update, delete)
-   *
-   * @example
-   * ```ts
-   * db.on('draft', (entity) => console.log('Draft created:', entity.$type))
-   * db.on('resolve', (entity) => console.log('Entity resolved:', entity.$type))
-   * db.on('Post.created', (event) => console.log('Post created'))
-   * ```
-   */
-  on(event: string, handler: (data: unknown) => void): () => void
-}
+    /**
+     * Subscribe to `draft` and `resolve`, or to the events of the store, as `events.on()` does:
+     * `Post.created`, `Post.updated` and `Post.deleted`, with patterns such as `Post.*` and `*.created`.
+     *
+     * Throws for a store without events, such as Postgres, ClickHouse or DO SQLite. If the store is not
+     * there yet, because `provider` is a function, that is an error in the log instead.
+     *
+     * @example
+     * ```ts
+     * db.on('draft', (entity) => console.log('Draft created:', entity.$type))
+     * db.on('resolve', (entity) => console.log('Entity resolved:', entity.$type))
+     * db.on('Post.created', (event) => console.log('Post created:', event.object))
+     * ```
+     */
+    on(event: 'draft' | 'resolve', handler: (entity: unknown) => void): () => void
+    on(event: string, handler: (event: DBEvent) => void | Promise<void>): () => void
+  }
 
 // =============================================================================
 // DB Result Type
@@ -1221,6 +1318,7 @@ export function DB<TSchema extends DatabaseSchema>(
   schema: TSchema,
   options?: DBOptions
 ): DBResult<TSchema> {
+  checkMaxGenerated(options?.maxGenerated)
   const parsedSchema = parseSchema(schema)
 
   // Validate union types - ensure all union type references point to existing types
@@ -1395,7 +1493,8 @@ export function DB<TSchema extends DatabaseSchema>(
         entity,
         parsedSchema,
         emitInternalEventForOps,
-        generation
+        generation,
+        options?.maxGenerated
       )
       const wrappedOps = wrapEntityOperations(entityName, ops, forEachActionsAPI, readContext)
       wrappedOps.draft = ops.draft
@@ -1430,8 +1529,10 @@ export function DB<TSchema extends DatabaseSchema>(
   // Build noun and verb definition caches
   const { nounDefinitions, verbDefinitions } = buildDefinitionCaches(parsedSchema)
 
-  // Use the event handlers defined earlier for entity operations
-  function onInternal(eventType: string, handler: (data: unknown) => void): () => void {
+  // Drafts have events of this DB() only. All others come from the store
+  function onInternal(eventType: string, given: (data: never) => void): () => void {
+    const handler = given as (data: unknown) => void
+    if (eventType !== 'draft' && eventType !== 'resolve') return events.on(eventType, handler)
     if (!eventHandlersForOps.has(eventType)) {
       eventHandlersForOps.set(eventType, new Set())
     }
@@ -1521,7 +1622,7 @@ export function DB<TSchema extends DatabaseSchema>(
     async set(type: string, id: string, data: Record<string, unknown>) {
       const entity = parsedSchema.entities.get(type)
       const stored = withReferenceIds(entity, data)
-      return upsertEntity(await getProvider(), type, id, stored, entity)
+      return replaceEntity(await getProvider(), type, id, stored, entity)
     },
 
     async generate(options: GenerateOptions) {
@@ -1561,10 +1662,13 @@ export function DB<TSchema extends DatabaseSchema>(
     on: onInternal,
 
     ...entityOperations,
-  } as TypedDB<TSchema>
+  } as unknown as TypedDB<TSchema>
 
   // Create sub-APIs using extracted factory functions
-  const events = createEventsAPI(getProvider)
+  const events = createEventsAPI(getProvider, () => {
+    noteHandler(parsedSchema)
+    return knownProvider(parsedSchema)
+  })
   const artifacts = createArtifactsAPI(getProvider)
   const nouns = createNounsAPI(nounDefinitions)
   const verbs = createVerbsAPI(verbDefinitions)
@@ -1756,6 +1860,7 @@ async function cascadeGenerate(
 
       // Generate new related entities
       if (field.isArray) {
+        countGenerated(provider, field.relatedType!, schema)
         // Generate array of related entities using AI-enabled generation
         const generated = await generateEntity(
           field.relatedType!,
@@ -1805,6 +1910,7 @@ async function cascadeGenerate(
           generation
         )
       } else {
+        countGenerated(provider, field.relatedType!, schema)
         // Generate single related entity using AI-enabled generation
         const generated = await generateEntity(
           field.relatedType!,
@@ -1865,7 +1971,8 @@ function createSchemaOperations(
   entity: ParsedEntity,
   schema: ParsedSchema,
   emit: (phase: 'draft' | 'resolve', data: unknown) => void,
-  generation?: AIGenerationConfig
+  generation?: AIGenerationConfig,
+  maxGenerated?: number
 ) {
   type Row = Record<string, unknown>
   const resolveProvider = providerFor(schema)
@@ -1881,7 +1988,9 @@ function createSchemaOperations(
       provider?: DBProvider
     ): Promise<Row> {
       if (!provider) {
-        const recorded = recordWrites(await resolveProvider())
+        const own: unknown = typeof first === 'string' ? third : second
+        const max = (isPlainObject(own) ? (own as CreateEntityOptions) : undefined)?.maxGenerated
+        const recorded = recordWrites(await resolveProvider(), max ?? maxGenerated)
         try {
           return await ops.create(first, second, third, recorded.provider)
         } catch (error) {
@@ -1894,7 +2003,10 @@ function createSchemaOperations(
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
       const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
       const supplied = withReferenceIds(entity, isPlainObject(input) ? input : {})
-      if (!options?.draftOnly) refuseRequiredCycle(typeName, schema, supplied)
+      if (!options?.draftOnly) {
+        refuseRequiredCycle(typeName, schema, supplied)
+        refuseTooMany(provider, typeName, countRequired(typeName, schema, supplied) - 1)
+      }
       const draft = await ops.draft(supplied)
       if (options?.draftOnly) return draft
 
@@ -2173,7 +2285,10 @@ function createSchemaOperations(
         throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
       }
 
-      const { provider: recorded, undo } = recordWrites(store ?? (await resolveProvider()))
+      const { provider: recorded, undo } = recordWrites(
+        store ?? (await resolveProvider()),
+        maxGenerated
+      )
       const resolved: Resolved<Row> = { ...draft, $phase: 'resolved' }
       const errors: Array<{ field: string; error: string }> = []
 

@@ -331,7 +331,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -364,7 +364,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -409,7 +409,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -469,7 +469,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
           url: issue.html_url,
           createdAt: new Date(issue.created_at),
           updatedAt: new Date(issue.updated_at),
-          ...(issue.closed_at !== null && { closedAt: new Date(issue.closed_at) }),
+          ...(issue.closed_at && { closedAt: new Date(issue.closed_at) }),
         }))
 
       const linkHeader = response.headers.get('Link')
@@ -521,8 +521,8 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.merged_at !== null && { mergedAt: new Date(data.merged_at) }),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.merged_at && { mergedAt: new Date(data.merged_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -557,8 +557,8 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.merged_at !== null && { mergedAt: new Date(data.merged_at) }),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.merged_at && { mergedAt: new Date(data.merged_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -612,8 +612,8 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: pr.html_url,
         createdAt: new Date(pr.created_at),
         updatedAt: new Date(pr.updated_at),
-        ...(pr.merged_at !== null && { mergedAt: new Date(pr.merged_at) }),
-        ...(pr.closed_at !== null && { closedAt: new Date(pr.closed_at) }),
+        ...(pr.merged_at && { mergedAt: new Date(pr.merged_at) }),
+        ...(pr.closed_at && { closedAt: new Date(pr.closed_at) }),
       }))
 
       const linkHeader = response.headers.get('Link')

@@ -165,7 +165,7 @@ export interface LoopOptions {
   maxParallelCalls?: number
   /** Whether to retry failed tool calls */
   retryFailedTools?: boolean
-  /** Maximum retries per tool call */
+  /** With `retryFailedTools`, the most calls of a tool, also the first (default: 3). 0 means 1. */
   maxToolRetries?: number
   /**
    * Whether to tell the model about a failed tool and go on (default: true). With `false` the loop
@@ -525,7 +525,7 @@ export class AgenticLoop {
     let lastError: string | undefined
     let retryCount = 0
 
-    const maxAttempts = retryFailedTools ? maxToolRetries : 1
+    const maxAttempts = retryFailedTools && maxToolRetries >= 1 ? maxToolRetries : 1
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // Check abort signal
