@@ -6972,3 +6972,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `3acfa372ef1370eb4ccdf13fcac72323f31559ff` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: two held files byte-match `d40c88d02bbf819a04c2e1df8aea85b311f268b5`. Independent archive Node/Bun **3/3** each across two files, no skips/no broad.
 - Seven exact direct/named C, IC and terminal comma pairs independently retain requested routes, labels, visibility and 14 distinct pinned checked carriers. Neutral/socketless observed route evidence is checked before projecting only the passive relay; remaining callable activation, store, completion/order and cutoff agree. Provider source and checked subtree match; no arbitrary contraction, byte-equivalence or authority claim. Snapshot, extra request, helper exposure and provenance collapse are pure falsifiers, not new inputs. No production changes.
+
+### Standalone native sparse membership
+
+- Exact R `fa2ae56136e141d712563d8bbbee02e7114131ba` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all six held files match `451f741a78c90f198b9cc7daa5bd1221f3dcc07d`. Independent archived Node/Bun **2/2** each, one file, zero skips/no broad.
+- Strict actual TS5.9.3 output and unchanged authored erasure: includes succeeds in both; hole trace [1,0,6], own undefined [1,1,6], latest6. Independent held tracks Get on hole for includes versus Has/skip and later tail for indexOf, reserved -1/1 not a native private trace. No portable path or runtime.
