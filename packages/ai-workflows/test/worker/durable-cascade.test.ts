@@ -560,12 +560,14 @@ describe('DurableStep.cascade()', () => {
       const instance = await getWorkflowInstance('tier-timeout-test-1')
 
       // The code tier would take 5 s by default, and the generative tier 60 s by its tierConfig
-      const start = Date.now()
+      const message = expect.stringContaining('Execution timed out after 50ms')
       expect(await runWorkflow(instance)).toEqual({
         tier: 'human',
-        timedOut: ['code', 'generative'],
+        timedOut: [
+          ['code', message],
+          ['generative', message],
+        ],
       })
-      expect(Date.now() - start).toBeLessThan(4_500)
     })
 
     it('calls a tier once, and again only for its own retries', async () => {

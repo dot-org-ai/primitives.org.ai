@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import type { DigitalObjectsProvider } from '../src/types.js'
 
@@ -16,97 +16,77 @@ async function fastest(run: () => Promise<unknown>): Promise<number> {
   return best
 }
 
+const SMALL = 1000
+const LARGE = 10_000
+/**
+ * Ten times as many items take about ten times as long in linear time, and a hundred times in
+ * quadratic time. A slow machine is slow at both sizes, so this does not measure the machine.
+ */
+const MOST_GROWTH = 40
+
+async function expectLinear(label: string, time: (items: number) => Promise<number>) {
+  const [small, large] = [await time(SMALL), await time(LARGE)]
+  console.log(`${label}: ${small.toFixed(2)}ms for ${SMALL}, ${large.toFixed(2)}ms for ${LARGE}`)
+  expect(large / small).toBeLessThan(MOST_GROWTH)
+}
+
+async function open(): Promise<DigitalObjectsProvider> {
+  const provider = createMemoryProvider()
+  await provider.defineNoun({ name: 'Item' })
+  await provider.defineVerb({ name: 'link' })
+  return provider
+}
+
+async function filled(items: number) {
+  const provider = await open()
+  const ids: string[] = []
+  for (let index = 0; index < items; index++) {
+    const name = `Item ${index}`
+    const description = `This is a searchable description for item number ${index}`
+    ids.push((await provider.create('Item', { index, name, description })).id)
+  }
+  return { provider, ids }
+}
+
 describe('Performance Benchmarks', () => {
   it('has a clock that runs while code does', async () => {
+    const { provider } = await filled(LARGE)
     expect(await fastest(() => provider.list('Item'))).toBeGreaterThan(0)
   })
 
-  let provider: DigitalObjectsProvider
+  it('creates things in linear time', () =>
+    expectLinear('create()', (items) => fastest(() => filled(items))))
 
-  beforeEach(async () => {
-    provider = createMemoryProvider()
-    await provider.defineNoun({ name: 'Item' })
-    await provider.defineVerb({ name: 'link' })
-  })
+  it('lists 100 things in linear time', () =>
+    expectLinear('list() of 100', async (items) => {
+      const { provider } = await filled(items)
+      expect(await provider.list('Item', { limit: 100 })).toHaveLength(100)
+      return fastest(() => provider.list('Item', { limit: 100 }))
+    }))
 
-  describe('create() performance', () => {
-    it('should create 1000 things in under 100ms', async () => {
-      const elapsed = await fastest(async () => {
-        for (let i = 0; i < 1000; i++) {
-          await provider.create('Item', { index: i, name: `Item ${i}` })
-        }
-      })
-      console.log(
-        `create() 1000 items: ${elapsed.toFixed(2)}ms (${((1000 / elapsed) * 1000).toFixed(
-          0
-        )} ops/sec)`
-      )
-      expect(elapsed).toBeLessThan(100)
-    })
-  })
+  it('lists with a where filter in linear time', () =>
+    expectLinear('list() with where', async (items) => {
+      const { provider } = await filled(items)
+      const where = { index: items / 2 }
+      expect(await provider.list('Item', { where })).toHaveLength(1)
+      return fastest(() => provider.list('Item', { where }))
+    }))
 
-  describe('list() performance', () => {
-    beforeEach(async () => {
-      // Create 10k items
-      for (let i = 0; i < 10000; i++) {
-        await provider.create('Item', { index: i })
-      }
-    })
+  it('traverses relations in linear time', () =>
+    expectLinear('related()', async (items) => {
+      // Ten relations for each thing
+      const { provider, ids } = await filled(items / 10)
+      for (let i = 0; i < ids.length; i++)
+        for (let j = 1; j <= 10; j++)
+          await provider.perform('link', ids[i], ids[(i + j) % ids.length])
+      expect(await provider.related(ids[0]!, 'link', 'out')).toHaveLength(10)
+      return fastest(() => provider.related(ids[0]!, 'link', 'out'))
+    }))
 
-    it('should list 100 items from 10k in under 10ms', async () => {
-      const items = await provider.list('Item', { limit: 100 })
-      const elapsed = await fastest(() => provider.list('Item', { limit: 100 }))
-      console.log(`list() 100 from 10k: ${elapsed.toFixed(2)}ms`)
-      expect(items.length).toBe(100)
-      expect(elapsed).toBeLessThan(10)
-    })
-
-    it('should list with where filter in under 50ms', async () => {
-      const elapsed = await fastest(() => provider.list('Item', { where: { index: 5000 } }))
-      console.log(`list() with where: ${elapsed.toFixed(2)}ms`)
-      expect(elapsed).toBeLessThan(50)
-    })
-  })
-
-  describe('related() performance', () => {
-    beforeEach(async () => {
-      // Create graph: 100 items with 10 relations each
-      const items = []
-      for (let i = 0; i < 100; i++) {
-        items.push(await provider.create('Item', { index: i }))
-      }
-      for (let i = 0; i < 100; i++) {
-        for (let j = 0; j < 10; j++) {
-          const target = (i + j + 1) % 100
-          await provider.perform('link', items[i].id, items[target].id)
-        }
-      }
-    })
-
-    it('should traverse relations in under 20ms', async () => {
-      const items = await provider.list('Item', { limit: 1 })
-      const related = await provider.related(items[0].id, 'link', 'out')
-      const elapsed = await fastest(() => provider.related(items[0].id, 'link', 'out'))
-      console.log(`related() traversal: ${elapsed.toFixed(2)}ms, found ${related.length} items`)
-      expect(elapsed).toBeLessThan(20)
-    })
-  })
-
-  describe('search() performance', () => {
-    beforeEach(async () => {
-      for (let i = 0; i < 1000; i++) {
-        await provider.create('Item', {
-          name: `Item ${i}`,
-          description: `This is a searchable description for item number ${i}`,
-        })
-      }
-    })
-
-    it('should search 1000 items in under 50ms', async () => {
-      const results = await provider.search('searchable', { limit: 100 })
-      const elapsed = await fastest(() => provider.search('searchable', { limit: 100 }))
-      console.log(`search() 1000 items: ${elapsed.toFixed(2)}ms, found ${results.length} results`)
-      expect(elapsed).toBeLessThan(50)
-    })
-  })
+  it('searches in linear time', () =>
+    expectLinear('search()', async (items) => {
+      const { provider } = await filled(items)
+      expect(await provider.search('searchable', { limit: 100 })).toHaveLength(100)
+      return fastest(() => provider.search('searchable', { limit: 100 }))
+    }))
 })

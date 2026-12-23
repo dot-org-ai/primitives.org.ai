@@ -204,7 +204,7 @@ describe('a database service with two clients', () => {
       (await call('b', `/write?host=durable&type=${type}&id=${id}`)).text()
 
     it('stores a write whose subscriber disconnects while its handler runs', async () => {
-      const listening = await call('a', '/subscribe?host=durable&type=Gone&stay=300')
+      const listening = await call('a', '/subscribe?host=durable&type=Gone&stay=1500')
       const reader = listening.body!.getReader()
       await reader.read()
       const started = Date.now()

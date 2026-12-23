@@ -123,7 +123,8 @@ const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
       timeouts: { generative: 50 },
       tierConfig: { code: { timeout: 50 }, generative: { timeout: 60_000 } },
     }).run(step, {})
-    return { tier, timedOut: history.filter((result) => result.timedOut).map((r) => r.tier) }
+    const timedOut = history.filter((result) => result.timedOut)
+    return { tier, timedOut: timedOut.map((result) => [result.tier, result.error?.message]) }
   },
   'cascade-calls-test': async (step) => {
     // The handlers count their own calls, whoever makes them

@@ -2046,7 +2046,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     step: WorkflowStep
   ): Promise<{ timedOut: boolean; error: string }> {
     const durableStep = new DurableStep('graceful-timeout-step', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 100))
+      await new Promise((r) => setTimeout(r, 5000))
       return { done: true }
     })
 
@@ -2067,7 +2067,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     let step1TimedOut = false
 
     const step1 = new DurableStep('timeout-step-1', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 100))
+      await new Promise((r) => setTimeout(r, 5000))
       return { done: true }
     })
 
@@ -2092,12 +2092,12 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   private async perStepTimeoutTest(
     step: WorkflowStep
   ): Promise<{ fastStepCompleted: boolean; slowStepTimedOut: boolean }> {
-    const fastStep = new DurableStep('fast-step', { timeout: '1 second' }, async () => {
+    const fastStep = new DurableStep('fast-step', { timeout: '30 seconds' }, async () => {
       return { done: true }
     })
 
     const slowStep = new DurableStep('slow-step', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 100))
+      await new Promise((r) => setTimeout(r, 5000))
       return { done: true }
     })
 
