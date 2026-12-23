@@ -39,7 +39,7 @@ import {
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
 import type { InvokeOpts } from './invoke-opts.js'
-import { hasSkippedReview } from './sign-off.js'
+import { asksApproval, hasSkippedReview } from './sign-off.js'
 import { canTransition, type InvocationState } from './invocation-state.js'
 
 // ============================================================================
@@ -213,6 +213,7 @@ async function driveInvocation<TIn, TOut>(
       payload,
       ...(reviewExpected && { notReviewed: true }),
     }
+    handle.copyPayload = svc.binding.cascade.some((fn) => asksApproval(fn, svc))
     handle.emit(deliveredEvent)
   } catch (err) {
     if (signal.aborted) return

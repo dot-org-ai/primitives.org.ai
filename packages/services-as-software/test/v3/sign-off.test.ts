@@ -297,6 +297,102 @@ describe('what is approved is what is delivered', () => {
     expect(await handle.result).toEqual(total())
   })
 
+  it.each<[string, FunctionRef[]]>([
+    ['a step that needs a sign-off', [work(total)]],
+    ['a human step', [Code({ name: 'work', handler: total }), human]],
+    ['an earlier step', [work(() => 'plan'), Code({ name: 'last', handler: total })]],
+  ])('if a reader changes the delivered output of %s', async (_, cascade) => {
+    const handle = define(cascade).invoke('42')
+    const other = (async () => {
+      for await (const event of handle.events) if (event.kind === 'delivered') return event.payload
+      return undefined
+    })()
+    for await (const event of handle.events) {
+      if (event.kind === 'clarification-needed') {
+        await handle.clarify({ requestId: event.request.id, ...approve })
+      }
+      if (event.kind === 'delivered') spoil(event.payload)
+    }
+    expect(await other).toEqual(total())
+    expect(await handle.result).toEqual(total())
+  })
+
+  it('and otherwise every reader gets the output itself', async () => {
+    const output = { send: () => 1 }
+    const last = Code({ name: 'last', handler: () => output })
+    const skipped = Human({ ...human, oversight: { mode: 'autonomous' } } as never)
+    for (const cascade of [[last], [last, skipped], [work(() => 'plan'), last]]) {
+      const { handle, last: delivered } = await run(define(cascade), approve)
+      expect(delivered).toMatchObject({ kind: 'delivered' })
+      expect((delivered as { payload: unknown }).payload).toBe(output)
+      expect(await handle.result).toBe(output)
+    }
+  })
+
+  class Rows extends Array<number> {
+    count = 7
+  }
+  const once = (reads = 0) =>
+    Object.defineProperty({}, 'total', {
+      enumerable: true,
+      get: () => {
+        if (reads++ > 0) throw new Error('read twice')
+        return 1
+      },
+    })
+
+  it.each<[string, () => unknown]>([
+    ['the result of match()', () => 'abc'.match(/b/)],
+    ['rows of a database client', () => new Rows()],
+    ['an object with a symbol as a key', () => ({ [Symbol.for('s')]: 1 })],
+    ['an array with such an object', () => [{ [Symbol.for('s')]: 1 }]],
+  ])('and %s from a later step is delivered whole', async (_, create) => {
+    const output = create()
+    const last = Code({ name: 'last', handler: () => output })
+    const { handle, last: delivered } = await run(define([work(() => 'plan'), last]), approve)
+    expect((delivered as { payload: unknown }).payload).toBe(output)
+    expect(await handle.result).toBe(output)
+  })
+
+  it('and a getter of a later output is read once for all readers', async () => {
+    const last = Code({ name: 'last', handler: () => once() })
+    const handle = define([work(() => 'plan'), last]).invoke('42')
+    const second = (async () => {
+      for await (const event of handle.events) if (event.kind === 'delivered') return event.payload
+      return undefined
+    })()
+    for await (const event of handle.events) {
+      if (event.kind === 'clarification-needed') {
+        await handle.clarify({ requestId: event.request.id, ...approve })
+      }
+      if (event.kind === 'delivered') expect(event.payload).toEqual({ total: 1 })
+    }
+    expect(await second).toEqual({ total: 1 })
+    expect(await handle.result).toEqual({ total: 1 })
+  })
+
+  it('if a reader changes the preview of a later step that needs no approval', async () => {
+    model.object.mockResolvedValue(total())
+    const schema = { input: z.string(), output: z.object({}).passthrough() }
+    const service = define([work(() => 'plan'), Generative({ name: 'last' })], { schema })
+    const handle = service.invoke('42')
+    for await (const event of handle.events) {
+      if (event.kind === 'clarification-needed') {
+        await handle.clarify({ requestId: event.request.id, ...approve })
+      }
+      if (event.kind === 'preview-available') spoil(event.payload)
+    }
+    expect(await handle.result).toEqual(total())
+  })
+
+  it('and a preview that cannot be copied does not end the invocation', async () => {
+    model.object.mockResolvedValue({ total: 1 })
+    const parsed = z.object({ total: z.number() }).transform(({ total }) => new Rows(total))
+    const schema = { input: z.string(), output: parsed }
+    const service = define([work(() => 'plan'), Generative({ name: 'last' })], { schema })
+    expect((await run(service, approve)).last).toMatchObject({ kind: 'delivered' })
+  })
+
   it('and fails without a question if the output cannot be copied', async () => {
     const { requests, last } = await run(define([work(() => ({ send: () => 1 }))]), approve)
     expect(requests).toEqual([])
@@ -363,7 +459,22 @@ describe('a human step', () => {
     for (const rationale of ['physical', 'trust', 'premium']) {
       const { requests, last } = await run(define([draft, human(rationale)]), answer)
       expect(requests[0]).not.toHaveProperty('choices')
+      expect(requests[0]).toHaveProperty('refuseWith', 'reject')
       expect(last).toEqual({ kind: 'delivered', payload })
+    }
+  })
+
+  it.each(['Reject', ' REJECT\n'])('is refused with the choice %j', async (choice) => {
+    for (const step of [agent({ mode: 'manual' }), ...reasons.map((reason) => human(reason))]) {
+      const { last } = await run(define([draft, step]), { choice })
+      expect(last).toMatchObject({ kind: 'failed', reason: 'evaluator-blocked' })
+    }
+  })
+
+  it.each(['Approve', ' approve'])('is not approved with the choice %j', async (choice) => {
+    for (const step of [agent({ mode: 'manual' }), human('approval')]) {
+      const { last } = await run(define([draft, step]), { choice })
+      expect(last).toMatchObject({ kind: 'failed', reason: 'external-failure' })
     }
   })
 

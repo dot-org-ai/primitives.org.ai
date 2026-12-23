@@ -55,9 +55,9 @@ import type {
   ClarificationResponse,
   InvocationEvent,
 } from './invocation-event.js'
-import { copyOutput } from './copy-output.js'
+import { copyOutput, tryCopy } from './copy-output.js'
 import { READER_WAIT_MS } from './handle.js'
-import { isApproval, needsSignOff, SIGN_OFF_CHOICES } from './sign-off.js'
+import { asksApproval, isApproval, isRefusal, needsSignOff, SIGN_OFF_CHOICES } from './sign-off.js'
 
 // ============================================================================
 // Public surface
@@ -173,9 +173,14 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
     }
   }
 
-  /** The preview of a step. A change of it does not change an output that a person approved. */
-  function preview(fn: FunctionRef, value: unknown): Partial<TOut> {
-    return (needsSignOff(fn, service) ? copyOutput(value) : value) as Partial<TOut>
+  /**
+   * The preview of a step. If the service asks for an approval, a change of it does not change what
+   * is delivered, unless the value cannot be copied, which only one without an approval can be.
+   */
+  const copiesPreview = cascade.some((fn) => asksApproval(fn, service))
+  function preview(value: unknown): Partial<TOut> {
+    const copied = copiesPreview ? tryCopy(value) : undefined
+    return (copied ? copied.copy : value) as Partial<TOut>
   }
 
   /** End the invocation, because a person refused. A text in the answer is the reason. */
@@ -204,7 +209,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
     }
     const response = await ask(name, { ...request, output, choices: [...SIGN_OFF_CHOICES] })
     if (response.choice === 'approve') return output
-    if (response.choice === 'reject') refuse(`The output of the step '${name}'`, response)
+    if (isRefusal(response)) refuse(`The output of the step '${name}'`, response)
     throw new Error(
       `Step '${name}' has no approval: the answer has to have the choice 'approve' or 'reject'`
     )
@@ -262,7 +267,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         emit({
           kind: 'preview-available',
           slot: fn.name,
-          payload: isLast ? preview(fn, current) : ({} as Partial<TOut>),
+          payload: isLast ? preview(current) : ({} as Partial<TOut>),
         })
         break
       }
@@ -288,7 +293,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         emit({
           kind: 'preview-available',
           slot: fn.name,
-          payload: isLast ? preview(fn, current) : ({} as Partial<TOut>),
+          payload: isLast ? preview(current) : ({} as Partial<TOut>),
         })
         break
       }
@@ -313,8 +318,8 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           // The answer is not the result: it is what the person approved
           current = await askApproval(fn.name, { id: requestId, question, output: current })
         } else {
-          const response = await ask(fn.name, { id: requestId, question })
-          if (response.choice === 'reject') refuse(`The step '${fn.name}'`, response)
+          const response = await ask(fn.name, { id: requestId, question, refuseWith: 'reject' })
+          if (isRefusal(response)) refuse(`The step '${fn.name}'`, response)
           // The payload is the work of the person, or else the choice is. With
           // `'approve'` or neither, the person passes on what the step got.
           if (response.payload !== undefined) current = response.payload
