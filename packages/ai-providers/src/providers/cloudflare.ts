@@ -11,6 +11,7 @@
  */
 
 import type { EmbeddingModel, LanguageModel } from 'ai'
+import { checkModelName } from '../model-name.js'
 
 /**
  * Default Cloudflare embedding model
@@ -190,6 +191,7 @@ export function cloudflareEmbedding(
   config: CloudflareConfig = {},
   ai?: Ai | undefined
 ): EmbeddingModel<string> {
+  checkModelName(modelId)
   return new CloudflareEmbeddingModel(modelId, config, ai) as unknown as EmbeddingModel<string>
 }
 
@@ -212,6 +214,7 @@ export async function cloudflareLanguageModel(
   modelId: string = DEFAULT_CF_LANGUAGE_MODEL,
   config: CloudflareConfig = {}
 ): Promise<LanguageModel> {
+  checkModelName(modelId)
   const mergedConfig = { ...getCloudflareConfig(), ...config }
   const { accountId, apiToken, gateway } = mergedConfig
 

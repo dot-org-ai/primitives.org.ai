@@ -27,6 +27,7 @@ import {
   type BatchSubmitResult,
   type FlexAdapter,
 } from './provider.js'
+import { checkModelName } from '../model-name.js'
 
 // ============================================================================
 // Provider-specific types
@@ -120,7 +121,7 @@ const jobs = new LocalJobStore('google_batch')
 
 const googleAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'gemini-2.0-flash'
+    const model = checkModelName(options.model || 'gemini-2.0-flash')
     const { id, state } = jobs.create(items, options)
 
     // Drive the job state machine in the background; `waitForCompletion`
@@ -178,7 +179,7 @@ const googleAdapter: BatchAdapter = {
 
 const googleFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || 'gemini-2.0-flash'
+    const model = checkModelName(options.model || 'gemini-2.0-flash')
     return processConcurrently(items, (item) => processGoogleItem(item, model), {
       concurrency: 10,
     })

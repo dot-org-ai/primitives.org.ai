@@ -4,6 +4,10 @@
 
 ### Minor Changes
 
+- **Security, Breaking:** the name of a model can no longer change the address of a request. The registry, the
+  worker and the Cloudflare models refuse a name with `.` or `..` as a part, a control character, or one of `\`,
+  `?`, `#` and `%`, before any request. No model has such a name. Update if users of your app can choose the model.
+
 - c770190: Declarations now type-check for users who turn `skipLibCheck` off.
 
   - `getDefaultEmbeddingModel()` in `ai-functions` returns the model object of `ai` 6, whose `EmbeddingModel` type takes no type argument. `.modelId` still works on it.

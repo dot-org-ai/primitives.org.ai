@@ -9,6 +9,7 @@
  */
 
 import { getEnv } from './env.js'
+import { checkModelName } from './model-name.js'
 
 // ============================================================================
 // Video Types
@@ -236,6 +237,8 @@ function buildMetadata(
  * Resolve the worker URL for video generation based on model
  */
 function resolveVideoWorkerUrl(model: string, gatewayUrl?: string): string {
+  checkModelName(model)
+
   // Map models to their respective endpoint paths on the gateway
   const modelPaths: Record<string, string> = {
     'runway-gen3': 'runway/gen3',

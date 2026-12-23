@@ -14,6 +14,7 @@
  * @packageDocumentation
  */
 
+import { checkModelName } from './model-name.js'
 import {
   createProviderRegistry,
   type ProviderRegistryProvider,
@@ -318,6 +319,24 @@ const providerFactories: Record<ProviderId, (config: ProviderConfig) => Promise<
   bedrock: createBedrockProvider,
 }
 
+/** A provider that takes no name of a model with which a request could go to another address */
+function withCheckedNames(provider: object): object {
+  const checked: Record<string, unknown> = { ...provider }
+  for (const kind of [
+    'languageModel',
+    'textEmbeddingModel',
+    'imageModel',
+    'transcriptionModel',
+    'speechModel',
+  ]) {
+    const create = checked[kind]
+    if (typeof create === 'function') {
+      checked[kind] = (modelId: string) => create.call(provider, checkModelName(modelId))
+    }
+  }
+  return checked
+}
+
 /**
  * Create a unified provider registry with all configured providers
  *
@@ -363,7 +382,7 @@ export async function createRegistry(
   await Promise.all(
     providerIds.map(async (id) => {
       try {
-        providers[id] = await providerFactories[id](mergedConfig)
+        providers[id] = withCheckedNames((await providerFactories[id](mergedConfig)) as object)
       } catch (error) {
         // Provider SDK not installed - skip silently
         if (process.env['DEBUG']) {

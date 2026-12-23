@@ -1,6 +1,7 @@
 /** The `ai` of the sandbox: how long an answer may be, and what happens when it is cut off. */
 import { expect, it, vi } from 'vitest'
 import { generateSDKCode } from '../src/worker-template/sdk-generator.js'
+import models from '../../language-models/data/models.js'
 
 type Method = (...args: unknown[]) => Promise<unknown>
 
@@ -16,6 +17,19 @@ function sandboxAi(stopReason: string) {
   const make = new Function('fetch', methods + end)
   return { ai: make(fetch) as Record<string, Method>, fetch }
 }
+
+it('refuses a name that is not one of a model, and takes each of the model list', async () => {
+  const { ai, fetch } = sandboxAi('end_turn')
+  for (const model of ['..', 'x/./y', 'x/../y', 'x\\y', 'x?y', 'x#y', 'x%2Fy', 'x/\n/y']) {
+    await expect(ai['generate']!('Hi', { model })).rejects.toThrow('is not the name of a model')
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  for (const { id, provider_model_id: name = id } of models) {
+    await ai['generate']!('Hi', { model: id })
+    await ai['generate']!('Hi', { model: name })
+    expect(fetch.mock.lastCall![1]).toBe(`/model/${name}/converse`)
+  }
+})
 
 it.each([
   ['generate', ['Hi']],
