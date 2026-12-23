@@ -7,14 +7,15 @@ G4 primitive: brand + offer mint a startup, and the startup's public surface is
 one of these. It is the shape a generated Startup renders _through_, not a bag of
 files.
 
-## Status — defensive name-claim stub (0.1.0, pre-1.0)
+## Status — type-only stub (0.1.0), not on npm yet
 
-This is a **type-only placeholder** published under ADR 0001's fixation gate:
-everything stays `0.x` until **≥2 real external binders prove the shape**. Nothing
-here is entrenched — the exported types are a marker for the eventual surface, not
-a committed contract. The package exists so the bare `digital-sites` name (verified
-unclaimed on npm) is held by this monorepo before a squatter takes it, matching the
-`digital-products` / `digital-tools` / `digital-workers` primitive family.
+This is a **type-only placeholder**, not published to npm yet. ADR 0001's fixation
+gate applies: everything stays `0.x` until **≥2 real external binders prove the
+shape**. Nothing here is entrenched — the exported types are a marker for the
+eventual surface, not a committed contract.
+
+The name `digital-sites` is therefore not reserved. To publish the package, remove it
+from `EXCLUDED_PACKAGES` in `scripts/packages.ts`.
 
 There is **no implementation** yet. Do not depend on the type shapes; they will
 change without a major bump while the package is `0.x`.

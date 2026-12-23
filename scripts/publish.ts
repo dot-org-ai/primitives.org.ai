@@ -1,24 +1,27 @@
 #!/usr/bin/env node
 /**
  * Smart publish script that:
- * 1. Replaces workspace:* with actual versions
- * 2. Auto-logs in to npm if the existing token is missing or expired
- * 3. Uses npm publish with web auth (TouchID / WebAuthn)
- * 4. Works both interactively AND from a non-TTY caller (an agent, a CI runner) —
+ * 1. Deletes every dist and builds again, so that an old one cannot be published
+ * 2. Replaces workspace:* with actual versions
+ * 3. Auto-logs in to npm if the existing token is missing or expired
+ * 4. Uses npm publish with web auth (TouchID / WebAuthn)
+ * 5. Works both interactively AND from a non-TTY caller (an agent, a CI runner) —
  *    when stdin isn't a TTY, npm refuses to prompt; we wrap the call in `expect`
  *    so npm sees a PTY and we auto-press Enter on its "Press ENTER to open in
  *    the browser…" prompt. The browser opens, you authorize once per OTP, and
  *    the publish proceeds.
- * 5. Restores original package.json files
+ * 6. Restores original package.json files
  */
 
 import { execSync, spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   EXCLUDED_PACKAGES,
   getPackageDirs,
+  isPublishable,
   readPackageJson,
+  rootDir,
   toPublishedManifest,
   type PackageJson,
 } from './packages.js'
@@ -143,6 +146,25 @@ function ensureLoggedIn(): void {
   }
 }
 
+/**
+ * Build all public packages from nothing. npm never takes the same version twice, so an old `dist`
+ * must not go out. `tsc` leaves the output of deleted sources behind, and turbo's cache can bring
+ * such files back: hence the deletion and `--force`.
+ */
+function buildFromNothing(dirs: string[]): void {
+  console.log('\nBuilding all packages from nothing...')
+  for (const dir of dirs) {
+    if (isPublishable(readPackageJson(dir))) {
+      rmSync(join(dir, 'dist'), { recursive: true, force: true })
+    }
+  }
+  const { status } = spawnSync('pnpm', ['build', '--force'], { cwd: rootDir, stdio: 'inherit' })
+  if (status !== 0) {
+    console.error('❌ The build failed. Nothing was published.')
+    process.exit(1)
+  }
+}
+
 async function main() {
   const dirs = getPackageDirs()
   const versionMap = new Map<string, string>()
@@ -162,7 +184,7 @@ async function main() {
     }
 
     if (EXCLUDED_PACKAGES.has(pkg.name)) {
-      console.log(`⏭️  ${pkg.name} (excluded - npm restriction)`)
+      console.log(`⏭️  ${pkg.name} (excluded, see scripts/packages.ts)`)
       continue
     }
 
@@ -178,6 +200,8 @@ async function main() {
     console.log('\nAll packages are already published!')
     return
   }
+
+  buildFromNothing(dirs)
 
   // Verify login BEFORE replacing any package.json files — if auth is broken
   // we want to bail before mutating the workspace.

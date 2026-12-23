@@ -410,12 +410,13 @@ These calls are for code in the sandbox with `sdk`.
 
 This is for you if you use version 0.1.0.
 
-| Search for                     | Now                                                                                                                                              |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `canTransition(`               | It takes the kind of the change first: `canTransition('advance', 'idea', 'named')`. The old form returns `false` without an error in JavaScript. |
-| `NonTerminalState`, `DomainOf` | They are gone. Use `AdvanceableState` and `AdvanceDomainOf`.                                                                                     |
-| `switch` over `LifecycleState` | There is a new state, `dissolved`.                                                                                                               |
-| `switch` over `WorkerType`     | It needs the new cases `code` and `generative`.                                                                                                  |
+| Search for                                      | Now                                                                                                                                                                                                               |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `canTransition(`                                | It takes the kind of the change first: `canTransition('advance', 'idea', 'named')`. The old form returns `false` without an error in JavaScript.                                                                  |
+| `NonTerminalState`, `DomainOf`                  | They are gone. Use `AdvanceableState` and `AdvanceDomainOf`.                                                                                                                                                      |
+| `switch` over `LifecycleState`                  | There is a new state, `dissolved`.                                                                                                                                                                                |
+| `switch` over `WorkerType`                      | It needs the new cases `code` and `generative`.                                                                                                                                                                   |
+| Hand-built or saved `AutonomousStartup` objects | They have the new field `lineage`. Add `lineage: []` where you build one by hand, or it does not compile. Objects that 0.1.0 saved work without it, but `startup.lineage` is `undefined` until the first `pivot`. |
 
 ### digital-products
 

@@ -101,8 +101,8 @@ Every package under `packages/` has an [executable contract](./verification/READ
 | [`services-as-software`](./packages/services-as-software) | Transform services into programmable software interfaces                          |
 | [`digital-products`](./packages/digital-products)         | Define apps, APIs, content, sites and other digital products                      |
 | [`autonomous-startups`](./packages/autonomous-startups)   | Compose a startup from the other primitives, with authority-gated lifecycle steps |
-| [`digital-sites`](./packages/digital-sites)               | Types for a site as code. Types only.                                             |
-| [`hypothesis-evidence`](./packages/hypothesis-evidence)   | Types for hypotheses, experiments and stage gates. Types only.                    |
+| [`digital-sites`](./packages/digital-sites)               | Types for a site as code. Types only; not published                               |
+| [`hypothesis-evidence`](./packages/hypothesis-evidence)   | Types for hypotheses, experiments and stage gates. Types only; not published      |
 
 ## Why primitives.org.ai?
 
