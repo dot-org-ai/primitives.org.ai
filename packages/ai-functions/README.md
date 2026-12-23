@@ -80,12 +80,20 @@ const ideas = await list`5 startup ideas`.map(idea => ({
 // Result: Array of { idea, viable, market } objects
 ```
 
-Return the promises, and do not `await` them in the callback. `.map()` collects what all the callbacks ask for, and sends it together. An `await`, `.then()`, `Promise.all()` or `.stream()` in the callback asks before that, so its request goes out at once, on its own and at the full price. The result is the same, and no request is sent twice, but it is not in the batch. `.map()` warns once if that happens in a flex or batch run. If the map fails, `resolve()` on it asks again only for what failed, but not for what the callback awaited. To use one answer in another prompt, put the promise in the template. The first request still goes out before the batch, and the second is in it:
+Return the promises, and do not `await` them in the callback. `.map()` collects what all the callbacks ask for, and sends it together. An `await`, `.then()`, `Promise.all()` or `.stream()` in the callback asks before that, so its request goes out at once, on its own and at the full price. The result is the same, and what you only `await` is asked for once, but it is not in the batch. A second `.stream()` of the same promise, or a `.stream()` after an `await` of it, is one more request. `.map()` warns once if that happens in a flex or batch run. If the map fails, `resolve()` on it asks again only for what failed, but not for what the callback awaited. To use one answer in another prompt, put the promise in the template. The first request still goes out before the batch, and the second is in it:
 
 ```typescript
 const reviews = await ideas.map(idea => {
   const { summary } = ai`summarize ${idea}`
   return { summary, good: is`${summary} is a good idea` } // no await
+})
+```
+
+An answer needs every field that the callback reads, also in every item of a list. If one is missing, the item fails, and `.map()` throws with the `results` of the others. For a field that can be missing, make a function with a Zod schema:
+
+```typescript
+const review = createAITemplateFunction<{ summary: string; score?: number }>('object', {
+  baseSchema: { summary: z.string(), score: z.number().optional() },
 })
 ```
 
@@ -264,7 +272,7 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 **`withBudget()` counts the calls of this package by itself**: `generateText()`, `generateObject()`, streams, templates, `.map()`, batches and `AgenticLoop`.
 
 - **When it stops:** the limit is checked before each request to a model, also between the steps of a call with tools. Once nothing is left, the call throws a `BudgetExceededError` and sends nothing. The request that passes the limit still gives its answer, and so do requests that are already on their way, so the total can end above the limit.
-- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, and for an answer of a batch or an `AgenticLoop` step without token counts, an estimate counts. An answer from `cacheMiddleware()` counts nothing.
+- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, and for an answer of a batch or an `AgenticLoop` step without token counts, an estimate counts. A stream that the callback of `.map()` starts and leaves open is read to its end, so its real usage counts. An answer from `cacheMiddleware()` counts nothing.
 - **Nested budgets** each count what is inside them, and the limit of each one stops it.
 - **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`, as below.
 - **`recordUsage()` always counts**, so do not use it for the calls that `withBudget()` counts. They would count twice, and the first time there is a warning. With `budgetMiddleware()` for the same budget, a call still counts once. Both throw as soon as a limit is passed.

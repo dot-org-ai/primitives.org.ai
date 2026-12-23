@@ -249,6 +249,10 @@ it('Bedrock with an empty usage of Claude has no usage, not a NaN', async () => 
     return result!.usage
   }
   expect(await send({})).toBeUndefined()
+  answer({ output: { message: { content: [{ text }] } }, stopReason: 'end_turn', usage: {} })
+  const [nova] = await bedrockFlexAdapter.submitFlex([item], { model: 'amazon.nova-lite-v1:0' })
+  expect(nova).toMatchObject({ status: 'completed', result: text })
+  expect(nova!.usage).toBeUndefined()
   expect(await send({ output_tokens: 3 })).toEqual({
     promptTokens: 0,
     completionTokens: 3,

@@ -26,6 +26,7 @@ import {
   type BatchResult,
 } from '../src/index.js'
 import type * as Lib from '../src/index.js'
+import { createBatchMap } from '../src/batch-map.js'
 import { memoryAdapter } from '../src/batch/memory.js'
 
 interface Reply {
@@ -764,6 +765,105 @@ describe('batches', () => {
     await expect(withBudget({ maxTokens: 15 }, run)).rejects.toThrow(BudgetExceededError)
   })
 })
+
+describe.each(['immediate', 'deferred'] as const)(
+  'a stream in a callback of map(), %s',
+  (batchMode) => {
+    beforeEach(() => {
+      configure({ provider: 'openai', batchMode, model: 'gpt-4o' })
+      // An estimate would be much lower
+      replies.push({ text: 'Once', input: 100, output: 500 })
+    })
+    const open = (each: unknown) => {
+      // Its own model, because two imports at once would give one of them the real module
+      const story = write(`about ${each}`, { model: scripted })
+      story
+        .stream()
+        .textStream[Symbol.asyncIterator]()
+        .next()
+        .catch(() => {})
+      return { story }
+    }
+    const stop = async (each: unknown) => {
+      const story = write`about ${each}`
+      for await (const _chunk of story.stream().textStream) break
+      return each
+    }
+
+    it('counts its real usage once, when the callback leaves it open', async () => {
+      const run = async () => {
+        const stories = await createBatchMap(['one', 'two'], open)
+        expect(stories).toEqual([{ story: 'Once' }, { story: 'Once' }])
+      }
+      expect(await tokensOf(run)).toBe(1200)
+      expect(calls()).toBe(2)
+    })
+
+    it('counts next to the rest of the batch', async () => {
+      const run = () =>
+        createBatchMap(['one'], (each) => ({ ...open(each), other: write`more about ${each}` }))
+      expect(await tokensOf(async () => run())).toBe(1200)
+      expect(calls()).toBe(2)
+    })
+
+    it('counts in the budget of the map, not in one that comes later', async () => {
+      const outer = await withBudget({}, async (tracker) => {
+        await createBatchMap(['one'], open)
+        expect(await tokensOf(() => text())).toBe(600)
+        return tracker
+      })
+      expect(outer.getTotalTokens()).toBe(1200)
+    })
+
+    it('counts an estimate when the callback stops it, and nothing breaks if onAlert throws', async () => {
+      // The model is still at work when the callback stops
+      const slow = async () => {
+        const parts = [
+          { type: 'stream-start', warnings: [] },
+          { type: 'text-start', id: '1' },
+          { type: 'text-delta', id: '1', delta: 'Once upon' },
+          { type: 'text-delta', id: '1', delta: ' a time' },
+        ]
+        const pull = async (controller: ReadableStreamDefaultController) => {
+          const part = parts.shift()
+          if (part?.delta === ' a time') await new Promise((resolve) => setTimeout(resolve, 5))
+          if (part) controller.enqueue(part)
+          else await new Promise(() => {})
+        }
+        return { stream: new ReadableStream({ pull }) }
+      }
+      doStream.mockImplementationOnce(slow as never).mockImplementationOnce(slow as never)
+      const onUnhandled = vi.fn()
+      process.on('unhandledRejection', onUnhandled)
+      try {
+        const run = async () =>
+          createBatchMap(['one'], stop)
+            .resolve()
+            .catch(() => {})
+        const total = await tokensOf(run)
+        expect(total).toBeGreaterThan(0)
+        expect(total).toBeLessThan(600)
+        const onAlert = () => {
+          throw new Error('Alert')
+        }
+        await tokensOf(run, { maxTokens: 1, onAlert }).catch(() => {})
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(onUnhandled).not.toHaveBeenCalled()
+      } finally {
+        process.off('unhandledRejection', onUnhandled)
+      }
+    })
+
+    it('does not start when nothing is left', async () => {
+      const run = async (tracker: BudgetTracker) => {
+        tracker.addCall({ inputTokens: 5, outputTokens: 5 })
+        await createBatchMap(['one'], open)
+      }
+      await expect(withBudget({ maxTokens: 5 }, run)).rejects.toThrow()
+      expect(calls()).toBe(0)
+    })
+  }
+)
 
 describe('AgenticLoop', () => {
   const loop = () =>

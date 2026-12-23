@@ -58,6 +58,7 @@ beforeEach(() => {
     return {
       textStream: (async function* () {
         yield text
+        await later()
         yield '!'
       })(),
     } as never
@@ -310,6 +311,51 @@ describe.each(['immediate', 'flex', 'deferred'] as const)('%s', (batchMode) => {
     const error = await run.resolve().catch((error) => error)
     expect(error.message).toMatch(/stopped/)
     expect(error.results).toEqual([{ text: undefined, first: 'T' }])
+  })
+
+  it.each(['the result', 'another prompt', 'a field'])(
+    'reads a stream to its end that the callback leaves open, for %s',
+    async (reader) => {
+      const run = createBatchMap(names, (n) => {
+        if (reader === 'a field') {
+          const { summary } = ai`${n}` as unknown as { summary: ReturnType<typeof ai> }
+          void summary.stream()[Symbol.asyncIterator]().next()
+          return { summary }
+        }
+        const text = write`${n}`
+        void text.stream()[Symbol.asyncIterator]().next()
+        return reader === 'the result' ? { text } : { good: is`${text} is good for ${n}` }
+      })
+      const expected = { 'the result': { text: 'T!' }, 'another prompt': { good: true } }[reader]
+      expect((await run.resolve())[1]).toEqual(expected ?? { summary: 'S' })
+      once()
+    }
+  )
+
+  it('gives the callback every part of a stream, also when it is slow', async () => {
+    const [result] = await createBatchMap(['one'], async (n) => {
+      const text = write`${n}`
+      const chunks: string[] = []
+      for await (const chunk of text.stream()) {
+        await new Promise((resolve) => setTimeout(resolve, 8))
+        chunks.push(chunk)
+      }
+      return { chunks, text }
+    })
+    expect(result).toEqual({ chunks: ['T', '!'], text: 'T!' })
+    once()
+  })
+
+  it('gives the callback the error of a stream', async () => {
+    const run = createBatchMap(['one'], async (n) => {
+      try {
+        for await (const _ of write`fail ${n}`.stream());
+      } catch (error) {
+        return (error as Error).message
+      }
+      return 'no error'
+    })
+    expect(await run.resolve()).toEqual(['overloaded'])
   })
 
   it('warns once that this is not in the batch', async () => {

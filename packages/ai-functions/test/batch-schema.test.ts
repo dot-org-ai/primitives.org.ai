@@ -1,12 +1,21 @@
 /** The model learns which fields `.map()` needs, from each provider, and an answer without them fails */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { createBatchMap } from '../src/batch-map.js'
 import '../src/batch/anthropic.js'
 import { configureAWSBedrock } from '../src/batch/bedrock.js'
 import { configureCloudflare } from '../src/batch/cloudflare.js'
 import { configureGoogleGenAI } from '../src/batch/google.js'
 import { configureOpenAI } from '../src/batch/openai.js'
-import { ai, configure, extract, is, list, resetContext } from '../src/index.js'
+import {
+  ai,
+  configure,
+  createAITemplateFunction,
+  extract,
+  is,
+  list,
+  resetContext,
+} from '../src/index.js'
 
 type Body = Record<string, any>
 let sent: Array<{ url: string; headers: Headers; body: Body }>
@@ -143,6 +152,41 @@ describe.each(PROVIDERS)('%s, %s', (provider, model, deferred) => {
   ])('fails for %s', async (text) => {
     answer = text
     expect((await failure(map((n) => is`${n}`)))?.message).toMatch(/is no boolean/)
+  })
+
+  it.each([
+    '```json\n{"summary":"Run `npm i` first"}\n```',
+    'The `summary` you want:\n```\n{"summary":"Run `npm i` first"}\n```',
+    'Here:\n```json\n{"summary":"Run `npm i` first"}\n```\nLet me know.',
+    '```json\n{"summary":"Run `npm i` first"}\n```\nI set `summary`.',
+  ])('takes the block of %s', async (text) => {
+    answer = text
+    const read = () => (ai`x` as unknown as { summary: string }).summary
+    expect(await map(read)).toEqual(['Run `npm i` first'])
+  })
+
+  it('takes a block with a code block in a text of it', async () => {
+    const summary = 'Run\n```sh\nnpm i\n```\nfirst'
+    answer = `Here:\n\`\`\`json\n${JSON.stringify({ summary })}\n\`\`\`\nLet me know.`
+    expect(await map(() => (ai`x` as unknown as { summary: string }).summary)).toEqual([summary])
+  })
+
+  it('does not choose between two blocks', async () => {
+    answer = 'Not ```{"answer":"false"}``` but ```{"answer":"true"}```'
+    expect((await failure(map(() => is`x`)))?.message).toMatch(/is no boolean/)
+  })
+
+  it('takes an answer without a field that is optional in a Zod schema', async () => {
+    const review = createAITemplateFunction<{ summary: string; score?: number }>('object', {
+      baseSchema: { summary: z.string(), score: z.number().optional() },
+    })
+    answer = '{"summary":"S"}'
+    const read = () => {
+      const { summary, score } = review`x` as unknown as { summary: string; score?: number }
+      return { summary, score }
+    }
+    expect(await map(read)).toEqual([{ summary: 'S', score: undefined }])
+    expect(JSON.stringify(sent[0]!.body).replaceAll('\\', '')).toContain('"required":["summary"]')
   })
 
   it('takes JSON in a code block', async () => {
