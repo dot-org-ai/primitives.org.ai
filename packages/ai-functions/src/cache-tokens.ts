@@ -4,7 +4,12 @@
  * @packageDocumentation
  */
 
-import { surchargedResult, surchargedUsage, type Surcharged } from './surcharge.js'
+import {
+  surchargedResult,
+  surchargedUsage,
+  type AskedRequest,
+  type Surcharged,
+} from './surcharge.js'
 
 /** Parts of `inputTokens`, for `recordUsage()`, and what makes the price of the answer higher */
 export interface CacheTokens extends Surcharged {
@@ -65,8 +70,8 @@ function writtenForHour(sent: unknown): Pick<CacheTokens, 'cacheWrite1hInputToke
  */
 export function cacheTokens(
   answer: { usage?: unknown; providerMetadata?: unknown },
-  /** @internal The options of the request, for a tier that the answer does not tell */
-  request?: unknown
+  /** @internal The request, for a tier that the answer does not tell */
+  request?: AskedRequest
 ): CacheTokens {
   return { ...parts(answer), ...surchargedResult(answer, request) }
 }

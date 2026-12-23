@@ -40,6 +40,7 @@ import type { BudgetTracker, ModelPricing } from '../budget.js'
 import { currentCall, recordAnswer, type BudgetCall } from '../budget-context.js'
 import { countOf } from '../budget-calls.js'
 import { cacheTokens } from '../cache-tokens.js'
+import type { AskedRequest } from '../surcharge.js'
 import { reportedCost } from '../reported-cost.js'
 import { unreadUsage } from '../unread-answer.js'
 
@@ -105,7 +106,7 @@ function record(
   usage: LanguageModelV3Usage | undefined,
   providerMetadata: unknown,
   around: BudgetCall | undefined,
-  request: unknown
+  request: AskedRequest
 ): void {
   const { inputTokens, outputTokens } = coerceUsage(usage)
   const charged = reportedCost(providerMetadata)
@@ -166,7 +167,10 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
         }
         throw error
       }
-      record(tracker, pricing, modelId, result.usage, result.providerMetadata, around, params)
+      record(tracker, pricing, modelId, result.usage, result.providerMetadata, around, {
+        provider: model.provider,
+        providerOptions: params.providerOptions,
+      })
       return result
     },
     async wrapStream({ doStream, model, params }) {
@@ -185,7 +189,10 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
             controller.enqueue(chunk)
           },
           flush() {
-            record(tracker, pricing, modelId, finalUsage, finalMetadata, around, params)
+            record(tracker, pricing, modelId, finalUsage, finalMetadata, around, {
+              provider: model.provider,
+              providerOptions: params.providerOptions,
+            })
           },
         })
       )

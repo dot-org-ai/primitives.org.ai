@@ -72,6 +72,13 @@ describe('recordUsage()', () => {
     expect(costWith(model, { isRegional: true })).toBeCloseTo(cost * factor, 6)
   })
 
+  it('counts no tier of OpenAI for Claude, and knows its short names', () => {
+    const list = 1000 * 4 + 100 * 20
+    expect(costWith('claude-opus-5-6', { serviceTier: 'priority' })).toBeCloseTo(list, 6)
+    const known = costWith('opus', {})
+    expect(costWith('opus', { serviceTier: 'fast' })).toBeCloseTo(known * 2, 6)
+  })
+
   it('counts both, also for the cache, and a price of your own as it is', () => {
     const both = { serviceTier: 'fast', isRegional: true, cachedInputTokens: 1000 }
     const cost = (1000 * 0.2 + 100 * 20) * 2 * 1.1
@@ -260,5 +267,110 @@ describe('OpenAI', () => {
       )
       expect(tracker.getTotalCost() * 1e6).toBeCloseTo(list * 2.2, 6)
     })
+  })
+})
+
+describe('the tier of the request', () => {
+  /** A stream of AI SDK 5 that says two characters and then waits, or ends with an error */
+  const streaming = (provider: string, modelId: string, isBroken: boolean) =>
+    ({
+      specificationVersion: 'v2',
+      provider,
+      modelId,
+      supportedUrls: {},
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: 'stream-start', warnings: [] })
+            controller.enqueue({ type: 'text-start', id: '1' })
+            controller.enqueue({ type: 'text-delta', id: '1', delta: 'x'.repeat(4000) })
+          },
+          // Only after somebody has read the text
+          pull(controller) {
+            if (isBroken) controller.error(new Error('Broken'))
+          },
+        }),
+      }),
+    } as never)
+
+  const costOf = async (
+    provider: string,
+    modelId: string,
+    isBroken: boolean,
+    providerOptions = {},
+    config = {}
+  ) => {
+    let cost = 0
+    await withBudget(config, async (tracker) => {
+      const abort = new AbortController()
+      const model = streaming(provider, modelId, isBroken)
+      const options = {
+        model,
+        prompt: 'Hi',
+        providerOptions,
+        abortSignal: abort.signal,
+        onError: () => {},
+      }
+      const { textStream } = await streamText(options)
+      const reader = (textStream as ReadableStream<string>).getReader()
+      await reader.read()
+      if (isBroken) await expect(reader.read()).rejects.toThrow('broke off')
+      cost = tracker.getTotalCost()
+      expect(cost).toBeGreaterThan(0)
+      const [byModel] = Object.values(tracker.getCostByModel())
+      expect(byModel).toBeCloseTo(cost, 9)
+      abort.abort()
+      await reader.cancel().catch(() => {})
+    })
+    return cost
+  }
+
+  const openai = { openai: { serviceTier: 'priority' } }
+  const claude = { anthropic: { speed: 'fast', inferenceGeo: 'us' } }
+  describe.each([
+    ['open', false],
+    ['broken', true],
+  ])('of a stream that is %s', (_, isBroken) => {
+    it.each([
+      ['openai.responses', 'gpt-5.4', openai, 2],
+      ['x.chat', 'gpt-5.4', openai, 2],
+      ['azure.responses', 'my-deployment', openai, 2.5],
+      ['anthropic.messages', 'claude-opus-5-6', claude, 2.2],
+      // They do not read these options
+      ['anthropic.messages', 'claude-opus-5-6', openai, 1],
+      ['google.generative-ai', 'gemini-2.5-flash', { ...openai, ...claude }, 1],
+      ['amazon-bedrock', 'anthropic.claude-opus-5-6', claude, 1],
+      ['openai.responses', 'gpt-5.4', { openai: { serviceTier: 'flex' } }, 1],
+    ])('counts on %s for %s', async (provider, model, options, factor) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const list = await costOf(provider, model, isBroken)
+      expect(await costOf(provider, model, isBroken, options)).toBeCloseTo(list * factor, 9)
+    })
+
+    it('leaves a price of your own as it is', async () => {
+      const price = { inputPricePerMillion: 1, outputPricePerMillion: 2 }
+      const config = { customPricing: { 'gpt-5.4': price } }
+      const list = await costOf('openai.responses', 'gpt-5.4', isBroken, {}, config)
+      const asked = await costOf('openai.responses', 'gpt-5.4', isBroken, openai, config)
+      expect(asked).toBeCloseTo(list, 9)
+    })
+  })
+})
+
+describe('cacheTokens()', () => {
+  const usage = { inputTokens: 1000, outputTokens: 100 }
+  const tierIn = (providerMetadata: object) => cacheTokens({ usage, providerMetadata }).serviceTier
+
+  it('finds the tier of OpenAI under the name that you gave the provider', () => {
+    for (const name of ['openai', 'azure', 'x']) {
+      expect(tierIn({ [name]: { responseId: 'r', serviceTier: 'priority' } })).toBe('priority')
+      expect(tierIn({ [name]: { responseId: 'r', serviceTier: 'default' } })).toBeUndefined()
+    }
+  })
+
+  it('leaves a field of the same name of another provider', () => {
+    expect(tierIn({ google: { serviceTier: 'priority' } })).toBeUndefined()
+    expect(tierIn({ google: { responseId: 'r', serviceTier: 'priority' } })).toBeUndefined()
+    expect(tierIn({ x: { serviceTier: 'priority' }, y: null })).toBeUndefined()
   })
 })

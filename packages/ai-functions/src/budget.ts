@@ -494,7 +494,7 @@ export class BudgetTracker {
     const cost =
       chargedCost(reportedCost) ??
       this.calculateCost(counted, given ?? this.getPricing(model)) *
-        (given || this.customPrice(model) ? 1 : surcharge(model, usage))
+        (given ? 1 : this.surchargeOn(model, usage))
     this.usageByModel[model].cost += cost
   }
 
@@ -503,12 +503,15 @@ export class BudgetTracker {
     const current: BudgetSnapshot['usageByModel'] = Object.create(null)
     for (const [model, usage] of Object.entries(this.usageByModel)) current[model] = { ...usage }
     for (const { usage, model, pricing } of this.pending) {
-      const counted = countableUsage(usage())
+      const tokens = usage()
+      const counted = countableUsage(tokens)
       const { inputTokens, outputTokens, reportedCost } = counted
       const total = (current[model] ??= { inputTokens: 0, outputTokens: 0, cost: 0 })
       total.inputTokens += inputTokens
       total.outputTokens += outputTokens
-      total.cost += chargedCost(reportedCost) ?? this.calculateCost(counted, pricing)
+      total.cost +=
+        chargedCost(reportedCost) ??
+        this.calculateCost(counted, pricing) * this.surchargeOn(model, tokens)
     }
     return current
   }
@@ -786,6 +789,11 @@ export class BudgetTracker {
     const pricing = findModelPricing(model)
     if (!pricing || pricing.assumedModel) warnUnknownModel(model, pricing)
     return pricing ?? DEFAULT_PRICING
+  }
+
+  /** A custom price counts as it is */
+  private surchargeOn(model: string, usage: TokenUsage): number {
+    return this.customPrice(model) ? 1 : surcharge(model, usage)
   }
 
   private customPrice(model: string): ModelPricing | undefined {

@@ -24,7 +24,7 @@ const BEFORE_REGIONS =
 
 function tierFactor(model: string, tier: string | undefined): number {
   if (!tier || !FASTER.has(tier)) return 1
-  if (model.includes('claude-')) return 2
+  if (/claude|opus|sonnet|haiku|fable|mythos/.test(model)) return tier === 'fast' ? 2 : 1
   // Lower for some models until March 2027
   if (tier === 'ultrafast') return 6
   if (/^gpt-(6|5-[12346](?!\d))/.test(model)) return 2
@@ -34,7 +34,14 @@ function tierFactor(model: string, tier: string | undefined): number {
   return 2.5
 }
 
-/** By how much to multiply the list price of a model */
+/**
+ * By how much to multiply the list price of a model, for a budget of your own. `BudgetTracker` does it itself.
+ *
+ * @example
+ * ```ts
+ * const cost = listCost * surcharge('gpt-5.4', cacheTokens(step))
+ * ```
+ */
 export function surcharge(model: string, { serviceTier, isRegional }: Surcharged): number {
   const name = model
     .trim()
@@ -57,21 +64,71 @@ export function surchargedUsage(usage: unknown): Surcharged {
 export const surchargedAnswer = (body: unknown): Surcharged =>
   fasterTier(((body ?? {}) as Record<string, unknown>)['service_tier'])
 
+/** What the AI SDK gives a model, and the name of its provider */
+export interface AskedRequest {
+  provider?: unknown
+  providerOptions?: unknown
+}
+
+type ByProvider = Record<string, Record<string, unknown> | null | undefined> | null | undefined
+
+/** The tier and the region that a request asks for. Only the packages that read these options count. */
+export function surchargedRequest({ provider, providerOptions }: AskedRequest): Surcharged {
+  const name = typeof provider === 'string' ? provider : ''
+  const options = providerOptions as ByProvider
+  if (name.includes('bedrock')) return {}
+  if (name.includes('anthropic')) {
+    const { speed, inferenceGeo } = options?.['anthropic'] ?? {}
+    return surchargedUsage({ speed, inference_geo: inferenceGeo })
+  }
+  // createOpenAI({ name: 'x' }) makes `x.chat` and `x.responses`
+  if (!/^(openai|azure)|\.(chat|responses|completion)$/.test(name)) return {}
+  return fasterTier((options?.['openai'] ?? options?.['azure'])?.['serviceTier'])
+}
+
+/**
+ * The tier in the answer of a model of OpenAI, which is under the name of its provider: `openai`, `azure`, or
+ * that of `createOpenAI({ name })`. The ID of the answer next to it tells it from a field of another package.
+ */
+function openaiTier(metadata: ByProvider): unknown {
+  for (const [name, fields] of Object.entries(metadata ?? {})) {
+    if (typeof fields?.['serviceTier'] !== 'string') continue
+    if (/^(openai|azure)$/.test(name)) return fields['serviceTier']
+    if (!OTHER_PACKAGES.has(name) && typeof fields['responseId'] === 'string')
+      return fields['serviceTier']
+  }
+  return undefined
+}
+
+/** The names under which other packages of the AI SDK answer */
+const OTHER_PACKAGES = new Set([
+  'anthropic',
+  'bedrock',
+  'gateway',
+  'google',
+  'groq',
+  'openrouter',
+  'vertex',
+  'xai',
+])
+
 /**
  * From a result of the AI SDK. Its model for Chat Completions of OpenAI leaves out the tier of the answer, so then
  * that of the request counts.
  */
 export function surchargedResult(
   { usage, providerMetadata }: { usage?: unknown; providerMetadata?: unknown },
-  request?: unknown
+  request: AskedRequest = {}
 ): Surcharged {
-  type ByProvider = Record<string, Record<string, unknown> | undefined> | null | undefined
   const metadata = providerMetadata as ByProvider
-  const asked = (request as { providerOptions?: ByProvider } | undefined)?.providerOptions
+  const raw = metadata?.['anthropic']?.['usage'] ?? (usage as { raw?: unknown } | null)?.raw
+  const tier = openaiTier(metadata)
+  // The answer says what was done, which can be less than what the request asked for
+  const isTold = tier !== undefined || !!metadata?.['anthropic']?.['usage']
   return {
-    ...surchargedUsage((usage as { raw?: unknown } | null | undefined)?.raw),
-    ...surchargedUsage(metadata?.['anthropic']?.['usage']),
-    ...fasterTier(metadata?.['openai']?.['serviceTier'] ?? asked?.['openai']?.['serviceTier']),
+    ...(!isTold && surchargedRequest(request)),
+    ...surchargedUsage(raw),
+    ...fasterTier(tier),
     ...(metadata?.['ai-providers']?.['isRegional'] === true && { isRegional: true }),
   }
 }

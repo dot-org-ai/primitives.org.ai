@@ -20,6 +20,7 @@ import {
   type ModelRequest,
 } from './budget-context.js'
 import { cacheTokens, type CacheTokens } from './cache-tokens.js'
+import { surchargedRequest, type AskedRequest } from './surcharge.js'
 import { reportedCost } from './reported-cost.js'
 import { unreadUsage } from './unread-answer.js'
 
@@ -199,6 +200,7 @@ interface Part extends Answer {
   delta?: unknown
 }
 interface Model {
+  provider?: string
   modelId: string
   doGenerate(options: unknown): PromiseLike<Answer>
   doStream(options: unknown): PromiseLike<{ stream: ReadableStream<Part> }>
@@ -265,6 +267,11 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     }
   }
 
+  const asked = (options: unknown): AskedRequest => ({
+    provider: target.provider,
+    providerOptions: (options as { providerOptions?: unknown } | undefined)?.providerOptions,
+  })
+
   const usageOf = (
     answer: Answer,
     options: unknown,
@@ -277,7 +284,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     return {
       model: target.modelId,
       inputTokens: input ?? estimatedInput,
-      ...cacheTokens(answer, options),
+      ...cacheTokens(answer, asked(options)),
       outputTokens: output ?? estimatedOutput,
       reportedCost: reportedCost(answer.providerMetadata),
     }
@@ -304,8 +311,14 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     const input = estimatePrompt(options)
     let output = 0
     let final: TokenUsage | undefined
+    const tier = surchargedRequest(asked(options))
     const current = (): TokenUsage =>
-      final ?? { model: target.modelId, inputTokens: input, outputTokens: Math.ceil(output) }
+      final ?? {
+        model: target.modelId,
+        inputTokens: input,
+        outputTokens: Math.ceil(output),
+        ...tier,
+      }
     if (!call.isCached) {
       for (const each of tracker!.withParents()) {
         call.pending.set(each, each.addPending(current, name))
