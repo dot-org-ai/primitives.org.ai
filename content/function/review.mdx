@@ -1,9 +1,11 @@
 ---
 title: review
-description: Get detailed review and feedback from a human
+description: Write a review request for a person
 ---
 
-Pause execution and wait for a structured human review with rating, feedback, and optional approval.
+Write a review request for a person.
+
+> `review` only writes the request. It asks nobody, and the result is always pending. To get a review from a person, use [`human-in-the-loop`](/packages/human-in-the-loop).
 
 ## Import
 
@@ -14,62 +16,40 @@ import { review } from 'ai-functions'
 ## Syntax
 
 ```typescript
-review`content to review`
-review`content`(options)
+review`review request`
+review('review request', options)
 ```
 
 ## Examples
 
 ```typescript
-// Simple review
-const result = await review`
+// Write the request, then send it yourself
+const { requestId, text } = await review`
   Blog Post Draft
 
   ${blogPost}
 `
+await sendToEditor(text, requestId)
 
-console.log(result.approved)  // boolean
-console.log(result.rating)    // 1-5
-console.log(result.feedback)  // string
-
-// With options
-const codeReview = await review`
-  Pull Request #${pr.number}
-
-  ${pr.diff}
-`({
-  assignTo: { role: 'senior-engineer' },
-  rubric: ['correctness', 'readability', 'performance'],
-})
+// Also write it for a channel
+const { artifacts } = await review('review request', { channel: 'email' })
+console.log(artifacts?.emailHtml)
 ```
 
 ## Options
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `assignTo` | `Assignment` | Who should review |
-| `channel` | `string` | Notification channel |
-| `timeout` | `string` | How long to wait |
-| `rubric` | `string[]` | Categories to rate |
-| `requireApproval` | `boolean` | Include approval decision |
+| `channel` | `string` | Also write `artifacts` for `workspace` (Slack), `email`, `sms`, `web` or `chat`. Nothing is sent |
+| `model` | `string` | The model that writes the request |
 
 ## Returns
 
 ```typescript
-interface Review {
-  approved?: boolean      // If requireApproval is true
-  rating: number          // 1-5 overall rating
-  ratings?: Record<string, number>  // Per-rubric ratings
-  feedback: string        // Written feedback
-  reviewer: string        // Who reviewed
-  reviewedAt: Date        // When reviewed
+interface HumanResult {
+  pending: true       // Nobody was asked
+  requestId: string   // To match an answer with this request
+  text?: string       // The request
+  artifacts?: { slackBlocks?, emailHtml?, webComponent?, smsText? }
 }
 ```
-
-## When to Use
-
-- Content review (docs, blog posts, marketing)
-- Code review
-- Design review
-- Quality assurance
-- Any review needing detailed feedback

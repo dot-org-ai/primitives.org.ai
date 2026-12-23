@@ -218,6 +218,7 @@ await ask.yesNo(manager, 'Should we proceed?')
 await approve('Deploy to production', manager)
 await approve.all('Major change', [cto, vpe, securityLead])  // All must approve. May be `pending`
 await approve.any('Urgent fix', [alice, bob])                // Any one can approve. `pending` while somebody still can
+// Both return `approvals`: the answer of each approver, or the `requestId` that was sent to them
 
 // Decision variants
 await decide({ options: ['A', 'B', 'C'], criteria: ['cost', 'time'] })

@@ -89,6 +89,28 @@ describe('approve.any', () => {
     await expect(approve.any('Fix', [])).rejects.toThrow('at least one approver')
   })
 
+  it('lists every answer and request, so that no request ID is lost', async () => {
+    const people = [
+      over('bob', { slack: '@bob' }),
+      approver('ann', false),
+      over('cat', { slack: '@cat' }),
+    ]
+    const result = await approve.any('Fix', people, { transports })
+    expect(result.approvals.map(({ approvedBy }) => approvedBy?.id)).toEqual(['bob', 'ann', 'cat'])
+    const ids = result.approvals.flatMap(({ pending }) => pending?.requestId ?? [])
+    expect(new Set(ids).size).toBe(2)
+    expect(ids[0]).toBe(result.pending?.requestId)
+
+    const approved = await approve.any(
+      'Fix',
+      [over('bob', { slack: '@bob' }), approver('ann', true, 10)],
+      {
+        transports,
+      }
+    )
+    expect(approved).toMatchObject({ approved: true, approvals: [{ pending: { sent: true } }, {}] })
+  })
+
   describe('with somebody whose answer is only a default', () => {
     const byDefault = (id: string, approved: boolean, afterMs = 0): Worker => ({
       ...approver(id, approved, afterMs),

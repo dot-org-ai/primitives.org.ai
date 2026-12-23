@@ -322,6 +322,9 @@ async function beforeDeadline<T>(pending: Promise<T>, deadline: Date): Promise<T
  *
  * `notes` of a refusal or a default name who could not be reached.
  *
+ * `approvals` has what each approver answered so far, in the order of `targets`, without those
+ * whose request failed. Several people can have a request, each with its own `requestId`.
+ *
  * @throws If every request fails, with the error of the first
  *
  * @example
@@ -337,14 +340,17 @@ approve.any = async (
   request: string,
   targets: ApproveTarget[],
   options: ApprovalOptions & DeliveryOptions = {}
-): Promise<ApprovalResult> => {
+): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
   if (targets.length === 0) throw new Error('approve.any() needs at least one approver')
 
   const answers: ApprovalResult[] = []
+  const byTarget: Array<ApprovalResult | undefined> = targets.map(() => undefined)
+  const approvals = () => byTarget.filter((result) => result !== undefined)
   const missed: string[] = []
-  const approvals = targets.map(async (target) => {
+  const requests = targets.map(async (target, i) => {
     try {
       const result = await approve(request, target, options)
+      byTarget[i] = result
       if (result.approved && !result.byDefault) return result
       answers.push(result)
       if (result.pending?.sent === false) missed.push(notReached(target, result.pending.reason))
@@ -355,7 +361,8 @@ approve.any = async (
     throw new Error('Not approved')
   })
   try {
-    return await Promise.any(approvals)
+    const approval = await Promise.any(requests)
+    return { ...approval, approvals: approvals() }
   } catch (error) {
     const decided = answers.filter((answer) => !answer.pending)
     const verdict =
@@ -364,9 +371,11 @@ approve.any = async (
       decided[0]
     const answer = answers.find((answer) => answer.pending?.sent) ?? verdict ?? answers[0]
     if (!answer) throw (error as AggregateError).errors[0]
-    if (answer !== verdict || missed.length === 0) return answer
+    if (answer !== verdict || missed.length === 0) {
+      return { ...answer, approvals: approvals() }
+    }
     const notes = [answer.notes, `not reached: ${missed.join(', ')}`].filter(Boolean).join('; ')
-    return { ...answer, notes }
+    return { ...answer, notes, approvals: approvals() }
   }
 }
 
@@ -376,6 +385,8 @@ approve.any = async (
  * If nobody refused but somebody has not answered yet, the result has `pending`, with the
  * first request that was sent. All of them are in `approvals`. `notes` name who could not be
  * reached, and without them the approval can never be complete.
+ *
+ * @throws If every request fails, with the error of the first
  *
  * @example
  * ```ts
@@ -391,7 +402,19 @@ approve.all = async (
   targets: ApproveTarget[],
   options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
-  const results = await Promise.all(targets.map((target) => approve(request, target, options)))
+  if (targets.length === 0) throw new Error('approve.all() needs at least one approver')
+
+  const settled = await Promise.allSettled(
+    targets.map((target) => approve(request, target, options))
+  )
+  const errors = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as unknown] : []))
+  if (errors.length === targets.length) throw errors[0]
+  // The others may have the request already, so one that failed must not hide theirs
+  const results = settled.map((s): ApprovalResult => {
+    if (s.status === 'fulfilled') return s.value
+    const reason = s.reason instanceof Error ? s.reason.message : String(s.reason)
+    return { approved: false, pending: { sent: false, reason } }
+  })
 
   const rejections = results.filter((r) => !r.approved && !r.pending && !r.byDefault).length
   const defaults = results.filter((r) => r.byDefault).length

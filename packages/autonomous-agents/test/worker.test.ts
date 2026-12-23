@@ -12,9 +12,9 @@
 
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
 import { createExecutionContext, env } from 'cloudflare:test'
+import { model, planSteps } from './fixtures/host.js'
 
-// No test may call the real model. This one gives every agent the same answer.
-const hostEnv = { ...env, AI: { run: async () => ({ response: 'An answer of the model' }) } }
+const hostEnv = { ...env, AI: model }
 
 // Types for expected agent interfaces
 interface AgentConfig {
@@ -476,6 +476,43 @@ describe('AgentServiceCore via connect()', () => {
 
         expect(plan.goal).toBe('Research market trends')
         expect(plan.steps.length).toBeGreaterThan(0)
+      })
+
+      it('has exactly the steps of the model', async () => {
+        const plan = await service.plan(agentId, 'Decide')
+        expect(plan.steps).toEqual([
+          { ...planSteps[0], id: 'step-1', status: 'pending', dependencies: [] },
+          { ...planSteps[1], id: 'step-2', status: 'pending', dependencies: ['step-1'] },
+        ])
+      })
+
+      it.each<[string, (() => Promise<unknown>) | undefined, RegExp]>([
+        ['there is no model', undefined, /AI binding/],
+        [
+          'the model fails',
+          async () => {
+            throw new Error('overloaded')
+          },
+          /overloaded/,
+        ],
+        ['the model says nothing', async () => ({ response: '' }), /no answer/],
+        ['the answer is no JSON', async () => ({ response: 'First, think.' }), /no valid plan/],
+        ['the plan is empty', async () => ({ response: '{"steps":[]}' }), /no valid plan/],
+        [
+          'a step has no action',
+          async () => ({ response: '{"steps":[{"description":"Go"}]}' }),
+          /no valid plan/,
+        ],
+      ])('throws and keeps the old plan when %s', async (_name, run, error) => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'p', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const grant = { scope, authorize: () => true }
+        const { id } = await new AgentServiceCore(hostEnv as any, grant).create({ name: 'A' })
+        const old = await new AgentServiceCore(hostEnv as any, grant).plan(id, 'Old')
+
+        const mute = new AgentServiceCore({ ...env, AI: run && { run } } as any, grant)
+        await expect(mute.plan(id, 'New')).rejects.toThrow(error)
+        expect(await mute.getPlan(id)).toEqual(old)
       })
 
       it('should create plan steps with dependencies', async () => {

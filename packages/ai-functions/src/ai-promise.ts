@@ -90,12 +90,22 @@ interface Dependency {
   path: string[]
 }
 
+/** What a function asks of the model, and what it makes of the answer, however it is called */
+export interface ResultRules {
+  /** The schema, given the fields that the caller reads. It replaces the inferred one. */
+  schema: (accessedProps: ReadonlySet<string>) => SimpleSchema
+  /** The value for what the model generated. `done` is false for a part of a stream. */
+  finish: (generated: unknown, done: boolean) => unknown
+}
+
 /** Options for AIPromise creation */
 export interface AIPromiseOptions extends FunctionOptions {
   /** The type of generation */
   type?: 'text' | 'object' | 'list' | 'lists' | 'boolean' | 'extract'
   /** Base schema (can be extended by property access) */
   baseSchema?: SimpleSchema
+  /** Fixed rules for the schema and the result */
+  rules?: ResultRules
   /** Parent promise this was derived from */
   parent?: AIPromise<unknown>
   /** Property path from parent */
@@ -219,7 +229,9 @@ export class AIPromise<T> implements PromiseLike<T> {
     // If this is a property access on a parent, resolve the parent first
     if (this._parent) {
       const parentValue = await this._parent.resolve()
-      const value = getNestedValue(parentValue, this._propertyPath)
+      // The parent has the value of its own path
+      const ownPath = this._propertyPath.slice(this._parent.path.length)
+      const value = getNestedValue(parentValue, ownPath)
       this._resolvedValue = value as T
       this._isResolved = true
       return this._resolvedValue
@@ -285,6 +297,7 @@ export class AIPromise<T> implements PromiseLike<T> {
     ) {
       value = (value as { items: T }).items
     }
+    if (this._options.rules) value = this._options.rules.finish(value, true) as T
 
     this._resolvedValue = value
     this._isResolved = true
@@ -297,6 +310,7 @@ export class AIPromise<T> implements PromiseLike<T> {
    * Build schema from accessed properties and base schema
    */
   private _buildSchema(): SimpleSchema {
+    if (this._options.rules) return this._options.rules.schema(this._accessedProps)
     const baseSchema = this._options.baseSchema || {}
 
     // If no properties accessed, use base schema or infer from type
@@ -811,10 +825,13 @@ export function parseTemplateWithDependencies(
 
 /**
  * Create a template function that returns AIPromise
+ *
+ * @param makeRules - Called once for each call of the function, with its options
  */
 export function createAITemplateFunction<T>(
   type: AIPromiseOptions['type'],
-  baseOptions?: FunctionOptions
+  baseOptions?: FunctionOptions,
+  makeRules?: (options: FunctionOptions) => ResultRules
 ): ((strings: TemplateStringsArray, ...values: unknown[]) => AIPromise<T>) &
   ((prompt: string, options?: FunctionOptions) => AIPromise<T>) {
   function templateFn(
@@ -838,6 +855,9 @@ export function createAITemplateFunction<T>(
       }
     }
 
+    // Last, so that no option of the caller can replace them
+    const rules = makeRules?.(options)
+
     // If we're in recording mode (inside a .map() callback), capture this operation
     if (isInRecordingMode()) {
       const batchType =
@@ -848,12 +868,14 @@ export function createAITemplateFunction<T>(
           : type === 'list'
           ? 'list'
           : 'object'
-      captureOperation(prompt, batchType, options.baseSchema, options.system)
+      const schema = rules ? rules.schema(new Set()) : options.baseSchema
+      captureOperation(prompt, batchType, schema, options.system, rules?.finish)
     }
 
     const promise = new AIPromise<T>(prompt, {
       ...options,
       ...(type !== undefined && { type }),
+      ...(rules && { rules }),
     })
 
     // Add dependencies
@@ -928,6 +950,12 @@ function createStreamingAIPromise<T>(
     return (rawPromise as unknown as { _buildSchema: () => SimpleSchema })._buildSchema()
   }
 
+  // Apply the rules of the function. A field of its promise streams that field.
+  const finish = (value: unknown, done: boolean): unknown =>
+    promiseOptions.rules
+      ? getNestedValue(promiseOptions.rules.finish(value, done), rawPromise.path)
+      : value
+
   // Extract value based on type (same logic as resolve())
   // Type assertions here are safe because:
   // 1. Runtime type checking validates the response structure
@@ -961,7 +989,7 @@ function createStreamingAIPromise<T>(
     ) {
       value = (value as { items: T }).items
     }
-    return value
+    return finish(value, true) as T
   }
 
   // Create text stream that collects chunks for result
@@ -1002,7 +1030,7 @@ function createStreamingAIPromise<T>(
         yield chunk
       }
 
-      finalValue = fullText as T
+      finalValue = finish(fullText, true) as T
       resultResolve!(finalValue)
     } catch (error) {
       streamError = error
@@ -1046,9 +1074,10 @@ function createStreamingAIPromise<T>(
 
       let lastPartial: Partial<T> = {} as Partial<T>
       for await (const partial of result.partialObjectStream) {
-        cachedPartialObjects!.push(partial as Partial<T>)
+        const part = finish(partial, false) as Partial<T>
+        cachedPartialObjects!.push(part)
         lastPartial = partial as Partial<T>
-        yield partial as Partial<T>
+        yield part
       }
 
       finalValue = extractFinalValue(lastPartial)

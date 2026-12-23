@@ -267,7 +267,8 @@ decide.yesNo = async (
  * @param items - Items to prioritize
  * @param context - Context for prioritization
  * @param criteria - Criteria for prioritization
- * @returns Promise resolving to prioritized list
+ * @returns Promise resolving to prioritized list. Each `choice` is an element of `items` itself.
+ * @throws If the AI does not rank every item exactly once
  *
  * @example
  * ```ts
@@ -292,16 +293,12 @@ decide.prioritize = async <T = string>(
       ? JSON.stringify(context, null, 2)
       : 'No additional context provided'
 
-  const itemsStr = items
-    .map((item, i) => `${i + 1}. ${typeof item === 'object' ? JSON.stringify(item) : item}`)
-    .join('\n')
-
   const result = await generateObject({
     model: 'sonnet',
     schema: {
       prioritized: [
         {
-          item: 'The item',
+          index: 'The number in front of the item (number)',
           rank: 'Priority rank (1 = highest) (number)',
           reasoning: 'Why this priority',
           confidence: 'Confidence in this ranking (number)',
@@ -321,24 +318,23 @@ Context:
 ${contextStr}
 
 Items:
-${itemsStr}
+${numbered(items)}
 
 ${criteria.length > 0 ? `\nConsider these criteria when prioritizing:\n${criteria.join(', ')}` : ''}
 
-Rank all items from highest to lowest priority.`,
+Rank all items from highest to lowest priority, each item once.`,
   })
 
-  const response = result.object as unknown as {
-    prioritized: Array<{
-      item: T
-      rank: number
-      reasoning: string
-      confidence: number
-    }>
+  const { prioritized = [] } = result.object as unknown as {
+    prioritized?: Array<{ index: unknown; rank: number; reasoning: string; confidence: number }>
+  }
+  const ranked = prioritized.map((p) => ({ ...p, choice: optionAt(items, p.index, 'The AI') }))
+  if (ranked.length !== items.length || new Set(ranked.map((p) => p.index)).size !== items.length) {
+    throw new Error(`The AI did not rank each item once: ${ranked.map((p) => p.index).join(', ')}`)
   }
 
-  return response.prioritized.map((p) => ({
-    choice: p.item,
+  return ranked.map((p) => ({
+    choice: p.choice,
     rank: p.rank,
     reasoning: p.reasoning,
     confidence: Math.min(1, Math.max(0, p.confidence)),

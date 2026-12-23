@@ -54,6 +54,31 @@ it('prefers a request that was sent, and names who could not be reached', async 
   )
 })
 
+it('keeps the requests that were sent when somebody else cannot be asked', async () => {
+  const tim: Worker = { ...base, id: 'tim', name: 'Tim', contacts: {} }
+  const result = await all(tim, waiting, answers('ann', true))
+  expect(result).toMatchObject({ approved: false, pending: { sent: true } })
+  expect(result.approvals).toHaveLength(3)
+  expect(result.approvals[0]).toMatchObject({
+    approved: false,
+    pending: { sent: false, reason: expect.stringMatching(/no contact/) },
+  })
+  expect(result.approvals[1]?.pending).toEqual(result.pending)
+  expect(result.notes).toMatch(/^1 pending, not reached: Tim \(.*no contact\)$/)
+
+  // Everybody else approved, but Tim did not
+  expect(await all(answers('ann', true), tim)).toMatchObject({
+    approved: false,
+    pending: { sent: false },
+  })
+})
+
+it('throws when nobody could be asked, or nobody was named', async () => {
+  const tim: Worker = { ...base, id: 'tim', name: 'Tim', contacts: {} }
+  await expect(all(tim, tim)).rejects.toThrow(/no contact/)
+  await expect(all()).rejects.toThrow('at least one approver')
+})
+
 it('does not count a default as the rejection of a person', async () => {
   const bot = answers('bot', false)
   bot.dispatch!.approve = async () => ({ approved: false, byDefault: true })
