@@ -357,3 +357,49 @@ it('a semantic search asks once for the embedding of a thing', async () => {
   await run(`${things}\n${search}\n${search}`, { aiGatewayUrl })
   expect(calls - before).toBe(4)
 })
+
+describe('ending a listener or a job', () => {
+  it('unsubscribe() of events.subscribe() ends the subscription', async () => {
+    const script = `
+      const heard = []
+      const { unsubscribe } = events.subscribe('Order.placed', ({ data }) => heard.push('one ' + data))
+      events.subscribe('Order.placed', ({ data }) => heard.push('two ' + data))
+      await events.emit('Order.placed', 1)
+      unsubscribe()
+      unsubscribe()
+      await events.emit('Order.placed', 2)
+      return heard`
+    expect((await run(script)).value).toEqual(['one 1', 'two 1', 'two 2'])
+  })
+
+  it('off() of on.once() ends it before its event', async () => {
+    const script = `
+      const heard = []
+      const { off } = on.once('Order.placed', () => heard.push('off'))
+      on.once('Order.placed', () => heard.push('once'))
+      off()
+      await send('Order.placed', 1)
+      off()
+      await send('Order.placed', 2)
+      return heard`
+    expect((await run(script)).value).toEqual(['once'])
+  })
+
+  it('ends only its own listener, also with the same handler', async () => {
+    const script = `
+      let count = 0
+      const add = () => { count++ }
+      const listeners = [on('Order.placed', add), on.Order.placed(add), events.subscribe('Order.placed', add)]
+      const counts = []
+      for (const listener of [...listeners, ...listeners]) {
+        const end = listener.off ?? listener.unsubscribe
+        end()
+        end()
+        count = 0
+        await send('Order.placed', {})
+        counts.push(count)
+      }
+      return counts`
+    expect((await run(script)).value).toEqual([2, 1, 0, 0, 0, 0])
+  })
+})

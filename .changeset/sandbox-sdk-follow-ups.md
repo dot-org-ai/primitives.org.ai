@@ -13,3 +13,4 @@ Fixes in the sandbox:
 - **Breaking:** an `sdk.aiGatewayUrl` that is not an http(s) URL is a `ValidationError`. The error does not repeat it.
 - A quote or a backslash in an option of `sdk` no longer breaks the script.
 - A semantic search compares the present content of a thing. After a change it compared the old content.
+- `unsubscribe()` of `events.subscribe()` and `off()` of `on.once()` work. They did nothing. `off()` of `on` removes only its own listener when the same function listens twice.

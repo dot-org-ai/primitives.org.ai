@@ -1477,10 +1477,16 @@ const __parseEvent__ = (event) => {
   return { noun: parts[0], event: parts[1] };
 };
 
-const __registerEventHandler__ = (noun, event, handler) => {
-  const key = noun + '.' + event;
+// Gives a function that removes this handler, and not another entry of the same function
+const __registerEventHandler__ = (key, handler, filter = null, source = handler.toString()) => {
   if (!__event_handlers__.has(key)) __event_handlers__.set(key, []);
-  __event_handlers__.get(key).push({ handler, source: handler.toString() });
+  const handlers = __event_handlers__.get(key);
+  const entry = { handler, filter, source };
+  handlers.push(entry);
+  return () => {
+    const index = handlers.indexOf(entry);
+    if (index > -1) handlers.splice(index, 1);
+  };
 };
 
 const __registerScheduleHandler__ = (interval, handler) => {
@@ -1491,59 +1497,25 @@ const on = new Proxy(function(event, filterOrHandler, handler) {
   if (typeof event === 'string') {
     const actualHandler = typeof filterOrHandler === 'function' ? filterOrHandler : handler;
     const filter = typeof filterOrHandler === 'object' ? filterOrHandler : null;
-    const key = event;
-    if (!__event_handlers__.has(key)) __event_handlers__.set(key, []);
-    __event_handlers__.get(key).push({ handler: actualHandler, filter, source: actualHandler.toString() });
-    return {
-      off: () => {
-        const handlers = __event_handlers__.get(key);
-        if (handlers) {
-          const idx = handlers.findIndex(h => h.handler === actualHandler);
-          if (idx > -1) handlers.splice(idx, 1);
-        }
-      }
-    };
+    return { off: __registerEventHandler__(event, actualHandler, filter) };
   }
 }, {
   get: (target, prop) => {
     if (prop === 'once') {
       return (event, handler) => {
         const wrapper = async (data, $) => {
-          const key = event;
-          const handlers = __event_handlers__.get(key);
-          if (handlers) {
-            const idx = handlers.findIndex(h => h.handler === wrapper);
-            if (idx > -1) handlers.splice(idx, 1);
-          }
+          off();
           return handler(data, $);
         };
-        const key = event;
-        if (!__event_handlers__.has(key)) __event_handlers__.set(key, []);
-        __event_handlers__.get(key).push({ handler: wrapper, source: handler.toString() });
-        return { off: () => {} };
+        const off = __registerEventHandler__(event, wrapper, null, handler.toString());
+        return { off };
       };
     }
     const noun = String(prop);
     return new Proxy({}, {
       get: (_, eventName) => (handler) => {
-        const key = noun + '.' + String(eventName);
-        __registerEventHandler__(noun, String(eventName), handler);
-        return {
-          off: () => {
-            const handlers = __event_handlers__.get(key);
-            if (handlers) {
-              const idx = handlers.findIndex(h => h.handler === handler);
-              if (idx > -1) handlers.splice(idx, 1);
-            }
-          },
-          unsubscribe: () => {
-            const handlers = __event_handlers__.get(key);
-            if (handlers) {
-              const idx = handlers.findIndex(h => h.handler === handler);
-              if (idx > -1) handlers.splice(idx, 1);
-            }
-          }
-        };
+        const off = __registerEventHandler__(noun + '.' + String(eventName), handler);
+        return { off, unsubscribe: off };
       }
     });
   },
@@ -2118,8 +2090,7 @@ const events = {
     for (const evt of evts) await handler(evt);
   },
   subscribe(type, handler) {
-    on(type, handler);
-    return { unsubscribe: () => {} };
+    return { unsubscribe: on(type, handler).off };
   },
   async emit(type, data, metadata = {}) {
     const event = await events.record({ type, data, metadata });
