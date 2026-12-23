@@ -704,7 +704,7 @@ export function createConsoleLogger(name: string): Logger {
       timestamp: Date.now(),
       traceId: traceContext ? parseTraceparent(traceContext.traceparent)?.traceId : undefined,
       spanId: traceContext ? parseTraceparent(traceContext.traceparent)?.spanId : undefined,
-      attributes: printableFields({ ...contextAttributes, ...attributes }),
+      attributes: printableFields(contextAttributes, attributes),
       error,
     }
     return record

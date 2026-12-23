@@ -1,6 +1,6 @@
 import { inspect } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { printableError, thrownMessage } from '../src/index.js'
+import { printableError, printableValue, thrownMessage } from '../src/index.js'
 
 type WithErrors = Error & { errors: unknown[] }
 
@@ -166,5 +166,71 @@ describe('printableError()', () => {
   it('takes a login out before it shortens', () => {
     const text = 'x'.repeat(9_990) + ' https://u:s3cret@h'
     expect(inspect(printableError(new Error(text)))).not.toContain('s3')
+  })
+})
+
+describe('printableValue()', () => {
+  const headers = { authorization: 'Bearer hidden' }
+  const failure = () => Object.assign(new Error('refused'), { headers })
+  const text = (value: unknown) => inspect(printableValue(value), { depth: 30 })
+  const trap = () => {
+    throw new Error('trap')
+  }
+
+  it.each<[string, unknown]>([
+    ['an error', failure()],
+    ['an error in a field', { error: failure(), attempt: 2 }],
+    ['an error in a list in a field', { details: { errors: [1, failure()] } }],
+    [
+      'an error behind an object without a prototype',
+      Object.assign(Object.create(null), { e: failure() }),
+    ],
+  ])('leaves out the other fields of %s', (_, value) => {
+    expect(text(value)).toContain('refused')
+    expect(text(value)).not.toContain('hidden')
+  })
+
+  it('gives anything without an error as it is', () => {
+    const circle: Record<string, unknown> = { list: [1, { a: 1 }], date: new Date(0) }
+    circle['self'] = circle
+    for (const value of [circle, [circle], 'a', 1, null, undefined, new Map(), trap]) {
+      expect(printableValue(value)).toBe(value)
+    }
+  })
+
+  it('keeps circles and repeated objects around an error, and changes nothing itself', () => {
+    const error = failure()
+    const value: Record<string, unknown> = { error, again: { error } }
+    value['self'] = value
+    const copy = printableValue(value) as typeof value
+    expect(copy['self']).toBe(copy)
+    expect(value['error']).toBe(error)
+  })
+
+  it('does not call a getter', () => {
+    const value = Object.defineProperty({ error: failure() }, 'lazy', {
+      get: trap,
+      enumerable: true,
+    })
+    expect(text(value)).toContain('[Getter]')
+  })
+
+  it('leaves out what is nested too deeply to look at', () => {
+    let value: unknown = failure()
+    for (let i = 0; i < 20_000; i++) value = { value }
+    expect(text(value)).toContain('[nested too deeply]')
+    expect(text(value)).not.toContain('hidden')
+  })
+
+  it.each<[string, object]>([
+    ['a value', {}],
+    ['an error', failure()],
+  ])('never throws for %s that cannot be read', (_, target) => {
+    const proxy = new Proxy(target, { getPrototypeOf: trap })
+    const locked = new Proxy(target, { getPrototypeOf: trap, get: trap, ownKeys: trap })
+    const fields = new Proxy({ ...target }, { ownKeys: trap, get: trap })
+    for (const value of [proxy, locked, fields]) {
+      for (const each of [value, { value }, [value]]) expect(text(each)).not.toContain('hidden')
+    }
   })
 })
