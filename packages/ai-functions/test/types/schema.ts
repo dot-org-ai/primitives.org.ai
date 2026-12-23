@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars -- only their types are checked */
 /** Only for the compiler: see schema-types.test.ts */
 import { z } from 'zod'
 import { AI, ai, define, defineFunction, generateObject } from '../../src/index.js'
