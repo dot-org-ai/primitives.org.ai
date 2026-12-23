@@ -83,7 +83,9 @@ export function parseDeliveryTimeToDays(deliveryTime?: string): number {
   const lower = deliveryTime.toLowerCase()
 
   // Parse patterns like "2 weeks", "3 days", "1 month"
-  const match = lower.match(/(\d+(?:\.\d+)?)\s*(day|days|week|weeks|month|months|hour|hours)/)
+  const match = lower.match(
+    /(?<!\d)(\d+(?:\.\d+)?)\s*(day|days|week|weeks|month|months|hour|hours)/
+  )
   if (!match) return 0
 
   const value = parseFloat(match[1] || '0')

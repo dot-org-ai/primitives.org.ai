@@ -225,6 +225,36 @@ function parseNounField(name: string, value: unknown, context: NounContext): Par
   }
 }
 
+const LINE_END = /[\n\r\u2028\u2029]/
+
+/**
+ * Splits `type = value` at the first `=` that has a type before it and a value after it, each on one line.
+ * Not with one pattern, because that would try each way to divide a long run of blanks.
+ */
+function splitDefault(text: string): { typePart: string; valuePart: string } | undefined {
+  // The value starts after the last line break, with only blanks between the `=` and that
+  let first = text.length
+  while (first > 0 && !LINE_END.test(text[first - 1]!)) first--
+  first = text.slice(0, first).trimEnd().length
+  const at = text.indexOf('=', Math.max(1, first - 1))
+  if (at < 0) return undefined
+  const typePart = text.slice(0, at).trimEnd() || text[0]!
+  const valuePart = text.slice(at + 1).trimStart() || text.slice(at + 1).slice(-1)
+  if (!valuePart || LINE_END.test(typePart) || LINE_END.test(valuePart)) return undefined
+  return { typePart, valuePart }
+}
+
+/** Whether `##` is among the marks at the end of a type, such as `string##!` */
+function hasUniqueMark(type: string): boolean {
+  let start = type.length
+  while (start > 0) {
+    if ('!?#'.includes(type[start - 1]!)) start--
+    else if (type.startsWith('[]', start - 2)) start -= 2
+    else break
+  }
+  return type.includes('##', start)
+}
+
 /**
  * Parse a single field definition into a ParsedField
  */
@@ -242,9 +272,9 @@ function parseField(name: string, definition: string | [string], noun?: NounCont
   let defaultValue: unknown | undefined
   let defaultText = ''
   let hasDefault = false
-  const defaultMatch = type.match(/^(.+?)\s*=\s*(.+)$/)
+  const defaultMatch = splitDefault(type)
   if (defaultMatch) {
-    const [, typePart, valuePart] = defaultMatch
+    const { typePart, valuePart } = defaultMatch
     // Only treat as default if the type part doesn't contain relationship operators
     if (
       typePart &&
@@ -280,7 +310,7 @@ function parseField(name: string, definition: string | [string], noun?: NounCont
     if (operatorResult.unionTypes !== undefined) result.unionTypes = operatorResult.unionTypes
     if (operatorResult.prompt !== undefined) result.prompt = operatorResult.prompt
     if (operatorResult.isRequired) result.isRequired = true
-    if (noun ? /##(?:[!?#]|\[\])*$/.test(type) : operatorResult.isUnique) result.isUnique = true
+    if (noun ? hasUniqueMark(type) : operatorResult.isUnique) result.isUnique = true
     if (operatorResult.isIndexed) result.isIndexed = true
     return result
   }

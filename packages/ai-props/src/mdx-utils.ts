@@ -81,7 +81,7 @@ export function parseYAML(yaml: string): Record<string, unknown> {
   let currentIndent = -1 // Use -1 for root level
   let currentArray: unknown[] | null = null
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     // Skip empty lines
     if (!line.trim()) continue
 
@@ -98,7 +98,7 @@ export function parseYAML(yaml: string): Record<string, unknown> {
     }
 
     // Check for array item
-    const arrayMatch = line.match(/^(\s*)-\s*(.*)$/)
+    const arrayMatch = line.match(/^(\s*)-\s*(?!\s)(.*)$/)
     if (arrayMatch && arrayMatch[2] !== undefined && currentArray !== null) {
       const value = parseYAMLValue(arrayMatch[2].trim())
       currentArray.push(value)
@@ -106,7 +106,7 @@ export function parseYAML(yaml: string): Record<string, unknown> {
     }
 
     // Check for key-value pair (supporting special chars like $)
-    const keyMatch = line.match(/^(\s*)([\w$]+):\s*(.*)$/)
+    const keyMatch = line.match(/^(\s*)([\w$]+):\s*(?!\s)(.*)$/)
     if (keyMatch && keyMatch[2] !== undefined && keyMatch[3] !== undefined) {
       const key = keyMatch[2]
       assertSafeKey(key, 'frontmatter')
@@ -115,8 +115,7 @@ export function parseYAML(yaml: string): Record<string, unknown> {
       // If the value is empty, this might be a nested object or array
       if (value === '') {
         // Check if this is an array or nested object by looking at the next line
-        const lineIndex = lines.indexOf(line)
-        const nextLine = lines[lineIndex + 1]
+        const nextLine = lines[index + 1]
 
         if (nextLine && nextLine.trim().startsWith('-')) {
           // It's an array
@@ -218,7 +217,7 @@ export function extractPropsFromTag(tag: string): Record<string, unknown> {
   const props: Record<string, unknown> = {}
 
   // Extract string props: name="value"
-  const stringPropRegex = /(\w+)="([^"]*)"/g
+  const stringPropRegex = /(?<!\w)(\w+)="([^"]*)"/g
   let match
 
   while ((match = stringPropRegex.exec(tag)) !== null) {
@@ -231,8 +230,9 @@ export function extractPropsFromTag(tag: string): Record<string, unknown> {
   }
 
   // Extract expression props: name={expression}
-  const exprPropRegex = /(\w+)=\{([^}]*)\}/g
+  const exprPropRegex = /(?<!\w)(\w+)=\{([^}]*)(\})?/g
   while ((match = exprPropRegex.exec(tag)) !== null) {
+    if (!match[3]) break // The text ends first
     const name = match[1]
     const exprValue = match[2]
     if (name !== undefined && exprValue !== undefined) {
@@ -282,7 +282,9 @@ export function extractComponentProps(content: string): Record<string, Record<st
   const tagRegex = /<([A-Z][a-zA-Z0-9]*)([\s\S]*?)(?:\/>|>)/g
   let match
 
-  while ((match = tagRegex.exec(content)) !== null) {
+  // After the last `>` no tag ends, so nothing needs to look for the end of one
+  const tags = content.slice(0, content.lastIndexOf('>') + 1)
+  while ((match = tagRegex.exec(tags)) !== null) {
     const componentName = match[1]
     const propsStr = match[2]
     if (componentName === undefined || propsStr === undefined) continue
@@ -291,10 +293,7 @@ export function extractComponentProps(content: string): Record<string, Record<st
 
     if (Object.keys(props).length > 0) {
       // Merge with existing props for this component
-      componentProps[componentName] = {
-        ...componentProps[componentName],
-        ...props,
-      }
+      Object.assign((componentProps[componentName] ??= {}), props)
     }
   }
 
@@ -339,7 +338,7 @@ export function validateMDX(content: string): void {
   }
 
   // Check for invalid prop syntax: prop=>
-  const invalidPropMatch = content.match(/\w+=\s*>/)
+  const invalidPropMatch = content.match(/(?<!\w)\w+=\s*>/)
   if (invalidPropMatch) {
     const position = content.indexOf(invalidPropMatch[0])
     throw createParseError('Invalid MDX syntax: incomplete prop value', content, position)
@@ -349,7 +348,8 @@ export function validateMDX(content: string): void {
   const allTagsRegex = /<\/?([A-Z][a-zA-Z0-9]*)[\s\S]*?>/g
   const tagMatches: Array<{ name: string; type: 'open' | 'close' | 'selfClose'; full: string }> = []
 
-  while ((match = allTagsRegex.exec(content)) !== null) {
+  const complete = content.slice(0, content.lastIndexOf('>') + 1)
+  while ((match = allTagsRegex.exec(complete)) !== null) {
     const full = match[0]
     const name = match[1]
     if (name === undefined) continue
@@ -383,6 +383,34 @@ export function validateMDX(content: string): void {
       throw createParseError(`Invalid MDX syntax: unclosed <${name}> tag`, content)
     }
   }
+}
+
+/** Replaces each `<Name … />` */
+export function replaceSelfClosing(text: string, name: string, replacement: () => string): string {
+  // Also takes a tag without an end, so that the text is not read again for each of them
+  return text.replace(new RegExp(`<${name}[^>]*>?`, 'g'), (tag) =>
+    tag.endsWith('/>') ? replacement() : tag
+  )
+}
+
+/** Replaces each `<Name …>` up to its first `</Name>` */
+export function replaceElements(
+  text: string,
+  name: string,
+  replacement: (children: string) => string
+): string {
+  const open = new RegExp(`<${name}[^>]*>`, 'g')
+  const tags = text.slice(0, text.lastIndexOf('>') + 1)
+  const close = `</${name}>`
+  let result = ''
+  let position = 0
+  for (let match = open.exec(tags); match; match = open.exec(tags)) {
+    const closeAt = text.indexOf(close, open.lastIndex)
+    if (closeAt < 0) break
+    result += text.slice(position, match.index) + replacement(text.slice(open.lastIndex, closeAt))
+    position = open.lastIndex = closeAt + close.length
+  }
+  return result + text.slice(position)
 }
 
 /**

@@ -251,7 +251,9 @@ const IDENTIFIER = /[A-Za-z_$][\w$]*/g
 /** The identifiers a binding pattern declares: `a`, `{ a, b: c = 1, ...rest }`, `[x, , y]` */
 function patternNames(pattern: string): string[] {
   const withoutDefaults = pattern.replace(/=\s*[^,}\]]+/g, '')
-  const withoutKeys = withoutDefaults.replace(/[A-Za-z_$][\w$]*\s*:/g, '')
+  const withoutKeys = withoutDefaults.replace(/[A-Za-z_$][\w$]*(\s*:)?/g, (name, colon) =>
+    colon ? '' : name
+  )
   return [...withoutKeys.matchAll(IDENTIFIER)].map((match) => match[0])
 }
 
@@ -288,7 +290,7 @@ export function declaredNames(code: string): string[] {
       for (const name of patternNames(pattern)) names.add(name)
       continue
     }
-    const callable = statement.match(/^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/)
+    const callable = statement.match(/^(?:async\s+)?function\s*(?:\*\s*)?([A-Za-z_$][\w$]*)/)
     if (callable?.[1]) {
       names.add(callable[1])
       continue

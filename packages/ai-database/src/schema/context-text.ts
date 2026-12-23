@@ -65,7 +65,7 @@ function sendable(key: string, value: unknown, parents: unknown[] = []): unknown
 /** A value as JSON on one line, without a tag that could end the block of data */
 const jsonText = (value: unknown): string =>
   JSON.stringify(value)
-    .replace(/<(?=\s*\/?\s*data)/gi, '\\u003c')
+    .replace(/<(?=\s*(?:\/\s*)?data)/gi, '\\u003c')
     // JSON leaves these line breaks as they are
     .replace(
       /[\u0085\u2028\u2029]/g,

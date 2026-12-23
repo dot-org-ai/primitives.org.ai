@@ -109,7 +109,7 @@ export function parseMarkdown(markdown: string): Project {
   let group: ParallelGroup | SequentialGroup | undefined
 
   for (const [index, line] of markdown.split(/\r\n?|\n/).entries()) {
-    const heading = /^\s*(#{1,2})\s+(.+)$/.exec(line)
+    const heading = /^\s*(#{1,2})\s+(?:(?!\s)|(?=.$))(.+)$/.exec(line)
     if (heading) {
       if (heading[1] === '#') {
         name ??= heading[2]!.trim()
@@ -121,7 +121,7 @@ export function parseMarkdown(markdown: string): Project {
       continue
     }
 
-    const checkbox = /^(\s*)([-*]|\d+\.)\s+\[([^\]]*)\]\s*(.*)$/.exec(line)
+    const checkbox = /^(\s*)([-*]|\d+\.)\s+\[([^\]]*)\]\s*(?!\s)(.*)$/.exec(line)
     if (!checkbox) continue
     const depth = Math.floor(checkbox[1]!.length / 2)
     if (depth > parents.length) continue

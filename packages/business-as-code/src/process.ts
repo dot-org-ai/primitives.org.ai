@@ -112,7 +112,7 @@ function parseDurationToMinutes(duration?: string): number {
   if (!duration) return 0
 
   const lower = duration.toLowerCase()
-  const match = lower.match(/(\d+)\s*(minute|minutes|min|hour|hours|hr|day|days|week|weeks)/)
+  const match = lower.match(/(?<!\d)(\d+)\s*(minute|minutes|min|hour|hours|hr|day|days|week|weeks)/)
   if (!match) return 0
 
   const value = parseInt(match[1] || '0', 10)
