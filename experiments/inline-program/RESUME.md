@@ -6967,3 +6967,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `c77ea1d932ad3548577d510a8d2eb342be779471` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all three held files match `a3628a3d78e30d3a78e4ea68fc593d0750d98cd8`. Independent archive Node/Bun **2/2** each in one native scope, no skips/no broad.
 - Null skips computed key and returns true; present removes own data and absent performs a no-removal success with equal visible true/trace/post-ownership. Strict locked case observes key, throws TypeError, preserves property and never visits suffix. Held phase distinguishes physical removal and absent no-op; no portable admission, decoder or runtime changes.
+
+### Restricted passive route contraction evidence
+
+- R `3acfa372ef1370eb4ccdf13fcac72323f31559ff` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: two held files byte-match `d40c88d02bbf819a04c2e1df8aea85b311f268b5`. Independent archive Node/Bun **3/3** each across two files, no skips/no broad.
+- Seven exact direct/named C, IC and terminal comma pairs independently retain requested routes, labels, visibility and 14 distinct pinned checked carriers. Neutral/socketless observed route evidence is checked before projecting only the passive relay; remaining callable activation, store, completion/order and cutoff agree. Provider source and checked subtree match; no arbitrary contraction, byte-equivalence or authority claim. Snapshot, extra request, helper exposure and provenance collapse are pure falsifiers, not new inputs. No production changes.
