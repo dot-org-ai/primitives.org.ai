@@ -55,7 +55,7 @@ import type {
 
 /** What the adapter uses inside {@link DurableObjectStorageLike.transaction}. */
 export interface DurableObjectTransactionLike {
-  get<T = unknown>(key: string): Promise<T | undefined>
+  get<T = unknown>(keys: string[]): Promise<Map<string, T>>
   put<T>(entries: Record<string, T>): Promise<void>
   delete(key: string): Promise<boolean>
 }
@@ -115,16 +115,21 @@ const BATCH = 128
 interface MachineCheckpoint {
   snapshot: PersistedMachineSnapshot | undefined
   timers: ScheduledTimer[] | undefined
+}
+
+interface StoredCheckpoint extends MachineCheckpoint {
+  /** The number of events in the log */
+  count: number
   /** Events that an older version kept in one value. The next write moves them to the log. */
-  unmoved?: MachineEventLogEntry[] | undefined
+  unmoved: MachineEventLogEntry[] | undefined
 }
 
 type LoggedEvent = { type: string } & Record<string, unknown>
 
 async function readCheckpoint(
-  storage: DurableObjectStorageLike,
+  storage: Pick<DurableObjectTransactionLike, 'get'>,
   machineId: string
-): Promise<MachineCheckpoint & { count: number }> {
+): Promise<StoredCheckpoint> {
   // One read, so that a concurrent write is seen as a whole or not at all.
   const [checkpointKey, countKey] = [snapshotKey(machineId), eventCountKey(machineId)]
   const [timersKey, eventsKey] = oldKeys(machineId)
@@ -151,26 +156,23 @@ async function readCheckpoint(
 async function writeCheckpoint(
   storage: DurableObjectStorageLike,
   machineId: string,
-  { snapshot, timers, unmoved }: MachineCheckpoint,
+  { snapshot, timers }: MachineCheckpoint,
   event?: LoggedEvent
 ): Promise<MachineEventLogEntry[]> {
   return storage.transaction(async (tx) => {
-    const added: MachineEventLogEntry[] = []
-    if (unmoved?.length || event) {
-      let seq = (await tx.get<number>(eventCountKey(machineId))) ?? 0
-      for (const entry of unmoved ?? []) added.push({ ...entry, seq: seq++ })
-      if (event) {
-        added.push({ seq: seq++, timestamp: Date.now(), type: event.type, event: { ...event } })
-      }
-      await putEntries(
-        tx,
-        added.map((entry) => [eventKey(machineId, entry.seq), entry]),
-        storage
-      )
-      await tx.put({ [eventCountKey(machineId)]: seq })
+    // Read here, as another write can have moved the old log since the caller read the checkpoint
+    const { unmoved, count } = await readCheckpoint(tx, machineId)
+    const added = (unmoved ?? []).map((entry, i) => ({ ...entry, seq: count + i }))
+    if (event) {
+      const seq = count + added.length
+      added.push({ seq, timestamp: Date.now(), type: event.type, event: { ...event } })
     }
-    await putEntries(tx, [[snapshotKey(machineId), { snapshot, timers }]], storage)
+    // The old log goes first: while it is stored, each write takes longer the larger it is
     if (unmoved) for (const key of oldKeys(machineId)) await tx.delete(key)
+    const entries: [string, unknown][] = [[snapshotKey(machineId), { snapshot, timers }]]
+    if (added.length) entries.push([eventCountKey(machineId), count + added.length])
+    for (const entry of added) entries.push([eventKey(machineId, entry.seq), entry])
+    await putEntries(tx, entries, storage)
     return added
   })
 }
@@ -397,14 +399,7 @@ export abstract class StateMachineDurableObject {
       {
         initial: checkpoint.timers,
         save: async (snapshot, timers, event) => {
-          const { unmoved } = checkpoint
-          await saveCheckpoint(
-            this.state.storage,
-            boot.machineId,
-            { snapshot, timers, unmoved },
-            event
-          )
-          checkpoint.unmoved = undefined
+          await saveCheckpoint(this.state.storage, boot.machineId, { snapshot, timers }, event)
           this.timers = timers
         },
       }

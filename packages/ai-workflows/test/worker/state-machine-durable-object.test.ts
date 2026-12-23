@@ -300,6 +300,51 @@ describe('StateMachineDurableObject (Miniflare)', () => {
     }
   )
 
+  it('moves a log of many small events well within the CPU limit of an object', async () => {
+    const stub = stubFor('many-events')
+    await arm(stub)
+    // Without SQLite, one value holds fewer of them
+    const events = await runInDurableObject(stub, async (_, state) => {
+      for (const count of [30_000, 1_500]) {
+        const log = loggedEvents(count, { type: 'N' })
+        const stored = await state.storage.get<object>(machineKey + 'snapshot')
+        const large = { ...stored, events: log }
+        await state.storage.delete([...(await state.storage.list()).keys()])
+        const fits = await state.storage.put(machineKey + 'snapshot', large).then(
+          () => true,
+          () => false
+        )
+        if (fits) return log
+        await state.storage.put(machineKey + 'snapshot', stored)
+      }
+      throw new Error('No log fits')
+    })
+    await hibernate(stub)
+
+    // It took this long, and more, while the old log stayed until the last write
+    const start = performance.now()
+    expect((await getState(stub)).state).toBe('armed')
+    expect(performance.now() - start).toBeLessThan(10_000)
+    expect(await eventLog(stub)).toEqual(events)
+  })
+
+  it('moves a log once when its storage is used while the machine starts', async () => {
+    const stub = stubFor('moved-meanwhile')
+    await arm(stub)
+    const events = loggedEvents(3, { type: 'NOTE' })
+    await storeOldForm(stub, 'one value', events)
+    await hibernate(stub)
+    await runInDurableObject(stub, async (instance, state) => {
+      const storage = createDurableObjectStateMachineStorage(state.storage)
+      await Promise.all([
+        (instance as StateMachineTestDO).fetch(new Request('https://do/')),
+        storage.appendEvent('sm-do-test-instance', { type: 'MEANWHILE' }),
+      ])
+    })
+    const log = await eventLog(stub)
+    expect(log.map(({ type }) => type)).toEqual(['NOTE', 'NOTE', 'NOTE', 'MEANWHILE'])
+  })
+
   it('keeps the old form when the upgrade fails halfway', async () => {
     const stub = stubFor('upgrade-fails')
     const { deadline } = await arm(stub)

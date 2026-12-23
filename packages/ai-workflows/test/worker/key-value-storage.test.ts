@@ -1,7 +1,8 @@
 /** Storage without SQLite. See vitest.sm-kv-workers.config.ts. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { putAll } from 'digital-objects/scope'
+import { createDurableObjectStateMachineStorage } from '../../src/state-machine/durable-object-adapter.js'
 
 const testEnv = env as unknown as { STATE_MACHINE_DO: DurableObjectNamespace }
 
@@ -42,5 +43,27 @@ describe('putAll() without SQLite', () => {
       await putAll(storage, entries)
       expect((await storage.list()).size).toBe(300)
       expect(await storage.get('entry:200')).toHaveLength(131_000)
+    }))
+
+  it('leaves the entries of a host alone', () =>
+    inStorage('host', async (storage) => {
+      await storage.put('size-check', 'of the host')
+      await putAll(storage, [['entry', 1]])
+      expect([...(await storage.list())]).toEqual([
+        ['entry', 1],
+        ['size-check', 'of the host'],
+      ])
+    }))
+
+  it('checks an event and its checkpoint at once', () =>
+    inStorage('once', async (storage) => {
+      const machine = createDurableObjectStateMachineStorage(storage)
+      const removed = vi.spyOn(storage, 'delete')
+      try {
+        await machine.appendEvent('m', { type: 'PING' })
+        expect(removed).toHaveBeenCalledTimes(1)
+      } finally {
+        removed.mockRestore()
+      }
     }))
 })
