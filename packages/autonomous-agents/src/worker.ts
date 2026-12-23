@@ -61,6 +61,15 @@ import type {
 import type { Agent as AutonomousAgent } from './types.js'
 import type { AIGenerateOptions, JSONSchema, SimpleSchema } from 'ai-functions'
 import { generateObject } from 'ai-functions'
+import {
+  answerText,
+  isCutOff,
+  outputLimit,
+  requestFailed,
+  type WORKERS_AI_MODEL,
+  workersAIModel,
+  type WorkersAIVariables,
+} from '@org.ai/types/workers-ai'
 import { runAsk, runDo, runDecide, runDecideByNumber, runGenerate, runIs } from './ask-dispatch.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -70,7 +79,7 @@ export type { Scope, ScopeGrant } from 'digital-objects/scope'
 /**
  * Environment bindings for the AgentService worker
  */
-export interface Env {
+export interface Env extends WorkersAIVariables {
   AI: Ai
   AGENT_STATE: ScopeOwners<AgentStateDO>
   /** The scope that AgentService serves. It refuses connections when this is absent. */
@@ -610,14 +619,24 @@ Only output the JSON, nothing else.`,
   async #complete(system: string, content: string): Promise<string> {
     const ai = this.#env?.AI
     if (!ai) throw new Error('There is no model: configure the AI binding of the Worker')
-    const answer = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content },
-      ],
-    })) as { response?: string } | undefined
-    if (!answer?.response?.trim()) throw new Error('The model gave no answer')
-    return answer.response
+    const { model, contextWindow } = workersAIModel(this.#env)
+    const max_tokens = outputLimit(system + content, contextWindow)
+    const messages = [
+      { role: 'system', content: system },
+      { role: 'user', content },
+    ]
+    let answer: unknown
+    try {
+      answer = await ai.run(model as typeof WORKERS_AI_MODEL, { max_tokens, messages })
+    } catch (error) {
+      throw new Error(`The model failed: ${requestFailed(model, error)}`, { cause: error })
+    }
+    if (isCutOff(answer, max_tokens, contextWindow)) {
+      throw new Error('The answer of the model was too long and was cut off')
+    }
+    const text = answerText(answer)
+    if (!text.trim()) throw new Error('The model gave no answer')
+    return text
   }
 
   /**

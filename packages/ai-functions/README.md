@@ -254,35 +254,55 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 
 ### Tool Orchestration
 
-Build agentic loops with tool calling:
+Let a model call tools until it has the result:
 
 ```typescript
-import { AgenticLoop, createTool, createToolset } from 'ai-functions'
+import { defineFunction } from 'ai-functions'
 
-// Define tools
-const searchTool = createTool({
-  name: 'search',
-  description: 'Search the web',
-  parameters: { query: 'Search query' },
-  handler: async ({ query }) => await searchWeb(query),
+const research = defineFunction({
+  type: 'agentic',
+  name: 'research',
+  args: { question: 'What to find out' },
+  returnType: { answer: 'The answer', sources: ['URLs that support it'] },
+  instructions: 'Answer the question with the tools.',
+  tools: [
+    {
+      name: 'search',
+      description: 'Search the web. Arguments: { "query": string }',
+      parameters: { type: 'object', properties: { query: { type: 'string' } } },
+      handler: async (input) => searchWeb((input as { query: string }).query),
+    },
+  ],
+  maxIterations: 10, // Model calls before it throws. 10 is the default
 })
 
-const calculatorTool = createTool({
-  name: 'calculate',
-  description: 'Perform calculations',
-  parameters: { expression: 'Math expression' },
-  handler: async ({ expression }) => eval(expression),
-})
-
-// Create an agentic loop
-const loop = new AgenticLoop({
-  model: 'claude-sonnet-4-20250514',
-  tools: [searchTool, calculatorTool],
-  maxIterations: 10,
-})
-
-const result = await loop.run('What is the population of Tokyo times 2?')
+const { answer } = await research.call({ question: 'How many people live in Tokyo?' })
 ```
+
+### Limits: `maxTokens` and `maxSteps`
+
+```typescript
+import { generateText, OutputLimitError, write } from 'ai-functions'
+
+try {
+  const story = await write('A story about a lighthouse', { maxTokens: 4000 })
+} catch (error) {
+  // The model reached the limit before the end. `text` is the JSON or the text until then
+  if (error instanceof OutputLimitError) console.log(error.text)
+}
+
+const { text, totalUsage } = await generateText({
+  model: 'sonnet',
+  prompt: 'What is the weather in Rome?',
+  tools,
+  maxSteps: 5, // At most 5 calls of the model. Without it, the model does not see what a tool returns
+})
+```
+
+- **The thinking of a model counts too**, so leave room for it in `maxTokens`.
+- **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
+- **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
+- **For costs, use `totalUsage`.** `usage` has only the last call of the model.
 
 ## Configuration
 

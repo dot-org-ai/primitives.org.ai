@@ -3,7 +3,7 @@
  *
  * Provides embedding and language models via Cloudflare Workers AI API.
  * Default embedding model: @cf/baai/bge-m3
- * Default language model: @cf/meta/llama-3.3-70b-instruct-fp8-fast
+ * Default language model: @cf/openai/gpt-oss-120b
  *
  * For language models, uses Cloudflare's OpenAI-compatible endpoint.
  *

@@ -19,8 +19,9 @@ import { findModelPricing } from './model-pricing.js'
 // Types
 // ============================================================================
 
-/** Token usage for a single request */
+/** Token usage for a single request. Not a sum: the price can depend on the length of the prompt. */
 export interface TokenUsage {
+  /** All tokens of the prompt, those from a cache too */
   inputTokens: number
   outputTokens: number
   model?: string
@@ -28,6 +29,20 @@ export interface TokenUsage {
 
 /** Model pricing per million tokens */
 export interface ModelPricing {
+  inputPricePerMillion: number
+  outputPricePerMillion: number
+  /** The prices of a whole request whose prompt is longer. The highest limit that it exceeds counts. */
+  longPrompts?: LongPromptPricing[]
+  /** The model whose price this is, if `findModelPricing` got only a part of a name, such as `gpt-6` */
+  assumedModel?: string
+}
+
+/**
+ * The prices of a request with a prompt of more than `aboveTokens`, tokens from a cache included. For a
+ * price from 200,000 tokens on, that is 199,999.
+ */
+export interface LongPromptPricing {
+  aboveTokens: number
   inputPricePerMillion: number
   outputPricePerMillion: number
 }
@@ -123,13 +138,18 @@ const NO_MODEL = 'default'
 
 const unknownModels = new Set<string>()
 
-function warnUnknownModel(model: string): void {
+function warnUnknownModel(model: string, assumed?: ModelPricing): void {
   if (model === NO_MODEL || unknownModels.has(model)) return
   unknownModels.add(model)
+  const { inputPricePerMillion, outputPricePerMillion } = assumed ?? DEFAULT_PRICING
+  const dollars = (price: number) => Number(price.toPrecision(6)) // not 0.39999999999999997
+  const what = assumed ? `the price of ${assumed.assumedModel},` : 'the default of'
   getLogger().warn(
-    `The price of the model "${model}" is unknown, so budgets count the default of $1 per million ` +
-      'input tokens and $3 per million output tokens. A maxCost may not stop it in time. ' +
-      'Set its price in customPricing.'
+    `The price of the model "${model}" is unknown, so budgets count ${what} ` +
+      `$${dollars(inputPricePerMillion)} per million input tokens and $${dollars(
+        outputPricePerMillion
+      )} per million ` +
+      'output tokens. A maxCost may not stop it in time. Set its price in customPricing.'
   )
 }
 
@@ -536,16 +556,20 @@ export class BudgetTracker {
     }
 
     const pricing = findModelPricing(model)
-    if (!pricing) warnUnknownModel(model)
+    if (!pricing || pricing.assumedModel) warnUnknownModel(model, pricing)
     return pricing ?? DEFAULT_PRICING
   }
 
   /**
-   * Calculate cost for token usage
+   * Calculate the cost of one request
    */
   private calculateCost(inputTokens: number, outputTokens: number, pricing: ModelPricing): number {
-    const inputCost = (inputTokens / 1_000_000) * pricing.inputPricePerMillion
-    const outputCost = (outputTokens / 1_000_000) * pricing.outputPricePerMillion
+    const long = pricing.longPrompts
+      ?.filter(({ aboveTokens }) => inputTokens > aboveTokens)
+      .sort((a, b) => b.aboveTokens - a.aboveTokens)[0]
+    const { inputPricePerMillion, outputPricePerMillion } = long ?? pricing
+    const inputCost = (inputTokens / 1_000_000) * inputPricePerMillion
+    const outputCost = (outputTokens / 1_000_000) * outputPricePerMillion
     return inputCost + outputCost
   }
 }

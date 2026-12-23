@@ -1,4 +1,4 @@
-import { ALIASES, get } from 'language-models'
+import { ALIASES, get, resolve } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OTHER_PRICING } from '../src/model-pricing.js'
 import { BudgetTracker, configureLogger, findModelPricing, resetLogger } from '../src/index.js'
@@ -55,6 +55,93 @@ describe('findModelPricing', () => {
     expect(findModelPricing(name)).toEqual(catalog(id))
   })
 
+  it.each([
+    ['claude-opus', 'anthropic/claude-opus-4.5'],
+    ['gemini-3.8', 'google/gemini-3.8-flash'],
+    // These run no model here, so it is the most expensive one that fits
+    ['GPT-6', 'openai/gpt-6-astra'],
+    ['gpt-6.1', 'openai/gpt-6.1-sol'],
+    ['gpt-6.2', 'openai/gpt-6.2-astra'],
+    ['claude-fable', 'anthropic/claude-fable-5.1'],
+    ['gemini-4', 'google/gemini-4-carbon'],
+    ['claude-mythos', 'anthropic/claude-mythos-5.1'],
+  ])('assumes for the short name %s the price of %s', (name, id) => {
+    const { assumedModel, ...price } = findModelPricing(name)!
+    expect(price).toMatchObject(catalog(id))
+    expect(price).toMatchObject(catalog(assumedModel!))
+  })
+
+  it.each(['gpt-5.6', 'gpt-5-6', 'openai:gpt-5.6', 'openai/gpt-5.6-2026-07-09'])(
+    'knows %s as the name of OpenAI for GPT-5.6 Sol',
+    (name) => {
+      expect(findModelPricing(name)).toMatchObject(catalog('openai/gpt-5.6-sol'))
+      expect(findModelPricing(name)).not.toHaveProperty('assumedModel')
+    }
+  )
+
+  // The prices on the pages of the makers, 2026-12-22. DeepSeek has a higher price at peak hours.
+  it.each([
+    ['gpt-5.6', 'openai', 5, 30],
+    ['deepseek-flash', 'deepseek', 0.3, 1.2],
+    ['mistral-medium-latest', 'mistralai', 1.5, 7.5],
+    ['codestral-latest', 'mistralai', 0.3, 0.9],
+    ['grok-4.7-latest', 'x-ai', 2, 6],
+    ['grok-4.6-latest', 'x-ai', 2, 6],
+    ['grok-4.5-latest', 'x-ai', 2, 6],
+    ['grok-4.3-latest', 'x-ai', 1.25, 2.5],
+  ])('counts %s of %s at the price of its maker or more', (alias, maker, input, output) => {
+    for (const name of [alias, `${maker}:${alias}`, `${maker}/${alias}`, alias.toUpperCase()]) {
+      const price = findModelPricing(name)!
+      expect(price.inputPricePerMillion, name).toBeGreaterThan(input - 1e-9)
+      expect(price.outputPricePerMillion, name).toBeGreaterThan(output - 1e-9)
+      expect(price, name).not.toHaveProperty('assumedModel')
+    }
+  })
+
+  it('counts the price of OpenRouter for the full id of the model that deepseek-flash runs', () => {
+    const id = resolve('deepseek-flash')
+    expect(findModelPricing(id)).toEqual(catalog(id))
+  })
+
+  it.each([
+    'llama-3.3-70b',
+    'llama-3.2-3b',
+    'mistral-7b',
+    'gemma',
+    'gemma-3',
+    'gemma-3-27b',
+    'nova',
+    'qwen3-4b',
+    'grok-4.1-fast',
+    'fast',
+    'mini',
+    'coder',
+    'free',
+    'acme/free',
+  ])('does not take %s for a free model', (name) => {
+    const price = findModelPricing(name)
+    if (!price) return
+    expect(price.inputPricePerMillion + price.outputPricePerMillion).toBeGreaterThan(0)
+    expect(price.assumedModel ?? '').not.toContain(':free')
+  })
+
+  it('takes the price of the paid model for a short name that runs its free variant', () => {
+    expect(resolve('llama-3.3-70b')).toBe('meta-llama/llama-3.3-70b-instruct:free')
+    expect(findModelPricing('llama-3.3-70b')).toMatchObject({
+      ...catalog('meta-llama/llama-3.3-70b-instruct'),
+      assumedModel: 'meta-llama/llama-3.3-70b-instruct',
+    })
+  })
+
+  it('gives a free model the price 0', () => {
+    const free = { inputPricePerMillion: 0, outputPricePerMillion: 0 }
+    expect(findModelPricing('openrouter/free')).toEqual(free)
+    for (const name of ['openai/gpt-oss-20b:free', 'gpt-oss-20b:free']) {
+      expect(findModelPricing(name), name).toEqual(free)
+      expect(findModelPricing(`openrouter:${name}`), name).toEqual(free)
+    }
+  })
+
   // https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
   it.each([
     'anthropic.claude-opus-4-5-20251101-v1:0',
@@ -82,8 +169,7 @@ describe('findModelPricing', () => {
     })
   })
 
-  // https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22. Prompts of more than
-  // 100,000 tokens cost more on Haiku 5.5, $0.50 and $2.50, which these prices do not have.
+  // https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
   describe.each([
     ['claude-opus-5.6', 4, 20],
     ['claude-sonnet-5.6', 2, 10],
@@ -134,7 +220,7 @@ describe('findModelPricing', () => {
     const name = id.slice(id.indexOf('/') + 1)
     for (const spelling of [name, name.replaceAll('.', '-'), `${name}-2026-12-21`]) {
       for (const prefix of ['', `${vendor}/`, `${vendor}:`, `openrouter:${vendor}/`])
-        expect(findModelPricing(prefix + spelling), prefix + spelling).toEqual(catalog(id))
+        expect(findModelPricing(prefix + spelling), prefix + spelling).toMatchObject(catalog(id))
     }
   })
 
@@ -152,8 +238,14 @@ describe('findModelPricing', () => {
 
   it.each([
     'unheard-of',
+    'test', // in the middle of "latest"
     'default',
     'openrouter/auto',
+    // These cost a fixed amount per request, and nothing per token
+    'google/lyria-4',
+    'lyria-4',
+    'google/lyria-3-pro-preview',
+    'google/lyria-3-clip-preview',
     'acme:opus',
     'gpt-4-32k-0613',
     'mistral-large-latest',
@@ -176,6 +268,73 @@ describe('BudgetTracker', () => {
     const expected = (Number(prompt) + Number(completion)) * 1_000_000
     expect(cost('deepseek/deepseek-chat')).toBeCloseTo(expected)
     expect(expected).not.toBeCloseTo(cost('unheard-of'))
+  })
+
+  // Anthropic, OpenAI, Google, xAI and Alibaba bill the whole request at the higher price, and count
+  // cached tokens towards the limit
+  describe('long prompts', () => {
+    const costOf = (model: string, ...prompts: number[]) => {
+      const tracker = new BudgetTracker()
+      for (const inputTokens of prompts) {
+        tracker.recordUsage({ inputTokens, outputTokens: 1_000_000, model })
+      }
+      return tracker.getTotalCost()
+    }
+
+    it.each([
+      ['claude-haiku-5-5', 100_000, 0.01 + 0.5, 0.05 + 2.5],
+      ['claude-haiku-5-5-20261007', 100_000, 0.01 + 0.5, 0.05 + 2.5],
+      ['global.anthropic.claude-haiku-5-5', 100_000, 0.01 + 0.5, 0.05 + 2.5],
+      ['us.anthropic.claude-haiku-5-5', 100_000, 0.011 + 0.55, 0.055 + 2.75],
+      ['anthropic/claude-haiku-5.5:batch', 100_000, 0.005 + 0.25, 0.025 + 1.25],
+      ['gpt-5.4', 272_000, 0.68 + 15, 1.36 + 22.5],
+      ['openai/gpt-6.2-sol', 272_000, 0.544 + 10, 1.088 + 15],
+      ['openai/gpt-6.2-sol:batch', 272_000, 0.272 + 5, 0.544 + 7.5],
+      ['google/gemini-3.1-pro-preview', 200_000, 0.4 + 12, 0.8 + 18],
+      // https://docs.grok.com/docs/models: from 200,000 tokens on, not above
+      ['grok-4.7', 199_999, 0.4 + 6, 0.8 + 12],
+    ])('cost more on %s above %i tokens', (model, limit, short, long) => {
+      expect(costOf(model, limit)).toBeCloseTo(short, 3)
+      expect(costOf(model, limit + 1)).toBeCloseTo(long, 3)
+    })
+
+    it('count by the highest limit that the prompt is above', () => {
+      expect(costOf('qwen/qwen3.7-flash', 32_000)).toBeCloseTo(0.032 * 0.03 + 0.13)
+      expect(costOf('qwen/qwen3.7-flash', 100_000)).toBeCloseTo(0.1 * 0.1 + 0.4)
+      expect(costOf('qwen/qwen3.7-flash', 300_000)).toBeCloseTo(0.3 * 0.2 + 0.8)
+    })
+
+    it('are those of one request, not of the sum', () => {
+      expect(costOf('claude-haiku-5-5', 60_000, 60_000)).toBeCloseTo(0.012 + 1)
+      expect(costOf('claude-haiku-5-5', 60_000, 120_000)).toBeCloseTo(0.006 + 0.5 + 0.06 + 2.5)
+    })
+
+    it('stop a request before it exceeds the budget', () => {
+      // Half of the estimate is the prompt
+      const request = { model: 'claude-haiku-5-5', estimatedTokens: 40_000 }
+      expect(() => new BudgetTracker({ maxCost: 0.05 }).checkBudget(request)).not.toThrow()
+      const long = { model: 'claude-haiku-5-5', estimatedTokens: 220_000 }
+      expect(() => new BudgetTracker({ maxCost: 0.1 }).checkBudget(long)).toThrow('Cost budget')
+    })
+
+    it('have a price in customPricing too', () => {
+      const own = {
+        inputPricePerMillion: 1,
+        outputPricePerMillion: 2,
+        longPrompts: [{ aboveTokens: 10, inputPricePerMillion: 3, outputPricePerMillion: 4 }],
+      }
+      const tracker = new BudgetTracker({ customPricing: { own } })
+      tracker.recordUsage({ inputTokens: 10, outputTokens: 1_000_000, model: 'own' })
+      expect(tracker.getTotalCost()).toBeCloseTo(2)
+      tracker.recordUsage({ inputTokens: 1_000_000, outputTokens: 1_000_000, model: 'own' })
+      expect(tracker.getTotalCost()).toBeCloseTo(9)
+    })
+
+    it('say nothing for a model with one price or with prices by the hour', () => {
+      for (const model of ['claude-opus-5-6', 'gpt-4o', 'deepseek/deepseek-v4-pro-0813']) {
+        expect(findModelPricing(model)).not.toHaveProperty('longPrompts')
+      }
+    })
   })
 
   it('checks a budget against the catalog price', () => {
@@ -206,6 +365,15 @@ describe('BudgetTracker', () => {
         expect.stringMatching(/"mystery-1".*\$1.*\$3.*customPricing/),
         expect.stringContaining('"mystery-2"'),
       ])
+    })
+
+    it('says once which model it assumes for a part of a name', () => {
+      for (const name of ['chat', 'chat', 'gpt-6']) costOf(name)
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        expect.stringContaining(`"chat"`),
+        expect.stringMatching(/"gpt-6".*openai\/gpt-6-astra.*\$10.*\$50.*customPricing/),
+      ])
+      expect(warn.mock.calls[0]![0]).toContain(findModelPricing('chat')!.assumedModel)
     })
 
     it('says nothing for a known price or no model', () => {

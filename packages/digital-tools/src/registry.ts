@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { toolInputSchema } from './json-schema.js'
 import type { AnyTool, ToolCategory, ToolQuery, ToolRegistry, MCPTool } from './types.js'
 
 /**
@@ -110,18 +111,7 @@ export function toMCP(tool: AnyTool): MCPTool {
   return {
     name: tool.id,
     description: tool.description,
-    inputSchema: {
-      type: 'object',
-      properties: Object.fromEntries(
-        tool.parameters.map((p) => [
-          p.name,
-          typeof p.schema === 'object' && 'type' in p.schema
-            ? { ...p.schema, description: p.description }
-            : { description: p.description },
-        ])
-      ),
-      required: tool.parameters.filter((p) => p.required).map((p) => p.name),
-    },
+    inputSchema: toolInputSchema(tool),
   }
 }
 

@@ -17,6 +17,7 @@ import {
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
+  checkCutOff,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -249,7 +250,7 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
   const contents: GeminiMessage[] = [{ role: 'user', parts: [{ text: userText }] }]
 
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: item.options?.maxTokens || 8192,
+    ...(item.options?.maxTokens && { maxOutputTokens: item.options.maxTokens }),
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
     ...(item.schema && { responseMimeType: 'application/json' }),
   }
@@ -260,19 +261,23 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
   const content = data.candidates?.[0]?.content?.parts?.[0]?.text
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    ...(data.usageMetadata && {
-      usage: {
-        promptTokens: data.usageMetadata.promptTokenCount,
-        completionTokens: data.usageMetadata.candidatesTokenCount,
-        totalTokens: data.usageMetadata.totalTokenCount,
-      },
-    }),
-  }
+  return checkCutOff(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      ...(data.usageMetadata && {
+        usage: {
+          promptTokens: data.usageMetadata.promptTokenCount,
+          completionTokens: data.usageMetadata.candidatesTokenCount,
+          totalTokens: data.usageMetadata.totalTokenCount,
+        },
+      }),
+    },
+    data.candidates?.[0]?.finishReason,
+    item.options?.maxTokens
+  )
 }
 
 // ============================================================================

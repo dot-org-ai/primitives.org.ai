@@ -530,7 +530,9 @@ async function executeAgenticFunction<TOutput, TInput>(
     : JSON.stringify(args)
 
   // Build system prompt with tool descriptions
-  const toolDescriptions = tools.map((t) => `- ${t.name}: ${t.description}`).join('\n')
+  const toolDescriptions = tools
+    .map((t) => `- ${t.name}: ${t.description} Arguments: ${JSON.stringify(t.parameters ?? {})}`)
+    .join('\n')
   const systemPrompt = `${instructions}
 
 Available tools:

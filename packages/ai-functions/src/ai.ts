@@ -47,7 +47,8 @@ export { define, createSmartAI, aiProxy as ai, type AIProxy } from './primitives
 // ============================================================================
 
 /**
- * Helper to create a function that supports both regular calls and tagged template literals
+ * Helper to create a function that supports both regular calls and tagged template literals.
+ * It throws if a value of the template is a promise, because it cannot wait for that.
  * @example
  * const fn = withTemplate((prompt) => doSomething(prompt))
  * fn('hello')      // regular call
@@ -62,6 +63,7 @@ export function withTemplate<TArgs extends unknown[], TReturn>(
       // Tagged template literal call - pass empty args for optional params
       const strings = promptOrStrings as TemplateStringsArray
       const values = args
+      values.forEach(assertSettled)
       const prompt = strings.reduce((acc, str, i) => acc + str + (values[i] ?? ''), '')
       // Cast required: When called as a tagged template, additional args aren't provided.
       // TArgs represents optional parameters that default to empty. TypeScript can't express
@@ -79,6 +81,7 @@ export function withTemplate<TArgs extends unknown[], TReturn>(
 // ============================================================================
 
 import type { SimpleSchema } from './schema.js'
+import { assertSettled } from './prompt.js'
 import { createSchemaFunctions, type AISchemaOptions, type SchemaFunctions } from './ai-schemas.js'
 
 /**
