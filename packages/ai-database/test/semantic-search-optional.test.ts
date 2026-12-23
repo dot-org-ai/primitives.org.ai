@@ -360,7 +360,7 @@ describe('ai-database without semantic search', () => {
       // Without semantic search, it will generate new
     })
 
-    it('backward fuzzy (<~) matches equal text when semantic unavailable', async () => {
+    it('backward fuzzy (<~) matches an equal name when semantic unavailable', async () => {
       const schema = {
         ICP: {
           title: 'string',
@@ -380,7 +380,7 @@ describe('ai-database without semantic search', () => {
         description: 'Develops software applications',
       })
 
-      // Without semantic search, only a record with an equal text is linked
+      // Without semantic search, only a record with an equal name is linked
       const icp = await db.ICP.create({
         title: 'Developer ICP',
         occupationHint: 'Software',
@@ -624,7 +624,7 @@ describe('fuzzy operator text fallback', () => {
     setProvider(minimalProvider)
   })
 
-  it('~> matches equal text when semantic unavailable', async () => {
+  it('~> matches an equal name when semantic unavailable', async () => {
     const schema = {
       Article: {
         title: 'string',
@@ -659,7 +659,7 @@ describe('fuzzy operator text fallback', () => {
     })
   })
 
-  it('<~ matches equal text when semantic unavailable', async () => {
+  it('<~ matches an equal name when semantic unavailable', async () => {
     const schema = {
       UserProfile: {
         bio: 'string',
