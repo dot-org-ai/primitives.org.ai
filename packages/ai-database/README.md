@@ -737,9 +737,11 @@ the connection is lost, or the client no longer answers after an error, the writ
 fail and the subscription ends.
 
 An event waits at most 10 seconds for all handlers over RPC together. A handler that takes
-longer, including its `authorize` check, loses its subscription. A write can cause more
-than one event, such as `Post.created` and `entity:created`. There is no such limit for a
-handler that the host itself passes to `on()`.
+longer, including its `authorize` check, loses its subscription. The limit is per event, and
+a write can cause more than one, each after the other. A `create()` emits `Post.created` and
+`entity:created`, so handlers that take almost 10 seconds each can delay it by about 20.
+There is no such limit for a handler that the host itself passes to `on()`, nor for the
+number of subscriptions.
 
 A Durable Object does not hibernate while a handler over RPC is subscribed, because each
 one has a timer that shows it is alive. The timer stops when the subscription ends.

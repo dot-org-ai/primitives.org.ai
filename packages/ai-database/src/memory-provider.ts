@@ -662,6 +662,8 @@ export class MemoryProvider implements DBProvider {
   // Concurrency control
   private readonly concurrency: number
   private semaphore: Semaphore
+  /** The handlers that emit() calls run or wait for */
+  private readonly handlers = { active: 0, pending: 0 }
   private readonly selfLimiting = new WeakSet<(event: Event) => void | Promise<void>>()
 
   // Embedding configuration
@@ -1516,7 +1518,16 @@ export class MemoryProvider implements DBProvider {
     const slots = new Semaphore(this.concurrency)
     await Promise.all(
       this.getEventHandlers(event.event).map((handler) => {
-        const handle = async () => handler(event)
+        const handle = async () => {
+          this.handlers.pending--
+          this.handlers.active++
+          try {
+            await handler(event)
+          } finally {
+            this.handlers.active--
+          }
+        }
+        this.handlers.pending++
         return this.selfLimiting.has(handler) ? handle() : slots.run(handle)
       })
     )
@@ -2040,7 +2051,8 @@ export class MemoryProvider implements DBProvider {
   }
 
   /**
-   * Get stats
+   * Get stats. `concurrency` counts the event handlers that run or wait for a slot, also those that
+   * replayEvents() calls. A handler whose request ended before it did stays counted.
    */
   stats(): {
     entities: number
@@ -2079,8 +2091,8 @@ export class MemoryProvider implements DBProvider {
       actions: actionStats,
       artifacts: this.artifacts.size,
       concurrency: {
-        active: this.semaphore.active,
-        pending: this.semaphore.pending,
+        active: this.semaphore.active + this.handlers.active,
+        pending: this.semaphore.pending + this.handlers.pending,
       },
     }
   }
