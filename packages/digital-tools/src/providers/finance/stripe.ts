@@ -275,8 +275,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
             invoice: stripeInvoice.id,
             description: item.description,
             quantity: item.quantity,
-            // In cents. Newer versions of the API do not know `unit_amount` here.
-            unit_amount_decimal: String(Math.round(item.unitPrice * 100)),
+            // Newer versions of the API do not know `unit_amount` here
+            unit_amount_decimal: String(toMinor(item.unitPrice, currency)),
             currency,
           },
         })
@@ -291,11 +291,13 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         customerId: updatedInvoice.customer,
         status: mapStripeInvoiceStatus(updatedInvoice.status),
         currency: updatedInvoice.currency,
-        subtotal: updatedInvoice.subtotal / 100,
-        ...(updatedInvoice.tax !== undefined && { tax: updatedInvoice.tax / 100 }),
-        total: updatedInvoice.total / 100,
-        amountDue: updatedInvoice.amount_due / 100,
-        amountPaid: updatedInvoice.amount_paid / 100,
+        subtotal: fromMinor(updatedInvoice.subtotal, updatedInvoice.currency),
+        ...(updatedInvoice.tax !== undefined && {
+          tax: fromMinor(updatedInvoice.tax, updatedInvoice.currency),
+        }),
+        total: fromMinor(updatedInvoice.total, updatedInvoice.currency),
+        amountDue: fromMinor(updatedInvoice.amount_due, updatedInvoice.currency),
+        amountPaid: fromMinor(updatedInvoice.amount_paid, updatedInvoice.currency),
         ...(updatedInvoice.due_date !== undefined && {
           dueDate: new Date(updatedInvoice.due_date * 1000),
         }),
@@ -317,11 +319,11 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           customerId: invoice.customer,
           status: mapStripeInvoiceStatus(invoice.status),
           currency: invoice.currency,
-          subtotal: invoice.subtotal / 100,
-          ...(invoice.tax !== undefined && { tax: invoice.tax / 100 }),
-          total: invoice.total / 100,
-          amountDue: invoice.amount_due / 100,
-          amountPaid: invoice.amount_paid / 100,
+          subtotal: fromMinor(invoice.subtotal, invoice.currency),
+          ...(invoice.tax !== undefined && { tax: fromMinor(invoice.tax, invoice.currency) }),
+          total: fromMinor(invoice.total, invoice.currency),
+          amountDue: fromMinor(invoice.amount_due, invoice.currency),
+          amountPaid: fromMinor(invoice.amount_paid, invoice.currency),
           ...(invoice.due_date !== undefined && { dueDate: new Date(invoice.due_date * 1000) }),
           ...(invoice.status_transitions?.paid_at !== undefined && {
             paidAt: new Date(invoice.status_transitions.paid_at * 1000),
@@ -360,11 +362,11 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         customerId: invoice.customer,
         status: mapStripeInvoiceStatus(invoice.status),
         currency: invoice.currency,
-        subtotal: invoice.subtotal / 100,
-        ...(invoice.tax !== undefined && { tax: invoice.tax / 100 }),
-        total: invoice.total / 100,
-        amountDue: invoice.amount_due / 100,
-        amountPaid: invoice.amount_paid / 100,
+        subtotal: fromMinor(invoice.subtotal, invoice.currency),
+        ...(invoice.tax !== undefined && { tax: fromMinor(invoice.tax, invoice.currency) }),
+        total: fromMinor(invoice.total, invoice.currency),
+        amountDue: fromMinor(invoice.amount_due, invoice.currency),
+        amountPaid: fromMinor(invoice.amount_paid, invoice.currency),
         ...(invoice.due_date !== undefined && { dueDate: new Date(invoice.due_date * 1000) }),
         ...(invoice.status_transitions?.paid_at !== undefined && {
           paidAt: new Date(invoice.status_transitions.paid_at * 1000),
@@ -405,11 +407,11 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           customerId: invoice.customer,
           status: mapStripeInvoiceStatus(invoice.status),
           currency: invoice.currency,
-          subtotal: invoice.subtotal / 100,
-          tax: invoice.tax ? invoice.tax / 100 : undefined,
-          total: invoice.total / 100,
-          amountDue: invoice.amount_due / 100,
-          amountPaid: invoice.amount_paid / 100,
+          subtotal: fromMinor(invoice.subtotal, invoice.currency),
+          tax: invoice.tax ? fromMinor(invoice.tax, invoice.currency) : undefined,
+          total: fromMinor(invoice.total, invoice.currency),
+          amountDue: fromMinor(invoice.amount_due, invoice.currency),
+          amountPaid: fromMinor(invoice.amount_paid, invoice.currency),
           dueDate: invoice.due_date ? new Date(invoice.due_date * 1000) : undefined,
           paidAt: invoice.status_transitions?.paid_at
             ? new Date(invoice.status_transitions.paid_at * 1000)
@@ -457,7 +459,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     async createPayment(payment: CreatePaymentOptions): Promise<PaymentData> {
       refuseOptions('stripe.createPayment', payment, ['invoiceId'])
       const data: Record<string, unknown> = {
-        amount: Math.round(payment.amount * 100), // Convert to cents
+        amount: toMinor(payment.amount, payment.currency),
         currency: payment.currency,
         payment_method: payment.paymentMethod,
         confirm: true,
@@ -479,7 +481,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
       return {
         id: intent.id,
-        amount: intent.amount / 100,
+        amount: fromMinor(intent.amount, intent.currency),
         currency: intent.currency,
         status: mapStripePaymentStatus(intent.status),
         customerId: intent.customer || undefined,
@@ -496,7 +498,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
         return {
           id: intent.id,
-          amount: intent.amount / 100,
+          amount: fromMinor(intent.amount, intent.currency),
           currency: intent.currency,
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
@@ -533,7 +535,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       return {
         items: response.data.map((intent: any) => ({
           id: intent.id,
-          amount: intent.amount / 100,
+          amount: fromMinor(intent.amount, intent.currency),
           currency: intent.currency,
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
@@ -553,7 +555,9 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       }
 
       if (amount !== undefined) {
-        data['amount'] = Math.round(amount * 100)
+        // The amount depends on the currency, which only the payment has
+        const intent = await stripeRequest<any>(`/payment_intents/${paymentId}`)
+        data['amount'] = toMinor(amount, intent.currency)
       }
 
       const refund = await stripeRequestWithParams<any>('/refunds', {
@@ -564,7 +568,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       return {
         id: refund.id,
         paymentId: refund.payment_intent,
-        amount: refund.amount / 100,
+        amount: fromMinor(refund.amount, refund.currency),
         status: refund.status,
         createdAt: new Date(refund.created * 1000),
       }
@@ -604,7 +608,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         name: stripeCustomer.name,
         email: stripeCustomer.email,
         phone: stripeCustomer.phone,
-        ...(stripeCustomer.balance !== undefined && { balance: stripeCustomer.balance / 100 }),
+        ...balanceOf(stripeCustomer),
         createdAt: new Date(stripeCustomer.created * 1000),
       }
     },
@@ -618,7 +622,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           name: customer.name,
           email: customer.email,
           phone: customer.phone,
-          ...(customer.balance !== undefined && { balance: customer.balance / 100 }),
+          ...balanceOf(customer),
           createdAt: new Date(customer.created * 1000),
         }
       } catch {
@@ -648,7 +652,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           name: customer.name,
           email: customer.email,
           phone: customer.phone,
-          balance: customer.balance ? customer.balance / 100 : undefined,
+          ...balanceOf(customer),
           createdAt: new Date(customer.created * 1000),
         })),
         hasMore: response.has_more,
@@ -656,6 +660,30 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       }
     },
   }
+}
+
+// Stripe takes and gives every amount in the smallest unit of its currency.
+// Source: https://docs.stripe.com/currencies#zero-decimal and #special-cases
+
+/** The list of Stripe without UGX: a special case, which Stripe takes with two decimals, like ISK */
+const ZERO_DECIMAL = new Set(
+  'bif clp djf gnf jpy kmf krw mga pyg rwf vnd vuv xaf xof xpf'.split(' ')
+)
+/** The currencies of Stripe whose smallest unit is a thousandth, by ISO 4217 */
+const THREE_DECIMAL = new Set('bhd jod kwd omr tnd'.split(' '))
+
+function minorPerUnit(currency: string): number {
+  const code = currency.toLowerCase()
+  return ZERO_DECIMAL.has(code) ? 1 : THREE_DECIMAL.has(code) ? 1000 : 100
+}
+
+const toMinor = (amount: number, currency: string) => Math.round(amount * minorPerUnit(currency))
+const fromMinor = (amount: number, currency: string) => amount / minorPerUnit(currency)
+
+/** The currency of a customer can be missing. A balance other than 0 is then left out. */
+function balanceOf({ balance, currency }: { balance?: number; currency?: string | null }) {
+  if (balance === 0) return { balance }
+  return balance && currency ? { balance: fromMinor(balance, currency) } : {}
 }
 
 /**

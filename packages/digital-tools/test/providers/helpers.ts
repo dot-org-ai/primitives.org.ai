@@ -323,6 +323,7 @@ export const stripeMocks = {
       id,
       payment_intent: paymentIntentId,
       amount: 5000,
+      currency: 'usd',
       status: 'succeeded',
       created: Math.floor(Date.now() / 1000),
       ...overrides,
