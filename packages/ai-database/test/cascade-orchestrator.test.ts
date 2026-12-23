@@ -610,6 +610,64 @@ describe('generateCascade — idempotency', () => {
   })
 })
 
+describe('generateCascade — entities with the same short hash', () => {
+  // The hash of older versions gives both the ID customer-customer-c1946e7824b39641
+  const [ANN, BOB] = ['azzggrqntwtqzk', 'uqaogblmnlsqpu']
+  const OLD_ROOT = 'customer-customer-c1946e7824b39641'
+  const OLD_CHILD = 'order-order-bba50d889fc53cc0'
+
+  const run = (adapter: ReturnType<typeof createMemoryProvider>, name: string) =>
+    generateCascade({
+      adapter,
+      cascadeId: 'c',
+      rootNoun: 'Customer',
+      children: [{ noun: 'Order', count: 1, verb: 'placedBy' }],
+      generator: async ({ noun }) => ({ name: noun === 'Customer' ? name : `of ${name}` }),
+    })
+  /** What an older version stored for ANN */
+  async function old() {
+    const adapter = createMemoryProvider()
+    await adapter.create('Customer', OLD_ROOT, { name: ANN })
+    await adapter.create('Order', OLD_CHILD, { name: `of ${ANN}` })
+    return adapter
+  }
+  const names = async (adapter: ReturnType<typeof createMemoryProvider>, noun: string) =>
+    (await adapter.list(noun)).map((row) => row['name']).sort()
+
+  it('stores both, and a repeated run stores none again', async () => {
+    const adapter = createMemoryProvider()
+    const get = vi.spyOn(adapter, 'get')
+    const first = await run(adapter, ANN)
+    // Only the root can be one that an older version stored
+    expect(get.mock.calls.filter(([, id]) => /-[0-9a-f]{16}$/.test(id))).toEqual([
+      ['Customer', OLD_ROOT],
+    ])
+    const second = await run(adapter, BOB)
+    expect(second.root.$id).not.toBe(first.root.$id)
+    expect((await run(adapter, ANN)).root.$id).toBe(first.root.$id)
+    expect((await run(adapter, BOB)).root.$id).toBe(second.root.$id)
+    expect(await names(adapter, 'Customer')).toEqual([ANN, BOB])
+    expect(await names(adapter, 'Order')).toEqual([`of ${ANN}`, `of ${BOB}`])
+  })
+
+  it('finds the rows of an older version, also if they were changed', async () => {
+    const adapter = await old()
+    expect([...(await run(adapter, ANN)).thingsById.keys()]).toEqual([OLD_ROOT, OLD_CHILD])
+    await adapter.update('Customer', OLD_ROOT, { name: 'Ann', vip: true })
+    await adapter.update('Order', OLD_CHILD, { paid: true })
+    expect([...(await run(adapter, ANN)).thingsById.keys()]).toEqual([OLD_ROOT, OLD_CHILD])
+    expect(await names(adapter, 'Customer')).toEqual(['Ann'])
+    expect(await adapter.list('Order')).toHaveLength(1)
+  })
+
+  it('does not take the row of an older version for another entity', async () => {
+    const adapter = await old()
+    await run(adapter, BOB)
+    expect(await names(adapter, 'Customer')).toEqual([ANN, BOB])
+    expect(await names(adapter, 'Order')).toEqual([`of ${ANN}`, `of ${BOB}`])
+  })
+})
+
 // =============================================================================
 // Tests — Frame role assignment + role token resolution
 // =============================================================================
