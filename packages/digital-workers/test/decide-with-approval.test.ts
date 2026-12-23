@@ -21,7 +21,7 @@ it('says that the approver has not answered yet', async () => {
 it('asks a worker with contacts, over the transports of the caller', async () => {
   const object = { choiceIndex: 0, reasoning: 'Safe', confidence: 0.8 }
   vi.mocked(generateObject).mockResolvedValue({ object } as never)
-  const original = await vi.importActual<typeof import('../src/approve.js')>('../src/approve.js')
+  const original = await vi.importActual<{ approve: typeof approve }>('../src/approve.js')
   vi.mocked(approve).mockImplementation(original.approve)
   const sent: unknown[] = []
   const transports = new Map([
