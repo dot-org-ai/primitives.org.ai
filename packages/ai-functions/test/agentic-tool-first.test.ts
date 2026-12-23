@@ -43,7 +43,7 @@ it('tells the model that a tool does not exist, or that its arguments are no JSO
   answers(step('guess'), step('look', undefined, '{"city'), step('done', { degrees: 1 }))
   expect(await agent().call({})).toEqual({ degrees: 1 })
   expect(handler).not.toHaveBeenCalled()
-  expect(prompts()[1]).toContain('Tool not found: guess')
+  expect(prompts()[1]).toContain('Tool not found: guess. Call \\"done\\" to finish.')
   expect(prompts()[2]).toContain('Invalid tool arguments')
 })
 
@@ -106,4 +106,51 @@ it('runs a tool that is called none', async () => {
   })
   expect(await fn.call({})).toBe('ok')
   expect(run).toHaveBeenCalledTimes(1)
+})
+
+describe('without tools', () => {
+  const alone = (maxIterations = 3) =>
+    defineFunction({ type: 'agentic', name: 'f', args: {}, instructions: 'x', maxIterations })
+
+  it.each(['N/A', 'finish', 'look'])('takes the result with the tool name %s', async (name) => {
+    answers(step(name, 'sunny'))
+    expect(await alone().call({})).toBe('sunny')
+  })
+
+  it('goes on without a result', async () => {
+    answers(step('finish', null), step('finish', 'sunny'))
+    expect(await alone().call({})).toBe('sunny')
+    expect(prompts()[1]).toContain('Tool not found: finish. Call')
+  })
+})
+
+describe('spaces around the name of a tool', () => {
+  const run = async (names: string[], asked: string) => {
+    const ran: string[] = []
+    answers(step(asked), step('done', 'ok'))
+    const tools = names.map((name) => ({
+      name,
+      description: '',
+      parameters: {},
+      handler: async () => void ran.push(name),
+    }))
+    const fn = defineFunction({ type: 'agentic', name: 'f', args: {}, instructions: 'x', tools })
+    expect(await fn.call({})).toBe('ok')
+    return ran
+  }
+
+  it.each([
+    [['look '], 'look '],
+    [['look', 'look '], 'look '],
+    [['look ', 'look'], 'look'],
+    [['none '], 'none '],
+    [['done '], 'done '],
+  ])('of %j, runs %j', async (names, asked) => {
+    expect(await run(names, asked)).toEqual([asked])
+  })
+
+  it('do not matter when no tool has that very name', async () => {
+    expect(await run(['look'], ' look\n')).toEqual(['look'])
+    expect(await run(['look '], 'look')).toEqual(['look '])
+  })
 })
