@@ -4,7 +4,7 @@
  * @packageDocumentation
  */
 
-import { ALIASES, list, resolve, type ModelInfo } from 'language-models'
+import { ALIASES, get, list, modelsFor, type ModelInfo } from 'language-models'
 import type { LongPromptPricing, ModelPricing } from './budget.js'
 
 /**
@@ -66,6 +66,9 @@ const SOLE_HOSTS = new Set(['openai', 'anthropic'])
 
 /** Catalog prices by normalized id and by the ID that the provider itself uses, with and without the provider. */
 let catalog: Map<string, ModelPricing> | undefined
+
+/** Normalized: `gpt-5-6` -> `openai/gpt-5-6-sol` */
+const aliases = new Map(Object.entries(ALIASES).map(([name, id]) => [spell(name), normalize(id)]))
 
 /** The catalog has dollars per token */
 const perMillion = (price: string): number => Number(price) * 1_000_000
@@ -133,7 +136,7 @@ function readCatalog(): Map<string, ModelPricing> {
 function catalogPricing(name: string): ModelPricing | undefined {
   catalog ??= readCatalog()
   const bare = withoutProvider(name)
-  const alias = Object.hasOwn(ALIASES, bare) ? normalize(ALIASES[bare]!) : undefined
+  const alias = aliases.get(bare)
   if (bare === name) return catalog.get(alias ?? name)
   return (
     catalog.get(name) ??
@@ -144,7 +147,9 @@ function catalogPricing(name: string): ModelPricing | undefined {
 
 /**
  * The list price of a model, or `undefined` if it is unknown.
- * A short name (`'gpt-6'`) has the price of the model that `resolve()` of `language-models` finds.
+ * For a part of a name it is an assumption, with the model in `assumedModel`: `'claude-opus'` has the
+ * price of the model that `resolve()` of `language-models` finds, and `'gpt-6'`, for which it finds none,
+ * the highest price of all that fit. A model is free only by its full id or with `:free`.
  *
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
@@ -176,7 +181,41 @@ export function findModelPricing(model: string): ModelPricing | undefined {
   )
 }
 
+const isFree = (price: ModelPricing): boolean =>
+  price.inputPricePerMillion === 0 && price.outputPricePerMillion === 0
+
+/** Whether the name says itself that the model is free. A bare name can be the paid model of another host. */
+function namesFreeModel(model: string): boolean {
+  const name = normalize(model)
+  return (
+    model.trim().toLowerCase().endsWith(':free') ||
+    [name, withoutProvider(name)].some((id) => id.includes('/') && catalog?.has(id))
+  )
+}
+
+/** The highest price of the models that a short name can mean, and for a free one that of its paid twin */
+function assumedPrice(model: string): ModelPricing | undefined {
+  return modelsFor(model)
+    .flatMap(({ id }) => {
+      const paid = get(id.replace(/:free$/, ''))
+      const price = paid && catalogPricing(normalize(paid.id))
+      return price && !isFree(price) ? [{ ...price, assumedModel: paid.id }] : []
+    })
+    .reduce<ModelPricing | undefined>(
+      (highest, price) => (highest && total(highest) >= total(price) ? highest : price),
+      undefined
+    )
+}
+
+const total = (price: ModelPricing): number =>
+  price.inputPricePerMillion + price.outputPricePerMillion
+
 function listPrice(model: string): ModelPricing | undefined {
+  const price = namedPrice(model)
+  return price && (!isFree(price) || namesFreeModel(model)) ? price : assumedPrice(model)
+}
+
+function namedPrice(model: string): ModelPricing | undefined {
   const name = normalize(model)
   // A colon can also start a variant without a provider, such as `gpt-4o:extended`
   const exact = catalogPricing(spell(model)) ?? catalogPricing(name)
@@ -188,7 +227,5 @@ function listPrice(model: string): ModelPricing | undefined {
   if (found) return found
 
   const other = withoutProvider(model.trim().toLowerCase().replace(':', '/'))
-  if (Object.hasOwn(OTHER_PRICING, other)) return OTHER_PRICING[other]
-
-  return name ? catalogPricing(normalize(resolve(model))) : undefined
+  return Object.hasOwn(OTHER_PRICING, other) ? OTHER_PRICING[other] : undefined
 }

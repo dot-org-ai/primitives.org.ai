@@ -62,7 +62,9 @@ describe('estimateCostFromUsage', () => {
   it.each(Object.entries(ALIASES))('gives the alias %s the price of %s', (alias, id) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(estimateCostFromUsage(million, alias)).toBe(estimateCostFromUsage(million, id))
-    if (get(id)) expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
+    // A million tokens is a long prompt, which can have another price
+    if (get(id) && !get(id)!.pricing.overrides)
+      expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
   })
 
   it('tells the alias sonar from the model perplexity/sonar', () => {
@@ -91,6 +93,14 @@ describe('estimateCostFromUsage', () => {
 
   it('keeps the price of Claude 3 Opus', () => {
     expect(estimateCostFromUsage(million, 'claude-3-opus-20240229')).toBeCloseTo(90)
+  })
+
+  it('says once which model it assumes for a part of a name', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(estimateCostFromUsage(million, 'gemini-4')).toBeCloseTo(24)
+    estimateCostFromUsage(million, 'gemini-4')
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/gemini-4.*google\/gemini-4-/))
   })
 
   // The catalog gives a price of -1 to a router, whose price depends on the model it picks

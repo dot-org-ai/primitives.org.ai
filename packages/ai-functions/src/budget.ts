@@ -33,6 +33,8 @@ export interface ModelPricing {
   outputPricePerMillion: number
   /** The prices of a whole request whose prompt is longer. The highest limit that it exceeds counts. */
   longPrompts?: LongPromptPricing[]
+  /** The model whose price this is, if `findModelPricing` got only a part of a name, such as `gpt-6` */
+  assumedModel?: string
 }
 
 /**
@@ -136,13 +138,18 @@ const NO_MODEL = 'default'
 
 const unknownModels = new Set<string>()
 
-function warnUnknownModel(model: string): void {
+function warnUnknownModel(model: string, assumed?: ModelPricing): void {
   if (model === NO_MODEL || unknownModels.has(model)) return
   unknownModels.add(model)
+  const { inputPricePerMillion, outputPricePerMillion } = assumed ?? DEFAULT_PRICING
+  const dollars = (price: number) => Number(price.toPrecision(6)) // not 0.39999999999999997
+  const what = assumed ? `the price of ${assumed.assumedModel},` : 'the default of'
   getLogger().warn(
-    `The price of the model "${model}" is unknown, so budgets count the default of $1 per million ` +
-      'input tokens and $3 per million output tokens. A maxCost may not stop it in time. ' +
-      'Set its price in customPricing.'
+    `The price of the model "${model}" is unknown, so budgets count ${what} ` +
+      `$${dollars(inputPricePerMillion)} per million input tokens and $${dollars(
+        outputPricePerMillion
+      )} per million ` +
+      'output tokens. A maxCost may not stop it in time. Set its price in customPricing.'
   )
 }
 
@@ -549,7 +556,7 @@ export class BudgetTracker {
     }
 
     const pricing = findModelPricing(model)
-    if (!pricing) warnUnknownModel(model)
+    if (!pricing || pricing.assumedModel) warnUnknownModel(model, pricing)
     return pricing ?? DEFAULT_PRICING
   }
 

@@ -55,12 +55,14 @@ const _warnedUnknownModels: Set<string> = new Set()
  * Emit a one-time `console.warn` for an unrecognised model. Subsequent calls
  * with the same name are silent.
  */
-function warnUnknownModelOnce(model: string): void {
+function warnUnknownModelOnce(model: string, assumed?: string): void {
   if (_warnedUnknownModels.has(model)) return
   _warnedUnknownModels.add(model)
   console.warn(
-    `[services-as-software/cost-estimate] Unknown model '${model}' — falling back to ` +
-      `Sonnet pricing ($3/M input, $15/M output).`
+    `[services-as-software/cost-estimate] Unknown model '${model}' — ` +
+      (assumed
+        ? `assuming the price of ${assumed}.`
+        : `falling back to Sonnet pricing ($3/M input, $15/M output).`)
   )
 }
 
@@ -74,6 +76,8 @@ function warnUnknownModelOnce(model: string): void {
  *
  *   - Known model (see `findModelPricing` in `ai-functions`)
  *     → its price.
+ *   - A part of a name, such as `gpt-6` → the price that `findModelPricing` assumes, with a one-time
+ *     `console.warn` per name.
  *   - Unknown model → Sonnet rates ($3/M input, $15/M output) with a one-time
  *     `console.warn` per name.
  *   - Missing/zero token counts → flat $0.001 placeholder (preserves the
@@ -104,6 +108,8 @@ export function estimateCostFromUsage(usage: unknown, model?: string): number {
   if (!pricing) {
     warnUnknownModelOnce(name)
     pricing = SONNET_PRICING
+  } else if (pricing.assumedModel) {
+    warnUnknownModelOnce(name, pricing.assumedModel)
   }
   const tracker = new BudgetTracker({ customPricing: { [name]: pricing } })
   tracker.recordUsage({ inputTokens: inT, outputTokens: outT, model: name })

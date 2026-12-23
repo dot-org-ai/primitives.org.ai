@@ -55,18 +55,67 @@ describe('findModelPricing', () => {
     expect(findModelPricing(name)).toEqual(catalog(id))
   })
 
-  it.each(['gpt-6', 'GPT-6.2', 'gpt-5.6', 'claude-fable', 'gemini-4', 'claude-opus'])(
-    'gives the short name %s the price of the model that it runs',
+  it.each([
+    ['claude-opus', 'anthropic/claude-opus-4.5'],
+    ['gemini-3.8', 'google/gemini-3.8-flash'],
+    // These run no model here, so it is the most expensive one that fits
+    ['GPT-6', 'openai/gpt-6-astra'],
+    ['gpt-6.1', 'openai/gpt-6.1-sol'],
+    ['gpt-6.2', 'openai/gpt-6.2-astra'],
+    ['claude-fable', 'anthropic/claude-fable-5.1'],
+    ['gemini-4', 'google/gemini-4-carbon'],
+    ['claude-mythos', 'anthropic/claude-mythos-5.1'],
+  ])('assumes for the short name %s the price of %s', (name, id) => {
+    const { assumedModel, ...price } = findModelPricing(name)!
+    expect(price).toMatchObject(catalog(id))
+    expect(price).toMatchObject(catalog(assumedModel!))
+  })
+
+  it.each(['gpt-5.6', 'gpt-5-6', 'openai:gpt-5.6', 'openai/gpt-5.6-2026-07-09'])(
+    'knows %s as the name of OpenAI for GPT-5.6 Sol',
     (name) => {
-      expect(resolve(name)).toContain('/')
-      expect(findModelPricing(name)).toMatchObject(catalog(resolve(name)))
+      expect(findModelPricing(name)).toMatchObject(catalog('openai/gpt-5.6-sol'))
+      expect(findModelPricing(name)).not.toHaveProperty('assumedModel')
     }
   )
+
+  it.each([
+    'llama-3.3-70b',
+    'llama-3.2-3b',
+    'mistral-7b',
+    'gemma',
+    'gemma-3',
+    'gemma-3-27b',
+    'nova',
+    'qwen3-4b',
+    'grok-4.1-fast',
+    'fast',
+    'mini',
+    'coder',
+    'free',
+    'acme/free',
+  ])('does not take %s for a free model', (name) => {
+    const price = findModelPricing(name)
+    if (!price) return
+    expect(price.inputPricePerMillion + price.outputPricePerMillion).toBeGreaterThan(0)
+    expect(price.assumedModel ?? '').not.toContain(':free')
+  })
+
+  it('takes the price of the paid model for a short name that runs its free variant', () => {
+    expect(resolve('llama-3.3-70b')).toBe('meta-llama/llama-3.3-70b-instruct:free')
+    expect(findModelPricing('llama-3.3-70b')).toMatchObject({
+      ...catalog('meta-llama/llama-3.3-70b-instruct'),
+      assumedModel: 'meta-llama/llama-3.3-70b-instruct',
+    })
+  })
 
   it('gives a free model the price 0', () => {
     const free = { inputPricePerMillion: 0, outputPricePerMillion: 0 }
     expect(findModelPricing('openrouter/free')).toEqual(free)
-    expect(findModelPricing('openai/gpt-oss-20b:free')).toEqual(free)
+    for (const name of ['openai/gpt-oss-20b:free', 'gpt-oss-20b:free']) {
+      expect(findModelPricing(name), name).toEqual(free)
+      expect(findModelPricing(`openrouter:${name}`), name).toEqual(free)
+    }
   })
 
   // https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
@@ -165,6 +214,7 @@ describe('findModelPricing', () => {
 
   it.each([
     'unheard-of',
+    'test', // in the middle of "latest"
     'default',
     'openrouter/auto',
     // These cost a fixed amount per request, and nothing per token
@@ -291,6 +341,15 @@ describe('BudgetTracker', () => {
         expect.stringMatching(/"mystery-1".*\$1.*\$3.*customPricing/),
         expect.stringContaining('"mystery-2"'),
       ])
+    })
+
+    it('says once which model it assumes for a part of a name', () => {
+      for (const name of ['chat', 'chat', 'gpt-6']) costOf(name)
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        expect.stringContaining(`"chat"`),
+        expect.stringMatching(/"gpt-6".*openai\/gpt-6-astra.*\$10.*\$50.*customPricing/),
+      ])
+      expect(warn.mock.calls[0]![0]).toContain(findModelPricing('chat')!.assumedModel)
     })
 
     it('says nothing for a known price or no model', () => {
