@@ -7,6 +7,8 @@ import type { SDKConfig } from '../src/types.js'
 
 /** A gateway: the model answers `answer`, and an embedding counts the letters a and b */
 let answer = ''
+/** All that the gateway sends, instead of an answer */
+let raw: string | undefined
 let calls = 0
 let gateway: Server
 let aiGatewayUrl: string
@@ -14,6 +16,7 @@ let runtime: LocalRuntime
 beforeAll(async () => {
   gateway = createServer(async (request, response) => {
     calls++
+    if (raw !== undefined) return void response.end(raw)
     let body = ''
     for await (const chunk of request) body += chunk
     if (request.url?.includes('embed')) {
@@ -202,5 +205,62 @@ describe('errors in the logs', () => {
       return call.catch(() => 'handled')`
     expect((await run(script)).value).toBe('handled')
     expect(await errors(script)).toEqual([])
+  })
+})
+
+describe('a gateway without a usable answer', () => {
+  const askRaw = async (script: string, text: string) => {
+    raw = text
+    try {
+      return await run(script, { aiGatewayUrl })
+    } finally {
+      raw = undefined
+    }
+  }
+  const message = (content: unknown) => JSON.stringify({ output: { message: { content } } })
+  const noAnswers = ['{}', 'null', '', '<html>Sign in</html>', '[]', '"text"', message([])]
+
+  it.each([...noAnswers, message([{ text: 5 }]), message('text'), message([null])])(
+    'throws for %j',
+    async (text) => {
+      for (const call of [
+        "ai('Hi')",
+        'ai`Hi`',
+        "ai.generate('Hi')",
+        "ai.complete('Hi')",
+        "ai.chat([{ role: 'user', content: 'Hi' }])",
+      ]) {
+        expect((await askRaw(`return ${call}`, text)).error).toMatch(
+          /The AI Gateway gave no usable answer/
+        )
+      }
+    }
+  )
+
+  it.each([
+    ...noAnswers,
+    ...['[]', '["a"]', '[1,null]', '"12"', '{"length":1}'].map(
+      (values) => `{"embedding":{"values":${values}}}`
+    ),
+  ])('has no embedding in %j', async (text) => {
+    const { error } = await askRaw("return ai.embed('Hi')", text)
+    expect(error).toMatch(/no usable answer|no embedding/)
+  })
+
+  it('shows the start of what it sent', async () => {
+    const { error } = await askRaw("return ai('Hi')", `<html>${'x'.repeat(5000)}</html>`)
+    expect(error).toMatch(/: <html>x+$/)
+    expect(error!.length).toBeLessThan(400)
+  })
+
+  it('an empty text of the model is a text', async () => {
+    expect(
+      (await askRaw("return [await ai('Hi'), await ai`Hi`]", message([{ text: '' }]))).value
+    ).toEqual(['', ''])
+  })
+
+  it('takes the text after the reasoning of the model', async () => {
+    const content = [{ reasoningContent: { reasoningText: { text: 'Hm' } } }, { text: 'Hello' }]
+    expect((await askRaw("return ai('Hi')", message(content))).value).toBe('Hello')
   })
 })

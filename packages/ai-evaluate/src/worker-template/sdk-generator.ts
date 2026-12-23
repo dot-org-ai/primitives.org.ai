@@ -765,9 +765,29 @@ const __aiGateway__ = {
       const error = await response.text();
       throw new Error('AI Gateway error: ' + response.status + ' ' + error);
     }
-    return response.json();
+    const text = await response.text();
+    try {
+      const result = JSON.parse(text);
+      if (result && typeof result === 'object') return result;
+    } catch { }
+    throw __noAnswer__(text);
+  },
+  // Ask a model of Bedrock. Its answer can have other parts than text, such as its reasoning.
+  async converse(messages, options) {
+    const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
+    const result = await this.fetch('aws-bedrock', '/model/' + model + '/converse', {
+      messages,
+      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
+    });
+    const content = result.output?.message?.content;
+    const part = Array.isArray(content) && content.find((part) => typeof part?.text === 'string');
+    if (!part) throw __noAnswer__(JSON.stringify(result));
+    return { text: part.text, model, usage: result.usage };
   }
 };
+
+const __noAnswer__ = (text) =>
+  new Error('The AI Gateway gave no usable answer: ' + (text.slice(0, 200) || '(empty)'));
 `
 }
 
@@ -776,13 +796,7 @@ function getAiMethodsTemplate(): string {
 // AI implementation - callable as function or via methods
 const __aiMethods__ = {
   async generate(prompt, options = {}) {
-    const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
-    const result = await __aiGateway__.fetch('aws-bedrock', '/model/' + model + '/converse', {
-      messages: [{ role: 'user', content: [{ text: prompt }] }],
-      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
-    });
-    const text = result.output?.message?.content?.[0]?.text || '';
-    return { text, model, usage: result.usage };
+    return __aiGateway__.converse([{ role: 'user', content: [{ text: prompt }] }], options);
   },
   async embed(text, options = {}) {
     const dimensions = options.dimensions || 768;
@@ -791,7 +805,9 @@ const __aiMethods__ = {
       outputDimensionality: dimensions
     });
     const values = result.embedding?.values;
-    if (!values?.length) throw new Error('The model returned no embedding');
+    if (!Array.isArray(values) || !values.length || !values.every(Number.isFinite)) {
+      throw new Error('The model returned no embedding');
+    }
     return values;
   },
   async embedMany(texts, options = {}) {
@@ -800,13 +816,11 @@ const __aiMethods__ = {
     return embeddings;
   },
   async chat(messages, options = {}) {
-    const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
-    const result = await __aiGateway__.fetch('aws-bedrock', '/model/' + model + '/converse', {
-      messages: messages.map(m => ({ role: m.role, content: [{ text: m.content }] })),
-      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
-    });
-    const content = result.output?.message?.content?.[0]?.text || '';
-    return { role: 'assistant', content, usage: result.usage };
+    const { text, usage } = await __aiGateway__.converse(
+      messages.map(m => ({ role: m.role, content: [{ text: m.content }] })),
+      options
+    );
+    return { role: 'assistant', content: text, usage };
   },
   async complete(prompt, options = {}) {
     const result = await ai.generate(prompt, options);
@@ -928,12 +942,12 @@ const ai = Object.assign(
     if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
       const prompt = promptOrStrings.reduce((acc, str, i) => acc + str + (values[i] ?? ''), '');
       const result = await __aiMethods__.generate(prompt);
-      return result.text || result;
+      return result.text;
     }
     const prompt = promptOrStrings;
     const options = values[0] || {};
     const result = await __aiMethods__.generate(prompt, options);
-    return result.text || result;
+    return result.text;
   },
   __aiMethods__
 );
