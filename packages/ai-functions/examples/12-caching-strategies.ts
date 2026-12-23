@@ -16,7 +16,6 @@
 
 import {
   write,
-  configure,
   MemoryCache,
   GenerationCache,
   EmbeddingCache,
@@ -51,13 +50,7 @@ async function memoryCacheExample(): Promise<void> {
   console.log(`\n  Has 'greeting': ${await cache.has('greeting')}`)
   console.log(`  Has 'missing': ${await cache.has('missing')}`)
 
-  // Get stats
-  const stats = cache.getStats()
-  console.log('\nCache Stats:')
-  console.log(`  Size: ${stats.size}`)
-  console.log(`  Hits: ${stats.hits}`)
-  console.log(`  Misses: ${stats.misses}`)
-  console.log(`  Hit Rate: ${((stats.hitRate || 0) * 100).toFixed(1)}%`)
+  console.log(`\n  Size: ${await cache.size()}`)
 
   // Clear specific key
   await cache.delete('number')
@@ -65,7 +58,7 @@ async function memoryCacheExample(): Promise<void> {
 
   // Clear all
   await cache.clear()
-  console.log(`  After clear, size: ${cache.getStats().size}`)
+  console.log(`  After clear, size: ${await cache.size()}`)
 }
 
 // ============================================================================
@@ -85,11 +78,11 @@ async function generationCacheExample(): Promise<void> {
   const cacheKey2 = { prompt: 'What is TypeScript?', model: 'gpt-4o' }
 
   // Check cache before generating
-  let result = await cache.get(cacheKey1)
+  let result = await cache.get<string>(cacheKey1)
 
   if (!result) {
     console.log('Cache miss - generating response...')
-    result = await write`What is TypeScript? Answer in one sentence.`
+    result = await write(cacheKey1.prompt, { model: cacheKey1.model })
 
     // Store in cache
     await cache.set(cacheKey1, result)
@@ -149,32 +142,31 @@ async function embeddingCacheExample(): Promise<void> {
 
   // First, check which are already cached
   const cacheResults = await cache.getMany(texts, { model: 'text-embedding-3-small' })
-  console.log(`  Hits: ${cacheResults.hits.length}`)
+  console.log(`  Hits: ${texts.length - cacheResults.misses.length}`)
   console.log(`  Misses: ${cacheResults.misses.length}`)
 
   // Generate embeddings for misses
-  const newEmbeddings: Record<string, number[]> = {}
-  for (const text of cacheResults.misses) {
+  const missing = [...new Set(cacheResults.misses)]
+  const embeddings = missing.map((text) => {
     console.log(`  Generating embedding for: "${text.substring(0, 30)}..."`)
-    newEmbeddings[text] = generateEmbedding(text)
-  }
+    return generateEmbedding(text)
+  })
 
   // Store new embeddings
-  await cache.setMany(newEmbeddings, { model: 'text-embedding-3-small' })
-  console.log(`\n  Cached ${Object.keys(newEmbeddings).length} new embeddings`)
+  await cache.setMany(missing, embeddings, { model: 'text-embedding-3-small' })
+  console.log(`\n  Cached ${missing.length} new embeddings`)
 
   // Second batch request - should hit more
   console.log('\nSecond batch request...')
   const secondResults = await cache.getMany(texts, { model: 'text-embedding-3-small' })
-  console.log(`  Hits: ${secondResults.hits.length}`)
+  const found = texts.length - secondResults.misses.length
+  console.log(`  Hits: ${found}`)
   console.log(`  Misses: ${secondResults.misses.length}`)
 
   // Calculate savings
-  const savingsPercent = (secondResults.hits.length / texts.length) * 100
+  const savingsPercent = (found / texts.length) * 100
   console.log(
-    `\n  Cache efficiency: ${savingsPercent.toFixed(0)}% (${secondResults.hits.length}/${
-      texts.length
-    } from cache)`
+    `\n  Cache efficiency: ${savingsPercent.toFixed(0)}% (${found}/${texts.length} from cache)`
   )
 }
 
@@ -185,7 +177,7 @@ async function embeddingCacheExample(): Promise<void> {
 async function withCacheExample(): Promise<void> {
   console.log('\n=== withCache - Automatic Function Caching ===\n')
 
-  const cache = new MemoryCache({ maxSize: 100 })
+  const cache = new MemoryCache<string>({ maxSize: 100 })
 
   // Create a cached version of any function
   const generateSummary = async (text: string): Promise<string> => {
@@ -215,7 +207,7 @@ async function withCacheExample(): Promise<void> {
   const result3 = await cachedSummary('A completely different article about web development...')
   console.log(`  Result: ${result3}`)
 
-  console.log('\nCache stats:', cache.getStats())
+  console.log('\nCached results:', await cache.size())
 }
 
 // ============================================================================
@@ -233,7 +225,7 @@ async function cacheKeyStrategiesExample(): Promise<void> {
   console.log(`  Key: ${key1}`)
 
   // Strategy 2: Composite key with model
-  const key2 = createCacheKey({
+  const key2 = createCacheKey('generation', {
     prompt: prompt1,
     model: 'sonnet',
     temperature: 0.7,
@@ -287,9 +279,13 @@ async function cacheInvalidationExample(): Promise<void> {
   console.log(`  After invalidation: ${await cache.get('user:123')}`)
 
   // Pattern 3: Pattern-based invalidation
-  console.log('\n3. Pattern-based invalidation (conceptual):')
-  console.log(`  cache.deletePattern('user:*') // Delete all user entries`)
-  console.log(`  Useful when a user's data changes globally`)
+  console.log('\n3. Pattern-based invalidation:')
+  await cache.set('user:1', { name: 'Alice' })
+  await cache.set('user:2', { name: 'Bob' })
+  for (const key of await cache.keys()) {
+    if (key.startsWith('user:')) await cache.delete(key)
+  }
+  console.log(`  Entries after all users were deleted: ${await cache.size()}`)
 
   // Pattern 4: Version-based keys
   console.log('\n4. Version-based keys:')
@@ -391,11 +387,6 @@ function showProductionRecommendations(): void {
 
 async function main() {
   console.log('\n=== Caching Strategies Example ===')
-
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   await memoryCacheExample()
   await generationCacheExample()

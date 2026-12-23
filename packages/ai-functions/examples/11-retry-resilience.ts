@@ -16,13 +16,13 @@
 
 import {
   write,
-  configure,
   withRetry,
   RetryPolicy,
   CircuitBreaker,
   FallbackChain,
   RetryableError,
   RateLimitError,
+  ErrorCategory,
   classifyError,
   calculateBackoff,
   type JitterStrategy,
@@ -36,13 +36,11 @@ async function basicRetryExample(): Promise<void> {
   console.log('\n=== Basic Retry with withRetry() ===\n')
 
   // Simple retry wrapper
-  const reliableGenerate = async (prompt: string): Promise<string> => {
-    return withRetry(async () => write`${prompt}`, {
-      maxRetries: 3,
-      baseDelay: 1000,
-      jitter: 0.2, // Add 20% random jitter
-    })
-  }
+  const reliableGenerate = withRetry(async (prompt: string) => write`${prompt}`, {
+    maxRetries: 3,
+    baseDelay: 1000,
+    jitter: 0.2, // Add 20% random jitter
+  })
 
   console.log('Generating with retry protection...')
   const result = await reliableGenerate('Say hello in one word')
@@ -56,35 +54,24 @@ async function basicRetryExample(): Promise<void> {
 async function retryPolicyExample(): Promise<void> {
   console.log('\n=== RetryPolicy - Advanced Configuration ===\n')
 
+  let attempts = 0
+
   // Create a reusable retry policy
   const policy = new RetryPolicy({
     maxRetries: 5,
     baseDelay: 1000,
     maxDelay: 30000,
     jitterStrategy: 'decorrelated', // Better than simple jitter for distributed systems
-    shouldRetry: (error, attempt) => {
+    shouldRetry: (error) => {
       // Custom retry decision logic
-      console.log(`  Attempt ${attempt}: ${error.message}`)
+      console.log(`  Attempt ${attempts}: ${(error as Error).message}`)
 
       // Don't retry authentication errors
-      if (error.message.includes('auth')) {
-        return false
-      }
-
-      // Retry rate limits with longer delay
-      if (error.message.includes('rate limit')) {
-        return true
-      }
-
-      return attempt < 5
-    },
-    onRetry: (error, attempt, delay) => {
-      console.log(`  Retrying in ${delay}ms (attempt ${attempt})...`)
+      return classifyError(error) !== ErrorCategory.Authentication
     },
   })
 
   // Simulate a function that might fail
-  let attempts = 0
   const flakyFunction = async (): Promise<string> => {
     attempts++
     if (attempts < 3) {
@@ -109,7 +96,7 @@ async function retryPolicyExample(): Promise<void> {
 async function jitterStrategiesExample(): Promise<void> {
   console.log('\n=== Jitter Strategies ===\n')
 
-  const strategies: JitterStrategy[] = ['none', 'full', 'equal', 'decorrelated']
+  const strategies: JitterStrategy[] = ['full', 'equal', 'decorrelated']
 
   console.log('Backoff delays with different jitter strategies:')
   console.log('(Base delay: 1000ms, Max delay: 30000ms)\n')
@@ -118,14 +105,15 @@ async function jitterStrategiesExample(): Promise<void> {
     console.log(`${strategy}:`)
     let prevDelay = 1000
 
-    for (let attempt = 1; attempt <= 5; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       const delay = calculateBackoff(attempt, {
         baseDelay: 1000,
         maxDelay: 30000,
+        jitter: 0.2, // Only for 'equal': 20% more or less
         jitterStrategy: strategy,
         previousDelay: prevDelay,
       })
-      console.log(`  Attempt ${attempt}: ${Math.round(delay)}ms`)
+      console.log(`  Attempt ${attempt + 1}: ${Math.round(delay)}ms`)
       prevDelay = delay
     }
     console.log('')
@@ -141,11 +129,8 @@ async function circuitBreakerExample(): Promise<void> {
 
   const breaker = new CircuitBreaker({
     failureThreshold: 3, // Open after 3 failures
-    resetTimeout: 5000, // Try again after 5 seconds
-    halfOpenMaxAttempts: 2, // Allow 2 attempts in half-open
-    onStateChange: (from, to) => {
-      console.log(`  Circuit state: ${from} -> ${to}`)
-    },
+    resetTimeout: 1000, // Try again after 1 second
+    successThreshold: 2, // Close after 2 successes
   })
 
   // Simulate failures
@@ -176,9 +161,8 @@ async function circuitBreakerExample(): Promise<void> {
   const metrics = breaker.getMetrics()
   console.log('\nCircuit Breaker Metrics:')
   console.log(`  State: ${metrics.state}`)
-  console.log(`  Failures: ${metrics.failures}`)
-  console.log(`  Successes: ${metrics.successes}`)
-  console.log(`  Consecutive Failures: ${metrics.consecutiveFailures}`)
+  console.log(`  Failures: ${metrics.totalFailures}`)
+  console.log(`  Successes: ${metrics.totalSuccesses}`)
 }
 
 // ============================================================================
@@ -228,12 +212,12 @@ async function fallbackChainExample(): Promise<void> {
     console.log(`  Result: ${result}\n`)
   }
 
-  // Show metrics
+  // Show the metrics of the last run
   const metrics = chain.getMetrics()
-  console.log('Fallback Chain Metrics:')
-  for (const [name, m] of Object.entries(metrics)) {
-    console.log(`  ${name}: ${m.successes} successes, ${m.failures} failures`)
-  }
+  console.log('Metrics of the last run:')
+  console.log(`  Attempts: ${metrics?.attempts}`)
+  console.log(`  Successful: ${metrics?.successfulModel}`)
+  console.log(`  Failed: ${metrics?.failedModels.join(', ') || 'none'}`)
 }
 
 // ============================================================================
@@ -249,21 +233,26 @@ async function errorClassificationExample(): Promise<void> {
     new Error('Invalid API key'),
     new Error('Connection refused'),
     new Error('Internal server error'),
-    new RateLimitError('Too many requests', 60),
+    new RateLimitError('Too many requests', { retryAfter: 60_000 }),
   ]
 
   console.log('Classifying errors:\n')
 
   for (const error of errors) {
     const category = classifyError(error)
-    const shouldRetry = category === 'transient' || category === 'rate_limit'
+    const shouldRetry = [
+      ErrorCategory.Network,
+      ErrorCategory.RateLimit,
+      ErrorCategory.Server,
+      ErrorCategory.Unknown,
+    ].includes(category)
 
     console.log(`  "${error.message}"`)
     console.log(`    Category: ${category}`)
     console.log(`    Should retry: ${shouldRetry}`)
 
     if (error instanceof RateLimitError) {
-      console.log(`    Retry after: ${error.retryAfter}s`)
+      console.log(`    Retry after: ${error.retryAfter}ms`)
     }
     console.log('')
   }
@@ -374,11 +363,6 @@ function showProductionRecommendations(): void {
 
 async function main() {
   console.log('\n=== Retry and Resilience Patterns Example ===')
-
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   await basicRetryExample()
   await retryPolicyExample()

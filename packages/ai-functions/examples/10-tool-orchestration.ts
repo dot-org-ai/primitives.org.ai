@@ -15,7 +15,6 @@
  */
 
 import {
-  configure,
   AgenticLoop,
   ToolRouter,
   ToolValidator,
@@ -505,12 +504,6 @@ async function demonstrateStreaming(): Promise<void> {
 
 async function main() {
   console.log('\n=== Tool Orchestration Example ===\n')
-
-  // Configure (not used for mocked examples, but shown for reference)
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Run demos
   await runCalculationAgent()

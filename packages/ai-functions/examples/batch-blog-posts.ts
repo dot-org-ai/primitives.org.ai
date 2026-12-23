@@ -8,16 +8,16 @@
  * configure({ provider: 'openai', model: 'gpt-4o', batchMode: 'auto' })
  *
  * // Use naturally - batching is automatic!
- * const titles = await list`10 blog post titles about startups`
- * const posts = titles.map(title => write`blog post: # ${title}`)
- * console.log(await posts) // Batched automatically!
+ * const posts = await list`10 blog post titles about startups`.map(
+ *   (title) => write`blog post: # ${title}`
+ * ) // Batched automatically!
  * ```
  *
  * Environment variables:
  * - AI_PROVIDER: openai | anthropic | cloudflare | bedrock
- * - AI_MODEL: model name (e.g., gpt-4o, claude-sonnet-4-20250514)
- * - AI_BATCH_MODE: auto | immediate | deferred
- * - AI_BATCH_THRESHOLD: minimum items for auto batch (default: 5)
+ * - AI_MODEL: model name (e.g., gpt-4o, sonnet)
+ * - AI_BATCH_MODE: auto | immediate | flex | deferred
+ * - AI_BATCH_THRESHOLD: minimum items for the batch API in auto mode (default: 500)
  *
  * @example
  * ```bash
@@ -50,28 +50,19 @@ async function main() {
   configure({
     provider: 'openai',
     model: 'gpt-4o',
-    batchMode: 'auto',      // 'auto' | 'immediate' | 'deferred'
-    batchThreshold: 5,       // Use batch API when >= 5 items
+    batchMode: 'auto', // 'auto' | 'immediate' | 'flex' | 'deferred'
+    batchThreshold: 5, // Use batch API when >= 5 items
   })
 
-  console.log('📝 Step 1: Generate titles (executes immediately)...')
-  const titles = await list`10 blog post titles about building startups in 2026`
+  console.log('⚡ Generate titles, and map each to a blog post (automatic batching)...')
+  console.log('   Code: list`10 titles`.map(title => write`blog post: # ${title}`)')
 
-  console.log(`\nGenerated ${(titles as any).length || 10} titles`)
-
-  // ============================================================================
-  // Option 2: The Clean API (what you asked for!)
-  // ============================================================================
-
-  console.log('\n⚡ Step 2: Map titles to blog posts (automatic batching)...')
-  console.log('   Code: titles.map(title => write`blog post: # ${title}`)')
-
-  // This is the API you wanted!
   // - No explicit batch creation
   // - No provider/model in the code
   // - Automatic batch detection based on context
-  const posts = (titles as string[]).map(title =>
-    write`Write a comprehensive blog post for startup founders:
+  // Without `await` before `.map()`: a list that was awaited is an array, whose `.map()` batches nothing
+  const posts = await list`10 blog post titles about building startups in 2026`.map(
+    (title) => write`Write a comprehensive blog post for startup founders:
 
 # ${title}
 
@@ -82,29 +73,21 @@ Include:
 - Compelling conclusion with call-to-action`
   )
 
-  console.log(`   Created ${posts.length} deferred operations`)
-
-  // When you await, it resolves via batch API if beneficial
-  console.log('\n⏳ Step 3: Await results (batched automatically)...')
-  // Note: Each item is an AIPromise, we'd await them all
-  // const results = await Promise.all(posts)
+  console.log(`   Wrote ${posts.length} posts. The first: ${posts[0]?.slice(0, 80)}...`)
 
   console.log('\n✅ Done!')
 
   // ============================================================================
-  // Option 3: Scoped Context (for different providers in same code)
+  // Option 2: Scoped Context (for different providers in same code)
   // ============================================================================
 
   console.log('\n🔄 Bonus: Using withContext for scoped configuration...')
 
-  await withContext(
-    { provider: 'anthropic', model: 'claude-sonnet-4-20250514', batchMode: 'deferred' },
-    async () => {
-      console.log('   Inside context: Using Anthropic with deferred batching')
-      // All operations here use Anthropic
-      // const summaries = titles.map(title => write`summarize: ${title}`)
-    }
+  const summaries = await withContext(
+    { provider: 'anthropic', model: 'sonnet', batchMode: 'deferred' },
+    async () => list`3 trends for startups`.map((trend) => write`summarize: ${trend}`)
   )
+  console.log(`   Inside context: ${summaries.length} summaries with Anthropic, deferred`)
 
   console.log('   Outside context: Back to OpenAI')
 }
@@ -123,8 +106,7 @@ The new API is clean and implicit:
 
 2. Use naturally:
    ```ts
-   const titles = await list`10 blog post titles`
-   const posts = titles.map(title => write`blog post: # ${title}`)
+   const posts = await list`10 blog post titles`.map(title => write`blog post: # ${title}`)
    ```
 
 3. Batching happens automatically when:

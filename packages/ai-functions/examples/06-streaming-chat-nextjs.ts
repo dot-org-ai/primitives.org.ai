@@ -8,8 +8,7 @@
  * - Integrate with frontend frameworks
  * - Manage conversation state
  *
- * Note: This example simulates the streaming behavior. In a real Next.js app,
- * you would use this in an API route or server action.
+ * Note: In a real Next.js app, you would use this in an API route or server action.
  *
  * @example
  * ```bash
@@ -17,7 +16,7 @@
  * ```
  */
 
-import { ai, write, configure } from '../src/index.js'
+import { streamObject, write } from '../src/index.js'
 
 // ============================================================================
 // Types
@@ -43,9 +42,8 @@ export interface ChatState {
 }
 
 interface StreamChunk {
-  type: 'text' | 'partial' | 'complete' | 'error'
+  type: 'text' | 'complete' | 'error'
   content: string
-  partial?: unknown
 }
 
 // ============================================================================
@@ -93,11 +91,17 @@ class StreamingChat {
    * // app/api/chat/route.ts
    * export async function POST(req: Request) {
    *   const { message } = await req.json()
-   *   const stream = chat.streamResponse(message)
-   *
-   *   return new Response(stream, {
-   *     headers: { 'Content-Type': 'text/event-stream' }
+   *   const encoder = new TextEncoder()
+   *   const body = new ReadableStream<Uint8Array>({
+   *     async start(controller) {
+   *       for await (const chunk of chat.streamResponse(message)) {
+   *         if (chunk.type === 'text') controller.enqueue(encoder.encode(chunk.content))
+   *       }
+   *       controller.close()
+   *     },
    *   })
+   *
+   *   return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
    * }
    * ```
    */
@@ -115,12 +119,10 @@ class StreamingChat {
 
     try {
       // Create the AI prompt
-      const response = write`${this.systemPrompt}
-
-Conversation history:
-${context}
-
-Respond to the user's last message naturally and helpfully.`
+      const response = write(this.promptFor(context), {
+        model: this.model,
+        system: this.systemPrompt,
+      })
 
       // Get the streaming interface
       const stream = response.stream()
@@ -180,12 +182,10 @@ Respond to the user's last message naturally and helpfully.`
 
     const startTime = Date.now()
 
-    const response = await write`${this.systemPrompt}
-
-Conversation history:
-${context}
-
-Respond to the user's last message naturally and helpfully.`
+    const response = await write(this.promptFor(context), {
+      model: this.model,
+      system: this.systemPrompt,
+    })
 
     const assistantMessage: Message = {
       id: `msg-${Date.now()}`,
@@ -202,6 +202,13 @@ Respond to the user's last message naturally and helpfully.`
     return assistantMessage
   }
 
+  private promptFor(context: string): string {
+    return `Conversation history:
+${context}
+
+Respond to the user's last message naturally and helpfully.`
+  }
+
   /**
    * Clear conversation
    */
@@ -214,41 +221,27 @@ Respond to the user's last message naturally and helpfully.`
 // Structured Response Streaming
 // ============================================================================
 
-interface AnalysisResult {
-  summary: string
-  keyPoints: string[]
-  sentiment: string
-  confidence: number
-}
-
 async function streamStructuredResponse(text: string): Promise<void> {
   console.log('\n--- Structured Response Streaming ---')
   console.log('Analyzing text with streaming partial objects...\n')
 
-  const analysis = ai`Analyze this text:
-"${text}"
-
-Provide:
-- summary: brief summary of the text
-- keyPoints: array of 3-5 key points
-- sentiment: positive/negative/neutral
-- confidence: confidence score 0-1`
-
-  // Access properties to set schema
-  const {
-    summary: _summary,
-    keyPoints: _keyPoints,
-    sentiment: _sentiment,
-    confidence: _confidence,
-  } = analysis
-
-  const stream = analysis.stream()
+  const stream = await streamObject({
+    model: 'sonnet',
+    schema: {
+      summary: 'Brief summary of the text',
+      keyPoints: ['Key point (3-5 of them)'],
+      sentiment: 'positive | negative | neutral',
+      confidence: 'Confidence score 0-1 (number)',
+    },
+    prompt: `Analyze this text: "${text}"`,
+  })
 
   console.log('Streaming partial objects:')
-  for await (const partial of stream.partialObjectStream) {
+  let result // The last partial object is the whole one
+  for await (const p of stream.partialObjectStream) {
+    result = p
     // Clear line and show current partial object
     process.stdout.write('\r\x1b[K')
-    const p = partial as Partial<AnalysisResult>
     const status = [
       p.summary ? 'summary' : '',
       p.keyPoints?.length ? `keyPoints(${p.keyPoints.length})` : '',
@@ -260,7 +253,6 @@ Provide:
     process.stdout.write(`Received: ${status}`)
   }
 
-  const result = await stream.result
   console.log('\n\nFinal result:', JSON.stringify(result, null, 2))
 }
 
@@ -334,7 +326,7 @@ Provide:
  */
 
 // ============================================================================
-// Terminal UI Simulation
+// Terminal UI
 // ============================================================================
 
 export function displayMessage(message: Message): void {
@@ -349,35 +341,13 @@ export function displayMessage(message: Message): void {
   }
 }
 
-async function simulateStreamingUI(chat: StreamingChat, message: string): Promise<void> {
+async function showStreamingUI(chat: StreamingChat, message: string): Promise<void> {
   console.log(`\n\x1b[36mYou:\x1b[0m ${message}`)
-
-  // Add user message
-  chat.addUserMessage(message)
-
-  // Build response like we would in the streaming method
-  const context = chat
-    .getMessages()
-    .slice(-10)
-    .map((m) => `${m.role}: ${m.content}`)
-    .join('\n')
-
   process.stdout.write('\n\x1b[32mAssistant:\x1b[0m ')
 
-  const response = write`You are a helpful assistant. Be concise but thorough.
-
-Conversation history:
-${context}
-
-Respond to the user's last message naturally and helpfully.`
-
-  // Since streaming requires gateway, we'll show non-streaming with simulated delay
-  const fullResponse = await response
-
-  // Simulate streaming output
-  for (const char of fullResponse) {
-    process.stdout.write(char)
-    await new Promise((r) => setTimeout(r, 10))
+  for await (const chunk of chat.streamResponse(message)) {
+    if (chunk.type === 'text') process.stdout.write(chunk.content)
+    if (chunk.type === 'error') throw new Error(chunk.content)
   }
 
   console.log('')
@@ -390,22 +360,15 @@ Respond to the user's last message naturally and helpfully.`
 async function main() {
   console.log('\n=== Streaming Chat UI Example ===\n')
 
-  // Configure the AI provider
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
-
   // Create chat instance
   const chat = new StreamingChat({
     systemPrompt:
       'You are a friendly and helpful assistant. Keep responses concise but informative.',
   })
 
-  console.log('Simulating a streaming chat interface...')
   console.log('(In Next.js, you would use Server-Sent Events or WebSockets)\n')
 
-  // Simulate a conversation
+  // A conversation
   const conversation = [
     'What are the key features of ai-functions?',
     'How does streaming work?',
@@ -413,7 +376,7 @@ async function main() {
   ]
 
   for (const message of conversation) {
-    await simulateStreamingUI(chat, message)
+    await showStreamingUI(chat, message)
     console.log('')
     await new Promise((r) => setTimeout(r, 500))
   }
