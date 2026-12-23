@@ -80,7 +80,14 @@ export interface DurablePromiseOptions<T = unknown> {
   /** Concurrency key for queue grouping */
   concurrencyKey?: string
 
-  /** Defer execution until this time (for batch windows) */
+  /**
+   * Do not start the work before this time. With the priority `batch` and a scheduler, the promise joins
+   * the batch at this time.
+   *
+   * The wait is a timer in memory. If the process ends before, the work is not done, and the action stays
+   * `pending`. In Workers the timer ends with the request or the Durable Object, so it is only for short
+   * waits there. For a long one, use an alarm of a Durable Object or a Workflow.
+   */
   deferUntil?: Date
 
   /** Action IDs this promise depends on (must complete first) */
@@ -120,6 +127,9 @@ interface PromiseState<T> {
     reject: (reason?: unknown) => void
   }>
 }
+
+/** setTimeout() fires at once for more than this */
+const LONGEST_TIMER = 2 ** 31 - 1
 
 // =============================================================================
 // DurablePromise Class
@@ -175,10 +185,17 @@ export class DurablePromise<T> implements PromiseLike<T> {
   private cancelled = false
   /** Set if the work was due while cancel() still waited for the store */
   private wasHeld = false
+  /** Ends the wait for `deferUntil` */
+  private stopWaiting: (() => void) | undefined
   private running: Promise<void> | undefined
   private creating: Promise<StoredAction> | undefined
 
   constructor(options: DurablePromiseOptions<T>) {
+    const { deferUntil } = options
+    if (deferUntil && Number.isNaN(deferUntil.getTime())) {
+      throw new Error('deferUntil is not a valid date')
+    }
+
     // The context of this moment counts, not the one in which the work runs later
     const { context, run } = captureContext(
       Boolean(options.provider && options.actor && options.priority)
@@ -197,7 +214,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
       this.initializeAction(options, options.actor ?? context?.actor ?? 'system')
     } else {
       // Defer action creation but start execution
-      this.executeDirectly()
+      this.executeDirectly(deferUntil)
     }
   }
 
@@ -234,7 +251,11 @@ export class DurablePromise<T> implements PromiseLike<T> {
       this.creating = this.provider.createAction(actionOptions, this.actionId)
       this.action = (await this.creating) as Action
 
-      // Check if we should defer execution
+      if (options.deferUntil) {
+        await this.waitUntil(options.deferUntil)
+        if (this.state.status !== 'pending') return
+      }
+
       if (scheduler) {
         // It calls run() when the batch is due
         scheduler.enqueue(this as DurablePromise<unknown>)
@@ -264,6 +285,20 @@ export class DurablePromise<T> implements PromiseLike<T> {
       }
     })()
     return this.running
+  }
+
+  private async waitUntil(time: Date): Promise<void> {
+    while (this.state.status === 'pending') {
+      const left = time.getTime() - Date.now()
+      if (left <= 0) return
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, Math.min(left, LONGEST_TIMER))
+        this.stopWaiting = () => {
+          clearTimeout(timer)
+          resolve()
+        }
+      })
+    }
   }
 
   private parseActionVerb(method: string): string {
@@ -354,12 +389,16 @@ export class DurablePromise<T> implements PromiseLike<T> {
     }
   }
 
-  private async executeDirectly(): Promise<void> {
+  private async executeDirectly(deferUntil: Date | undefined): Promise<void> {
     if (!this.executor) {
       throw new Error('No executor provided')
     }
 
     try {
+      if (deferUntil) {
+        await this.waitUntil(deferUntil)
+        if (this.state.status !== 'pending') return
+      }
       const result = await this.executor()
       this.resolve(result)
     } catch (error) {
@@ -516,6 +555,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
     if (this.action) this.action.status = 'cancelled'
     this.reject(new Error('Promise cancelled'))
+    this.stopWaiting?.()
   }
 
   /**
