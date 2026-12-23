@@ -1,0 +1,15 @@
+---
+'digital-workers': minor
+'human-in-the-loop': minor
+---
+
+**Security fix:** an approval after the deadline of `approve.withDeadline()` no longer counts.
+
+A deadline in the past was passed on as a timeout of 0, which a person from `personAsWorker()` takes as no limit, so any later approval counted. Now:
+
+- When the deadline has passed, `approve.withDeadline()` asks nobody and throws an error with the name `TimeoutError`. Before, it sent the request, so **catch this error if a deadline can be in the past**.
+- That includes a deadline that passes while a role is resolved. The worker gets the time that is left just before it is asked.
+- An approval at or after the deadline throws the same error, also from a worker that ignores its timeout.
+- An invalid date throws a `RangeError` that says so.
+
+A request whose timeout passes while the store saves it is no longer sent, by `personAsWorker()` and by `submitRequest()`.

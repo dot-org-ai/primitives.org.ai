@@ -159,6 +159,27 @@ describe('personAsWorker', () => {
     }
   })
 
+  it('sends no message when the timeout passes while the store saves the request', async () => {
+    const store = new LifecycleStoreMemory()
+    const create = store.create.bind(store)
+    store.create = async (item) => {
+      const created = await create(item)
+      vi.setSystemTime(Date.now() + 1000)
+      return created
+    }
+    const deliver = vi.fn()
+    const answer = vi.fn()
+    const { dispatch } = personAsWorker(
+      { id: 'ann', name: 'Ann' },
+      { store, channelAdapter: { deliver } as never, resolve: answer, approveResolver: answer }
+    )
+    await expect(dispatch!.approve!({ request: 'Pay', timeout: 1000 })).rejects.toThrow(/expired/)
+    await expect(dispatch!.ask({ question: 'Pay?', timeout: 1000 })).rejects.toThrow(/expired/)
+    expect(deliver).not.toHaveBeenCalled()
+    expect(answer).not.toHaveBeenCalled()
+    for (const { status } of await store.list()) expect(status).toBe('timeout')
+  })
+
   it('refuses a late channel response with an earlier date', async () => {
     const store = new LifecycleStoreMemory()
     const now = new Date()

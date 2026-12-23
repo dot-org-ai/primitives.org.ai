@@ -94,16 +94,16 @@ it('accepts no other answer while a write may still arrive', async () => {
     error: expect.stringMatching(/may still be recorded/),
   })
 
+  // Refused at once, because no wait or retry can help until the store answers
   hang.update = false
-  const second = respond(false)
-  const third = respond(false)
-  await vi.advanceTimersByTimeAsync(31 * SECOND)
-  for (const answer of [second, third]) {
-    expect(await answer).toMatchObject({
-      success: false,
-      error: expect.stringMatching(/not recorded/),
-    })
+  const started = Date.now()
+  for (let i = 0; i < 3; i++) {
+    const { success, error } = await respond(false)
+    expect(success).toBe(false)
+    expect(error).toMatch(/not recorded.*earlier change .* still open/)
+    expect(error).not.toMatch(/try again\./i)
   }
+  expect(Date.now()).toBe(started)
   expect((await memory.get(id))?.status).toBe('pending')
 
   // The host still learns of the decision when it is recorded
@@ -112,6 +112,68 @@ it('accepts no other answer while a write may still arrive', async () => {
   expect(onComplete).toHaveBeenCalledOnce()
   expect(onComplete.mock.calls[0]![0].result.approved).toBe(true)
   expect(await respond(false)).toMatchObject({ error: expect.stringMatching(/'completed'/) })
+})
+
+it('does not count the time that onComplete takes', async () => {
+  const { processor, onComplete, id, respond } = await setup()
+  onComplete.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 60 * SECOND)))
+  const answer = respond(true)
+  await vi.advanceTimersByTimeAsync(61 * SECOND)
+  expect(await answer).toMatchObject({ success: true })
+  expect(await processor.cancelRequest(id)).toMatchObject({
+    error: expect.stringMatching(/'completed'/),
+  })
+})
+
+it('refuses the answers that wait for a write when it stays open', async () => {
+  const { memory, hang, release, id, respond } = await setup()
+  hang.update = true
+  const first = respond(true)
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  hang.update = false
+  const waiting = [respond(false), respond(false)]
+  await vi.advanceTimersByTimeAsync(11 * SECOND)
+  expect(await first).toMatchObject({ error: expect.stringMatching(/may still be recorded/) })
+  for (const answer of waiting) {
+    expect(await answer).toMatchObject({ error: expect.stringMatching(/still open/) })
+  }
+  await release()
+  expect((await memory.get(id))?.result?.approved).toBe(true)
+})
+
+it('tries to expire an overdue request once while its write is open', async () => {
+  const memory = new InMemoryRequestStore()
+  const update = vi.fn(() => new Promise<never>(() => {}))
+  const store: HumanRequestStore = {
+    create: (data) => memory.create(data),
+    get: (id) => memory.get(id),
+    update,
+    findByExternalId: (id) => memory.findByExternalId(id),
+    listPending: () => memory.listPending(),
+    listExpired: () => memory.listExpired(),
+  }
+  const processor = createHumanRequestProcessor({
+    store,
+    transports: {},
+    onTimeout: vi.fn(),
+    checkIntervalMs: SECOND,
+  })
+  for (let i = 0; i < 2; i++) {
+    await memory.create({
+      type: 'approval',
+      target: 'UANN',
+      content: 'Deploy',
+      transport: 'slack',
+      expiresAt: new Date(),
+    })
+  }
+  // Each attempt has a timer, and so has the checker
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(vi.getTimerCount()).toBe(3)
+  await vi.advanceTimersByTimeAsync(180 * SECOND)
+  expect(vi.getTimerCount()).toBe(1)
+  processor.destroy()
+  expect(update).toHaveBeenCalledTimes(2)
 })
 
 it('accepts another answer once the late write has failed', async () => {
@@ -163,3 +225,66 @@ it('waits as long as the host says', async () => {
   await release()
   expect(await answer).toMatchObject({ success: true })
 })
+
+/** Fails or holds each read after the decision was recorded */
+async function readsAfterDecision(read: () => Promise<undefined>, atomic: boolean) {
+  const memory = new InMemoryRequestStore()
+  const get = memory.get.bind(memory)
+  let recorded = false
+  const record = async <T>(result: Promise<T>) => {
+    recorded = true
+    return result
+  }
+  const store: HumanRequestStore = {
+    create: (data) => memory.create(data),
+    get: (id) => (recorded ? read() : get(id)),
+    update: (id, data) => record(memory.update(id, data)),
+    ...(atomic && { updatePending: (id, data) => record(memory.updatePending(id, data)) }),
+    findByExternalId: (id) => memory.findByExternalId(id),
+    listPending: () => memory.listPending(),
+    listExpired: () => memory.listExpired(),
+  }
+  const onComplete = vi.fn()
+  const processor = createHumanRequestProcessor({ store, transports: {}, onComplete })
+  const { id } = await memory.create({
+    type: 'approval',
+    target: 'UANN',
+    content: 'Deploy',
+    transport: 'slack',
+  })
+  const answer = processor.handleWebhook('slack', {
+    type: 'approval_response',
+    requestId: id,
+    approved: true,
+    respondedBy: { id: 'UANN' },
+  })
+  await vi.advanceTimersByTimeAsync(31 * SECOND)
+  return { id, answer, onComplete }
+}
+
+const lostReads: Array<[string, () => Promise<undefined>]> = [
+  ['never returns', () => new Promise(() => {})],
+  ['fails', () => Promise.reject(new Error('offline'))],
+  ['finds nothing', async () => undefined],
+]
+for (const atomic of [true, false]) {
+  it.each(lostReads)(
+    `reports a recorded decision when the next read %s (updatePending: ${atomic})`,
+    async (_, read) => {
+      const { id, answer, onComplete } = await readsAfterDecision(read, atomic)
+      expect(await answer).toEqual({ success: true, requestId: id })
+      expect(onComplete).toHaveBeenCalledOnce()
+      expect(onComplete.mock.calls[0]![0]).toMatchObject({
+        requestId: id,
+        result: { approved: true },
+        request: {
+          id,
+          content: 'Deploy',
+          status: 'completed',
+          result: { approved: true },
+          completedAt: expect.any(Date),
+        },
+      })
+    }
+  )
+}

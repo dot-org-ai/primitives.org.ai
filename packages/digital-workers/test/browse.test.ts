@@ -23,6 +23,7 @@ import type {
   ScreenshotOptions,
   ExtractOptions,
 } from '../src/browse.js'
+import { hasGateway } from './support/live.js'
 
 describe('browse() - Browser Automation Primitive', () => {
   describe('Structure Tests', () => {
@@ -253,9 +254,6 @@ describe('browse() - Browser Automation Primitive', () => {
       expect(browse.crawl.length).toBeGreaterThanOrEqual(2)
     })
   })
-
-  // Skip integration tests if no AI gateway configured
-  const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
 
   describe.skipIf(!hasGateway)('Integration Tests (with AI)', () => {
     it('should execute a simple browse task', async () => {

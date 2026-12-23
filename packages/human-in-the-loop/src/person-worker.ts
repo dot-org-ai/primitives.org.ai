@@ -41,6 +41,7 @@ import type {
   WorkerIsInput,
   WorkerIsOutput,
 } from 'digital-workers'
+import { checkDelay, dateAfter, limitOrZero } from 'digital-workers/delay'
 import type { Human } from './types.js'
 import type {
   LifecycleItem,
@@ -265,7 +266,7 @@ export function personAsWorker(person: Human, options: PersonWorkerAdapterOption
   return worker
 }
 
-/** Time out an item whose answer came at or after the timeout of the call, and throw */
+/** Time out an item at or after the timeout of the call, and throw */
 async function refuseExpired(store: LifecycleStore, item: LifecycleItem): Promise<void> {
   if (!item.expiresAt || Date.now() < item.expiresAt.getTime()) return
   await store.update(item.id, { status: 'timeout' })
@@ -300,6 +301,7 @@ function personDispatcher(
 ): WorkerDispatcher {
   const store = options.store ?? new LifecycleStoreMemory()
   const slaMs = options.slaMs ?? DEFAULT_SLA_MS
+  checkDelay('slaMs', slaMs)
   const priority = options.priority ?? 'normal'
   const assignee = options.assignee ?? person.id
 
@@ -318,6 +320,7 @@ function personDispatcher(
     context?: Record<string, unknown>
     resolveVerb: string
   }): Promise<string> => {
+    const timeout = limitOrZero('timeout', params.timeout)
     const now = new Date()
     const artifact: ArtifactRef = {
       kind: params.artifactKind,
@@ -336,15 +339,16 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + (params.timeout || slaMs)),
-      ...(params.timeout && { expiresAt: new Date(now.getTime() + params.timeout) }),
+      slaDeadline: dateAfter(now, timeout || slaMs),
+      ...(timeout > 0 && { expiresAt: dateAfter(now, timeout) }),
       updatedAt: now,
     }
 
     // 1. Persist the pending Function.
     const created = await store.create(item)
 
-    // 2. Deliver to the human via the configured channel (best-effort).
+    // 2. Deliver to the human via the configured channel (best-effort), unless it is too late.
+    await refuseExpired(store, created)
     if (options.channelAdapter) {
       try {
         await options.channelAdapter.deliver(created, store)
@@ -484,6 +488,7 @@ function personDispatcher(
   // Without it `digital-workers.approve` falls back to channel routing.
   if (options.approveResolver) {
     dispatcher.approve = async (input: WorkerApproveInput): Promise<WorkerApproveOutput> => {
+      const timeout = limitOrZero('timeout', input.timeout)
       const now = new Date()
       const escalateOnReject = options.escalateOnReject ?? false
       const artifact: ArtifactRef = {
@@ -502,15 +507,16 @@ function personDispatcher(
         artifact,
         assignee,
         createdAt: now,
-        slaDeadline: new Date(now.getTime() + (input.timeout || slaMs)),
-        ...(input.timeout && { expiresAt: new Date(now.getTime() + input.timeout) }),
+        slaDeadline: dateAfter(now, timeout || slaMs),
+        ...(timeout > 0 && { expiresAt: dateAfter(now, timeout) }),
         updatedAt: now,
       }
 
       // 1. Persist the pending approval Function.
       const created = await store.create(item)
 
-      // 2. Deliver to the human via the configured channel (best-effort).
+      // 2. Deliver to the human via the configured channel (best-effort), unless it is too late.
+      await refuseExpired(store, created)
       if (options.channelAdapter) {
         try {
           await options.channelAdapter.deliver(created, store)
@@ -587,7 +593,7 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + slaMs),
+      slaDeadline: dateAfter(now, slaMs),
       updatedAt: now,
     }
 

@@ -19,9 +19,7 @@
 import { describe, it, expect } from 'vitest'
 import { do as doTask, is, ask, approve, decide, generate, notify } from '../src/index.js'
 import type { Worker, WorkerTeam } from '../src/types.js'
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+import { hasGateway } from './support/live.js'
 
 // Common test fixtures
 const testWorker: Worker = {

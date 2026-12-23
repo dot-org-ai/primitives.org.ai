@@ -21,15 +21,13 @@ import type {
   WorkerDecideOutput,
   RoleTarget,
 } from '../src/types.js'
+import { hasGateway } from './support/live.js'
 
 // The real function, unless a test gives it an answer
 vi.mock('ai-functions', async (importOriginal) => {
   const original = await importOriginal<typeof AiFunctions>()
   return { ...original, generateObject: vi.fn(original.generateObject) }
 })
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
 
 describe('decide() - Decision Making Primitive', () => {
   describe('Unit Tests (no AI)', () => {

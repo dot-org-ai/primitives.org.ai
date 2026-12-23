@@ -229,7 +229,7 @@ describe('who can decide, and until when', () => {
 
     it('accepts a review before its timeout, or without one', async () => {
       const service = open(base)
-      for (const timeout of [60_000, 0, undefined]) {
+      for (const timeout of [60_000, 0, undefined, Infinity, Number.MAX_VALUE]) {
         const { id } = await service.requestReview({
           ...params,
           ...(timeout !== undefined && { timeout }),

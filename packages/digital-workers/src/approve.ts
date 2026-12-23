@@ -36,6 +36,7 @@ import type {
   ApprovalOptions,
   Contacts,
 } from './types.js'
+import { checkDelay } from './delay.js'
 import {
   channelToTransport,
   resolveAddress,
@@ -87,8 +88,21 @@ export async function approve(
   target: ApproveTarget,
   options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> {
-  const { via, timeout, context, escalate = false } = options
+  checkDelay('timeout', options.timeout)
+  return requestApproval(request, target, options)
+}
+
+/** `approve()`, with an optional time after which nobody is asked and no answer counts */
+async function requestApproval(
+  request: string,
+  target: ApproveTarget,
+  options: ApprovalOptions & DeliveryOptions,
+  deadline?: Date
+): Promise<ApprovalResult> {
+  const { via, context, escalate = false } = options
   const transports = transportsOf(options)
+  /** Read just before the request goes out, because what comes before takes time too */
+  const timeLeft = () => (deadline ? millisecondsUntil(deadline) : options.timeout)
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md a Role resolves to its Person/Agent filler at invocation time.
@@ -102,12 +116,15 @@ export async function approve(
   const dispatcher = getDispatcher(resolved)
   if (dispatcher?.approve) {
     const approver = workerToRef(resolved as Worker)
+    const timeout = timeLeft()
     const out = await dispatcher.approve({
       request,
       ...(context !== undefined && { context }),
       ...(timeout !== undefined && { timeout }),
       escalate,
     })
+    // The worker may not have kept to the timeout
+    if (deadline) millisecondsUntil(deadline)
 
     return {
       approved: out.approved,
@@ -130,7 +147,7 @@ export async function approve(
 
   // Send the approval request and wait for response
   const response = await sendApprovalRequest(channel, request, contacts, transports, {
-    ...(timeout !== undefined && { timeout }),
+    timeLeft,
     ...(context !== undefined && { context }),
     approver,
     escalate,
@@ -209,6 +226,15 @@ approve.batch = async (
 /**
  * Request approval with a deadline
  *
+ * An approval at or after the deadline does not count. Nobody is asked when the deadline
+ * passes before the request goes out.
+ *
+ * On a channel, such as Slack, this returns when the request is sent, as `approve()` does. Who
+ * handles the answer must then compare it with the deadline, which is in the context.
+ *
+ * @throws {Error} With the name `TimeoutError`, when the deadline has passed
+ * @throws {RangeError} When the deadline is not a valid date
+ *
  * @example
  * ```ts
  * const result = await approve.withDeadline(
@@ -225,15 +251,19 @@ approve.withDeadline = async (
   deadline: Date,
   options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> => {
-  const timeout = deadline.getTime() - Date.now()
-  return approve(request, target, {
-    ...options,
-    timeout: Math.max(0, timeout),
-    context: {
-      ...options.context,
-      deadline: deadline.toISOString(),
-    },
-  })
+  if (Number.isNaN(deadline.getTime())) throw new RangeError('The deadline must be a valid date')
+  millisecondsUntil(deadline)
+  const context = { ...options.context, deadline: deadline.toISOString() }
+  return requestApproval(request, target, { ...options, context }, deadline)
+}
+
+/** The time until a deadline, which is more than 0. Throws when the deadline has passed. */
+function millisecondsUntil(deadline: Date): number {
+  const left = deadline.getTime() - Date.now()
+  if (left > 0) return left
+  const error = new Error(`The approval timed out at its deadline, ${deadline.toISOString()}`)
+  error.name = 'TimeoutError'
+  throw error
 }
 
 /**
@@ -421,7 +451,7 @@ async function sendApprovalRequest(
   contacts: Contacts,
   transports: Transports,
   options: {
-    timeout?: number
+    timeLeft: () => number | undefined
     context?: Record<string, unknown>
     approver: WorkerRef
     escalate?: boolean
@@ -440,6 +470,7 @@ async function sendApprovalRequest(
   if (transports.has(transport) && address) {
     const { generateRequestId } = await import('./utils/id.js')
     const requestId = generateRequestId('apr')
+    const timeout = options.timeLeft()
 
     const payload = {
       to: address.value,
@@ -458,7 +489,7 @@ async function sendApprovalRequest(
         // Last, so that a requestId in the context cannot replace this request's own ID
         requestId,
       },
-      ...(options.timeout !== undefined && { timeout: options.timeout }),
+      ...(timeout !== undefined && { timeout }),
     }
 
     const result = await sendViaTransport(transport, payload, undefined, transports)
