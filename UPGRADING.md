@@ -153,7 +153,7 @@ const Deal = Noun('Deal', { title: 'string' }, { provider }) // digital-objects,
 
 `setProviderFactory()` of `digital-objects` does not separate customers either.
 
-**`withContext()` of `ai-database`:** earlier versions mixed up calls that overlap, and could save the action of a `DurablePromise` in the store of another call. This version keeps them apart. If you used it for several customers, check the stored actions. In a browser, or another runtime without AsyncLocalStorage, a `withContext()` that overlaps another one now rejects.
+**`withContext()` of `ai-database`:** earlier versions mixed up calls that overlap, and could save the action of a `DurablePromise` in the store of another call. This version keeps them apart. If you used it for several customers, check the stored actions. Without AsyncLocalStorage, which means in browsers and in Workers without the flag `nodejs_compat` or `nodejs_als`, a `withContext()` that overlaps another one now rejects. In such a runtime two cases still get the wrong settings, without an error. While exactly one `withContext()` runs, code of another call outside every `withContext()` gets its store and settings. So does code that a call which has ended left running. Give `provider`, `actor` and `priority` to each `DurablePromise` there.
 
 ## Deploying
 

@@ -655,6 +655,12 @@ await actions.update(action.id, { status: 'completed' })
 
 ---
 
+## Several Customers in One Process
+
+- **Stores:** use `DB(schema, { provider })` for each customer, not `setProvider()`, which sets one store for the whole process.
+- **`withContext()`** keeps the settings of calls that overlap apart, if the runtime has AsyncLocalStorage: Node, and Workers with the flag `nodejs_compat` or `nodejs_als`. Elsewhere, such as in a browser, give `provider`, `actor` and `priority` to each `DurablePromise`, because code outside a `withContext()` can get the settings of the one that is running.
+- **Async generators and streams** run with the settings of the call that reads them. If you make one in the call of customer A and read it in the call of customer B, it runs with those of B. Give it its `provider` and `actor` directly.
+
 ## Installation
 
 ```bash
