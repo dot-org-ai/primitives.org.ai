@@ -292,6 +292,17 @@ interface EvaluateOptions {
 }
 ```
 
+With `sdk: true`, the script has its own `db`, `on`, `send`, `queue`, `actions`, `artifacts`,
+`events` and `track`. They work in memory, and end with the script. `every` with a duration runs
+while the script does; a cron expression or a named time is only registered. The SDK never makes up
+an answer:
+
+- `ai` and `db.search({ semantic: true })` need `sdk: { aiGatewayUrl }`, the address of a Cloudflare
+  AI Gateway, and throw without it. They also throw when the gateway fails.
+- `ai.classify()` throws when the model names none of the labels, and `ai.extract()` when its answer
+  is not JSON.
+- `db.generate()` and `actor().send()` throw, because the local SDK does not have them.
+
 Every option is validated at the top of `evaluate()` (`validateOptions`):
 sizes, `timeout`, `limits`, `compatibilityFlags`, `compatibilityDate`, `tails`,
 `dependencies`, `imports`, `fetch`, `isolation`, `outboundRpc` and `jsx` are checked before anything is transformed or loaded, and a
@@ -460,9 +471,9 @@ Every evaluation is one `WorkerCode` spec (modules, compatibility date and
 flags, limits). `isolation` decides how the Dynamic Workers loader turns that
 spec into an isolate:
 
-| `isolation`         | Loader call                               | When                                                                                                                                                                                       |
-| ------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `'fresh'` (default) | `loader.load(spec)`                       | A new, uncached isolate every call: nothing at module scope survives between evaluations, so identical calls return identical results.                                                     |
+| `isolation`         | Loader call                               | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `'fresh'` (default) | `loader.load(spec)`                       | A new, uncached isolate every call: nothing at module scope survives between evaluations, so identical calls return identical results.                                                                                                                                                                                                                                                                                                                                   |
 | `'cached'`          | `loader.get(workerCodeId(spec), factory)` | Identical specs share one isolate, and its module-scope state. Dynamic Workers are billed per unique worker per day, so this is the opt-in cost control for code that is safe to re-enter. The isolate keeps the `env`, `bindings` and `tails` of the call that loaded it (none is part of the id): a later call with the same spec but other values is served by that isolate, and its own values are ignored. Do not pass per-caller secrets or stubs with `'cached'`. |
 
 `workerCodeId(spec)` content-addresses the spec - `mainModule`, `modules`,
@@ -1054,24 +1065,24 @@ The runtime exports of each entry, as `test/index.test.ts` pins them. Types
 
 ### `ai-evaluate` (inside a Worker)
 
-| Group          | Exports                                                                                                                                                                                                                                                              |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Evaluate       | `evaluate`, `createEvaluator`, `buildWorkerCode`, `buildWorkerCodeWithWarnings`, `loadWorker`, `planImports`, `entrypointLimits`, `DEFAULT_ISOLATION`, `DEFAULT_TIMEOUT`, `VERSION`                                                                                     |
-| Spec and ids   | `workerCodeId`, `packageJsonModule`, `COMPATIBILITY_DATE`, `PACKAGE_JSON_MODULE`, `normalizeImport`, `normalizeImports`, `parseImportSpecifier`, `partitionImports`                                                                                                     |
-| Dependencies   | `resolveImports`, `dependenciesHash`, `clearBundlerCache`, `BundlerUnavailableError`                                                                                                                                                                                  |
-| Validation     | `validateOptions`, `ValidationError`, `buildSandboxEnv`, `isRpcStubLike`, `isStructuredCloneable`, `isEvaluateResult`, `assertEvaluateResult`, `TEST_BINDING_KEY`, `MAX_TIMEOUT`                                                                                       |
-| Outbound       | `createOutboundGateway`, `outboundPolicy`, `blockedHostError`, `OUTBOUND_GATEWAY_EXPORT`, `OUTBOUND_JSON_MODULE`, `OUTBOUND_GATEWAY_UNAVAILABLE_ERROR`, `INTERCEPTOR_UNAVAILABLE_ERROR`, `OUTBOUND_RPC_CACHED_ERROR`                                                    |
-| Facets         | `createFacetHost`, `facetBindingName`, `facetEnvSource`, `generateFacetWorkerCode`, `loopbackSandboxHost`, `loopbackExport`, `facetNotAttachedError`, `isIdentifier`, `SANDBOX_ENV_FUNCTION`, `SANDBOX_HOST_EXPORT`, `SANDBOX_HOST_BINDING_KEY`, `SANDBOX_JSON_MODULE`, `SANDBOX_HOST_UNAVAILABLE_ERROR` |
-| Transform      | `transformSource`, `transformOptions`, `containsJSX`                                                                                                                                                                                                                  |
+| Group        | Exports                                                                                                                                                                                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Evaluate     | `evaluate`, `createEvaluator`, `buildWorkerCode`, `buildWorkerCodeWithWarnings`, `loadWorker`, `planImports`, `entrypointLimits`, `DEFAULT_ISOLATION`, `DEFAULT_TIMEOUT`, `VERSION`                                                                                                                      |
+| Spec and ids | `workerCodeId`, `packageJsonModule`, `COMPATIBILITY_DATE`, `PACKAGE_JSON_MODULE`, `normalizeImport`, `normalizeImports`, `parseImportSpecifier`, `partitionImports`                                                                                                                                      |
+| Dependencies | `resolveImports`, `dependenciesHash`, `clearBundlerCache`, `BundlerUnavailableError`                                                                                                                                                                                                                     |
+| Validation   | `validateOptions`, `ValidationError`, `buildSandboxEnv`, `isRpcStubLike`, `isStructuredCloneable`, `isEvaluateResult`, `assertEvaluateResult`, `TEST_BINDING_KEY`, `MAX_TIMEOUT`                                                                                                                         |
+| Outbound     | `createOutboundGateway`, `outboundPolicy`, `blockedHostError`, `OUTBOUND_GATEWAY_EXPORT`, `OUTBOUND_JSON_MODULE`, `OUTBOUND_GATEWAY_UNAVAILABLE_ERROR`, `INTERCEPTOR_UNAVAILABLE_ERROR`, `OUTBOUND_RPC_CACHED_ERROR`                                                                                     |
+| Facets       | `createFacetHost`, `facetBindingName`, `facetEnvSource`, `generateFacetWorkerCode`, `loopbackSandboxHost`, `loopbackExport`, `facetNotAttachedError`, `isIdentifier`, `SANDBOX_ENV_FUNCTION`, `SANDBOX_HOST_EXPORT`, `SANDBOX_HOST_BINDING_KEY`, `SANDBOX_JSON_MODULE`, `SANDBOX_HOST_UNAVAILABLE_ERROR` |
+| Transform    | `transformSource`, `transformOptions`, `containsJSX`                                                                                                                                                                                                                                                     |
 
 ### Other entries
 
-| Entry                  | Exports                                                                                                                                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ai-evaluate/node`     | `evaluate`, `createEvaluator`, `createLocalRuntime`, `dispose`, `WEDGED_HOST_ERROR`, `DISPOSED_HOST_ERROR`, `MINIFLARE_UNAVAILABLE_ERROR`            |
-| `ai-evaluate/worker`   | `OutboundGateway`, `SandboxHost` (the entrypoints a host Worker re-exports)                                                                          |
-| `ai-evaluate/codemode` | `createExecutor`, `CODEMODE_CACHED_ERROR`, `CODEMODE_DISPATCH_HOST`, `DEFAULT_CODEMODE_TIMEOUT` and the helpers it is built from                      |
-| `ai-evaluate/repl`     | `createReplSession`, `quickEval`, `REPL_FACET_CLASS`, `REPL_FACET_BINDING`, `REPL_STATE_MODULE` and the script helpers                               |
+| Entry                  | Exports                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai-evaluate/node`     | `evaluate`, `createEvaluator`, `createLocalRuntime`, `dispose`, `WEDGED_HOST_ERROR`, `DISPOSED_HOST_ERROR`, `MINIFLARE_UNAVAILABLE_ERROR`                                                   |
+| `ai-evaluate/worker`   | `OutboundGateway`, `SandboxHost` (the entrypoints a host Worker re-exports)                                                                                                                 |
+| `ai-evaluate/codemode` | `createExecutor`, `CODEMODE_CACHED_ERROR`, `CODEMODE_DISPATCH_HOST`, `DEFAULT_CODEMODE_TIMEOUT` and the helpers it is built from                                                            |
+| `ai-evaluate/repl`     | `createReplSession`, `quickEval`, `REPL_FACET_CLASS`, `REPL_FACET_BINDING`, `REPL_STATE_MODULE` and the script helpers                                                                      |
 | `ai-evaluate/static`   | `VERSION`, `WORKER_TEMPLATE`, `SCAFFOLD_TEMPLATE`, `CAPNWEB_BUNDLE`, `buildWorkerTemplate`, `buildWorkerBundle`, `getTestFrameworkCode`, `getTestRunnerCode`, `getSDKCode`, `getShouldCode` |
 
 `VERSION` is the package version (kept equal to `package.json` by

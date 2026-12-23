@@ -181,16 +181,38 @@ describe('with the providers of the host', () => {
     expect(sent).toHaveBeenCalledWith({ ...email, text: 'B', attachments: [attachment] })
   })
 
-  it.each(['a.txt', {}, [null], ['a.txt']])(
-    'sends no email with attachments that are no list of files: %j',
-    async (attachments) => {
-      const email = { to: ['a@b.example'], subject: 'S', body: 'B', attachments }
-      await expect(run('communication.email.send', email)).rejects.toThrow(
-        /"attachments" must be a list.*Nothing was sent/
+  it.each([
+    'a.txt',
+    {},
+    [null],
+    ['a.txt'],
+    [{}],
+    [{ filename: 'a.txt' }],
+    [{ content: 'aGk=' }],
+    [{ filename: ' ', content: 'aGk=' }],
+    [{ filename: 'a.txt', content: 1 }],
+    [{ filename: 'a.txt', content: 'aGk=', contentType: 1 }],
+  ])('sends no email with attachments that are no list of files: %j', async (attachments) => {
+    const email = { to: ['a@b.example'], subject: 'S', body: 'B', attachments }
+    await expect(run('communication.email.send', email)).rejects.toThrow(
+      /"attachments" must be a list.*Nothing was sent/
+    )
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['communication.email.send', 'to, subject, body'],
+    ['communication.slack.send', 'channel, text'],
+    ['communication.notify', 'channel, recipients, title, message'],
+    ['communication.sms.send', 'to, message'],
+  ])('%s says when the input is missing', async (id, fields) => {
+    for (const input of [undefined, null, 'a', [], ['a@b.example']]) {
+      await expect(run(id, input as never)).rejects.toThrow(
+        `${id}: the input must be an object with ${fields}. Nothing was sent.`
       )
-      expect(sent).not.toHaveBeenCalled()
     }
-  )
+    expect(sent).not.toHaveBeenCalled()
+  })
 
   it('names the recipients it did not reach', async () => {
     const push = {
@@ -243,7 +265,7 @@ describe('with the handlers of the host', () => {
     const bashEnv = vi.fn(async () => ({ variables: {}, shell: 'zsh', cwd: '/w', user: 'ann' }))
     const own = createRegistry()
     for (const tool of createSystemTools({ fsRead, bashEnv })) own.register(tool)
-    for (const input of [undefined, null, 'a']) {
+    for (const input of [undefined, null, 'a', [], ['a@b.example']]) {
       await expect(executeTool('system.fs.read', input, own)).rejects.toThrow(
         /system\.fs\.read.*input must be an object with path.*Nothing was done/
       )

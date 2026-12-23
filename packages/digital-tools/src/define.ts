@@ -7,8 +7,7 @@
  * @packageDocumentation
  */
 
-import { isZodSchema, type JSONSchema } from 'ai-functions'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import type { JSONSchema } from 'ai-functions'
 import type {
   AnyTool,
   Tool,
@@ -21,6 +20,7 @@ import type {
 } from './types.js'
 import { registry } from './registry.js'
 import { errorMessage } from './error-message.js'
+import { toJSONSchema } from './json-schema.js'
 
 /**
  * A tool needs something that the host did not give, such as a provider or a handler.
@@ -33,26 +33,6 @@ export class ToolNotConfiguredError extends Error {
     super(`The tool "${toolId}" is not available here: ${reason}. A retry will not help.`)
     this.name = 'ToolNotConfiguredError'
   }
-}
-
-/**
- * Convert a schema to JSON Schema format. A Zod schema gives what the caller must send,
- * before defaults and transforms.
- */
-function toJSONSchema(schema: Schema, toolId: string): JSONSchema {
-  if (isZodSchema(schema)) {
-    if ('_zod' in schema) {
-      throw new Error(
-        `The input of the tool "${toolId}" is a schema of Zod 4, which cannot be converted here. Pass z.toJSONSchema(schema, { io: 'input' }) instead.`
-      )
-    }
-    const { $schema: _, ...jsonSchema } = zodToJsonSchema(schema, {
-      $refStrategy: 'none',
-      pipeStrategy: 'input',
-    }) as JSONSchema
-    return jsonSchema
-  }
-  return schema as JSONSchema
 }
 
 /**

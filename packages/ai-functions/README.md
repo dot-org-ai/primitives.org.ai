@@ -254,34 +254,29 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 
 ### Tool Orchestration
 
-Build agentic loops with tool calling:
+Let a model call tools until it has the result:
 
 ```typescript
-import { AgenticLoop, createTool, createToolset } from 'ai-functions'
+import { defineFunction } from 'ai-functions'
 
-// Define tools
-const searchTool = createTool({
-  name: 'search',
-  description: 'Search the web',
-  parameters: { query: 'Search query' },
-  handler: async ({ query }) => await searchWeb(query),
+const research = defineFunction({
+  type: 'agentic',
+  name: 'research',
+  args: { question: 'What to find out' },
+  returnType: { answer: 'The answer', sources: ['URLs that support it'] },
+  instructions: 'Answer the question with the tools.',
+  tools: [
+    {
+      name: 'search',
+      description: 'Search the web. Arguments: { "query": string }',
+      parameters: { type: 'object', properties: { query: { type: 'string' } } },
+      handler: async (input) => searchWeb((input as { query: string }).query),
+    },
+  ],
+  maxIterations: 10, // Model calls before it throws. 10 is the default
 })
 
-const calculatorTool = createTool({
-  name: 'calculate',
-  description: 'Perform calculations',
-  parameters: { expression: 'Math expression' },
-  handler: async ({ expression }) => eval(expression),
-})
-
-// Create an agentic loop
-const loop = new AgenticLoop({
-  model: 'claude-sonnet-4-20250514',
-  tools: [searchTool, calculatorTool],
-  maxIterations: 10,
-})
-
-const result = await loop.run('What is the population of Tokyo times 2?')
+const { answer } = await research.call({ question: 'How many people live in Tokyo?' })
 ```
 
 ## Configuration

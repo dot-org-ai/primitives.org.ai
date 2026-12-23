@@ -569,6 +569,13 @@ async function executeAgenticTask<TResult>(
 ): Promise<TResult> {
   let iteration = 0
   const toolResults: unknown[] = []
+  const toolList = tools
+    .map(
+      ({ name, description, parameters }) =>
+        `\n- ${name}: ${description} Arguments: ${JSON.stringify(parameters ?? {})}`
+    )
+    .join('')
+  const system = toolList ? `${systemPrompt}\n\nAvailable tools:${toolList}` : systemPrompt
 
   while (iteration < maxIterations) {
     iteration++
@@ -584,7 +591,7 @@ async function executeAgenticTask<TResult>(
         },
         result: 'The final result if done',
       },
-      system: systemPrompt,
+      system,
       prompt: `Task: ${task}\n\nContext: ${JSON.stringify(context)}\n\nPrevious actions:\n${
         toolResults.map((r, i) => `${i + 1}. ${JSON.stringify(r)}`).join('\n') || 'None yet'
       }\n\nWhat should you do next?`,

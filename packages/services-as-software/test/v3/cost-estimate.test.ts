@@ -1,6 +1,6 @@
 import { ALIASES, get, list } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { estimateCostFromUsage } from '../../src/v3/invoke/cost-estimate.js'
+import { estimateCostFromSteps, estimateCostFromUsage } from '../../src/v3/invoke/cost-estimate.js'
 
 const million = { inputTokens: 1_000_000, outputTokens: 1_000_000 }
 
@@ -10,6 +10,15 @@ const catalogCost = (id: string) => {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('estimateCostFromSteps', () => {
+  const step = (inputTokens: number) => ({ usage: { inputTokens, outputTokens: 0 } })
+
+  it('adds up every request, each at the price for the length of its own prompt', () => {
+    const steps = [step(60_000), step(200_000), step(60_000)]
+    expect(estimateCostFromSteps(steps, 'claude-haiku-5-5')).toBeCloseTo(0.006 + 0.1 + 0.006)
+  })
+})
 
 describe('estimateCostFromUsage', () => {
   it.each(['anthropic/claude-opus-4.5', 'openai/gpt-4o-mini', 'deepseek/deepseek-chat'])(
@@ -50,10 +59,14 @@ describe('estimateCostFromUsage', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it.each(Object.entries(ALIASES))('gives the alias %s the price of %s', (alias, id) => {
+  // `deepseek-flash` has the price of DeepSeek, not that of the host in the catalog
+  const aliases = Object.entries(ALIASES).filter(([alias]) => alias !== 'deepseek-flash')
+  it.each(aliases)('gives the alias %s the price of %s', (alias, id) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(estimateCostFromUsage(million, alias)).toBe(estimateCostFromUsage(million, id))
-    if (get(id)) expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
+    // A million tokens is a long prompt, which can have another price
+    if (get(id) && !get(id)!.pricing.overrides)
+      expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
   })
 
   it('tells the alias sonar from the model perplexity/sonar', () => {
@@ -82,6 +95,14 @@ describe('estimateCostFromUsage', () => {
 
   it('keeps the price of Claude 3 Opus', () => {
     expect(estimateCostFromUsage(million, 'claude-3-opus-20240229')).toBeCloseTo(90)
+  })
+
+  it('says once which model it assumes for a part of a name', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(estimateCostFromUsage(million, 'gemini-4')).toBeCloseTo(24)
+    estimateCostFromUsage(million, 'gemini-4')
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/gemini-4.*google\/gemini-4-/))
   })
 
   // The catalog gives a price of -1 to a router, whose price depends on the model it picks

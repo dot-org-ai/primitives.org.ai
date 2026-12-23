@@ -4,8 +4,8 @@
  * @packageDocumentation
  */
 
-import { ALIASES, list } from 'language-models'
-import type { ModelPricing } from './budget.js'
+import { ALIASES, get, list, modelsFor, type ModelInfo } from 'language-models'
+import type { LongPromptPricing, ModelPricing } from './budget.js'
 
 /**
  * Models that the `language-models` catalog may lack, by the name their provider gave them. The
@@ -39,6 +39,15 @@ export const OTHER_PRICING: Record<string, ModelPricing> = {
   'gemini-1.5-flash': { inputPricePerMillion: 0.075, outputPricePerMillion: 0.3 },
 }
 
+/**
+ * Names that only the API of the maker has, and whose price in the catalog is that of a cheaper host. They
+ * come before the catalog.
+ */
+const MAKER_PRICING = new Map<string, ModelPricing>([
+  // The price at peak hours, twice the other: https://api-docs.deepseek.com/quick_start/pricing
+  ['deepseek-flash', { inputPricePerMillion: 0.3, outputPricePerMillion: 1.2 }],
+])
+
 /** `Claude-Opus-4.5` -> `claude-opus-4-5` */
 const spell = (model: string): string => model.trim().toLowerCase().replace(/[.@]/g, '-')
 
@@ -71,18 +80,48 @@ const SOLE_HOSTS = new Set(['openai', 'anthropic'])
 /** Catalog prices by normalized id and by the ID that the provider itself uses, with and without the provider. */
 let catalog: Map<string, ModelPricing> | undefined
 
+/** Normalized: `gpt-5-6` -> `openai/gpt-5-6-sol` */
+const aliases = new Map(Object.entries(ALIASES).map(([name, id]) => [spell(name), normalize(id)]))
+
+/** The catalog has dollars per token */
+const perMillion = (price: string): number => Number(price) * 1_000_000
+
+/** Vendors whose higher price starts at the limit. That of the others starts above it. */
+const FROM_LIMIT = /^~?x-ai\//
+
+/** The prices for long prompts. Prices by the hour are left out, because this knows no time. */
+function longPrompts({ id, pricing: { prompt, completion, overrides = [] } }: ModelInfo) {
+  return overrides.flatMap((override): LongPromptPricing[] =>
+    override.min_prompt_tokens === undefined ||
+    override.utc_days !== undefined ||
+    override.utc_start !== undefined
+      ? []
+      : [
+          {
+            aboveTokens: override.min_prompt_tokens - (FROM_LIMIT.test(id) ? 1 : 0),
+            inputPricePerMillion: perMillion(override.prompt ?? prompt),
+            outputPricePerMillion: perMillion(override.completion ?? completion),
+          },
+        ]
+  )
+}
+
 function readCatalog(): Map<string, ModelPricing> {
   const prices = new Map<string, ModelPricing>()
   const native = new Map<string, ModelPricing[]>()
-  for (const { id, pricing, provider, provider_model_id: nativeId } of list()) {
+  for (const model of list()) {
+    const { id, pricing, provider, provider_model_id: nativeId } = model
     const prompt = Number(pricing.prompt)
     const completion = Number(pricing.completion)
     // A router has the price -1, because its price depends on the model it picks
     if (!(prompt >= 0 && completion >= 0)) continue
-    // The catalog has dollars per token
-    const price = {
-      inputPricePerMillion: prompt * 1_000_000,
-      outputPricePerMillion: completion * 1_000_000,
+    // Not free: it has only a price per request, which is not counted here
+    if (prompt === 0 && completion === 0 && Number(pricing.request ?? 0) > 0) continue
+    const long = longPrompts(model)
+    const price: ModelPricing = {
+      inputPricePerMillion: perMillion(pricing.prompt),
+      outputPricePerMillion: perMillion(pricing.completion),
+      ...(long.length > 0 && { longPrompts: long }),
     }
     const name = normalize(id)
     prices.set(name, price)
@@ -110,7 +149,7 @@ function readCatalog(): Map<string, ModelPricing> {
 function catalogPricing(name: string): ModelPricing | undefined {
   catalog ??= readCatalog()
   const bare = withoutProvider(name)
-  const alias = Object.hasOwn(ALIASES, bare) ? normalize(ALIASES[bare]!) : undefined
+  const alias = aliases.get(bare)
   if (bare === name) return catalog.get(alias ?? name)
   return (
     catalog.get(name) ??
@@ -121,6 +160,9 @@ function catalogPricing(name: string): ModelPricing | undefined {
 
 /**
  * The list price of a model, or `undefined` if it is unknown.
+ * For a part of a name it is an assumption, with the model in `assumedModel`: `'claude-opus'` has the
+ * price of the model that `resolve()` of `language-models` finds, and `'gpt-6'`, for which it finds none,
+ * the highest input plus output price of the models that fit. A model is free only by its full id or with `:free`.
  *
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
@@ -146,12 +188,56 @@ export function findModelPricing(model: string): ModelPricing | undefined {
     price && {
       inputPricePerMillion: price.inputPricePerMillion * factor,
       outputPricePerMillion: price.outputPricePerMillion * factor,
+      ...(price.longPrompts && {
+        longPrompts: price.longPrompts.map((long) => ({
+          aboveTokens: long.aboveTokens,
+          inputPricePerMillion: long.inputPricePerMillion * factor,
+          outputPricePerMillion: long.outputPricePerMillion * factor,
+        })),
+      }),
     }
   )
 }
 
-function listPrice(model: string): ModelPricing | undefined {
+const isFree = (price: ModelPricing): boolean =>
+  price.inputPricePerMillion === 0 && price.outputPricePerMillion === 0
+
+/** Whether the name says itself that the model is free. A bare name can be the paid model of another host. */
+function namesFreeModel(model: string): boolean {
   const name = normalize(model)
+  return (
+    model.trim().toLowerCase().endsWith(':free') ||
+    [name, withoutProvider(name)].some((id) => id.includes('/') && catalog?.has(id))
+  )
+}
+
+/** The highest input plus output price of the models that a short name can mean, and for a free one that of its paid twin */
+function assumedPrice(model: string): ModelPricing | undefined {
+  return modelsFor(model)
+    .flatMap(({ id }) => {
+      const paid = get(id.replace(/:free$/, ''))
+      const price = paid && catalogPricing(normalize(paid.id))
+      return price && !isFree(price) ? [{ ...price, assumedModel: paid.id }] : []
+    })
+    .reduce<ModelPricing | undefined>(
+      (highest, price) => (highest && total(highest) >= total(price) ? highest : price),
+      undefined
+    )
+}
+
+const total = (price: ModelPricing): number =>
+  price.inputPricePerMillion + price.outputPricePerMillion
+
+function listPrice(model: string): ModelPricing | undefined {
+  const price = namedPrice(model)
+  return price && (!isFree(price) || namesFreeModel(model)) ? price : assumedPrice(model)
+}
+
+function namedPrice(model: string): ModelPricing | undefined {
+  const name = normalize(model)
+  const ofMaker = MAKER_PRICING.get(name.replace(/^(openrouter\/)?deepseek\//, ''))
+  if (ofMaker) return ofMaker
+
   // A colon can also start a variant without a provider, such as `gpt-4o:extended`
   const exact = catalogPricing(spell(model)) ?? catalogPricing(name)
   if (exact) return exact

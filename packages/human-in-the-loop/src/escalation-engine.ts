@@ -9,6 +9,7 @@
  *
  * Properties:
  *   - Idempotent: re-evaluating an already-escalated or terminal item is a no-op.
+ *   - Requests only: a notification needs no answer, so it is never escalated.
  *   - Timeout-vs-not: only triggers if the SLA deadline has passed.
  *   - Policy-driven routing: the Vantage ladder IC→Team→Business→Studio.
  *   - Pure: no side effects — the caller is responsible for applying the decision.
@@ -179,6 +180,11 @@ export function evaluateEscalation(
       escalate: false,
       reason: `item "${item.id}" is already in terminal status "${item.status}" — no-op`,
     }
+  }
+
+  // Nobody has to answer a notification. One that is still pending was not delivered.
+  if (item.kind === 'notify') {
+    return { escalate: false, reason: `item "${item.id}" is a notification, which needs no answer` }
   }
 
   // 2. Priority threshold check.

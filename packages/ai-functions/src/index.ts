@@ -101,6 +101,9 @@ export {
 // Generation exports
 export { generateObject, generateText, streamObject, streamText } from './generate.js'
 
+// Tools in the form that a provider accepts
+export { toolNamesForModel, toolInputForModel, type ToolNames } from './model-tools.js'
+
 // Primitives
 export {
   generate,
@@ -271,6 +274,7 @@ export {
   type RequestInfo,
   type RequestContextOptions,
   type ModelPricing,
+  type LongPromptPricing,
   type WithBudgetOptions,
   type RemainingBudget,
   type CheckBudgetOptions,

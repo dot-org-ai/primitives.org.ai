@@ -23,6 +23,8 @@ export default defineWorkersConfig({
 
     setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
+    // These need a bundler, see vitest.bundle.config.ts
+    exclude: ['test/bundle/**'],
 
     // Coverage configuration
     coverage: {

@@ -17,6 +17,7 @@
  */
 
 import {
+  claim as lcClaim,
   resolve as lcResolve,
   escalate as lcEscalate,
   cancel as lcCancel,
@@ -54,6 +55,7 @@ function toArray<T>(value: T | T[] | undefined): T[] | undefined {
  * drop-in replacement with async implementations (Neon, etc.).
  *
  * Lifecycle enforcement:
+ *   - claim()     → claim() (pending → claimed)
  *   - complete()  → resolve() (claimed | in_progress → completed)
  *   - reject()    → resolve() with verb='reject' (claimed | in_progress → completed)
  *   - escalate()  → escalate() (active → escalated)
@@ -94,6 +96,21 @@ export class LifecycleStoreMemory implements LifecycleStore {
     }
     this.items.set(id, updated)
     return updated
+  }
+
+  // ── claim ───────────────────────────────────────────────────────────────────
+
+  async claim(id: string, claimedBy: string): Promise<LifecycleItem> {
+    const existing = this.items.get(id)
+    if (!existing) {
+      throw new Error(`LifecycleStoreMemory.claim: item "${id}" not found`)
+    }
+    const result = lcClaim(existing, { claimedBy })
+    if (result instanceof Error) {
+      throw result
+    }
+    this.items.set(id, result)
+    return result
   }
 
   // ── list ─────────────────────────────────────────────────────────────────────

@@ -215,12 +215,17 @@ Provide your decision with clear reasoning.`,
   return {
     choice: optionAt(choices, response.choiceIndex, 'The AI'),
     reasoning: response.reasoning,
-    confidence: Math.min(1, Math.max(0, response.confidence)),
+    ...confidenceOf(response.confidence),
     // What was not offered is no alternative
     alternatives: (response.alternatives ?? []).flatMap(({ index, score }) =>
       isIndexOf(choices, index) ? [{ option: choices[index] as T, score }] : []
     ),
   }
+}
+
+/** The confidence of a model, from 0 to 1. Absent if it gave none. */
+function confidenceOf(value: unknown): { confidence?: number } {
+  return Number.isFinite(value) ? { confidence: Math.min(1, Math.max(0, value as number)) } : {}
 }
 
 /**
@@ -268,7 +273,8 @@ decide.yesNo = async (
  * @param context - Context for prioritization
  * @param criteria - Criteria for prioritization
  * @returns Promise resolving to prioritized list. Each `choice` is an element of `items` itself.
- * @throws If the AI does not rank every item exactly once
+ * @throws If the AI does not rank every item exactly once, or gives a rank that is not between 1
+ *   and the number of items. Several items can have the same rank.
  *
  * @example
  * ```ts
@@ -333,11 +339,16 @@ Rank all items from highest to lowest priority, each item once.`,
     throw new Error(`The AI did not rank each item once: ${ranked.map((p) => p.index).join(', ')}`)
   }
 
+  const isRank = (rank: unknown) => Number.isInteger(rank) && isIndexOf(items, (rank as number) - 1)
+  for (const { rank } of ranked) {
+    if (!isRank(rank)) throw new Error(`The AI gave no valid rank: ${String(rank)}`)
+  }
+
   return ranked.map((p) => ({
     choice: p.choice,
     rank: p.rank,
     reasoning: p.reasoning,
-    confidence: Math.min(1, Math.max(0, p.confidence)),
+    ...confidenceOf(p.confidence),
   }))
 }
 

@@ -20,6 +20,7 @@ import type {
 } from './types.js'
 import { validateExportKind } from './types.js'
 import { NotFoundError, ServerError, NetworkError } from './errors.js'
+import { toJSON } from './record-json.js'
 import { encodeUpdate } from './removed-fields.js'
 
 type ActionJSON<T> = Omit<Action<T>, 'createdAt' | 'completedAt'> & {
@@ -169,7 +170,7 @@ export class NSClient implements DigitalObjectsProvider {
   async defineNoun(def: NounDefinition): Promise<Noun> {
     return this.request('/nouns', {
       method: 'POST',
-      body: JSON.stringify(def),
+      body: toJSON(def),
     })
   }
 
@@ -193,7 +194,7 @@ export class NSClient implements DigitalObjectsProvider {
   async defineVerb(def: VerbDefinition): Promise<Verb> {
     return this.request('/verbs', {
       method: 'POST',
-      body: JSON.stringify(def),
+      body: toJSON(def),
     })
   }
 
@@ -217,7 +218,7 @@ export class NSClient implements DigitalObjectsProvider {
   async create<T>(noun: string, data: T, id?: string): Promise<Thing<T>> {
     return this.request('/things', {
       method: 'POST',
-      body: JSON.stringify({ noun, data, id }),
+      body: toJSON({ noun, data, id }),
     })
   }
 
@@ -269,7 +270,7 @@ export class NSClient implements DigitalObjectsProvider {
     const update = encodeUpdate(data)
     const thing = await this.request<Thing<T>>(`/things/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify(update),
+      body: toJSON(update),
     })
     requireRemoved(thing, update.remove)
     return thing
@@ -278,7 +279,7 @@ export class NSClient implements DigitalObjectsProvider {
   async put<T>(noun: string, data: T, id: string): Promise<Thing<T>> {
     return this.request(`/things/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify({ noun, data }),
+      body: toJSON({ noun, data }),
     })
   }
 
@@ -298,7 +299,7 @@ export class NSClient implements DigitalObjectsProvider {
   async perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>> {
     const action = await this.request<ActionJSON<T>>('/actions', {
       method: 'POST',
-      body: JSON.stringify({ verb, subject, object, data }),
+      body: toJSON({ verb, subject, object, data }),
     })
     return decodeAction(action)
   }
@@ -416,7 +417,7 @@ export class NSClient implements DigitalObjectsProvider {
   async createMany<T>(noun: string, items: T[]): Promise<Thing<T>[]> {
     return this.request('/batch/things', {
       method: 'POST',
-      body: JSON.stringify({ noun, items }),
+      body: toJSON({ noun, items }),
     })
   }
 
@@ -424,7 +425,7 @@ export class NSClient implements DigitalObjectsProvider {
     const encoded = updates.map(({ id, data }) => ({ id, ...encodeUpdate(data) }))
     const things = await this.request<Thing<T>[]>('/batch/things', {
       method: 'PATCH',
-      body: JSON.stringify({ updates: encoded }),
+      body: toJSON({ updates: encoded }),
     })
     things.forEach((thing, i) => requireRemoved(thing, encoded[i]?.remove))
     return things
@@ -433,7 +434,7 @@ export class NSClient implements DigitalObjectsProvider {
   async deleteMany(ids: string[]): Promise<boolean[]> {
     return this.request('/batch/things', {
       method: 'DELETE',
-      body: JSON.stringify({ ids }),
+      body: toJSON({ ids }),
     })
   }
 
@@ -442,7 +443,7 @@ export class NSClient implements DigitalObjectsProvider {
   ): Promise<Action<T>[]> {
     const results = await this.request<ActionJSON<T>[]>('/batch/actions', {
       method: 'POST',
-      body: JSON.stringify({ actions }),
+      body: toJSON({ actions }),
     })
     return results.map(decodeAction)
   }

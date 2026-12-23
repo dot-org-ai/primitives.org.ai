@@ -6,7 +6,7 @@
  * Round-8 status: **all four Function kinds dispatch for real.**
  *   - Generative: `ai-functions.generateObject` (round 6).
  *   - Agentic:    `ai-functions.generateText` with the tool-use loop
- *                 (`tools` + `maxSteps`) — round 7. Tools are looked up in
+ *                 (`tools` + `stopWhen`) — round 7. Tools are looked up in
  *                 the `digital-tools` registry by `toolPermissions` name.
  *                 `modelHint` is honoured on the FunctionRef (round 8).
  *   - Code:       inline handler. An `ActionRef` fails the invocation.
@@ -14,8 +14,8 @@
  *                 — emits `clarification-needed`, awaits the matching
  *                 {@link ClarificationResponse} from the handle (round 8),
  *                 carries the response payload forward as the next step's
- *                 `carry`. Dwell capped at 30s in the in-memory walker; ADR-
- *                 0008 caps production at 30 days.
+ *                 `carry`. It waits `clarificationTimeout`, by default 30s;
+ *                 ADR-0008 caps production at 30 days.
  *
  * The walker is decoupled from the FSM transitions in `runtime.ts`: the
  * caller (`runtime.ts`) emits `state-changed` events around the call, and
@@ -31,11 +31,11 @@
  * @packageDocumentation
  */
 
-import { generateObject, generateText } from 'ai-functions'
+import { generateObject, generateText, toolInputForModel, toolNamesForModel } from 'ai-functions'
 import { z, type ZodTypeAny } from 'zod'
 
 import type { Money } from 'business-as-code/finance'
-import { getTool, type AnyTool, type FunctionRef, type ToolParameter } from 'digital-tools'
+import { getTool, toolInputSchema, type AnyTool, type FunctionRef } from 'digital-tools'
 
 import type { ServiceInstance } from '../service.js'
 import {
@@ -43,7 +43,7 @@ import {
   ClarificationTimeoutError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'
-import { estimateCostFromUsage } from './cost-estimate.js'
+import { estimateCostFromSteps, estimateCostFromUsage } from './cost-estimate.js'
 import type { InvocationEvent } from './invocation-event.js'
 
 // ============================================================================
@@ -74,6 +74,8 @@ export interface RunCascadeOpts<TIn, TOut> {
   inbox: ClarificationInbox
   signal: AbortSignal
   tenantRef?: string
+  /** How long a human step waits for an answer. By default 30 seconds. */
+  clarificationTimeout?: number
 }
 
 /**
@@ -91,7 +93,8 @@ export interface RunCascadeOpts<TIn, TOut> {
  *                     step and a `z.string()` schema for earlier ones.
  *   - `agentic`     — real `ai-functions.generateText` tool-use loop;
  *                     resolves `toolPermissions` against the `digital-tools`
- *                     registry and dispatches with `maxSteps: 10`.
+ *                     registry and stops after 10 model calls. The step
+ *                     fails at that limit and without a text at the end.
  *                     Honours `fn.modelHint` (round 8). `mode: 'supervised'`
  *                     additionally emits an `evaluator-signoff` event with
  *                     `verdict: 'advisory'` (UI gate lands round 9).
@@ -100,9 +103,9 @@ export interface RunCascadeOpts<TIn, TOut> {
  *                     `handle.clarify(response)`. The response payload
  *                     becomes the next step's `carry`. `mode: 'autonomous'`
  *                     human steps (rare — declared via `oversight.mode`)
- *                     skip the prompt and emit an advisory sign-off
- *                     instead, leaving `carry` unchanged. Dwell capped at
- *                     30s per ADR-0008 (mock walker tunable).
+ *                     are skipped: nobody is asked, `carry` is unchanged and
+ *                     the `cascade-progress` event has `skipped: true`. The wait
+ *                     for an answer is limited by `clarificationTimeout`.
  *
  * Errors throw; `runtime.ts` catches and emits the typed `'failed'` event,
  * with the exception of {@link ClarificationTimeoutError}, which the walker
@@ -110,6 +113,7 @@ export interface RunCascadeOpts<TIn, TOut> {
  */
 export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Promise<TOut> {
   const { service, input, emit, inbox, signal } = opts
+  const { clarificationTimeout = MOCK_CLARIFICATION_DWELL_MS } = opts
   const cascade = service.binding.cascade
 
   // Find the index of the LAST generative step — only this step receives the
@@ -129,7 +133,9 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
     const fn = cascade[i]!
     const pct = ((i + 1) / cascade.length) * 100
 
-    emit({ kind: 'cascade-progress', functionRef: fn.name, pct })
+    // A human step in autonomous mode asks nobody, so there is no review to report
+    const skipped = fn.kind === 'human' && fn.oversight?.mode === 'autonomous'
+    emit({ kind: 'cascade-progress', functionRef: fn.name, pct, ...(skipped && { skipped }) })
 
     switch (fn.kind) {
       case 'code': {
@@ -181,7 +187,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         const stepSchema: ZodTypeAny = isLast
           ? (service.schema.output as unknown as ZodTypeAny)
           : z.string()
-        const { value, costUsd, model } = await runAgenticStep<TIn>({
+        const { value } = await runAgenticStep<TIn>({
           fn,
           service,
           input,
@@ -192,12 +198,6 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           signal,
         })
         current = value
-        emit({
-          kind: 'cost-incurred',
-          cost: { amount: usdToMicroCents(costUsd), currency: 'USD' } satisfies Money,
-          functionRef: fn.name,
-          ...(model !== undefined && { model }),
-        })
         // Emit a partial preview keyed by the Function's name so the
         // customer-runtime can render mid-cascade output.
         emit({
@@ -220,19 +220,8 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
       }
 
       case 'human': {
-        // Autonomous-mode human step (rare, but legal per the FunctionRef
-        // shape — `oversight.mode === 'autonomous'`): skip the clarification
-        // prompt entirely, emit an advisory sign-off so observers know the
-        // step ran, and continue with `carry` unchanged. The semantics
-        // mirror agentic supervised-mode: informational only, not load-
-        // bearing.
-        if (fn.oversight?.mode === 'autonomous') {
-          emit({
-            kind: 'evaluator-signoff',
-            reviewer: fn.name,
-            verdict: 'advisory',
-            rationale: 'human step in autonomous mode — clarification skipped',
-          })
+        // Its `cascade-progress` event says that it was skipped. `current` stays unchanged.
+        if (skipped) {
           emit({
             kind: 'cost-incurred',
             cost: { amount: 0n, currency: 'USD' } satisfies Money,
@@ -253,7 +242,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           request: { id: requestId, question },
         })
         try {
-          const response = await inbox.register(requestId, MOCK_CLARIFICATION_DWELL_MS, signal)
+          const response = await inbox.register(requestId, clarificationTimeout, signal)
           // Use the typed payload when present; fall back to `choice` for
           // picker-style responses; preserve `carry` as a last resort so the
           // cascade can still progress on a no-op acknowledgement.
@@ -376,11 +365,16 @@ async function runGenerativeStep<TIn>(opts: {
  *
  * Resolves each name in `fn.toolPermissions` against the global
  * `digital-tools` registry, converts each `Tool` to the AI-SDK tool shape
- * (`{ description, parameters: zod, execute }`), then calls
- * `generateText({ tools, maxSteps })`. The AI SDK drives the
- * model→tool→model loop internally; `maxSteps` caps iterations.
+ * (`{ description, inputSchema, execute }`), then calls
+ * `generateText({ tools, stopWhen })`. The AI SDK drives the
+ * model→tool→model loop internally; `stopWhen` ends it after 10 model calls.
+ * Without `stopWhen` it would end after the first one.
  *
- * Round-7 caps `maxSteps` at 10 unconditionally — round 8 will read this off
+ * It throws when the model still asks for tools at the limit, or ends without
+ * a text, because there is no result then. It emits `cost-incurred` for all
+ * model calls that ended, also when it throws.
+ *
+ * The limit is always 10 — round 8 will read this off
  * the {@link AgenticFunctionRef} (e.g. an `iterationLimit` field or a
  * derivation from `concurrency`). The `persona` field is appended to the
  * system prompt when non-empty.
@@ -403,7 +397,7 @@ async function runAgenticStep<TIn>(opts: {
   emit: (event: InvocationEvent<unknown>) => void
   stepProgressBase: number
   signal: AbortSignal
-}): Promise<{ value: unknown; costUsd: number; model: string }> {
+}): Promise<{ value: unknown }> {
   const { fn, service, input, carry, schema, emit, stepProgressBase, signal } = opts
 
   // Round-7 cap. TODO(round 8): read from `fn` (e.g. `fn.iterationLimit`).
@@ -424,17 +418,21 @@ async function runAgenticStep<TIn>(opts: {
   }
 
   // Convert each digital-tools `Tool` to the AI-SDK tool shape. The SDK
-  // expects `{ description, parameters: zod, execute }`. We synthesise a
-  // permissive Zod schema from the tool's `ToolParameter[]` (each parameter
-  // becomes a top-level property; required-ness honoured).
+  // expects `{ description, inputSchema, execute }`. The key is a name that
+  // every provider accepts; the ID of a tool can have dots, which they refuse.
+  const names = toolNamesForModel(requestedNames)
   const sdkTools: Record<
     string,
-    { description: string; parameters: ZodTypeAny; execute: (args: unknown) => Promise<unknown> }
+    {
+      description: string
+      inputSchema: ReturnType<typeof toolInputForModel>
+      execute: (args: unknown) => Promise<unknown>
+    }
   > = {}
   for (const tool of resolved) {
-    sdkTools[tool.id] = {
+    sdkTools[names.toModel(tool.id)] = {
       description: tool.description,
-      parameters: toolParametersToZod(tool.parameters),
+      inputSchema: toolInputForModel(toolInputSchema(tool)),
       execute: async (args: unknown) => {
         signal.throwIfAborted()
         // The Tool's handler signature varies; pass the args through. The
@@ -461,7 +459,7 @@ async function runAgenticStep<TIn>(opts: {
     `Step: ${fn.name}`,
     `Input: ${safeStringify(input)}`,
     `Carry value from previous step: ${safeStringify(carry)}`,
-    `Available tools: ${requestedNames.join(', ') || '(none)'}`,
+    `Available tools: ${requestedNames.map(names.toModel).join(', ') || '(none)'}`,
     `Use the tools to complete the step. When you have a final answer that satisfies ` +
       `the schema, return plain text describing it.`,
   ].join('\n\n')
@@ -472,42 +470,69 @@ async function runAgenticStep<TIn>(opts: {
   // track-record-aware selection.
   const model = fn.modelHint ?? 'sonnet'
 
-  // Track per-iteration progress. `onStepFinish` fires once per model step
-  // (one model call + tool execution). We use it to emit cascade-progress
-  // events back through the InvocationHandle.
-  let callCount = 0
-  const result = await generateText({
-    model,
-    system,
-    prompt,
-    tools: sdkTools,
-    maxSteps: maxIterations,
-    abortSignal: signal,
-    // The AI SDK's `onStepFinish` fires after each model step. We can't
-    // reference it via the typed options here (the SDK's type is wrapped),
-    // so we attach it via the loose extension permitted by GenerateTextOptions.
-    ...({
-      onStepFinish: (_step: unknown) => {
-        callCount++
-        emit({
-          kind: 'cascade-progress',
-          functionRef: fn.name,
-          pct: stepProgressBase + (callCount / maxIterations) * 0.0001,
-        })
-        emit({
-          kind: 'preview-available',
-          slot: `${fn.name}:iter:${callCount}`,
-          payload: {},
-        })
-      },
-    } as Record<string, unknown>),
-  } as Parameters<typeof generateText>[0])
+  type TextResult = Awaited<ReturnType<typeof generateText>>
+  const finished: Array<TextResult['steps'][number]> = []
+  // `GenerateTextOptions` does not declare these two, but passes them on to the AI SDK
+  const loop = {
+    stopWhen: ({ steps }: { steps: readonly unknown[] }) => steps.length >= maxIterations,
+    // Called after each model call and its tools
+    onStepFinish: (step: TextResult['steps'][number]) => {
+      finished.push(step)
+      emit({
+        kind: 'cascade-progress',
+        functionRef: fn.name,
+        pct: stepProgressBase + (finished.length / maxIterations) * 0.0001,
+      })
+      emit({
+        kind: 'preview-available',
+        slot: `${fn.name}:iter:${finished.length}`,
+        payload: {},
+      })
+    },
+  }
+  let result: TextResult
+  try {
+    result = await generateText({
+      model,
+      system,
+      prompt,
+      tools: sdkTools,
+      abortSignal: signal,
+      ...loop,
+    })
+  } finally {
+    // Also if a call failed, because those before it were paid for
+    if (finished.length > 0) {
+      emit({
+        kind: 'cost-incurred',
+        cost: {
+          amount: usdToMicroCents(estimateCostFromSteps(finished, model)),
+          currency: 'USD',
+        } satisfies Money,
+        functionRef: fn.name,
+        model,
+      })
+    }
+  }
+
+  // Not `finishReason`: a provider can give another one with a tool call
+  if (result.toolCalls.length > 0) {
+    const wanted = result.toolCalls.map(({ toolName }) => names.toOriginal(toolName)).join(', ')
+    throw new Error(
+      `Agentic step '${fn.name}' reached the limit of ${maxIterations} model calls, and the model still asked for tools: ${wanted}`
+    )
+  }
+  if (!result.text.trim()) {
+    throw new Error(
+      `Agentic step '${fn.name}' has no result: the model ended with no text (finish reason '${result.finishReason}')`
+    )
+  }
 
   // The final value is either the schema-typed text (when the schema is
   // string-y) or a coerced parse of the text. Round 7 keeps this loose:
   // we trust the model's final text for non-string schemas; round 8 will
   // route through `generateObject` for the final shaping pass.
-  const finalText = (result as { text?: string }).text ?? ''
+  const finalText = result.text
   let value: unknown = finalText
   if (schema._def?.typeName !== 'ZodString') {
     // Best-effort coercion — if the model emitted JSON, parse it; else
@@ -519,32 +544,12 @@ async function runAgenticStep<TIn>(opts: {
     }
   }
 
-  const costUsd = estimateCostFromUsage((result as { usage?: unknown }).usage, model)
-  return { value, costUsd, model }
+  return { value }
 }
 
 // ============================================================================
 // Helpers
 // ============================================================================
-
-/**
- * Convert a digital-tools `ToolParameter[]` into a single Zod object schema
- * suitable for the AI SDK's `tools[name].parameters` slot.
- *
- * Round-7 simplification: each parameter becomes a `z.unknown()` field with
- * a description copied across; required-ness is honoured via `.optional()`.
- * Round 8 will route through a JSON-Schema → Zod converter so per-field
- * validation kicks in (today the model's tool-call args are passed through
- * to the tool handler unchecked beyond presence/absence).
- */
-function toolParametersToZod(params: ReadonlyArray<ToolParameter>): ZodTypeAny {
-  const shape: Record<string, ZodTypeAny> = {}
-  for (const p of params) {
-    const field: ZodTypeAny = z.unknown().describe(p.description)
-    shape[p.name] = p.required === false ? field.optional() : field
-  }
-  return z.object(shape)
-}
 
 /**
  * Index of the LAST generative cascade step, or `-1` if none. Only this
