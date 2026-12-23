@@ -483,8 +483,9 @@ Outbound policy applies to facet code too (`fetch: false`, an allowlist,
 `outboundRpc`). `outboundRpc` answers a facet only while an evaluation that has
 it runs: between evaluations, the requests of the facet fail. They also fail if
 the facet runs in another isolate than `evaluate()`, because the function cannot
-go there. Pass the same function each time, not a new one, if the facet should
-keep running. Both workers
+go there. Pass the same function each time, in the same isolate, if the facet
+should keep running: a new function restarts it, and so does the same code in
+another isolate, because it is another function there. Both workers
 carry the sandbox identity in their content-addressed spec (the
 `sandbox.json` module: `sandboxId` and the facet class). For the script
 worker that keeps a `'cached'` isolate - whose env holds one sandbox's
