@@ -37,7 +37,8 @@ export function transformModuleCode(moduleCode: string): string {
  * up to and including its `;`. Dynamic `import()` and `import.meta` do not
  * match (no `from` clause, no quoted specifier directly after the keyword).
  */
-const STATIC_IMPORT = /(?<=^|[;\n])[ \t]*import\s+(?!\s)(?:[^'"`;]*?\bfrom\s*)?['"][^'"\n]+['"][ \t]*;?/gm
+const STATIC_IMPORT =
+  /(?<=^|[;\n])[ \t]*import\s+(?!\s)(?:[^'"`;]*?\bfrom\s*)?['"][^'"\n]+['"][ \t]*;?/gm
 
 /** A module with its static imports separated from the rest of its code */
 export interface HoistedImports {
