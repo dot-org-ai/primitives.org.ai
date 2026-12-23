@@ -84,7 +84,7 @@ export function sentInput(usage: object | null | undefined): SentInput {
   const cacheWrite = isCount(written) ? written : 0
   return {
     // LiteLLM sends `prompt_tokens` for Claude with the fields of Anthropic, and it has the cache in it
-    inputTokens: whole ?? apart.reduce((sum, count) => sum + count, input ?? 0),
+    inputTokens: whole || apart.reduce((sum, count) => sum + count, input ?? 0),
     ...(cached + cacheWrite > 0 && {
       cachedInputTokens: cached,
       cacheWriteInputTokens: cacheWrite,
