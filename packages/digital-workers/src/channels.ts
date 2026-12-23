@@ -50,3 +50,7 @@ export async function askOverChannels<T extends { pending: PendingRequest }>(
   if (errors[0]) throw errors[0]
   return unsent!
 }
+
+/** The error for a transport that hangs. Another channel can still be tried. */
+export const tookTooLong = (channel: ContactChannel, timeout: number | undefined) =>
+  `The transport for ${channel} did not take the message within ${timeout} ms. It may still arrive.`

@@ -25,7 +25,7 @@
  * @module
  */
 
-import { askOverChannels } from './channels.js'
+import { askOverChannels, tookTooLong } from './channels.js'
 import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
@@ -39,7 +39,7 @@ import type {
   ApprovalOptions,
   Contacts,
 } from './types.js'
-import { checkDelay, startTimer } from './delay.js'
+import { checkDelay, startTimer, withinTime } from './delay.js'
 import {
   channelToTransport,
   resolveAddress,
@@ -143,13 +143,17 @@ async function requestApproval(
   // The same ID on every channel, because one that failed may still have delivered it
   const requestId = generateRequestId('apr')
   const response = await askOverChannels(via, contacts, (channel) =>
-    sendApprovalRequest(channel, request, contacts, transports, {
-      timeLeft,
-      ...(context !== undefined && { context }),
-      approver,
-      escalate,
-      requestId,
-    })
+    withinTime(
+      sendApprovalRequest(channel, request, contacts, transports, {
+        timeLeft,
+        ...(context !== undefined && { context }),
+        approver,
+        escalate,
+        requestId,
+      }),
+      options.timeout,
+      tookTooLong(channel, options.timeout)
+    )
   )
 
   return {
