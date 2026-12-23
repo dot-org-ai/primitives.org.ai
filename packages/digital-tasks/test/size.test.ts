@@ -1,7 +1,7 @@
 /** What happens when an entry of the task Durable Object no longer fits into storage. */
 import { describe, expect, it } from 'vitest'
-import { env } from 'cloudflare:test'
-import type { Scope } from 'digital-objects/scope'
+import { env, runInDurableObject } from 'cloudflare:test'
+import { scopeName, type Scope } from 'digital-objects/scope'
 import { TaskServiceCore } from '../src/worker.js'
 
 const scope: Scope = { tenant: 'one', env: 'test', ns: 'shop', branch: 'large', variant: 'control' }
@@ -24,22 +24,28 @@ describe('an entry that is too large', () => {
   })
 
   it('is named when the queue does not fit', async () => {
-    const tasks = open({ ...scope, tenant: 'two' })
-    const ids = Array.from({ length: 6 }, (_, i) => String(i).padEnd(500_000, '-'))
-    let refused = 0
-    for (const id of ids) {
-      await tasks.create({ id, name: 'task', description: 'Long ID' })
-      await tasks.enqueue(id).catch((error: Error) => {
-        refused++
-        expect(error.message).toContain('The stored entry "queue" would be too large')
-      })
-    }
-    expect(refused).toBeGreaterThan(0)
-    expect((await tasks.list({ status: 'queued' })).length).toBe(6 - refused)
-    expect((await tasks.list({ status: 'pending' })).length).toBe(refused)
-    // The queue has room again after a task has left it
-    await tasks.dequeue()
-    await tasks.enqueue(ids[5]!)
-    expect(await tasks.list({ status: 'pending' })).toHaveLength(refused - 1)
+    const other = { ...scope, tenant: 'two' }
+    const tasks = open(other)
+    for (const id of ['first', 'second']) await tasks.create({ id, name: id, description: id })
+    await tasks.enqueue('first')
+
+    // As if thousands of tasks were queued
+    const many = 'x'.repeat(9_000_000)
+    const owner = env.TASK_STATE.get(env.TASK_STATE.idFromName(scopeName(other)))
+    const change = (work: (queue: Set<string>) => void) =>
+      runInDurableObject(owner, (o) => work((o as unknown as { queue: Set<string> }).queue))
+    await change((queue) => queue.add(many))
+    await expect(tasks.enqueue('second')).rejects.toThrow(
+      'The stored entry "queue" would be too large'
+    )
+    expect((await tasks.list({ status: 'pending' })).map(({ id }) => id)).toEqual(['second'])
+
+    // The queue has room again after tasks have left it
+    await change((queue) => queue.delete(many))
+    await tasks.enqueue('second')
+    expect((await tasks.list({ status: 'queued' })).map(({ id }) => id)).toEqual([
+      'first',
+      'second',
+    ])
   })
 })

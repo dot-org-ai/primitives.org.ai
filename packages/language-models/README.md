@@ -65,6 +65,8 @@ resolve('llama')                     // 'meta-llama/llama-4-maverick'
 resolve('anthropic/claude-opus-4.5') // Pass-through for full IDs
 ```
 
+A partial name such as `claude-opus` keeps the model it had when the list gets newer ones. Name a newer model in full: `claude-opus-5.6`.
+
 ### `resolveWithProvider(input: string): ResolvedModel`
 
 Get full routing information including provider details for direct SDK access.
@@ -82,7 +84,7 @@ const info = resolveWithProvider('opus')
 
 ### `list(): ModelInfo[]`
 
-Get the complete model catalog with pricing, context lengths, and capabilities.
+Get the complete model catalog with pricing, context lengths, and capabilities. A model with `delisted: true` is no longer on OpenRouter; its price is the last known one.
 
 ### `get(id: string): ModelInfo | undefined`
 
@@ -135,7 +137,7 @@ if (supportsDirectRouting) {
 pnpm fetch-models
 ```
 
-Fetches the latest models from OpenRouter and updates `data/models.js`.
+Fetches the latest models from OpenRouter and updates `data/models.js`. Models that OpenRouter no longer has stay in the list with `delisted: true`. The aliases do not change.
 
 It stops and changes nothing if OpenRouter's catalog of native model IDs cannot be read, if a model would lose its native ID, or if more than a fifth of the known models are missing. If such a loss is right, add `--allow-lost`.
 

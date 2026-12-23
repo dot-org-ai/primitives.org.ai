@@ -14,4 +14,5 @@ in a `DurableStep`. Forms that Workflows documents, such as `'1 hour'`, are pass
 waited for its default of 24 hours.
 
 An instance that is running when you deploy this can repeat a sleep in a short form that it had
-already passed, because Workflows recognizes a sleep by its duration.
+already passed, because Workflows recognizes a sleep by its duration. A `waitForEvent()` that is
+already waiting keeps the deadline that it had.

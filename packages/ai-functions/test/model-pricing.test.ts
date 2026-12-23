@@ -82,6 +82,74 @@ describe('findModelPricing', () => {
     })
   })
 
+  // https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22. Prompts of more than
+  // 100,000 tokens cost more on Haiku 5.5, $0.50 and $2.50, which these prices do not have.
+  describe.each([
+    ['claude-opus-5.6', 4, 20],
+    ['claude-sonnet-5.6', 2, 10],
+    ['claude-haiku-5.5', 0.1, 0.5],
+    ['claude-fable-5.2', 8, 40],
+    ['claude-opus-4.6', 5, 25],
+    ['claude-sonnet-4.6', 3, 15],
+  ])('%s', (dotted, input, output) => {
+    const dashed = dotted.replace('.', '-')
+    const expectPrice = (name: string, factor = 1) => {
+      const price = findModelPricing(name)
+      expect(price?.inputPricePerMillion, name).toBeCloseTo(input * factor)
+      expect(price?.outputPricePerMillion, name).toBeCloseTo(output * factor)
+    }
+
+    it('has the price of Anthropic in every spelling', () => {
+      for (const name of [dotted, dashed]) {
+        for (const suffix of ['', '-latest', '-20261221', '-2026-12-21', '@20261221']) {
+          for (const prefix of ['', 'anthropic/', 'anthropic:', 'vertex/'])
+            expectPrice(`${prefix}${name}${suffix}`)
+        }
+        expectPrice(`openrouter:anthropic/${name}`)
+      }
+    })
+
+    it('has the price of Bedrock, which adds 10% outside its global endpoint', () => {
+      for (const id of [dashed, `${dashed}-v1`, `${dashed}-20261221-v1:0`]) {
+        expectPrice(`global.anthropic.${id}`)
+        expectPrice(`bedrock:global.anthropic.${id}`)
+        expectPrice(`anthropic.${id}`, 1.1)
+        expectPrice(`us.anthropic.${id}`, 1.1)
+        expectPrice(`arn:aws:bedrock:eu-west-1::foundation-model/anthropic.${id}`, 1.1)
+      }
+    })
+  })
+
+  it.each([
+    ['openai/gpt-6.3-astra', 'openai'],
+    ['openai/gpt-6.2-astra', 'openai'],
+    ['openai/gpt-6.2-sol', 'openai'],
+    ['openai/gpt-6.1-terra', 'openai'],
+    ['openai/gpt-6-luna', 'openai'],
+    ['google/gemini-helium', 'google'],
+    ['google/gemini-4-neon', 'google'],
+    ['google/gemini-4-carbon', 'google'],
+    ['google/gemini-4-hydrogen', 'google'],
+  ])('has a price for %s in every spelling', (id, vendor) => {
+    const name = id.slice(id.indexOf('/') + 1)
+    for (const spelling of [name, name.replaceAll('.', '-'), `${name}-2026-12-21`]) {
+      for (const prefix of ['', `${vendor}/`, `${vendor}:`, `openrouter:${vendor}/`])
+        expect(findModelPricing(prefix + spelling), prefix + spelling).toEqual(catalog(id))
+    }
+  })
+
+  it.each([
+    ['google/gemini-2.5-flash', 0.3, 2.5],
+    ['google/gemini-2.5-pro', 1.25, 10],
+    ['openai/o3', 2, 8],
+    ['anthropic/claude-3.7-sonnet', 3, 15],
+    ['x-ai/grok-3', 3, 15],
+  ])('still knows the price of %s, which OpenRouter no longer has', (id, input, output) => {
+    expect(get(id)!.delisted).toBe(true)
+    expect(findModelPricing(id)!.inputPricePerMillion).toBeCloseTo(input)
+    expect(findModelPricing(id)!.outputPricePerMillion).toBeCloseTo(output)
+  })
+
   it.each([
     'unheard-of',
     'default',

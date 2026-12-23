@@ -7,63 +7,33 @@ description: Entity types and providers for digital tools usable by humans and A
 npm install digital-tools
 ```
 
-Comprehensive entity definitions (Nouns) for all digital tools that can be used by both remote human workers AND AI agents. Each entity follows the semantic pattern with `singular`, `plural`, `description`, `properties`, `relationships`, `actions`, and `events`.
+Entity definitions (Nouns) for digital tools that both people and AI agents use. Each entity has `singular`, `plural`, `description`, `properties`, `relationships`, `actions` and `events`.
 
 ```typescript
-import { AllEntities, EntityCategories, Message, Meeting, Agent } from 'digital-tools'
+import { DigitalToolEntities, DigitalToolCategories, Message, Email } from 'digital-tools'
 
-// Access all entities by category
-const messageEntities = AllEntities.message
-const financeEntities = AllEntities.finance
-const aiEntities = AllEntities.ai
+console.log(Message.actions) // ['send', 'edit', 'delete', ...]
+console.log(Message.events)  // ['sent', 'edited', 'deleted', ...]
+console.log(Email.properties)
 
-// Use individual entities
-console.log(Message.actions) // ['send', 'reply', 'forward', ...]
-console.log(Meeting.events)  // ['scheduled', 'started', 'ended', ...]
-console.log(Agent.properties) // { name, systemPrompt, tools, ... }
-
-// List all 32 categories
-console.log(EntityCategories)
+// All entities by name, and their names by category
+console.log(DigitalToolEntities.Spreadsheet.actions)
+console.log(DigitalToolCategories.messaging) // ['Workspace', 'Channel', ...]
 ```
 
 ## Categories
 
-All categories use **single-word identifiers** for use as JS/TS variables, components, and functions.
+| Category | Entities |
+|----------|----------|
+| `email` | Email, EmailThread |
+| `spreadsheet` | Spreadsheet, Sheet, Cell |
+| `document` | Document, Comment, Revision |
+| `presentation` | Presentation, Slide |
+| `phone` | PhoneCall, Voicemail |
+| `messaging` | Workspace, Channel, Message, Thread, DirectMessage, Member, Reaction |
+| `shared` | Attachment, Contact |
 
-| Category | Description | Entities |
-|----------|-------------|----------|
-| `site` | Deployed web presence | Site |
-| `message` | Email, text, chat, voice | Message, Thread, Call, Channel, Workspace, Member, Contact |
-| `productivity` | Calendar, tasks, notes | Calendar, Event, Availability, Task, Note, Reminder |
-| `project` | Projects, issues, sprints | Project, Issue, Sprint, Milestone, Board, Epic, Label |
-| `code` | Repositories, PRs, commits | Repository, Branch, Commit, PullRequest, CodeReview, Release |
-| `sales` | Leads, deals, accounts | Lead, Deal, Account, Pipeline, Stage, Activity, Quote |
-| `finance` | Payments, billing, treasury | Customer, Product, Price, PaymentIntent, Invoice, Subscription |
-| `support` | Tickets, conversations | SupportTicket, Conversation, HelpArticle, FAQ |
-| `media` | Images, videos, audio | Image, Video, Audio, Album, Transcript |
-| `marketing` | Campaigns, audiences | Campaign, Audience, EmailTemplate, LandingPage, SocialPost |
-| `knowledge` | Wiki, articles, glossary | WikiPage, Article, KnowledgeBase, Glossary, Tag |
-| `commerce` | Products, orders, carts | Product, Order, Cart, Customer, Inventory, Discount |
-| `analytics` | Reports, dashboards | Report, Dashboard, Widget, Metric, Goal, Alert |
-| `storage` | Files, folders, drives | File, Folder, Drive, SharedLink, FileVersion, Backup |
-| `meeting` | Video conferencing | Meeting, MeetingParticipant, Webinar, Resource, Reservation |
-| `form` | Forms, surveys, quizzes | Form, FormField, FormResponse, Survey, Quiz |
-| `signature` | E-signatures | SignatureDocument, SignatureRequest, Signer, AuditTrail |
-| `document` | Word processing | Document, DocumentVersion, DocumentComment |
-| `spreadsheet` | Data tables | Spreadsheet, Sheet, Cell, Range, Chart, PivotTable |
-| `presentation` | Slides, decks | Presentation, Slide, SlideElement, Animation |
-| `infrastructure` | Cloud infrastructure | Config, Database, Hosting, Function, Bucket |
-| `experiment` | A/B testing, flags | Session, FeatureFlag, Experiment, Funnel, Cohort |
-| `advertising` | Digital ads | Ad, AdGroup, AdCampaign, Keyword, Conversion |
-| `video` | YouTube, Twitch | VideoChannel, StreamingVideo, Playlist, LiveStream |
-| `identity` | SSO, directory | Vault, SSOConnection, Directory, Organization |
-| `notification` | Push, SMS, in-app | Notification, SMS, PushNotification, Device |
-| `hr` | Employees, teams | Employee, Team, TimeOff, PerformanceReview, Payroll |
-| `recruiting` | Jobs, candidates | Job, Candidate, Application, Interview, Offer |
-| `design` | Figma, Sketch | DesignFile, Component, DesignSystem, Style, Prototype |
-| `shipping` | Logistics | Shipment, Package, TrackingEvent, Carrier, Rate |
-| `automation` | Workflows | AutomationWorkflow, Trigger, Action, AutomationRun |
-| `ai` | Models, agents | Model, Prompt, Completion, Agent, Embedding, FineTune |
+Not supported yet: the package also contains definitions for other categories, such as finance, projects and support, but does not export them.
 
 ## Entity Structure
 
@@ -84,18 +54,21 @@ interface Noun {
 ## Providers
 
 ```typescript
-import { createProvider } from 'digital-tools'
+import { createProvider, registerAllProviders } from 'digital-tools'
 
-// Create a Stripe provider for finance entities
+// Without this, createProvider() finds none
+registerAllProviders()
+
 const stripe = await createProvider('finance.stripe', {
-  apiKey: process.env.STRIPE_API_KEY
+  apiKey: process.env.STRIPE_API_KEY,
 })
 
-// Create a Slack provider for message entities
-const slack = await createProvider('message.slack', {
-  token: process.env.SLACK_TOKEN
+const slack = await createProvider('messaging.slack', {
+  accessToken: process.env.SLACK_TOKEN,
 })
 ```
+
+`allProviders` lists the IDs by category.
 
 ## Related
 

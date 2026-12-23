@@ -533,6 +533,30 @@ describe('Service', () => {
     })
   })
 
+  it('warns once for each service and kind that nothing runs the handlers', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const create = (name: string) => Service({ name, version: '1.0.0', endpoints: [] })
+      const [shop, bank] = [create('shop'), create('bank')]
+      expect(warn).not.toHaveBeenCalled()
+      for (const service of [shop, shop, bank]) {
+        service.on('order.created', () => {})
+        service.every('0 * * * *', () => {})
+        service.queue('orders', () => {})
+      }
+      const texts = warn.mock.calls.map(([text]) => String(text))
+      expect(texts).toHaveLength(6)
+      for (const name of ['shop', 'bank']) {
+        for (const kind of ['on', 'every', 'queue']) {
+          const matching = texts.filter((t) => t.includes(`"${name}"`) && t.includes(`${kind}()`))
+          expect(matching).toEqual([expect.stringMatching(/nothing runs/)])
+        }
+      }
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   describe('event handlers', () => {
     it('should register event handlers', () => {
       const service = Service({
@@ -642,20 +666,19 @@ describe('Service', () => {
   })
 
   describe('asRPC and asAPI', () => {
-    it('should return RPC target representation', () => {
+    it('throws for asRPC(), because there is no RPC target', () => {
+      const service = Service({ name: 'my-service', version: '2.0.0', endpoints: [] })
+      expect(() => service.asRPC()).toThrow(/asRPC\(\) is not supported yet/)
+    })
+
+    it('returns the handlers of the API routes', async () => {
+      const handler = async () => ['a']
       const service = Service({
-        name: 'my-service',
-        version: '2.0.0',
-        endpoints: [],
+        name: 's',
+        version: '1.0.0',
+        endpoints: [GET({ name: 'list', handler })],
       })
-
-      const rpc = service.asRPC()
-
-      expect(rpc).toEqual({
-        _type: 'rpc-target',
-        service: 'my-service',
-        version: '2.0.0',
-      })
+      expect(service.asAPI()).toEqual([{ method: 'GET', path: '/list', handler }])
     })
 
     it('should return API routes representation', () => {
