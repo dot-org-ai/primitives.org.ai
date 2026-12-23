@@ -56,8 +56,8 @@ export function generateId(provider: DBProvider): string {
 /**
  * Put `previous` back. `updatedAt` belongs to the provider and moves forward.
  *
- * A provider that ignores the removal of a field would keep what the failed step wrote there. That
- * is emptied instead, and reported, because the record is not what it was.
+ * A provider that cannot remove a field, and ignores that or rejects, would keep what the failed step
+ * wrote there. That is emptied instead, and reported, because the record is not what it was.
  */
 async function restore(
   target: DBProvider,
@@ -69,9 +69,14 @@ async function restore(
   // A nested undo has already removed the record, or another caller has, perhaps to replace it
   const current = await target.get(type, id)
   if (!current || current['createdAt'] !== createdAt) return
-  await target.update(type, id, previous)
-
   const absent = Object.keys(previous).filter((key) => previous[key] === undefined)
+  try {
+    await target.update(type, id, previous)
+  } catch (error) {
+    // The first error says more than a second one
+    await clearKeptFields(target, type, id, absent).catch(() => {})
+    throw error
+  }
   const { kept } = await clearKeptFields(target, type, id, absent)
   if (kept.length === 0) return
   throw new Error(`${type}/${id} still has ${kept.join(', ')}`)
