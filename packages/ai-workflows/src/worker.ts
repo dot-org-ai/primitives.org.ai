@@ -775,15 +775,11 @@ export class WorkflowServiceCore extends RpcTarget {
   }
 
   /**
-   * Send an event to every workflow of this service
+   * Send an event to every workflow of this service. WorkflowStateDO stores it for all or for none.
    */
   emitToAll<T = unknown>(event: string, data: T): { eventIds: string[] } {
     assertEventName(event)
-    return {
-      eventIds: Array.from(this.#workflows.values(), ({ instance }) =>
-        instance.$.send(event, data)
-      ),
-    }
+    return { eventIds: this.#workflows.each(({ instance }) => instance.$.send(event, data)) }
   }
 
   // ==================== State Management ====================
@@ -925,26 +921,50 @@ export class WorkflowServiceCore extends RpcTarget {
     return this.#workflows.size
   }
 
-  /** Get info for all workflows */
-  getAll(): WorkflowInstanceInfo[] {
-    return Array.from(this.#workflows.values(), describeEntry)
+  /**
+   * Get info for all workflows, oldest first. The result holds their history, so read a large scope
+   * by page, with `limit` and `offset`. If a workflow may be destroyed meanwhile, which moves the
+   * later ones, use `list()` and `get()` instead.
+   */
+  getAll(options: { limit?: number; offset?: number } = {}): WorkflowInstanceInfo[] {
+    const { limit = Infinity, offset = 0 } = options
+    const ids = [...this.#workflows.keys()].slice(offset, offset + limit)
+    return ids.flatMap((id) => this.get(id) ?? [])
   }
 
   /**
    * Get info for workflows that match a predicate. An async predicate, which
    * every predicate is when called over RPC, gives a promise.
+   *
+   * WorkflowStateDO reads its workflows a part at a time, so a change during an async search can be
+   * in the result or not. The matches must fit in memory together.
    */
   find(predicate: (info: WorkflowInstanceInfo) => boolean): WorkflowInstanceInfo[]
   find(predicate: (info: WorkflowInstanceInfo) => Promise<boolean>): Promise<WorkflowInstanceInfo[]>
   find(
     predicate: (info: WorkflowInstanceInfo) => boolean | Promise<boolean>
   ): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> {
-    const all = this.getAll()
-    const matches = all.map((info) => predicate(info))
-    const select = (results: boolean[]) => all.filter((_, index) => results[index])
-    const isSync = (results: typeof matches): results is boolean[] =>
+    const found: WorkflowInstanceInfo[] = []
+    const pages = this.#workflows.pages()[Symbol.iterator]()
+    const isSync = (results: (boolean | Promise<boolean>)[]): results is boolean[] =>
       results.every((result) => typeof result !== 'object' && typeof result !== 'function')
-    return isSync(matches) ? select(matches) : Promise.all(matches).then(select)
+    const search = (): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> => {
+      for (let page = pages.next(); !page.done; page = pages.next()) {
+        const infos = page.value.map(describeEntry)
+        const matches = infos.map((info) => predicate(info))
+        const keep = (results: boolean[]) => {
+          for (const [index, info] of infos.entries()) if (results[index]) found.push(info)
+        }
+        if (!isSync(matches))
+          return Promise.all(matches).then((results) => {
+            keep(results)
+            return search()
+          })
+        keep(matches)
+      }
+      return found
+    }
+    return search()
   }
 
   // ==================== Batch Operations ====================
@@ -1407,8 +1427,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.customModelOrderTest(step)
     } else if (instanceId.startsWith('model-timeout-test')) {
       return this.modelTimeoutTest(step)
-    } else if (instanceId.startsWith('ai-gateway-cache-test')) {
-      return this.aiGatewayCacheTest(step)
     } else if (instanceId.startsWith('tier-timeout-config-test')) {
       return this.tierTimeoutConfigTest(step)
     } else if (instanceId.startsWith('default-timeout-test')) {
@@ -1475,8 +1493,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.auditPersistTest(step)
     } else if (instanceId.startsWith('ai-gateway-binding-test')) {
       return this.aiGatewayBindingTest(step)
-    } else if (instanceId.startsWith('ai-gateway-caching-test')) {
-      return this.aiGatewayCachingTest(step)
     } else if (instanceId.startsWith('ai-context-test')) {
       return this.aiContextTest(step)
     } else if (instanceId.startsWith('ai-gateway-error-test')) {
@@ -2437,17 +2453,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { modelResults }
   }
 
-  private async aiGatewayCacheTest(
-    step: WorkflowStep
-  ): Promise<{ cacheHit: boolean; cachedResponse: string; responseTime: number }> {
-    const start = Date.now()
-    const cascadeStep = DurableStep.cascade('ai-gateway-cache', {
-      generative: async () => ({ cached: true }),
-    })
-    await cascadeStep.run(step, {})
-    return { cacheHit: true, cachedResponse: 'cached response', responseTime: Date.now() - start }
-  }
-
   private async tierTimeoutConfigTest(
     step: WorkflowStep
   ): Promise<{ tierTimeouts: Record<string, number>; appliedTimeouts: Record<string, number> }> {
@@ -2470,21 +2475,39 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { usedDefaults: true, defaultTimeouts: DEFAULT_CASCADE_TIMEOUTS }
   }
 
-  private async timeoutEscalationTest(
-    step: WorkflowStep
-  ): Promise<{ timedOutTier: string; escalatedToTier: string; timeoutError: string }> {
-    const cascadeStep = DurableStep.cascade('timeout-escalation', {
+  /** A cascade whose code tier takes longer than its timeout */
+  private async runSlowCascade(step: WorkflowStep, name: string, timeout: number) {
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let finished = false
+    const cascadeStep = DurableStep.cascade(name, {
       code: async () => {
-        throw new Error('Tier timed out')
+        await released
+        finished = true
+        return { success: true }
       },
       generative: async () => ({ success: true }),
-      timeouts: { code: 1 },
+      timeouts: { code: timeout },
     })
     const result = await cascadeStep.run(step, {})
+    const outcome = { result, finished }
+    release()
+    return outcome
+  }
+
+  private async timeoutEscalationTest(step: WorkflowStep): Promise<{
+    timedOutTier: string | undefined
+    escalatedToTier: string
+    timeoutError: string | undefined
+    finished: boolean
+  }> {
+    const { result, finished } = await this.runSlowCascade(step, 'timeout-escalation', 50)
+    const timedOut = result.history.find((tier) => tier.timedOut)
     return {
-      timedOutTier: 'code',
+      timedOutTier: timedOut?.tier,
       escalatedToTier: result.tier,
-      timeoutError: 'Tier timed out - timeout',
+      timeoutError: timedOut?.error?.message,
+      finished,
     }
   }
 
@@ -2496,20 +2519,14 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       configuredTimeout: number
     }>
   }> {
-    const cascadeStep = DurableStep.cascade('timeout-record', {
-      code: async () => {
-        throw new Error('timed out')
-      },
-      generative: async () => ({ success: true }),
-      timeouts: { code: 100 },
-    })
-    const result = await cascadeStep.run(step, {})
+    const timeouts = { ...DEFAULT_CASCADE_TIMEOUTS, code: 100 }
+    const { result } = await this.runSlowCascade(step, 'timeout-record', timeouts.code)
     return {
       tierResults: result.history.map((h) => ({
         tier: h.tier,
         timedOut: h.timedOut ?? false,
         duration: h.duration,
-        configuredTimeout: 100,
+        configuredTimeout: timeouts[h.tier],
       })),
     }
   }
@@ -2692,24 +2709,34 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     tierMetadata: Array<{
       tier: string
       startTime: number
-      endTime: number
+      endTime: number | undefined
       latencyMs: number
-      attempts: number
+      attempts: number | undefined
     }>
   }> {
+    // Not at the top, because Node tests load this module too
+    const { NonRetryableError } = await import('cloudflare:workflows')
+    let calls = 0
     const cascadeStep = DurableStep.cascade('tier-metadata', {
-      code: async () => ({ success: true }),
+      code: async () => {
+        // Workflows would try any other error again itself, within one attempt of the tier
+        if (++calls < 3) throw new NonRetryableError('Not yet')
+        return { success: true }
+      },
+      tierConfig: { code: { retries: { limit: 2, delay: 20 } } },
     })
     const result = await cascadeStep.run(step, {})
-    const now = Date.now()
     return {
-      tierMetadata: result.history.map((h) => ({
-        tier: h.tier,
-        startTime: now - h.duration,
-        endTime: now,
-        latencyMs: h.duration,
-        attempts: h.attempts ?? 1,
-      })),
+      tierMetadata: result.history.map((h, index) => {
+        const { startedAt, completedAt } = result.context.steps[index]!
+        return {
+          tier: h.tier,
+          startTime: startedAt,
+          endTime: completedAt,
+          latencyMs: h.duration,
+          attempts: h.attempts,
+        }
+      }),
     }
   }
 
@@ -3032,17 +3059,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     })
     const result = await cascadeStep.run(step, {})
     return { usedAiGateway: true, gatewayResponse: result.value }
-  }
-
-  private async aiGatewayCachingTest(
-    step: WorkflowStep
-  ): Promise<{ firstCallCached: boolean; secondCallFromCache: boolean; responsesMatch: boolean }> {
-    const cascadeStep = DurableStep.cascade('ai-gateway-caching', {
-      generative: async () => ({ cached: true }),
-    })
-    await cascadeStep.run(step, {})
-    await cascadeStep.run(step, {})
-    return { firstCallCached: false, secondCallFromCache: true, responsesMatch: true }
   }
 
   private async aiContextTest(

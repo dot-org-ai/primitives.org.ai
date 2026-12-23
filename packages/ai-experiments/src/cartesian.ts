@@ -119,6 +119,19 @@ export function cartesianFilter<T extends CartesianParams>(
   return allCombinations.filter(filter)
 }
 
+/** Random numbers from 0 to 1 that a seed determines (mulberry32) */
+function seededRandom(seed: number): () => number {
+  // Both halves of the number count, so that seeds such as 0.5 and 2 ** 40 differ from 0
+  const [low, high] = new Uint32Array(new Float64Array([seed]).buffer)
+  let state = low! ^ Math.imul(high!, 0x9e3779b1)
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
+  }
+}
+
 /**
  * Generate a random sample from the cartesian product
  *
@@ -136,22 +149,34 @@ export function cartesianFilter<T extends CartesianParams>(
  *     param2: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
  *     param3: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
  *   },
- *   20
+ *   20,
+ *   { seed: 42 } // the same seed always gives the same sample
  * )
  * ```
  */
 export function cartesianSample<T extends CartesianParams>(
   params: T,
   sampleSize: number,
-  _options: {
+  options: {
     /** Random seed for reproducibility */
     seed?: number
-    /** Whether to sample without replacement (default: true) */
+    /**
+     * Whether to sample without replacement (default: true). With `false`, a combination can occur
+     * more than once, and the sample always has the requested size.
+     */
     unique?: boolean
   } = {}
 ): CartesianResult<T> {
   // Generate all combinations first
   const allCombinations = cartesian(params)
+  const random = options.seed === undefined ? Math.random : seededRandom(options.seed)
+
+  if (options.unique === false) {
+    if (allCombinations.length === 0) return allCombinations
+    return Array.from({ length: Math.max(0, sampleSize) }, () => ({
+      ...allCombinations[Math.floor(random() * allCombinations.length)]!,
+    }))
+  }
 
   // If sample size is larger than available combinations, return all
   if (sampleSize >= allCombinations.length) {
@@ -163,7 +188,7 @@ export function cartesianSample<T extends CartesianParams>(
 
   // Simple Fisher-Yates shuffle
   for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
+    const j = Math.floor(random() * (i + 1))
     ;[shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!]
   }
 

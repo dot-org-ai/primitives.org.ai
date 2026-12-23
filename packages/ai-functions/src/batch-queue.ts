@@ -709,27 +709,46 @@ export function createBatch(options?: BatchQueueOptions): BatchQueue {
 }
 
 /**
- * Execute operations in batch mode
+ * Execute operations in batch mode. The package exports this as `withBatchQueue`.
+ *
+ * Returns the results of the items that `fn` returns, in that order. If `fn` returns no items, it
+ * returns the result of every item in the batch. All added items are submitted in both cases.
  *
  * @example
  * ```ts
- * const results = await withBatch(async (batch) => {
+ * const results = await withBatchQueue((batch) => {
  *   const titles = ['TypeScript', 'React', 'Next.js']
- *   return titles.map(title => batch.add(`Write a blog post about ${title}`))
+ *   return titles.map(title => batch.add<string>(`Write a blog post about ${title}`))
  * })
  * ```
  */
 export async function withBatch<T>(
+  fn: (batch: BatchQueue) => BatchItem<T>[] | Promise<BatchItem<T>[]>,
+  options?: BatchQueueOptions
+): Promise<BatchResult<T>[]>
+export async function withBatch<T>(
   fn: (batch: BatchQueue) => T[] | Promise<T[]>,
   options?: BatchQueueOptions
-): Promise<BatchResult<T>[]> {
+): Promise<BatchResult<T>[]>
+export async function withBatch(
+  fn: (batch: BatchQueue) => unknown,
+  options?: BatchQueueOptions
+): Promise<BatchResult[]> {
   const batch = createBatch(options)
-  await fn(batch)
-  if (batch.size === 0) {
+  const returned = await fn(batch)
+  const items = batch.getItems()
+  if (items.length === 0) {
     return []
   }
   const { completion } = await batch.submit()
-  return completion as Promise<BatchResult<T>[]>
+  const results = await completion
+
+  const selected = Array.isArray(returned) ? (returned as BatchItem[]) : []
+  if (selected.length === 0 || !selected.every((item) => items.includes(item))) return results
+  const byId = new Map(results.map((result) => [result.id, result]))
+  return selected.map(
+    ({ id }) => byId.get(id) ?? { id, status: 'failed', error: 'The batch returned no result' }
+  )
 }
 
 // ============================================================================

@@ -5,7 +5,7 @@
  * using Cloudflare R2 object storage.
  */
 
-import { findAction, listed, removeRelation, sameRelation } from './every-page.js'
+import { ActionFinder, listed, removeRelation, sameRelation } from './every-page.js'
 import type { Relation } from './every-page.js'
 import { putThing } from './put-thing.js'
 import { DigitalObjectsError, ReplayGapError, ValidationError } from './errors.js'
@@ -228,12 +228,30 @@ const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.jso
 
 /** The stored snapshot that was made at this time, and which entries it covers */
 async function snapshotAt(r2: SnapshotBucket, namespace: string, timestamp: number, wal?: string) {
+  let found: { key: string; wal: Position } | undefined
   for (const key of [`snapshots/${namespace}/${timestamp}.json`, latestSnapshot(namespace)]) {
     const coverage = await readCoverage(r2, namespace, key)
     if (coverage?.timestamp !== timestamp) continue
-    if (wal === undefined || formatPosition(coverage.wal) === wal) return { key, wal: coverage.wal }
+    if (wal !== undefined && formatPosition(coverage.wal) !== wal) continue
+    if (found && comparePositions(found.wal, coverage.wal) !== 0)
+      throw new ValidationError(
+        'Two snapshots have this timestamp. Pass the result of createSnapshot() instead.',
+        [{ field: 'timestamp', message: `Both ${found.key} and ${key} have ${timestamp}` }]
+      )
+    found ??= { key, wal: coverage.wal }
   }
-  return undefined
+  return found
+}
+
+/** The namespaces and times of the last snapshots of this process, so that no two have the same */
+const snapshotTimes: string[] = []
+
+function snapshotTime(namespace: string): number {
+  let time = Date.now()
+  while (snapshotTimes.includes(`${time}/${namespace}`)) time++
+  snapshotTimes.push(`${time}/${namespace}`)
+  if (snapshotTimes.length > MAX_RECENT) snapshotTimes.shift()
+  return time
 }
 
 /**
@@ -248,7 +266,7 @@ export async function createSnapshot(
   namespace: string,
   options?: SnapshotOptions
 ): Promise<SnapshotResult> {
-  const timestamp = Date.now()
+  let timestamp = snapshotTime(namespace)
   const wal = formatPosition((await listWAL(r2, namespace)).at(-1) ?? START)
 
   // Collect all data
@@ -257,26 +275,31 @@ export async function createSnapshot(
   const things = await collect(everything(provider, 'things', nouns))
   const actions = await collect(everything(provider, 'actions', nouns))
 
-  const snapshot: Snapshot = {
-    version: 1,
-    timestamp,
-    wal,
-    namespace,
-    nouns,
-    verbs,
-    things,
-    actions,
+  // In this order, as readCoverage() needs it
+  const serialized = () => {
+    const snapshot: Snapshot = {
+      version: 1,
+      timestamp,
+      wal,
+      namespace,
+      nouns,
+      verbs,
+      things,
+      actions,
+    }
+    return JSON.stringify(snapshot, null, 2)
   }
 
-  const content = JSON.stringify(snapshot, null, 2)
+  let content = serialized()
   let key = latestSnapshot(namespace)
   if (options?.timestamp) {
     key = `snapshots/${namespace}/${timestamp}.json`
-    // Another snapshot of the same millisecond stays
+    // A snapshot of another process with the same time stays, and this one gets the next free time
     const onlyIf = new Headers({ 'If-None-Match': '*' })
-    if ((await r2.put(key, content, { onlyIf })) === null) {
-      key = `snapshots/${namespace}/${timestamp}_${crypto.randomUUID()}.json`
-      await r2.put(key, content)
+    while ((await r2.put(key, content, { onlyIf })) === null) {
+      timestamp = snapshotTime(namespace)
+      key = `snapshots/${namespace}/${timestamp}.json`
+      content = serialized()
     }
   } else {
     await r2.put(key, content)
@@ -434,10 +457,13 @@ async function snapshotActions(
 /**
  * Replay WAL entries on top of current state, in the order of writing
  *
- * Pass the restored snapshot, or its timestamp, as `after` to replay what it does not cover. Any
- * other timestamp replays the entries whose time is later.
+ * Pass the restored snapshot, or the result of createSnapshot(), as `after` to replay what it does not
+ * cover. Its timestamp alone works too, but snapshots of several processes can have the same one, and
+ * the replay could then start at the wrong entry. Any other timestamp replays the entries whose time
+ * is later.
  *
- * An action that the snapshot holds already is not performed again, if its entry has an `id`.
+ * An action that the snapshot holds already, or that an earlier entry deletes, is not performed again,
+ * if its entry has an `id`.
  *
  * A snapshot that ran while a thing was changed and then deleted does not hold it, so the replay
  * skips the change. If no later entry deletes or replaces the thing, an entry must be lost.
@@ -447,7 +473,8 @@ async function snapshotActions(
  * whether that action was the one, and reports the entry like a lost one.
  *
  * @returns How many entries were replayed or skipped
- * @throws ReplayGapError at the end, after all other entries, if an entry is lost
+ * @throws ReplayGapError at the end, after all other entries, if an entry is lost. Every replay of the
+ *   same entries throws it, also if nothing is wrong. A new snapshot ends that.
  * @throws DigitalObjectsError at an entry of a type that this version does not know. What comes
  *   before it is replayed. Update, restore the snapshot again, and replay.
  */
@@ -473,7 +500,9 @@ export async function replayWAL(
   let loaded: ReturnType<typeof snapshotActions> | undefined
   /** The actions that the provider holds, by the IDs that they had when they were logged */
   const performed = () => (loaded ??= snapshotActions(r2, namespace, start))
-  const deleted = new Set<string>()
+  /** The actions that were deleted, and the entries that say so */
+  const deleted = new Map<string, string>()
+  const finder = new ActionFinder(provider)
   let replayed = 0
   let missing: ReplayGapError['missing'] = []
 
@@ -510,25 +539,37 @@ export async function replayWAL(
         break
       case 'perform':
         if (entry.id) {
+          const removal = deleted.get(entry.id)
+          if (removal) {
+            // It was deleted before it was here, so an equal action is not the one that was meant
+            missing = missing.filter(({ key }) => key !== removal)
+            break
+          }
           const actions = await performed()
           if (actions.has(entry.id)) break
           actions.set(entry.id, entry)
         }
-        await provider.perform(entry.verb, entry.subject, entry.object, entry.data)
+        finder.performed(entry, {
+          id: (await provider.perform(entry.verb, entry.subject, entry.object, entry.data)).id,
+          data: entry.data,
+        })
         break
       case 'deleteAction': {
         // An append that is tried again can log it twice
         if (deleted.has(entry.id)) break
-        deleted.add(entry.id)
-        if (await provider.deleteAction(entry.id)) break
+        deleted.set(entry.id, key)
+        if (await provider.deleteAction(entry.id)) {
+          finder.deleted(entry, entry.id)
+          break
+        }
         const known = (await performed()).has(entry.id)
-        const action = await findAction(provider, entry)
-        if (known && action) await provider.deleteAction(action.id)
-        else if (known || action) missing.push({ id: entry.id, key })
+        if (known ? !(await finder.delete(entry)) : await finder.find(entry))
+          missing.push({ id: entry.id, key })
         break
       }
       case 'unrelate': {
         await removeRelation(provider, entry.subject, entry.verb, entry.object)
+        finder.forget(entry)
         // The snapshot can hold one that was made after this. A later entry then makes it again.
         const actions = await performed()
         for (const [id, action] of actions) if (sameRelation(action, entry)) actions.delete(id)

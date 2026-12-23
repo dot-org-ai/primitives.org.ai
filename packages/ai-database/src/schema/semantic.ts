@@ -11,6 +11,7 @@ import type { ParsedEntity, ParsedSchema, EntitySchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
+import { findExact, readHint } from './exact-match.js'
 import { isPromptField, resolveNestedPending } from './resolve.js'
 import { refuseRequiredCycle } from './required-cycle.js'
 import {
@@ -19,33 +20,10 @@ import {
   getAIGenerationConfig,
   markPlaceholders,
 } from './cascade.js'
-import {
-  searchUnionTypes,
-  createProviderSearcher,
-  type UnionMatch,
-  type UnionSearcher,
-} from './union-fallback.js'
+import { searchUnionTypes, createProviderSearcher, type UnionMatch } from './union-fallback.js'
 import { findBestMatchAcrossTypes } from './search-utils.js'
 import type { PendingRelation } from './entity-operations.js'
 import type { AIGenerationConfig, ReferenceSpec } from './types.js'
-
-// =============================================================================
-// Search
-// =============================================================================
-
-/** For a provider without semantic search. Text either matches or not, so every score is 1. */
-function textSearcher(provider: DBProvider): UnionSearcher {
-  return async (type, query, options) => {
-    const limit = options?.limit ?? 10
-    const rows = await provider.search(type, query, { limit })
-    return rows.slice(0, limit).map((row) => ({
-      ...row,
-      $id: (row['$id'] ?? row['id']) as string,
-      $type: type,
-      $score: 1,
-    }))
-  }
-}
 
 /**
  * Safely extract the fuzzy threshold from entity schema
@@ -67,6 +45,23 @@ export function getFuzzyThreshold(entity: ParsedEntity): number {
   return 0.75
 }
 
+/** The records equal to the hint, of the first type that has one or of `all` types */
+async function findEqual(
+  types: string[],
+  hint: unknown,
+  schema: ParsedSchema,
+  provider: DBProvider,
+  all = false
+): Promise<Array<{ id: string; type: string; score?: number }>> {
+  const text = readHint(hint)
+  const found: Array<{ id: string; type: string }> = []
+  for (const type of text ? types : []) {
+    for (const id of await findExact(type, text!, schema, provider)) found.push({ id, type })
+    if (found.length > 0 && !all) break
+  }
+  return found
+}
+
 // =============================================================================
 // Backward Fuzzy Resolution
 // =============================================================================
@@ -78,7 +73,8 @@ export function getFuzzyThreshold(entity: ParsedEntity): number {
  * either empty. A list searches for each of its hints and takes every match, best first. A single
  * field takes the best match of the first type in the union that has one.
  *
- * Without semantic search, the provider's text search decides what matches.
+ * Without semantic search, only a record with a text field equal to a hint matches. The prompt and
+ * the threshold are not used. A list takes every such record of each hint, in the order of the hints.
  *
  * @param data - The input data including hint fields
  * @param entity - The parsed entity definition
@@ -94,34 +90,40 @@ export async function resolveBackwardFuzzy(
 ): Promise<Record<string, unknown>> {
   const resolved = { ...data }
   const threshold = getFuzzyThreshold(entity)
-  const semantic = hasSemanticSearch(provider)
-  const searcher = semantic ? createProviderSearcher(provider) : textSearcher(provider)
+  const searcher = hasSemanticSearch(provider) ? createProviderSearcher(provider) : undefined
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator !== '<~' || field.direction !== 'backward') continue
     // Skip if value already provided
     if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) continue
 
-    const hints = [data[`${fieldName}Hint`]]
-      .flat()
-      .filter((hint) => hint && typeof hint === 'string')
-    const queries = (hints.length > 0 ? hints : [field.prompt].filter(Boolean)) as string[]
+    const hints = [data[`${fieldName}Hint`]].flat()
     const declared = field.unionTypes ?? [field.relatedType!]
     const types = declared.filter((type) => schema.entities.has(type))
 
     const found = new Map<string, UnionMatch>()
-    for (const query of queries) {
-      const { matches } = await searchUnionTypes(types, query, {
-        mode: field.isArray ? 'parallel' : 'ordered',
-        returnAll: true,
-        threshold,
-        limit: field.isArray ? 10 : 1,
-        searcher,
-        onError: 'throw',
-      })
-      for (const match of matches) {
-        const key = JSON.stringify([match.$type, match.$id])
-        if (match.$score > (found.get(key)?.$score ?? -Infinity)) found.set(key, match)
+    const add = (match: UnionMatch) => {
+      const key = JSON.stringify([match.$type, match.$id])
+      if (match.$score > (found.get(key)?.$score ?? -Infinity)) found.set(key, match)
+    }
+    if (searcher) {
+      const texts = hints.filter((hint) => hint && typeof hint === 'string')
+      const queries = (texts.length > 0 ? texts : [field.prompt].filter(Boolean)) as string[]
+      for (const query of queries) {
+        const { matches } = await searchUnionTypes(types, query, {
+          mode: field.isArray ? 'parallel' : 'ordered',
+          returnAll: true,
+          threshold,
+          limit: field.isArray ? 10 : 1,
+          searcher,
+          onError: 'throw',
+        })
+        matches.forEach(add)
+      }
+    } else {
+      for (const hint of hints) {
+        const equal = await findEqual(types, hint, schema, provider, field.isArray)
+        for (const { id, type } of equal) add({ $id: id, $type: type, $score: 1 })
       }
     }
     const matches = [...found.values()].sort((a, b) => b.$score - a.$score)
@@ -133,10 +135,10 @@ export async function resolveBackwardFuzzy(
 
     if (field.isArray) {
       resolved[`${fieldName}$matchedTypes`] = matches.map((match) => match.$type)
-      if (semantic) resolved[`${fieldName}$scores`] = matches.map((match) => match.$score)
+      if (searcher) resolved[`${fieldName}$scores`] = matches.map((match) => match.$score)
     } else {
       resolved[`${fieldName}$matchedType`] = best.$type
-      if (semantic) resolved[`${fieldName}$score`] = best.$score
+      if (searcher) resolved[`${fieldName}$score`] = best.$score
     }
     resolved[`${fieldName}$searchOrder`] = declared
     const used = field.isArray ? matches : [best]
@@ -155,11 +157,12 @@ export async function resolveBackwardFuzzy(
 /**
  * The most similar record of any of the types. The first type wins a tie.
  *
- * Without semantic search, it is the first record that contains the text. A field without a hint or
- * a prompt has no text, and its name says too little to look for.
+ * Without semantic search, it is the first record with a text field equal to `hint`, of the first
+ * type that has one. `text` is the hint or else a prompt or generated text, which is not looked for.
  */
 async function findMatch(
   types: string[],
+  hint: unknown,
   text: string | undefined,
   fieldName: string,
   threshold: number,
@@ -176,30 +179,21 @@ async function findMatch(
     })
     return best && { id: best.match.$id, type: best.type, score: best.match.$score }
   }
-  if (!text) return null
-  const known = types.filter((type) => schema.entities.has(type))
-  const { matches } = await searchUnionTypes(known, text, {
-    mode: 'ordered',
-    limit: 1,
-    searcher: textSearcher(provider),
-  })
-  return matches[0] ? { id: matches[0].$id, type: matches[0].$type } : null
+  return (await findEqual(types, hint, schema, provider))[0] ?? null
 }
 
 /**
- * Resolve forward fuzzy (~>) fields via semantic search then generation
+ * Resolve forward fuzzy (~>) fields to an existing record, or else to a new one
  *
- * The ~> operator differs from -> in that it first attempts semantic search:
- * - Searches existing entities via embedding similarity
- * - If a match is found above threshold, reuses the existing entity
- * - If no match is found, generates a new entity
- * - Respects configurable similarity threshold ($fuzzyThreshold or field-level)
+ * With semantic search, the most similar record above the threshold ($fuzzyThreshold, or that of the
+ * field) is linked. Without it, only a record with a text field equal to the hint is linked, and the
+ * threshold does not apply. If there is none, a record is generated.
  *
  * @param typeName - The type of entity being created
  * @param data - The input data including hint fields
  * @param entity - The parsed entity definition
  * @param schema - The parsed schema
- * @param provider - The database provider (must support semanticSearch)
+ * @param provider - The database provider
  * @param parentId - Pre-generated ID of the parent entity for backward refs
  * @returns Object with resolved data and pending relations for array fields
  */
@@ -273,9 +267,10 @@ export async function resolveForwardFuzzy(
           const hintStr = String(hint || fieldName)
           let matched = false
 
-          // Try semantic search across all union types
+          // Look for an existing record across all union types
           const match = await findMatch(
             typesToSearch,
+            hint,
             hintStr,
             fieldName,
             threshold,
@@ -348,8 +343,16 @@ export async function resolveForwardFuzzy(
         // Single fuzzy field
         let matched = false
 
-        // Try semantic search across all union types
-        const match = await findMatch(typesToSearch, text, fieldName, threshold, schema, provider)
+        // Look for an existing record across all union types
+        const match = await findMatch(
+          typesToSearch,
+          hintValue,
+          text,
+          fieldName,
+          threshold,
+          schema,
+          provider
+        )
         if (match) {
           resolved[fieldName] = match.id
           resolved[`${fieldName}$matched`] = true
@@ -434,6 +437,7 @@ export async function resolveReferenceSpec(
   if (spec.matchMode === 'fuzzy') {
     const match = await findMatch(
       spec.unionTypes ?? [spec.type],
+      spec.hint,
       spec.generatedText || spec.prompt,
       spec.field,
       spec.threshold ?? 0.75,

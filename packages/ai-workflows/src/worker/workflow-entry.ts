@@ -128,8 +128,10 @@ export interface PendingEvent extends PendingWorkflowEvent {
 
 export interface Failure {
   record: WorkflowErrorRecord
-  /** Removed when a retry starts, so one failure is never retried twice */
+  /** Removed when a retry has ended, so that one failure is never retried twice */
   source?: HandlerFailure
+  /** A retry has begun. This is not stored, so a retry that is cut off can be repeated. */
+  retrying?: boolean
 }
 
 export class WorkflowEntry {
@@ -327,18 +329,26 @@ export class WorkflowEntry {
   /** Run the most recent failed handler again, without its sibling handlers */
   async retry(): Promise<WorkflowRetryResult> {
     let failure: Failure | undefined
-    for (const candidate of this.failures) if (candidate.source) failure = candidate
+    for (const candidate of this.failures)
+      if (candidate.source && !candidate.retrying) failure = candidate
     const source = failure?.source
     if (!failure || !source) return { success: false, error: 'No failed operation to retry' }
 
-    delete failure.source
+    failure.retrying = true
     const run = this.run
+    const end = () => {
+      delete failure.retrying
+      delete failure.source
+    }
     try {
       await source.retry()
+      end()
       failure.record.resolved = true
       return { success: true }
     } catch (error) {
-      if (this.run === run) this.fail({ ...source, error })
+      end()
+      // A hosted workflow that went back to what is stored has another run, but the same failure
+      if (this.run === run || this.failures.includes(failure)) this.fail({ ...source, error })
       return { success: false, error: toError(error).message }
     }
   }
@@ -503,7 +513,10 @@ export interface WorkflowRegistry {
   /** Remove a workflow, before the first wait, and end it. Resolves to false if there is none. */
   destroy(id: string): Promise<boolean>
   keys(): Iterable<string>
-  values(): Iterable<WorkflowEntry>
+  /** All workflows, as many at a time as fit in memory. Keep none of a page after the next. */
+  pages(): Iterable<WorkflowEntry[]>
+  /** Change every workflow without waiting, or none if one of them fails. Returns the results. */
+  each<T>(operation: (entry: WorkflowEntry) => T): T[]
   summaries(): Iterable<WorkflowSummary>
 }
 
@@ -514,6 +527,14 @@ export class MemoryWorkflows extends Map<string, WorkflowEntry> implements Workf
     this.delete(id)
     await entry?.destroy()
     return entry !== undefined
+  }
+
+  pages(): Iterable<WorkflowEntry[]> {
+    return [[...this.values()]]
+  }
+
+  each<T>(operation: (entry: WorkflowEntry) => T): T[] {
+    return Array.from(this.values(), operation)
   }
 
   summaries(): Iterable<WorkflowSummary> {
