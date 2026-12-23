@@ -451,9 +451,12 @@ deployments, until you destroy them.
   event and for the state, definition and errors of a workflow together. A delay must end
   before the year 2189.
 - History keeps the latest 10,000 entries of each workflow, or about 10 MB if that is less.
-- `getAll()`, `find()` and `emitToAll()` read every workflow with its history, which must fit in
-  the 128 MB of the object. `list()`, `listByName()`, `listByStatus()` and
-  `getAggregateMetrics()` do not read history.
+- `getAll()`, `find()` and `emitToAll()` read the history of every workflow. `find()` and
+  `emitToAll()` do so a part at a time, but a result must fit in the 128 MB of the object and in the
+  32 MB of an RPC message. Read a large scope with `getAll({ limit, offset })`, or with `list()` and
+  `get()`. `list()`, `listByName()`, `listByStatus()` and `getAggregateMetrics()` do not read
+  history.
+- Delayed events have no limit in number. All those of one workflow must fit in memory.
 - An alarm sends delayed events and runs schedules. If the object stops halfway, the alarm runs
   again, but each event enters history **exactly once**.
 - Each workflow is stored separately when its events and schedules are due. If that fails, for

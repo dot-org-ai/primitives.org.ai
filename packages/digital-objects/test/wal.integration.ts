@@ -426,6 +426,69 @@ describe('snapshots and the WAL', () => {
       expect(await restored(undefined)).toEqual(expected)
     })
 
+    it('keep an action deleted when its deletion was logged first', async () => {
+      const source = new MemoryProvider()
+      const result = await during(source, async () => {})
+      const [kept, gone] = [await source.perform('like', 'a'), await source.perform('like', 'a')]
+      const log = (type: 'perform' | 'deleteAction', { id }: Action<unknown>) =>
+        appendWAL(r2(), ns, { type, id, verb: 'like', subject: 'a', timestamp: T })
+      await log('perform', kept)
+      await log('deleteAction', gone)
+      await log('perform', gone)
+      expect(await restored(result)).toEqual(['a:undefined'])
+      expect(await restored(undefined)).toEqual(['a:undefined'])
+    })
+
+    it('are found with few reads, however many are deleted', async () => {
+      const source = new MemoryProvider()
+      const all = 1_500
+      for (let n = 0; n < all; n++) await source.perform('like', 'a', 'post', { n })
+      const result = await during(source, async () => {})
+      const actions = [...(await source.listActions({ limit: 1000 }))]
+      actions.push(...(await source.listActions({ limit: 1000, offset: 1000 })))
+      // The oldest, the newest and some between, and one that is made and deleted after
+      const gone = [...actions.slice(0, 20), ...actions.slice(700, 720), ...actions.slice(-20)]
+      for (const action of gone) await remove(source, action)
+      await remove(source, await like(source, 'a', { n: 0 }))
+      await like(source, 'a', { n: 0 })
+
+      const target = new MemoryProvider()
+      await restoreSnapshot(target, r2(), ns, result.key)
+      const reads = vi.spyOn(target, 'listActions')
+      await replayWAL(target, r2(), ns, result)
+      expect(reads.mock.calls.length).toBeLessThan(25)
+      reads.mockRestore()
+      const left = async (provider: MemoryProvider) =>
+        (
+          await Promise.all(
+            [0, 1000].map((offset) => provider.listActions({ limit: 1000, offset }))
+          )
+        )
+          .flat()
+          .map(({ data }) => (data as { n: number }).n)
+      expect(await left(target)).toEqual(await left(source))
+      expect(await left(target)).toHaveLength(all - 60 + 1)
+    })
+
+    it('find another equal action when one is gone meanwhile', async () => {
+      const source = new MemoryProvider()
+      const liked = [await like(source, 'a'), await like(source, 'a'), await like(source, 'a')]
+      const result = await during(source, async () => {})
+      await remove(source, liked[0]!)
+      await remove(source, liked[1]!)
+      const target = new MemoryProvider()
+      await restoreSnapshot(target, r2(), ns, result.key)
+      const ids = (await target.listActions()).map(({ id }) => id)
+      const deleteAction = target.deleteAction.bind(target)
+      target.deleteAction = async (id) => {
+        // Somebody else deletes the second when the replay deletes the first
+        if (id === ids[0]) await deleteAction(ids[1]!)
+        return deleteAction(id)
+      }
+      await replayWAL(target, r2(), ns, result)
+      expect(await target.listActions()).toEqual([])
+    })
+
     it('keep a relation that was removed and made again during a snapshot', async () => {
       const source = new MemoryProvider()
       await like(source, 'a', 1)
@@ -494,6 +557,34 @@ describe('snapshots and the WAL', () => {
       throw new Error('The disk is full')
     }
     await expect(replayWAL(target, r2(), ns)).rejects.toThrow('The disk is full')
+  })
+
+  it('of one millisecond have times of their own', async () => {
+    const source = new MemoryProvider()
+    const make = async (n: number, timestamp: boolean) => {
+      await source.put('Post', { n }, 'a')
+      await append(n)
+      return at(T + 10, () => createSnapshot(source, r2(), ns, { timestamp }))
+    }
+    const results = [await make(1, true), await make(2, true), await make(3, false)]
+    // Another process, whose clock says the same
+    vi.resetModules()
+    const other = await import('../src/r2-persistence.js')
+    await append(4)
+    results.push(
+      await at(T + 10, () => other.createSnapshot(source, r2(), ns, { timestamp: true }))
+    )
+    expect(new Set(results.slice(0, 3).map(({ timestamp }) => timestamp)).size).toBe(3)
+    expect(results[3]!.timestamp).toBe(results[2]!.timestamp)
+    await append(5)
+    const left = [[2, 3, 4, 5], [3, 4, 5], [4, 5], [5]]
+    for (const [i, { timestamp, key }] of results.entries()) {
+      // The last snapshot without a name of its own and one of another process can have the same time
+      if (i >= 2) await expect(replayed(timestamp)).rejects.toThrow('Two snapshots')
+      else expect(await replayed(timestamp)).toEqual(left[i])
+      expect((await (await r2().get(key))!.json<Snapshot>()).timestamp).toBe(timestamp)
+      expect(await replayed(results[i])).toEqual(left[i])
+    }
   })
 
   it('of one millisecond do not replace each other', async () => {
