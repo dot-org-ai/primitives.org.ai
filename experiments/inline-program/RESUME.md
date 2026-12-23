@@ -6957,3 +6957,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `a91ed69d9faf582e560d374135659be3f58baea1` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `1bb35dad52fc9e3e0055022ab1301920c01f63ea`. Independently archived Node/Bun **3/3** each across two files, no skips/no broad.
 - Rust transition and independent JS closed form agree on seven fixed owner-write trajectories. Protected comma holds retained prefix and catch/body origin; ordered nested call commits combine only with full vector and never publishes after either abrupt argument. Same terminal/state is not evidence of prefix identity; abstract owner and scalar publication only, no actual runtime receipt or production change.
+
+### Observed restriction of the owner-write prefix law
+
+- Exact R `a37a37e6287699bf47d7edbeff9f7669550cbaa7` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`. Isolated exact Node/Bun **2/2** each across two files, zero skips in configured run. The initial missing-HELD_TSC run was harness-only (Node skipped/Bun's skip implementation entered the test); preserved logs, no broad.
+- Seven frozen authored artifacts preserve pins and normalized neutral/socketless receipts, then agree with the bounded projected prefix. Real write target and old/new values checked; child/source-ordinal custody is correlated from observed activation/completion and operand-start rows, not a claim the write opcode embeds a child ID. No native or broader scheduler/untested transition claim, no production changes.
