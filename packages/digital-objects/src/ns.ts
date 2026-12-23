@@ -54,6 +54,7 @@ import {
   BatchDeleteThingsSchema,
   BatchPerformActionsSchema,
 } from './http-schemas.js'
+import { decodeUpdate } from './removed-fields.js'
 
 /**
  * Convert a ZodError to a ValidationError
@@ -470,8 +471,7 @@ export class NS implements DigitalObjectsProvider {
       if (path.startsWith('/things/') && method === 'PATCH') {
         const id = decodeURIComponent(path.slice('/things/'.length))
         const rawBody = await request.json()
-        const { data } = UpdateThingSchema.parse(rawBody)
-        const thing = await this.update(id, data)
+        const thing = await this.update(id, decodeUpdate(UpdateThingSchema.parse(rawBody)))
         return Response.json(thing)
       }
 
@@ -571,7 +571,9 @@ export class NS implements DigitalObjectsProvider {
       if (path === '/batch/things' && method === 'PATCH') {
         const rawBody = await request.json()
         const { updates } = BatchUpdateThingsSchema.parse(rawBody)
-        const things = await this.updateMany(updates)
+        const things = await this.updateMany(
+          updates.map((update) => ({ id: update.id, data: decodeUpdate(update) }))
+        )
         return Response.json(things)
       }
 

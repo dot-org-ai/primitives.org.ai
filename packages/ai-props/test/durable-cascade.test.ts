@@ -28,7 +28,49 @@ function createMockWorkflowStep(): WorkflowStep {
   }
 }
 
+/** Like Workflows, it tries a failing step again: 5 times, unless `retries` says otherwise */
+function createRetryingStep(): WorkflowStep {
+  return {
+    ...createMockWorkflowStep(),
+    async do<T>(_name: string, ...args: unknown[]): Promise<T> {
+      const run = args.pop() as () => Promise<T>
+      const { retries } = (args[0] ?? {}) as { retries?: { limit: number } }
+      for (let left = retries?.limit ?? 5; ; left--) {
+        try {
+          return await run()
+        } catch (error) {
+          if (left === 0) throw error
+        }
+      }
+    },
+  }
+}
+
 describe('DurableCascadeExecutor', () => {
+  it('calls a tier once, and again only for its own retries', async () => {
+    const calls = { code: 0, generative: 0 }
+    const { tier, history } = await new DurableCascadeExecutor('calls', {
+      code: async () => {
+        calls.code++
+        throw new Error('Not here')
+      },
+      generative: async () => {
+        calls.generative++
+        throw new Error('Nor here')
+      },
+      human: async () => 'done',
+      tierConfig: { generative: { retries: { limit: 2 } } },
+    }).run(createRetryingStep(), {})
+
+    expect(calls).toEqual({ code: 1, generative: 3 })
+    expect(tier).toBe('human')
+    expect(history.map((result) => [result.tier, result.attempts])).toEqual([
+      ['code', 1],
+      ['generative', 3],
+      ['human', 1],
+    ])
+  })
+
   describe('basic execution', () => {
     it('should execute code tier successfully', async () => {
       const step = createMockWorkflowStep()

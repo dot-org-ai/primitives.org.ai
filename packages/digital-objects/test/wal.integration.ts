@@ -587,6 +587,19 @@ describe('snapshots and the WAL', () => {
     }
   })
 
+  it('end with an error if the bucket never stores them', async () => {
+    let puts = 0
+    const full = {
+      list: async () => ({ objects: [], truncated: false }),
+      get: async () => null,
+      put: async () => (++puts > 1_000 ? {} : null),
+    } as unknown as R2Bucket
+    await expect(
+      createSnapshot(new MemoryProvider(), full, ns, { timestamp: true })
+    ).rejects.toThrow(/not stored after 10 attempts/)
+    expect(puts).toBe(10)
+  })
+
   it('of one millisecond do not replace each other', async () => {
     const results = []
     for (const name of ['one', 'two']) {

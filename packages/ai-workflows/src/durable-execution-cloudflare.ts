@@ -126,7 +126,8 @@
  *
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
  * async function cascade(ctx: DurableRunContext<{ customerId: string }>) {
- *   const plan = await ctx.step('plan', () => generatePlan(ctx.input))
+ *   // A model call. Without `retries`, Workflows would make up to 6 of them.
+ *   const plan = await ctx.step('plan', { retries: { limit: 1 } }, () => generatePlan(ctx.input))
  *   await ctx.sleep('1 minute')
  *   return ctx.step('write', () => writeAll(plan))
  * }

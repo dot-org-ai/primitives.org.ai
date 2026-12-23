@@ -7,14 +7,17 @@ import { hydrateEntity } from '../../src/schema/resolve.js'
 import { parseSchema } from '../../src/schema/parse.js'
 import type { DBProvider } from '../../src/schema/provider.js'
 
-function open() {
+/** With `old`, the NS ignores the names of removed fields, like one of an earlier version */
+function open(ns = { old: false }) {
   const stub = env.NS!.get(env.NS!.idFromName(crypto.randomUUID()))
   const requests: string[] = []
   const client = new NSClient({
     baseUrl: 'https://ns.test',
     fetch: ((url: string, init?: RequestInit) => {
       requests.push(new URL(url).pathname)
-      return stub.fetch(url, init)
+      if (!ns.old || typeof init?.body !== 'string') return stub.fetch(url, init)
+      const drop = (key: string, value: unknown) => (key === 'remove' ? undefined : value)
+      return stub.fetch(url, { ...init, body: JSON.stringify(JSON.parse(init.body), drop) })
     }) as typeof fetch,
   })
   return { provider: createDBProviderAdapter(client) as DBProvider, client, requests }
@@ -45,6 +48,33 @@ describe.skipIf(!env.NS)('over NSClient', () => {
     expect(user).toMatchObject({ name: 'ann', keep: 1 })
     expect(user!['ssn'] ?? null).toBeNull()
     expect(user!['userName'] ?? null).toBeNull()
+  })
+
+  it('a migration that an earlier NS stopped finishes after the update of the NS', async () => {
+    const ns = { old: true }
+    const { provider, client } = open(ns)
+    await provider.create('User', 'ann', { ssn: 'secret', userName: 'ann', keep: 1 })
+    await provider.create('User', 'bo', { ssn: 'hidden', userName: null, keep: 2 })
+    const rename = { oldFieldName: 'userName', newFieldName: 'name' }
+    const migrations = [
+      { type: 'removeField' as const, entityName: 'User', fieldName: 'ssn' },
+      { type: 'renameField' as const, entityName: 'User', ...rename },
+    ].map((step, i) => ({ version: i + 1, description: step.type, up: [step], down: [] }))
+
+    for (const version of [1, 2]) {
+      ns.old = true
+      for (const _ of ['first', 'again']) {
+        const stopped = await runMigrations(provider, migrations, version)
+        expect(stopped).toMatchObject({ toVersion: version - 1, migrationsRun: false })
+        expect(stopped.errors[0]!.error.message).toContain('Update the NS Worker')
+      }
+      ns.old = false
+      const done = await runMigrations(provider, migrations, version)
+      expect(done).toMatchObject({ toVersion: version, errors: [] })
+    }
+    const fields = async (id: string) => (await client.get(id))!.data
+    expect(await fields('ann')).toEqual({ name: 'ann', keep: 1 })
+    expect(await fields('bo')).toEqual({ name: null, keep: 2 })
   })
 
   it('reads a list back reference in one pass', async () => {

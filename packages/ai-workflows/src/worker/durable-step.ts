@@ -103,11 +103,18 @@ export interface RetryConfig {
  * Configuration for a step, matching Cloudflare WorkflowStepConfig
  */
 export interface StepConfig {
-  /** Retry configuration */
+  /**
+   * Retry configuration. Without it, Workflows calls a failing step up to 6 times: 5 retries, 10
+   * seconds apart at first, then twice as long each time. Set `{ limit: 0 }` to call it only once,
+   * for example if each call is a payment or a paid model call.
+   */
   retries?: RetryConfig
   /** Timeout for the step (string like '30 seconds' or number in ms) */
   timeout?: string | number
 }
+
+/** The retries of `step.do()` without a `retries` setting */
+const WORKFLOWS_DEFAULT_RETRIES = 5
 
 /**
  * Metadata about the current step execution
@@ -117,7 +124,7 @@ export interface StepMetadata {
   id: string
   /** Current attempt number (1-based) */
   attempt: number
-  /** Configured retry limit (0 if no retries configured) */
+  /** How often the step is tried again. Without `retries`, this is the default of Workflows, 5. */
   retries: number
 }
 
@@ -147,12 +154,14 @@ export class StepContext {
    * @param stepName - The name of the parent step
    * @param stepConfig - Optional step configuration
    * @param attempt - Current attempt number
+   * @param defaultRetries - The retries that `workflowStep` makes when none are configured
    */
   constructor(
     workflowStep: WorkflowStep,
     stepName: string,
     stepConfig?: StepConfig,
-    attempt: number = 1
+    attempt: number = 1,
+    private readonly defaultRetries: number = WORKFLOWS_DEFAULT_RETRIES
   ) {
     this.workflowStep = workflowStep
     this.stepName = stepName
@@ -167,7 +176,7 @@ export class StepContext {
     return {
       id: this.stepName,
       attempt: this.currentAttempt,
-      retries: this.stepConfig?.retries?.limit ?? 0,
+      retries: this.stepConfig?.retries?.limit ?? this.defaultRetries,
     }
   }
 
@@ -236,7 +245,8 @@ export type StepFunction<TInput, TOutput> = (input: TInput, ctx: StepContext) =>
  *
  * Wraps a function for durable execution using Cloudflare Workflows'
  * step.do() primitive. Provides retry configuration, timeout, and
- * access to step context.
+ * access to step context. Without `retries`, the defaults of Workflows
+ * apply: see {@link StepConfig.retries}.
  *
  * @typeParam TInput - Input type for the step function
  * @typeParam TOutput - Output type for the step function
@@ -298,17 +308,16 @@ export class DurableStep<TInput = void, TOutput = void> {
    * @returns Result of the step function
    */
   async run(workflowStep: WorkflowStep, input: TInput): Promise<TOutput> {
-    const ctx = new StepContext(workflowStep, this.name, this.config)
-
-    if (this.config) {
-      return workflowStep.do(this.name, this.config, async () => {
-        return this.fn(input, ctx)
-      })
-    } else {
-      return workflowStep.do(this.name, async () => {
-        return this.fn(input, ctx)
-      })
+    let calls = 0
+    // Workflows passes the number of the attempt, which a restart of the Worker does not reset
+    const attempt = async (context?: { attempt?: number }) => {
+      calls++
+      const number = context?.attempt ?? calls
+      return this.fn(input, new StepContext(workflowStep, this.name, this.config, number))
     }
+    return this.config
+      ? workflowStep.do(this.name, this.config, attempt)
+      : workflowStep.do(this.name, attempt)
   }
 
   /**
@@ -413,9 +422,9 @@ export interface CascadeTierContext<TInput = unknown> {
  * Configuration for a specific tier
  */
 export interface CascadeTierConfig {
-  /** Timeout in milliseconds */
+  /** Timeout of one attempt in milliseconds. `timeouts` of the cascade wins if it has this tier. */
   timeout?: number
-  /** Retry configuration */
+  /** How often to call the tier again after a failure, before the next tier. Never by default. */
   retries?: {
     limit: number
     delay?: number
@@ -507,7 +516,7 @@ export interface CascadeConfig<TInput = unknown, TOutput = unknown> {
   agentic?: AiTierHandler<TInput, TOutput>
   /** Human tier handler (human-in-the-loop) */
   human?: HumanTierHandler<TInput, TOutput>
-  /** Per-tier timeout configuration */
+  /** Timeout of one attempt per tier, in milliseconds. It wins over `tierConfig.<tier>.timeout`. */
   timeouts?: Partial<Record<CascadeTier, number>>
   /** Total cascade timeout */
   totalTimeout?: number
@@ -777,7 +786,8 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
   ): Promise<CascadeTierResult<TOutput>> {
     const tierStartTime = Date.now()
     const tierConfig = this.config.tierConfig?.[tier]
-    const timeout = this.config.timeouts?.[tier] ?? DEFAULT_CASCADE_TIMEOUTS[tier]
+    const timeout =
+      this.config.timeouts?.[tier] ?? tierConfig?.timeout ?? DEFAULT_CASCADE_TIMEOUTS[tier]
     const maxRetries = tierConfig?.retries?.limit ?? 0
 
     // Record step in cascade context
@@ -808,7 +818,11 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
         // Execute with timeout using workflow step
         const result = await workflowStep.do(
           `${this.name}-${tier}-attempt-${attempts}`,
-          timeout !== undefined ? { timeout: `${timeout} milliseconds` } : {},
+          {
+            ...(timeout !== undefined && { timeout: `${timeout} milliseconds` }),
+            // This loop retries and counts. By default, Workflows would add 5 retries to each attempt.
+            retries: { limit: 0, delay: 0 },
+          },
           async () => {
             if (tier === 'code') {
               return (handler as CodeTierHandler<TInput, TOutput>)(input)

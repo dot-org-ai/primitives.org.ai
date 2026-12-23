@@ -8,6 +8,7 @@
 import { ActionFinder, listed, removeRelation, sameRelation } from './every-page.js'
 import type { Relation } from './every-page.js'
 import { putThing } from './put-thing.js'
+import { decodeUpdate, encodeUpdate, type JSONUpdate } from './removed-fields.js'
 import { DigitalObjectsError, ReplayGapError, ValidationError } from './errors.js'
 import type {
   Action,
@@ -59,7 +60,14 @@ export type WALEntry =
   | { type: 'defineNoun'; data: Noun; timestamp: number }
   | { type: 'defineVerb'; data: Verb; timestamp: number }
   | { type: 'create'; noun: string; id: string; data: unknown; timestamp: number }
-  | { type: 'update'; id: string; data: unknown; timestamp: number }
+  | {
+      type: 'update'
+      id: string
+      data: unknown
+      /** The fields that the update removes. appendWAL() adds those that are `undefined` in `data`. */
+      remove?: string[] | undefined
+      timestamp: number
+    }
   | { type: 'delete'; id: string; timestamp: number }
   | {
       type: 'perform'
@@ -224,6 +232,9 @@ async function readCoverage(
   return { timestamp: Number(timestamp), wal: parsePosition(wal)! }
 }
 
+/** Each attempt sends the whole snapshot. More than one is needed only if another process has its time. */
+const MAX_SNAPSHOT_ATTEMPTS = 10
+
 const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.json`
 
 /** The stored snapshot that was made at this time, and which entries it covers */
@@ -296,7 +307,12 @@ export async function createSnapshot(
     key = `snapshots/${namespace}/${timestamp}.json`
     // A snapshot of another process with the same time stays, and this one gets the next free time
     const onlyIf = new Headers({ 'If-None-Match': '*' })
-    while ((await r2.put(key, content, { onlyIf })) === null) {
+    for (let attempt = 1; (await r2.put(key, content, { onlyIf })) === null; attempt++) {
+      if (attempt === MAX_SNAPSHOT_ATTEMPTS)
+        throw new DigitalObjectsError(
+          `The snapshot was not stored after ${attempt} attempts. For each one the bucket said that ${key}, or the key before it, exists. Try again, and check that put() returns null only then.`,
+          'SNAPSHOT_NOT_STORED'
+        )
       timestamp = snapshotTime(namespace)
       key = `snapshots/${namespace}/${timestamp}.json`
       content = serialized()
@@ -427,7 +443,11 @@ export async function appendWAL(
   current.position = position
   await r2.put(
     `wal/${namespace}/${formatPosition(position)}${own}${call}.json`,
-    JSON.stringify(entry)
+    JSON.stringify(
+      entry.type === 'update'
+        ? { ...entry, ...encodeUpdate(decodeUpdate(entry as JSONUpdate)) }
+        : entry
+    )
   )
 }
 
@@ -471,6 +491,10 @@ async function snapshotActions(
  * A restored action has a new ID. To delete an action, the replay therefore takes one with the same
  * content, if the snapshot or an earlier entry has the ID that was deleted. Else it cannot tell
  * whether that action was the one, and reports the entry like a lost one.
+ *
+ * Await the append for an action before you delete it. If its entry is written only after its
+ * `deleteAction` entry and after the start of a snapshot, the replay performs the action again,
+ * without an error: the snapshot covers the deletion, which may be compacted by then.
  *
  * @returns How many entries were replayed or skipped
  * @throws ReplayGapError at the end, after all other entries, if an entry is lost. Every replay of the
@@ -527,7 +551,7 @@ export async function replayWAL(
         break
       case 'update':
         try {
-          await provider.update(entry.id, entry.data as Record<string, unknown>)
+          await provider.update(entry.id, decodeUpdate(entry as JSONUpdate))
         } catch (error) {
           // An error that comes over RPC has lost its class
           if (await provider.get(entry.id)) throw error
