@@ -10,9 +10,11 @@ npm install human-in-the-loop
 First-class human participation in AI workflows.
 
 ```typescript
-import { approve } from 'human-in-the-loop'
+import { Human } from 'human-in-the-loop'
 
-const result = await approve({
+const human = Human()
+
+const approval = await human.approve({
   title: 'Expense approval',
   description: expense.description,
   subject: `Expense ${expense.id}`,
@@ -20,10 +22,23 @@ const result = await approve({
   assignee: 'manager@example.com',
 })
 
-if (result.approved) {
+if (approval.approved) {
   await processExpense(expense)
 }
+
+const review = await human.review({
+  title: 'Review blog post',
+  content: post,
+  criteria: ['Grammar', 'Accuracy'],
+  assignee: 'editor@example.com',
+})
+
+if (review.approved) {
+  await publish(post)
+}
 ```
+
+The result is an object, so check `approved` and not the result itself. Each call waits until somebody answers with `human.completeRequest()`. It does not send the request to the assignee: for that, use [digital-workers](/packages/digital-workers).
 
 ## Features
 
