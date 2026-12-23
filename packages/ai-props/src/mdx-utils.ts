@@ -66,7 +66,7 @@ export function fillFrontmatter(body: string, frontmatter: Record<string, unknow
     let filled = text
     for (const [name, value] of Object.entries(frontmatter)) {
       // By a function, because `$&` in a value is no reference to the place
-      filled = filled.replaceAll(`{${name}}`, () => asText(pageText(value)))
+      filled = filled.replaceAll(`{${asText(name)}}`, () => asText(pageText(value)))
     }
     return filled
   }

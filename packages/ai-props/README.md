@@ -379,6 +379,10 @@ As in MDX, a tag or a `{name}` in code is only text. It stays as it is written, 
 
 A `\<` or `\{` starts no tag or place either.
 
+This is so for what a renderer returns too. It can return its children twice, in another order or without the backticks: a tag in their code, or in the text of a prop, stays text. A renderer that returns a tag of its own, such as `<Icon />`, gets it as text if its children have `<Icon` in code or a prop has it in a text, because it could be that code. Return the output of the component there, not its tag.
+
+Rare mixes of empty list items or single backticks directly below a line of text are not read as in MDX. Put a blank line before a list with code, so that its code is read as such.
+
 In `<Link title="{title}">` the value is filled in, with `&quot;` for each `"` in it, or `&#39;` for each `'` in a string in single quotes. Write `title="{title}"`, not `title={title}`: without a renderer for the component, that becomes `title=Hello`, which is no valid MDX.
 
 ---

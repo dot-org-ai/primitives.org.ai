@@ -109,6 +109,8 @@ it.each<[string, (length: number) => string]>([
   ['open braces', (n) => '{'.repeat(n)],
   ['open braces on lines', (n) => '{\n'.repeat(n / 2)],
   ['closed braces on lines', (n) => `a\n${'{\n'.repeat(n / 4)}${'}\n'.repeat(n / 4)}`],
+  ['marks below a text', (n) => `a\n${'- 2. '.repeat(n / 5)}`],
+  ['numbers below texts', (n) => 'a\n- 2. b\n\n'.repeat(n / 10)],
   ['open templates', (n) => '{`'.repeat(n / 2)],
   ['open substitutions', (n) => '{`${'.repeat(n / 4)],
   ['strings without an end', (n) => `{${`="\\`.repeat(n / 3)}`],
@@ -142,6 +144,37 @@ it('renders code in many children in linear time', async () => {
     (n) => `<A>${'`<A>` '.repeat(n / 6)}</A>`,
     (mdx) => renderMDXWithProps(mdx, {}, { components: { A: () => '`<A'.repeat(mdx.length / 3) } })
   )
+})
+
+it.each<[string, (length: number) => string, (props: Record<string, unknown>) => string]>([
+  [
+    'code twice',
+    (n) => `<A>${parts(n, (i) => `\`<B/>${i}\` `)}</A>`,
+    ({ children }) => `${children}${children}`,
+  ],
+  [
+    'code without its marks',
+    (n) => `<A>${parts(n, (i) => `\`<B/>${i}\` <B/>`)}</A>`,
+    ({ children }) => String(children).replaceAll('`', ''),
+  ],
+  [
+    'many props with tags',
+    (n) => `<A ${parts(n, (i) => `p${i}="<B/>${i}" `)}/>`,
+    (props) => Object.values(props).join(' '),
+  ],
+  [
+    'many props with tags in many elements',
+    (n) => `<A ${parts(n / 2, (i) => `p${i}="<B/>${i}" `)}/>${'<A />'.repeat(n / 10)}`,
+    () => '<B/>',
+  ],
+  [
+    'a long prop with starts of itself',
+    (n) => `<A x="${'<B '.repeat(n / 6)}" />`,
+    () => `${'<B '.repeat(30_000)}/>`,
+  ],
+])('holds %s in linear time', async (label, fill, A) => {
+  const components = { A, B: () => '' }
+  await expectFast(label, LENGTH / 2, fill, (mdx) => renderMDXWithProps(mdx, {}, { components }))
 })
 
 it('renders many elements without an end in linear time', async () => {

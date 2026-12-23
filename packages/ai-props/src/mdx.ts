@@ -31,7 +31,7 @@ import {
   createParseError,
 } from './mdx-utils.js'
 import { extractMetadata, findThrowInExpression } from './mdx-metadata.js'
-import { maskCode } from './mdx-code.js'
+import { findStrings, maskCode } from './mdx-code.js'
 import { removeStatements } from './mdx-statements.js'
 
 // Re-export types from mdx-types.ts
@@ -751,7 +751,7 @@ function renderComponents(
     if (renderer) {
       // Use custom renderer
       // The text of a string in the page is not rendered again
-      const strings = Object.values(parsed.componentProps[name] ?? {})
+      const strings = findStrings(parsed.componentProps[name])
       output = replaceSelfClosing(output, name, () => page.holdResult(renderer(props), strings))
       output = replaceElements(output, name, (held) => {
         const result = renderer({ ...props, children: page.restore(held) })
