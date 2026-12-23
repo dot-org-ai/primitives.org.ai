@@ -5,6 +5,9 @@ import {
   acceptsTheWrongType,
   deletesOnlyItsRelations,
   keepsOneEdgePerRelation,
+  keepsTheTypeOfAGivenId,
+  keepsTheTypesOfAResolvedList,
+  storesTheTypeOfAGivenId,
   tellsTypesApart,
 } from './relations-of-two-types.js'
 import { rdbBackends } from './utils/rdb-backends.js'
@@ -17,6 +20,15 @@ it('MemoryProvider deletes only the relations of the record', () =>
 
 it('MemoryProvider keeps one Edge per relation', () =>
   keepsOneEdgePerRelation(createMemoryProvider()))
+
+it('MemoryProvider keeps the type of a given id', () =>
+  keepsTheTypeOfAGivenId(createMemoryProvider()))
+
+it('MemoryProvider keeps the types of a resolved list', () =>
+  keepsTheTypesOfAResolvedList(createMemoryProvider()))
+
+it('MemoryProvider stores the type of a given id', () =>
+  storesTheTypeOfAGivenId(createMemoryProvider()))
 
 it('MemoryProvider accepts the wrong type of a union', () =>
   acceptsTheWrongType(createMemoryProvider()))
@@ -31,4 +43,5 @@ it('the digital-objects provider accepts the wrong type of a union', async () =>
 
 describe.each(rdbBackends)('RDB ($name)', ({ create }) => {
   it('accepts the wrong type of a union', () => acceptsTheWrongType(createRDBAdapter(create())))
+  it('stores the type of a given id', () => storesTheTypeOfAGivenId(createRDBAdapter(create())))
 })

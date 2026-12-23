@@ -42,7 +42,7 @@ import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
-import { lookupReference, matchedType } from './dataloader.js'
+import { typeOfGivenId } from './dataloader.js'
 import { logWarn } from './logger.js'
 
 // =============================================================================
@@ -1605,11 +1605,14 @@ async function resolveForwardExact(
         if (!Array.isArray(ids)) continue
         const matches: string[] = []
         for (const [index, targetId] of ids.entries()) {
-          const types = field.unionTypes
-          const match = types
-            ? matchedType(resolved, fieldName, types, field.isArray ? index : undefined) ??
-              (await lookupReference(targetId, types, undefined, provider.get.bind(provider)))?.type
-            : field.relatedType
+          const match = await typeOfGivenId(
+            resolved,
+            fieldName,
+            field,
+            targetId,
+            provider.get.bind(provider),
+            field.isArray ? index : undefined
+          )
           // Array edges require a concrete type. An unresolved scalar ID can
           // still match any declared member when its target is created later.
           if (!match && !field.isArray) {

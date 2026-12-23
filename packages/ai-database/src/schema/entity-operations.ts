@@ -485,7 +485,10 @@ export function createEntityOperations<T>(
                 exact.push({ fieldName, targetType: spec.type, targetId })
                 continue
               }
-              const matchedType = resolved[`${fieldName}$matchedType`] as string | undefined
+              const matchedTypes = resolved[`${fieldName}$matchedTypes`] as string[] | undefined
+              const matchedType = (matchedTypes?.[i] ?? resolved[`${fieldName}$matchedType`]) as
+                | string
+                | undefined
               const similarity = resolved[`${fieldName}$score`] as number | undefined
               fuzzy.push({
                 fieldName,

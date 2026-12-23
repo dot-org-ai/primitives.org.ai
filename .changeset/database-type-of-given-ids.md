@@ -1,0 +1,12 @@
+---
+'ai-database': minor
+---
+
+**Behavior change:** if you pass the id of an existing record to a `~>` field with a union, such as `~>Skill|Tool`, `create()` now looks up which of the types has it. The record, its relation and its Edge then name that type. Until now they named the first type, or none.
+
+- If several types have the id, the first in the union counts. To choose another, pass it as `<field>$matchedType`, or as `<field>$matchedTypes` for a list.
+- If none has it, the type stays open in the record, and a read looks for it. The relation and the Edge name the first type.
+- This costs up to one `get()` per type for each id. A field with one type costs nothing more.
+- A list from `resolve()` now has `<field>$matchedTypes` for a union, in place of a `<field>$matchedType` that only fitted its last match. Pass it on to `create()`. A record that one hint created and a later one found is no longer in the list twice.
+
+Relations that were stored with the wrong type are still found and removed. They are not corrected, so with ClickHouse such a relation can still change its target when a record of the first type gets the same id. To correct one, call `unrelate()` and `relate()` with the right type.

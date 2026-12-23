@@ -11,6 +11,7 @@
  */
 
 import type { DBProvider } from './schema.js'
+import type { ParsedField } from './types.js'
 
 /** Unambiguous even if a type or ID contains a colon. */
 type CacheKey = string
@@ -44,6 +45,26 @@ export async function lookupReference(
     if (row) return { type, row }
   }
   return null
+}
+
+/**
+ * The type of the record that a given id refers to, or undefined if no record has the id. Without a
+ * union there is nothing to look up. If several types have the id, it is the first in declaration
+ * order, as when it is read.
+ */
+export async function typeOfGivenId(
+  row: Record<string, unknown>,
+  name: string,
+  field: Pick<ParsedField, 'relatedType' | 'unionTypes'>,
+  id: string,
+  get: DBProvider['get'],
+  index?: number
+): Promise<string | undefined> {
+  const types = field.unionTypes
+  if (!types) return field.relatedType
+  return (
+    matchedType(row, name, types, index) ?? (await lookupReference(id, types, undefined, get))?.type
+  )
 }
 
 /** A queued request waiting to be batched */

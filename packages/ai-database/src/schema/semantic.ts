@@ -11,6 +11,7 @@ import type { ParsedEntity, ParsedSchema, EntitySchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
+import { typeOfGivenId } from '../dataloader.js'
 import { findExact, readHint } from './exact-match.js'
 import { isPromptField, resolveNestedPending } from './resolve.js'
 import { refuseRequiredCycle } from './required-cycle.js'
@@ -213,6 +214,7 @@ export async function resolveForwardFuzzy(
   const resolved = { ...data }
   const pendingRelations: PendingRelation[] = []
   const defaultThreshold = getFuzzyThreshold(entity)
+  const get = provider.get.bind(provider)
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '~>' && field.direction === 'forward') {
@@ -220,21 +222,24 @@ export async function resolveForwardFuzzy(
       if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
         if (field.isArray && Array.isArray(resolved[fieldName])) {
           // Array field - create relationships with matched type metadata
-          const ids = resolved[fieldName] as string[]
-          const matchedTypes = resolved[`${fieldName}$matchedTypes`] as string[] | undefined
-          for (let i = 0; i < ids.length; i++) {
-            const targetType = matchedTypes?.[i] || field.relatedType!
-            pendingRelations.push({
-              fieldName,
-              targetType,
-              targetId: ids[i]!,
-              matchedType: targetType,
-            })
+          const types: Array<string | null> = []
+          for (const [index, targetId] of (resolved[fieldName] as string[]).entries()) {
+            const type = await typeOfGivenId(resolved, fieldName, field, targetId, get, index)
+            const targetType = type ?? field.relatedType!
+            pendingRelations.push({ fieldName, targetType, targetId, matchedType: targetType })
+            // Reads look for the type of a record that did not exist yet
+            types.push(type ?? null)
           }
+          if (field.unionTypes) resolved[`${fieldName}$matchedTypes`] = types
         } else if (typeof resolved[fieldName] === 'string') {
           // Single field - create relationship with matched type metadata
           const targetId = resolved[fieldName] as string
-          const matchedType = (resolved[`${fieldName}$matchedType`] as string) || field.relatedType!
+          const type = await typeOfGivenId(resolved, fieldName, field, targetId, get)
+          if (field.unionTypes) {
+            if (type) resolved[`${fieldName}$matchedType`] = type
+            else delete resolved[`${fieldName}$matchedType`]
+          }
+          const matchedType = type ?? field.relatedType!
           const score = resolved[`${fieldName}$score`] as number | undefined
           pendingRelations.push({
             fieldName,
@@ -549,7 +554,10 @@ export async function resolveReferenceSpec(
   return created['$id'] as string
 }
 
-/** Resolve the specifications of a list to entity IDs. A record that several find is there once. */
+/**
+ * Resolve the specifications of a list to entity IDs. A record that several find is there once. For
+ * a union, `$matchedTypes` says which type each ID is of.
+ */
 export async function resolveReferenceList(
   specs: ReferenceSpec[],
   contextData: Record<string, unknown>,
@@ -560,14 +568,21 @@ export async function resolveReferenceList(
 ): Promise<string[]> {
   const found = new Set<string>()
   const ids: string[] = []
+  const types: string[] = []
   for (const spec of specs) {
+    const typeKey = `${spec.field}$matchedType`
     const id = await resolveReferenceSpec(spec, contextData, schema, provider, generation)
+    // Without a match, a record of the first type was created
+    const type = (contextData[typeKey] as string | undefined) ?? spec.type
+    if (spec.unionTypes) delete contextData[typeKey]
     if (!id) continue
     // Records of two types in a union can have the same id
-    const key = JSON.stringify([contextData[`${spec.field}$matchedType`], id])
+    const key = JSON.stringify([type, id])
     if (found.has(key)) continue
     found.add(key)
     ids.push(id)
+    types.push(type)
+    if (spec.unionTypes) contextData[`${typeKey}s`] = types
     onResolved?.(id)
   }
   return ids

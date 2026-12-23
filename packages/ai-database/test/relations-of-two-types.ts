@@ -3,7 +3,7 @@ import { expect } from 'vitest'
 import type { ClickHouseProvider } from '../src/ch-adapter.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import type { DBProviderSVO } from '../src/db-provider-port.js'
-import { writeRelations } from '../src/schema/entity-operations.js'
+import { createEntityOperations, writeRelations } from '../src/schema/entity-operations.js'
 import { recordWrites } from '../src/schema/recorded-writes.js'
 import { dynamicDB } from './utils/dynamic-db.js'
 
@@ -162,4 +162,99 @@ export async function keepsOneEdgePerRelation(store: DBProvider): Promise<void> 
   expect(await edges()).toHaveLength(before.length + 2)
   await undo(new Error('disk full'))
   expect(await edges()).toEqual(before)
+}
+
+const jobs = (store: DBProvider) =>
+  dynamicDB(
+    {
+      Job: { main: '~>Skill|Tool?', needs: ['~>Skill|Tool'] },
+      Skill: { name: 'string' },
+      Tool: { name: 'string' },
+    },
+    { provider: store, aiGeneration: { enabled: false } }
+  ).db
+
+const relatedTo = async (store: DBProvider, id: string, verb: string) =>
+  (await store.related('Job', id, verb)).map((row) => `${row['$type']}/${row['$id']}`).sort()
+
+/** create() stores which type of a union has the record with a given id */
+export async function storesTheTypeOfAGivenId(store: DBProvider): Promise<void> {
+  const db = jobs(store)
+  await store.create('Tool', 't', { name: 'Saw' })
+  await db.Job.create('j', { main: 't', needs: ['t', 'later'] })
+  const job = await store.get('Job', 'j')
+  expect(job).toMatchObject({ main$matchedType: 'Tool', needs$matchedTypes: ['Tool', null] })
+  const edges = (await store.list('Edge')).map((edge) => `${edge['name']} ${edge['to']}`)
+  expect(edges.sort()).toEqual(['main Tool', 'needs Skill', 'needs Tool'])
+  expect(await relatedTo(store, 'j', 'main')).toEqual(['Tool/t'])
+
+  // No record has the id yet, so the type stays open
+  await db.Job.create('k', { main: 'later' })
+  expect(await store.get('Job', 'k')).not.toHaveProperty('main$matchedType')
+  await store.create('Tool', 'later', { name: 'Axe' })
+  expect(await (await db.Job.get('k'))!['main']).toMatchObject({ $type: 'Tool', name: 'Axe' })
+}
+
+/** For providers that can hold two records with the same id, of two types */
+export async function keepsTheTypeOfAGivenId(store: DBProvider): Promise<void> {
+  const db = jobs(store)
+  const main = async (id: string) => (await (await db.Job.get(id))!['main']) as unknown
+  await store.create('Tool', 't', { name: 'Saw' })
+  await db.Job.create('j', { main: 't', needs: ['t'] })
+
+  // A record of the first type that comes later does not take the relation over
+  await store.create('Skill', 't', { name: 'Sawing' })
+  expect(await relatedTo(store, 'j', 'main')).toEqual(['Tool/t'])
+  expect(await relatedTo(store, 'j', 'needs')).toEqual(['Tool/t'])
+  expect(await main('j')).toMatchObject({ name: 'Saw' })
+
+  // Both have the id: the first type of the union, unless the caller names one
+  await db.Job.create('first', { main: 't' })
+  expect(await relatedTo(store, 'first', 'main')).toEqual(['Skill/t'])
+  await db.Job.create('named', { main: 't', main$matchedType: 'Tool' })
+  expect(await relatedTo(store, 'named', 'main')).toEqual(['Tool/t'])
+
+  // The relation goes with the record, and does not show one of an unrelated type
+  await store.create('Team', 't', {})
+  await store.delete('Skill', 't')
+  await store.delete('Tool', 't')
+  expect(await relatedTo(store, 'j', 'main')).toEqual([])
+  expect(await relatedTo(store, 'first', 'main')).toEqual([])
+}
+
+/** Relations from before name the first type of a union, whatever type the record has */
+export async function findsRelationsWithTheWrongType(store: DBProvider): Promise<void> {
+  await store.create('Tool', 't', { name: 'Saw' })
+  await store.create('Job', 'j', {})
+  await store.relate('Job', 'j', 'main', 'Skill', 't')
+  const { provider, undo } = recordWrites(store)
+  await provider.relate('Job', 'j', 'main', 'Tool', 't')
+  expect(await relatedTo(store, 'j', 'main')).toEqual(['Tool/t'])
+  // It was there before, so it stays
+  await undo(new Error('disk full'))
+  expect(await relatedTo(store, 'j', 'main')).toEqual(['Tool/t'])
+  await store.unrelate('Job', 'j', 'main', 'Tool', 't')
+  expect(await relatedTo(store, 'j', 'main')).toEqual([])
+}
+
+/** A list that is resolved first keeps the type that each hint found */
+export async function keepsTheTypesOfAResolvedList(store: DBProvider): Promise<void> {
+  const db = jobs(store)
+  await store.create('Skill', 'x', { name: 'one' })
+  await store.create('Tool', 'x', { name: 'two' })
+  const draft = await db.Job.draft({ needsHint: ['two', 'one'] })
+  const { needs, needs$matchedTypes } = await db.Job.resolve(draft)
+  expect(needs$matchedTypes).toEqual(['Tool', 'Skill'])
+  await db.Job.create('j', { needs, needs$matchedTypes })
+  expect(await relatedTo(store, 'j', 'needs')).toEqual(['Skill/x', 'Tool/x'])
+
+  // createEntityOperations() creates through resolve()
+  const schema = db.$schema
+  const operations = createEntityOperations<Record<string, unknown>>(
+    'Job',
+    schema.entities.get('Job')!,
+    schema
+  )
+  await operations.create('k', { needsHint: ['two', 'one'] })
+  expect(await relatedTo(store, 'k', 'needs')).toEqual(['Skill/x', 'Tool/x'])
 }

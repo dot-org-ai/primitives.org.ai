@@ -36,7 +36,11 @@ import {
   acceptsTheWrongType,
   deletesActionsWithTheLastRecord,
   deletesOnlyItsRelations,
+  findsRelationsWithTheWrongType,
   keepsOneEdgePerRelation,
+  keepsTheTypeOfAGivenId,
+  keepsTheTypesOfAResolvedList,
+  storesTheTypeOfAGivenId,
   searchesVectorsOfTheType,
   tellsTypesApart,
 } from './relations-of-two-types.js'
@@ -349,6 +353,9 @@ describe.runIf(pgUrl)('Postgres', () => {
 
   createProviderComplianceSuite('PostgresProvider', { factory: open })
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
+  it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
+  it('finds relations with the wrong type', async () =>
+    findsRelationsWithTheWrongType(await open()))
   it('is asked by a helper that takes long queries and reports errors', async () => {
     const long = 'é'.repeat(2 ** 20)
     expect(await psql('SELECT length($1::text) AS length', [long])).toEqual([{ length: 2 ** 20 }])
@@ -393,6 +400,11 @@ describe.runIf(chUrl)('ClickHouse', () => {
 
   createProviderComplianceSuite('ClickHouseProvider', { factory: open })
   it('accepts the wrong type of a union', async () => acceptsTheWrongType(await open()))
+  it('stores the type of a given id', async () => storesTheTypeOfAGivenId(await open()))
+  it('finds relations with the wrong type', async () =>
+    findsRelationsWithTheWrongType(await open()))
+  it('keeps the types of a resolved list', async () => keepsTheTypesOfAResolvedList(await open()))
+  it('keeps the type of a given id', async () => keepsTheTypeOfAGivenId(await open()))
   it('tells the types of relations apart', async () => tellsTypesApart(await open()))
   it('deletes only the relations of the record', async () => deletesOnlyItsRelations(await open()))
   it('keeps one Edge per relation', async () => keepsOneEdgePerRelation(await open()))

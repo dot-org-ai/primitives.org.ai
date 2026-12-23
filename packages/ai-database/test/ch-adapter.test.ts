@@ -24,7 +24,11 @@ import {
   acceptsTheWrongType,
   deletesActionsWithTheLastRecord,
   deletesOnlyItsRelations,
+  findsRelationsWithTheWrongType,
   keepsOneEdgePerRelation,
+  keepsTheTypeOfAGivenId,
+  keepsTheTypesOfAResolvedList,
+  storesTheTypeOfAGivenId,
   searchesVectorsOfTheType,
   tellsTypesApart,
 } from './relations-of-two-types.js'
@@ -1279,7 +1283,11 @@ for (const check of [
   tellsTypesApart,
   acceptsTheWrongType,
   deletesOnlyItsRelations,
+  findsRelationsWithTheWrongType,
   keepsOneEdgePerRelation,
+  keepsTheTypeOfAGivenId,
+  keepsTheTypesOfAResolvedList,
+  storesTheTypeOfAGivenId,
   deletesActionsWithTheLastRecord,
   searchesVectorsOfTheType,
 ]) {
