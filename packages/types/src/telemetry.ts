@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import { printableThrown } from './thrown.js'
+import { printableFields, printableThrown, thrownMessage } from './thrown.js'
 
 // ============================================================================
 // W3C Trace Context Types
@@ -638,7 +638,7 @@ export function createConsoleTracer(name: string): Tracer {
         span.setStatus('ok')
         return result
       } catch (error) {
-        span.setStatus('error', error instanceof Error ? error.message : String(error))
+        span.setStatus('error', thrownMessage(error))
         throw error
       } finally {
         span.end()
@@ -704,7 +704,7 @@ export function createConsoleLogger(name: string): Logger {
       timestamp: Date.now(),
       traceId: traceContext ? parseTraceparent(traceContext.traceparent)?.traceId : undefined,
       spanId: traceContext ? parseTraceparent(traceContext.traceparent)?.spanId : undefined,
-      attributes: { ...contextAttributes, ...attributes },
+      attributes: printableFields({ ...contextAttributes, ...attributes }),
       error,
     }
     return record
@@ -1000,7 +1000,7 @@ export function instrument<TArgs extends unknown[], TResult>(
 
           return result
         } catch (error) {
-          span.setStatus('error', error instanceof Error ? error.message : String(error))
+          span.setStatus('error', thrownMessage(error))
           metrics.errors.add(1, { name })
 
           const duration = Date.now() - startTime

@@ -121,6 +121,26 @@ const MAX_DEPTH = 5
 const MAX_ERRORS = 10
 /** How many errors `printableError()` keeps in all, because one can contain itself many times */
 const MAX_COPIES = 50
+/** How many characters of each text `printableError()` keeps */
+const MAX_PRINTED = 10_000
+
+/** The text for the console: without logins, and then cut, because a part of a login cannot be recognised */
+function printableText(text: string): string {
+  const shown = withoutLogins(text)
+  const left = shown.length - MAX_PRINTED
+  return left > 0
+    ? `${shown.slice(0, MAX_PRINTED)}… (${left.toLocaleString('en-US')} more characters)`
+    : shown
+}
+
+/** The stack for the console. It has the message in it, so a long one is cut there: the calls follow it. */
+function printableStack(stack: string, message: unknown): string {
+  const start =
+    typeof message === 'string' && message.length > MAX_PRINTED ? stack.indexOf(message) : -1
+  if (start < 0) return printableText(stack)
+  const end = start + (message as string).length
+  return [stack.slice(0, start), message as string, stack.slice(end)].map(printableText).join('')
+}
 
 /**
  * A copy of an error for the console, with only its name, message, stack, code, status, `statusCode`,
@@ -128,7 +148,8 @@ const MAX_COPIES = 50
  * request and its headers there. The logins of the addresses in its texts are left out.
  *
  * It has at most 50 errors in all, the nearest ones first, and 10 inner errors of each. The last of
- * the inner errors is a text that says how many are left out.
+ * the inner errors is a text that says how many are left out. Of each text, the first 10,000 characters
+ * are kept.
  */
 export function printableError(error: Error): Error {
   const copies: Array<{ thrown: object; copy: object; depth: number }> = []
@@ -148,7 +169,7 @@ export function printableError(error: Error): Error {
       : typeof thrown === 'object' && thrown !== null
       ? start(thrown, depth)
       : typeof thrown === 'string'
-      ? withoutLogins(thrown)
+      ? printableText(thrown)
       : thrown ?? undefined
 
   function innerErrors(errors: unknown[], depth: number): unknown[] {
@@ -174,7 +195,12 @@ export function printableError(error: Error): Error {
     for (const field of ['name', 'message', 'stack', 'code', 'status', 'statusCode']) {
       const value = thrownField(thrown, field)
       if (typeof value !== 'string' && typeof value !== 'number') continue
-      const text = typeof value === 'string' ? withoutLogins(value) : value
+      const text =
+        typeof value !== 'string'
+          ? value
+          : field === 'stack'
+          ? printableStack(value, thrownField(thrown, 'message'))
+          : printableText(value)
       set(field, text, !isError || ['code', 'status', 'statusCode'].includes(field))
     }
     const cause = printable(thrownField(thrown, 'cause'), depth + 1)
@@ -193,6 +219,16 @@ export function printableThrown(thrown: unknown): unknown {
   return attempt(() => thrown instanceof Error)
     ? printableError(thrown as Error)
     : thrownMessage(thrown)
+}
+
+/** The fields of a log entry for the console, in which an error can be too */
+export function printableFields(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(fields).map(([name, value]) => [
+      name,
+      attempt(() => value instanceof Error) ? printableError(value as Error) : value,
+    ])
+  )
 }
 
 /** The error itself, or for anything else that was thrown an error with it as its `cause` */

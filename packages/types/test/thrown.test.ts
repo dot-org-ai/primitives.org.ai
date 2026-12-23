@@ -147,4 +147,24 @@ describe('printableError()', () => {
     }
     expect(() => printableError(Object.assign(new Error('x'), { cause: proxy }))).not.toThrow()
   })
+  it('shortens long texts, but keeps where the error came from', () => {
+    const long = 'x'.repeat(10_000_000)
+    const error = Object.assign(new Error(`${long} https://u:s3cret@h`, { cause: long }), {
+      code: long,
+      errors: [long, new Error(long)],
+    })
+    const copy = printableError(error) as WithErrors
+    const text = inspect(copy, { depth: 5, maxStringLength: null })
+    expect(text.length).toBeLessThan(100_000)
+    expect(copy.message).toMatch(/^x{10000}… \(9,990,010 more characters\)$/)
+    expect(copy.stack).toMatch(
+      /^Error: x{10000}… \(9,990,010 more characters\)\n +at .*thrown\.test/
+    )
+    expect(error.message).toHaveLength(10_000_019)
+  })
+
+  it('takes a login out before it shortens', () => {
+    const text = 'x'.repeat(9_990) + ' https://u:s3cret@h'
+    expect(inspect(printableError(new Error(text)))).not.toContain('s3')
+  })
 })

@@ -264,6 +264,57 @@ describe('Console Implementations', () => {
     })
   })
 
+  describe('a value that throws when it is read', () => {
+    const thrown = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error('trap')
+        },
+        getPrototypeOf: () => {
+          throw new Error('trap')
+        },
+      }
+    )
+
+    it('is logged', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      createConsoleLogger('x').error('failed', thrown as Error, { error: thrown })
+      expect(error).toHaveBeenCalledWith(
+        '[ERROR] [x] failed',
+        'The call failed without a message',
+        expect.anything()
+      )
+      error.mockRestore()
+    })
+
+    it('comes out of a span and a handler as it is', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const fail = () => {
+        throw thrown
+      }
+      const tracer = createConsoleTracer('x')
+      const caught = (promise: Promise<unknown>) =>
+        promise.then(
+          () => 'nothing',
+          (error: unknown) => error === thrown
+        )
+      expect(await caught(tracer.withSpan('s', undefined, fail))).toBe(true)
+      expect(await caught(instrument('h', fail, { tracer })())).toBe(true)
+      log.mockRestore()
+    })
+  })
+
+  it('prints an error in the attributes without its other fields', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = Object.assign(new Error('offline'), { config: { headers: 'secret' } })
+    createConsoleLogger('x').warn('failed', { error, attempt: 2 })
+    const [, attributes] = warn.mock.calls[0] as [string, Record<string, unknown>]
+    expect(attributes).toMatchObject({ error: { message: 'offline' }, attempt: 2 })
+    expect(attributes['error']).not.toHaveProperty('config')
+    warn.mockRestore()
+  })
+
   describe('createConsoleTelemetryProvider', () => {
     it('should provide console-based implementations', () => {
       const provider = createConsoleTelemetryProvider()
