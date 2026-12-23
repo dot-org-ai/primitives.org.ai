@@ -53,7 +53,16 @@ if (result.approved) {
 }
 ```
 
-**Nobody is told about a request.** `approve()`, `ask()`, `do()`, `decide()` and `review()` store it and wait until somebody answers with `human.completeRequest()`. Without a `timeout` they can wait for ever. Show the open requests with `human.getQueue()`, or send them with [`digital-workers`](#human-as-worker-target).
+**The library itself tells nobody about a request.** `approve()`, `ask()`, `do()`, `decide()` and `review()` store it and wait until somebody answers with `human.completeRequest()`. Without a `timeout` they can wait for ever. Tell the assignee with `onRequest`, show the open requests with `human.getQueue()`, or use [`digital-workers`](#human-as-worker-target).
+
+```typescript
+const human = Human({
+  // Your function. It is called once for each stored request
+  onRequest: (request) => sendToSlack(request.assignee, `${request.title} (${request.id})`),
+})
+```
+
+If `onRequest` throws or rejects, the request stays open, because somebody can still find it in the queue. The error goes to `console.error`. If the request then times out, it is the `cause` of that error. To retry, catch it in your function. `onRequest` belongs to one `Human()`: the functions that you import directly, such as `approve`, do not call it. It is not called again after an escalation.
 
 ## API Reference
 
@@ -70,6 +79,7 @@ const human = Human({
   autoEscalate: true, // Auto-escalate on timeout
   escalationPolicies: [...], // Escalation policies
   store: customStore, // Custom storage backend
+  onRequest: tellAssignee, // Called with each stored request
 })
 ```
 

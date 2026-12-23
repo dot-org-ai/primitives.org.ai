@@ -59,7 +59,10 @@ import { HumanRetryPolicy, HumanCircuitBreaker, SLATracker } from './timeout-ret
  */
 export class HumanManager {
   private store: HumanStore
-  private options: Required<Omit<HumanOptions, 'retry' | 'circuitBreaker' | 'sla'>> & {
+  private options: Required<
+    Omit<HumanOptions, 'retry' | 'circuitBreaker' | 'sla' | 'onRequest'>
+  > & {
+    onRequest?: NonNullable<HumanOptions['onRequest']>
     retry?: RetryOptions
     circuitBreaker?: CircuitBreakerOptions
     sla?: SLAOptions
@@ -83,6 +86,7 @@ export class HumanManager {
       defaultPriority: options.defaultPriority || 'normal',
       escalationPolicies: options.escalationPolicies || [],
       autoEscalate: options.autoEscalate ?? false,
+      ...(options.onRequest !== undefined && { onRequest: options.onRequest }),
       ...(options.retry !== undefined && { retry: options.retry }),
       ...(options.circuitBreaker !== undefined && { circuitBreaker: options.circuitBreaker }),
       ...(options.sla !== undefined && { sla: options.sla }),
@@ -212,7 +216,8 @@ export class HumanManager {
   /**
    * Request approval from a human
    *
-   * Stores the request and waits for the answer. It does not tell the assignee.
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -266,7 +271,8 @@ export class HumanManager {
   /**
    * Ask a question to a human
    *
-   * Stores the request and waits for the answer. It does not tell the assignee.
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -313,7 +319,8 @@ export class HumanManager {
   /**
    * Request a human to perform a task
    *
-   * Stores the request and waits for the answer. It does not tell the assignee.
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -361,7 +368,8 @@ export class HumanManager {
   /**
    * Request a human to make a decision
    *
-   * Stores the request and waits for the answer. It does not tell the assignee.
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -409,7 +417,8 @@ export class HumanManager {
   /**
    * Request a human to review content
    *
-   * Stores the request and waits for the answer. It does not tell the assignee.
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -657,12 +666,14 @@ export class HumanManager {
    * A real implementation would use webhooks, WebSockets or events. The last look at the
    * store comes after the timeout, so that an answer since the previous one still counts.
    */
-  private async waitForResponse<TRequest extends HumanRequest, TResponse>({
-    id,
-    timeout,
-  }: TRequest): Promise<TResponse> {
+  private async waitForResponse<TRequest extends HumanRequest, TResponse>(
+    created: TRequest
+  ): Promise<TResponse> {
+    const { id, timeout } = created
     const deadline = timeout && timeout > 0 ? Date.now() + timeout : Infinity
     const timedOut = new Error(`Request ${id} timed out after ${timeout}ms`)
+    // Not awaited: an answer can arrive before the callback ends, or although it failed
+    void this.announce(created, timedOut)
 
     while (true) {
       const isLast = Date.now() >= deadline
@@ -674,6 +685,16 @@ export class HumanManager {
       // Wait before polling again
       const wait = Math.max(0, Math.min(POLL_INTERVAL_MS, deadline - Date.now()))
       await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  }
+
+  /** Call `onRequest`. Its error is logged, and is the `cause` if the request then times out. */
+  private async announce(request: HumanRequest, timedOut: Error): Promise<void> {
+    try {
+      await this.options.onRequest?.({ ...request })
+    } catch (error) {
+      timedOut.cause = error
+      console.error(`[human-in-the-loop] onRequest failed for request ${request.id}:`, error)
     }
   }
 
