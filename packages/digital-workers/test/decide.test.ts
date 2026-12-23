@@ -6,11 +6,13 @@
  * ai-functions.decide() which is an LLM-as-judge comparison, this function
  * provides comprehensive decision analysis.
  *
- * These tests use real AI calls via the Cloudflare AI Gateway.
- * Tests are skipped if AI_GATEWAY_URL is not configured.
+ * The tests that use real AI calls via the Cloudflare AI Gateway are skipped
+ * if AI_GATEWAY_URL is not configured.
  */
 
 import { describe, it, expect, vi } from 'vitest'
+import type * as AiFunctions from 'ai-functions'
+import { generateObject } from 'ai-functions'
 import { decide } from '../src/index.js'
 import type {
   Worker,
@@ -19,6 +21,12 @@ import type {
   WorkerDecideOutput,
   RoleTarget,
 } from '../src/types.js'
+
+// The real function, unless a test gives it an answer
+vi.mock('ai-functions', async (importOriginal) => {
+  const original = await importOriginal<typeof AiFunctions>()
+  return { ...original, generateObject: vi.fn(original.generateObject) }
+})
 
 // Skip tests if no gateway configured
 const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
@@ -337,13 +345,15 @@ describe('decide() - Decision Making Primitive', () => {
     })
 
     it('falls back to LLM path when dispatcher has no decide method', async () => {
-      // The dispatcher only implements ask — decide should fall through to
-      // the legacy LLM behaviour. This test doesn't run the LLM (no network);
-      // we just confirm the dispatcher's decide is NOT called.
-      const dispatcherDecide = vi.fn()
-      const dispatcher: WorkerDispatcher = {
-        ask: async () => ({ answer: 'noop' }),
+      const answer = {
+        choice: 'B',
+        reasoning: 'B is cheaper',
+        confidence: 0.8,
+        alternatives: [{ option: 'A', score: 40 }],
       }
+      vi.mocked(generateObject).mockClear().mockResolvedValueOnce({ object: answer })
+      const ask = vi.fn(async () => ({ answer: 'noop' }))
+      const dispatcher: WorkerDispatcher = { ask }
       const worker: Worker = {
         id: 'w',
         name: 'W',
@@ -353,13 +363,14 @@ describe('decide() - Decision Making Primitive', () => {
         dispatch: dispatcher,
       }
 
-      // Calling decide with this worker should NOT invoke dispatcher.decide
-      // (it's undefined). It would otherwise try to hit the LLM — we verify by
-      // checking the mock was never called BEFORE the LLM call kicks off.
-      void decide(worker, { options: ['A', 'B'] }).catch(() => {})
-      // Yield once to let the dispatch resolution run.
-      await Promise.resolve()
-      expect(dispatcherDecide).not.toHaveBeenCalled()
+      const result = await decide(worker, { options: ['A', 'B'], context: 'Pick a supplier' })
+
+      expect(result).toEqual(answer)
+      expect(generateObject).toHaveBeenCalledOnce()
+      const { prompt } = vi.mocked(generateObject).mock.calls[0]![0]
+      expect(prompt).toContain('Pick a supplier')
+      expect(prompt).toMatch(/Options:\n.*A\n.*B\n/)
+      expect(ask).not.toHaveBeenCalled()
     })
   })
 })
