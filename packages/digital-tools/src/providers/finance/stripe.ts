@@ -551,6 +551,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     async getCustomer(customerId: string): Promise<FinanceCustomerData | null> {
       return orNull(async () => {
         const customer = await stripeRequest<any>(`/customers/${customerId}`)
+        // Stripe keeps the ID of a deleted customer, and nothing else
+        if (customer.deleted) return null
 
         return {
           id: customer.id,

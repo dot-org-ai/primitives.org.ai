@@ -148,3 +148,8 @@ it('HubSpot leaves out a text that is empty at the service', async () => {
   const contact = await provider.getContact('1')
   for (const name of ['email', 'phone', 'ownerId']) expect(contact).not.toHaveProperty(name)
 })
+
+it('Stripe: null for a deleted customer', async () => {
+  answer({ id: 'cus_1', object: 'customer', deleted: true })
+  expect(await (await stripe()).getCustomer!('cus_1')).toBeNull()
+})
