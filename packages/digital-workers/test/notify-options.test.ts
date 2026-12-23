@@ -108,3 +108,11 @@ it.each([0, Infinity])('waits on with the timeout %s', async (timeout) => {
   await vi.advanceTimersByTimeAsync(3_600_000)
   expect(await pending).toMatchObject({ sent: true })
 })
+
+it('sends an urgent message by email to a worker who has no faster channel', async () => {
+  const { transports, email } = setup(works)
+  const worker = { ...ann, contacts: { email: 'ann@example.com' } }
+  const result = await notify.alert(worker, 'Down', { transports })
+  expect(result).toMatchObject({ sent: true, via: ['email'] })
+  expect(email).toHaveBeenCalledOnce()
+})

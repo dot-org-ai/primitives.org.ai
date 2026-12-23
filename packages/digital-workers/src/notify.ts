@@ -404,7 +404,8 @@ function resolveChannels(
   // For urgent, try multiple channels
   if (priority === 'urgent') {
     const urgentChannels: ContactChannel[] = ['slack', 'sms', 'phone']
-    return available.filter((c) => urgentChannels.includes(c))
+    const urgent = available.filter((c) => urgentChannels.includes(c))
+    if (urgent.length > 0) return urgent
   }
 
   // Default to first available
