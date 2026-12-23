@@ -708,14 +708,24 @@ console.log($.context.business?.name)
 ```typescript
 import { Workflow } from 'ai-workflows'
 import { createDollar } from 'business-as-code'
-import { workers } from 'digital-workers'
+import { createSlackTransport, workers, type Worker } from 'digital-workers'
+
+// Without a transport and a contact, $.notify throws, because nothing can reach the target
+createSlackTransport({ botToken, signingSecret }).register()
+const finance: Worker = {
+  id: 'finance',
+  name: 'Finance',
+  type: 'human',
+  status: 'available',
+  contacts: { slack: '#finance' },
+}
 
 const workflow = Workflow(workflow => {
   const $ = createDollar({ workflow }).extend(workers)
 
   $.on.Order.placed<{ total: number; cost: number }>(async (order, $) => {
     const margin = $.margin(order.total, order.cost)
-    if (margin < 20) await $.notify('finance', `Low margin: ${margin}%`)
+    if (margin < 20) await $.notify(finance, `Low margin: ${margin}%`)
   })
 })
 ```

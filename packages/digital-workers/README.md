@@ -93,12 +93,19 @@ const workflow = Workflow((workflow) => {
       { via: 'slack' }
     )
 
-    if (approval.approved) {
+    if (approval.pending) {
+      // Slack only took the request. The decision comes later, to your Slack webhook.
+      await saveRequest(approval.pending.requestId, expense)
+    } else if (approval.approved) {
       await $.notify(expense.submitter, 'Your expense was approved!')
+    } else {
+      await $.notify(expense.submitter, 'Your expense was rejected.')
     }
   })
 })
 ```
+
+**Check `pending` before you treat `approved: false` as a rejection.** While a request is pending, `approved` is `false` although nobody has decided. Without that check, the `else` branch above tells somebody that they were rejected, and that message really goes out.
 
 `$.extend(workers)` registers the `Worker.*` handlers and adds the verbs below to `$`. Handlers receive the same extended `$`.
 
@@ -106,6 +113,8 @@ The verbs call the functions of [Standalone Usage](#standalone-usage), but are s
 
 - **They throw when nothing can reach the target**, so register a transport or use a worker with a `dispatch` port. A target that is only an ID has no contacts. The standalone `notify()` returns `sent: false` instead, and `ask()` and `approve()` return a text about it.
 - **On a channel, such as Slack or email, `$.ask` and `$.approve` return when the message is sent.** The result then has `pending` with the `requestId` that was sent along. There is no answer (`answer` is `undefined` and `approved` is `false`), nobody is named, and no `Worker.answered`, `Worker.approved` or `Worker.rejected` event follows. A worker with a `dispatch` port is waited for.
+- **`via` names the only channels that `ask` and `approve` may use**, also outside `$`. They try a list in order, and throw when none of its channels works. A worker with a `dispatch` port chooses its own channel.
+- **A decision is always one of the `options`**, the same value that you passed. If the AI or the worker chooses something else, `decide` throws and no `Worker.decided` event follows.
 - **`$.do('Worker.do', …)` needs a worker with a `do` dispatcher.** It gives the task once and does not try again.
 
 A step that a durable workflow repeats sends its message again, with a new `requestId`. Keep the result of `$.ask` or `$.approve` before you do anything that can fail.
@@ -129,7 +138,12 @@ await $.notify(target, 'Deployment complete', {
 const result = await $.ask<{ priority: string }>(target, 'What priority should this be?', {
   schema: { priority: 'low | normal | high' },
 })
-console.log(result.answer.priority) // 'high'
+
+if (result.pending) {
+  console.log(`Sent as ${result.pending.requestId}, not answered yet`)
+} else {
+  console.log(result.answer.priority) // 'high'
+}
 ```
 
 ### Approve - Get Sign-off
@@ -200,7 +214,7 @@ await ask.yesNo(manager, 'Should we proceed?')
 
 // Approval variants
 await approve('Deploy to production', manager)
-await approve.all('Major change', [cto, vpe, securityLead])  // All must approve
+await approve.all('Major change', [cto, vpe, securityLead])  // All must approve. May be `pending`
 await approve.any('Urgent fix', [alice, bob])                // Any one can approve
 
 // Decision variants
