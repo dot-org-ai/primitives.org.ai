@@ -38,11 +38,24 @@ it.each<[string, (length: number) => [text: string, lines: string[]]]>([
   expectFast('lines', 200_000, fill, ([text, lines]) => linesNotIn(text, lines))
 )
 
-it('reads an email whose HTML version has many lines that the text nearly has', async () => {
-  const fill = (length: number) => ({
-    text: `Approved\n${'a'.repeat(length - 10)}`,
-    html: `<p>Approved</p>${'<p>ab'.repeat(Math.floor(length / 11))}`,
-  })
+it.each<[string, (length: number) => { text: string; html: string }]>([
+  [
+    'many lines that the text nearly has',
+    (n) => ({
+      text: `Approved\n${'a'.repeat(n - 10)}`,
+      html: `<p>Approved</p>${'<p>ab'.repeat(Math.floor(n / 11))}`,
+    }),
+  ],
+  ...['\u2028', '\u2029', ' ', '\t', '\n', '\n '].map(
+    (blank): [string, (n: number) => { text: string; html: string }] => [
+      `a text with a run of ${JSON.stringify(blank)}`,
+      (n) => ({
+        text: `Approved\n${blank.repeat(Math.floor((n - 10) / blank.length))}`,
+        html: '<p>Approved</p>',
+      }),
+    ]
+  ),
+])('reads an email with both versions in linear time: %s', async (_, fill) => {
   const from = { from: 'Ann <ann@example.com>', to: '', subject: '', verifiedDomain: 'example.com' }
   await expectFast('email', 200_000, fill, (reply) =>
     expect(parseApprovalReply({ ...from, ...reply }).approved).toBe(true)
