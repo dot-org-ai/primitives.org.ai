@@ -15,6 +15,15 @@
       "types": "./dist/pricing/index.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "data/models.js",
+    "data/models.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",

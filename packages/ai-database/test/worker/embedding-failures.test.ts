@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runInDurableObject, type ObjectState } from 'cloudflare:test'
 import { setLogger, type Logger } from '../../src/logger.js'
-import type { DatabaseDO, EnvWithAI } from '../../src/worker.js'
+import type { DatabaseDO, EmbeddingRow, EnvWithAI } from '../../src/worker.js'
 import { doJSON, doRequest, getStub, insertData } from './test-helpers.js'
 
 type Run = NonNullable<EnvWithAI['AI']>['run']
@@ -41,11 +41,15 @@ const failures: [string, Run][] = [
 const rows = () =>
   inside((_, { storage }) =>
     storage.sql
-      .exec('SELECT entity_id, vector, source FROM _embeddings ORDER BY entity_id')
+      .exec('SELECT entity_id, vector, source, updated_at FROM _embeddings ORDER BY entity_id')
       .toArray()
       .map((row) => {
-        const { vector, ...rest } = row as { entity_id: string; vector: string; source: string }
-        return { ...rest, vector: JSON.parse(vector) as number[] }
+        const { vector, source, updated_at, entity_id } = row as unknown as EmbeddingRow
+        return {
+          entity_id,
+          vector: JSON.parse(vector) as number[],
+          source: source?.replace(`@${updated_at}`, ''),
+        }
       })
   )
 const post = (id: string, title: string) => insertData(stub, { id, type: 'Post', data: { title } })
@@ -116,13 +120,17 @@ it('a search leaves out the record that the model cannot embed', async () => {
   await post('a', 'Cooking pasta')
   await post('b', 'Cooking rice')
   await bindAI((model, options) =>
-    options.text[0]!.includes('rice') ? Promise.reject(new Error('refused')) : works(model, options)
+    options.text.some((text) => text.includes('rice'))
+      ? Promise.reject(new Error('refused'))
+      : works(model, options)
   )
   for (const kind of ['semantic', 'hybrid']) {
-    warn.mockClear()
     expect(await idsOf(await search('pasta', kind))).toEqual(['a'])
-    expect(warn).toHaveBeenCalledTimes(1)
   }
+  expect(warn).toHaveBeenCalledExactlyOnceWith(
+    'Records of Post without an embedding, which a search by meaning does not find: 1. The first that failed is b:',
+    expect.objectContaining({ message: 'refused' })
+  )
 })
 
 describe('vectors of the word table', () => {
@@ -133,6 +141,52 @@ describe('vectors of the word table', () => {
     expect(await idsOf(await search('pasta'))).toHaveLength(2)
     await inside((_, { storage }) => storage.sql.exec('UPDATE _embeddings SET source = NULL'))
   }
+
+  /** What version 2.4.0 does, which knows no source. The model is named also for the word table. */
+  const writeAsOldVersion = (id: string, vector: number[], text: string) =>
+    inside((instance, { storage }) => {
+      const { hashContent } = instance as unknown as { hashContent(text: string): string }
+      storage.sql.exec(
+        `UPDATE _embeddings SET model = ?, vector = ?, content_hash = ?, updated_at = ?
+         WHERE entity_type = ? AND entity_id = ?`,
+        '@cf/baai/bge-base-en-v1.5',
+        JSON.stringify(vector),
+        hashContent.call(instance, text),
+        new Date(Date.now() + 1).toISOString(),
+        'Post',
+        id
+      )
+      // The next version runs in a new object
+      Object.assign(instance as object, { typesWithKnownSources: new Set() })
+    })
+  const wordVector = (text: string) =>
+    inside((instance) =>
+      (
+        instance as unknown as { generateDeterministicEmbedding(text: string): number[] }
+      ).generateDeterministicEmbedding(text)
+    )
+
+  it('are found when an older version wrote them after a rollback', async () => {
+    await bindAI(works)
+    await post('a', 'Cooking pasta')
+    await search('pasta')
+    expect(await rows()).toMatchObject([{ source: 'ai' }])
+    await writeAsOldVersion('a', await wordVector('Cooking pasta'), 'Cooking pasta')
+    expect(await idsOf(await search('pasta'))).toEqual(['a'])
+    expect(await rows()).toMatchObject([{ vector: [1, 0, 0.1], source: 'ai' }])
+  })
+
+  it('are told from real ones that an older version wrote after a rollback', async () => {
+    await post('a', 'Cooking pasta')
+    await search('pasta')
+    expect(await rows()).toMatchObject([{ source: 'mock' }])
+    await writeAsOldVersion('a', [1, 0, 0.1], 'Cooking pasta')
+    const run = vi.fn(works)
+    await bindAI(run)
+    expect(await idsOf(await search('pasta'))).toEqual(['a'])
+    expect(run).toHaveBeenCalledTimes(1) // The query
+    expect(await rows()).toMatchObject([{ vector: [1, 0, 0.1], source: 'ai' }])
+  })
 
   it('stay in use without an AI binding, and are marked', async () => {
     await post('a', 'Cooking pasta')
@@ -267,6 +321,125 @@ it('a record that has no text any more has no embedding', async () => {
   await search('pasta')
   await update('a', '')
   expect(await rows()).toEqual([])
+})
+
+describe('many records', () => {
+  const run = vi.fn<Run>(async (model, options) => {
+    if (options.text.some((text) => text.includes('secret'))) throw new Error('refused')
+    return works(model, options)
+  })
+  const posts = (count: number, title: string) =>
+    inside((_, { storage }) => {
+      const now = new Date().toISOString()
+      for (let i = 0; i < count; i++) {
+        storage.sql.exec(
+          'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+          `${title}-${i}`,
+          'Post',
+          JSON.stringify({ title: `${title} ${i}` }),
+          now,
+          now
+        )
+      }
+    })
+  const callsOf = async (action: () => Promise<unknown>) => {
+    run.mockClear()
+    await action()
+    return run.mock.calls.length
+  }
+  const warmup = async () => (await doJSON(stub, '/embeddings/warmup', { type: 'Post' })).json()
+
+  beforeEach(async () => {
+    await doRequest(stub, '/data') // Creates the tables
+    await bindAI(run)
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('get their embeddings with few requests', async () => {
+    await posts(120, 'pasta')
+    expect(await callsOf(() => search('pasta'))).toBe(4) // The query, and 50 + 50 + 20
+    expect(await rows()).toHaveLength(120)
+    expect(await callsOf(() => search('pasta'))).toBe(1)
+  })
+
+  it('are embedded once for two requests at once', async () => {
+    await posts(120, 'pasta')
+    const both = () => Promise.all([search('pasta'), search('pasta', 'hybrid')])
+    expect(await callsOf(both)).toBe(5)
+  })
+
+  it.each(['semantic', 'hybrid', 'list'])(
+    'that the model refuses are not all asked for: %s',
+    async (kind) => {
+      const read = () =>
+        kind === 'list' ? doRequest(stub, '/embeddings?entity_type=Post') : search('pasta', kind)
+      await posts(300, 'secret')
+      const query = kind === 'list' ? 0 : 1
+      expect(await callsOf(read)).toBe(query + 1 + 3)
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        'Records of Post without an embedding, which a search by meaning does not find: 300. The first that failed is secret-0:',
+        expect.objectContaining({ message: 'refused' })
+      )
+    }
+  )
+
+  it('that the model refuses do not keep back those behind them', async () => {
+    await posts(7, 'secret')
+    await posts(2, 'pasta')
+    const found = []
+    for (let i = 0; i < 3; i++) found.push((await idsOf(await search('pasta'))).length)
+    expect(found).toEqual([0, 0, 2])
+    // All refused ones are known now, so nothing is asked for and nothing is said
+    warn.mockClear()
+    expect(await callsOf(() => search('pasta'))).toBe(1)
+    expect(warn).not.toHaveBeenCalled()
+    expect(await warmup()).toEqual({ warmed: 0, errors: 7 })
+  })
+
+  it('that the model refuses do not keep back those behind them after a restart', async () => {
+    await posts(7, 'secret')
+    await posts(2, 'pasta')
+    vi.mocked(Math.random).mockReturnValue(0.8)
+    expect(await idsOf(await search('pasta'))).toHaveLength(2)
+  })
+
+  it('that were refused are tried again when the text changes, on request, and after some minutes', async () => {
+    await posts(1, 'secret')
+    await search('pasta')
+    expect(await callsOf(warmup)).toBe(0)
+    const generate = () => doJSON(stub, '/embeddings/generate', { type: 'Post' })
+    expect(await callsOf(generate)).toBe(1)
+    const later = Date.now() + 6 * 60_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    expect(await callsOf(warmup)).toBe(1)
+    clock.mockRestore()
+    expect(await callsOf(warmup)).toBe(0)
+    await update('secret-0', 'pasta')
+    expect(await warmup()).toEqual({ warmed: 1, errors: 0 })
+  })
+
+  it('are all tried by /embeddings/generate', async () => {
+    await posts(60, 'secret')
+    await posts(5, 'pasta')
+    const generated = await doJSON(stub, '/embeddings/generate', { type: 'Post' })
+    expect(await generated.json()).toEqual({ generated: 5, errors: 60 })
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('go on after a warmup that stopped half-way', async () => {
+    await posts(120, 'pasta')
+    let calls = 0
+    await bindAI((model, options) =>
+      ++calls === 2 || calls === 3 || calls === 4 || calls === 5
+        ? Promise.reject(new Error('quota exceeded'))
+        : works(model, options)
+    )
+    expect(await warmup()).toEqual({ warmed: 50, errors: 70 })
+    expect(await warmup()).toEqual({ warmed: 67, errors: 3 })
+  })
 })
 
 /** As after a restart: the same storage, but nothing in memory */
@@ -421,4 +594,15 @@ describe('an AI binding that was removed', () => {
     await doJSON(stub, '/embeddings/generate', { type: 'Post' })
     expect(await idsOf(await search('pasta'))).toEqual(['a'])
   })
+})
+
+it('a text that the earlier model refused is given to the new one', async () => {
+  await bindAI((model, options) =>
+    model === 'new' ? works(model, options) : Promise.reject(new Error('refused'))
+  )
+  await post('a', 'Cooking pasta')
+  const warmup = async () => (await doJSON(stub, '/embeddings/warmup', { type: 'Post' })).json()
+  expect(await warmup()).toEqual({ warmed: 0, errors: 1 })
+  await configure('new')
+  expect(await warmup()).toEqual({ warmed: 1, errors: 0 })
 })

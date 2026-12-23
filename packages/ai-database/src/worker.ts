@@ -118,8 +118,9 @@ export interface EmbeddingRow {
   created_at: string
   updated_at: string
   /**
-   * `ai` for a vector of the `AI` binding, `mock` for one of the word table, which stands in when
-   * there is no binding. Null in a row of an older version that was not looked at yet.
+   * `ai@<updated_at>` for a vector of the `AI` binding, `mock@<updated_at>` for one of the word
+   * table, which stands in when there is no binding. Read it with sourceOf(). Older versions leave it
+   * out, or change `updated_at` without it.
    */
   source?: string | null
 }
@@ -140,13 +141,35 @@ export interface CountRow {
   count: number
 }
 
-/** A vector and where it is from */
-interface QueryableEmbedding {
+type EmbeddingSource = 'ai' | 'mock'
+
+/** The vector of a query and where it is from */
+interface QueryEmbedding {
   vector: number[]
-  /** `ai` or `mock`, as in EmbeddingRow */
-  source: string
+  source: EmbeddingSource
   model: string
 }
+
+const sourceMark = (source: EmbeddingSource, updatedAt: string) => `${source}@${updatedAt}`
+
+/**
+ * Where a vector is from, or null if an older version wrote the row last, such as after a rollback.
+ * No two versions of an object run at once, so they never write in the same millisecond.
+ */
+function sourceOf({ source, updated_at }: EmbeddingRow): EmbeddingSource | null {
+  if (source === sourceMark('ai', updated_at)) return 'ai'
+  return source === sourceMark('mock', updated_at) ? 'mock' : null
+}
+
+/**
+ * How many texts one request to the model has. Cloudflare documents no limit for all its models. If
+ * a model refuses a request, each of its texts is sent alone.
+ */
+const EMBEDDINGS_PER_REQUEST = 50
+/** After so many records in a row that the model cannot embed, the others wait for the next call */
+const FAILURES_IN_A_ROW = 3
+/** How long a text that the model could not embed is left out, unless it changes */
+const RETRY_REFUSED_MS = 5 * 60_000
 
 /**
  * Environment with AI binding for Cloudflare AI
@@ -1187,6 +1210,10 @@ export class DatabaseDO extends DurableObjectBase {
   private typesWithKnownSources = new Set<string>()
   /** The types for which a search warned that it leaves out vectors of an earlier model */
   private typesWithOutdatedWarning = new Set<string>()
+  /** The texts that the model could not embed, by `type/id` of their record */
+  private refusedTexts = new Map<string, { hash: string; retryAt: number }>()
+  /** The calls of embedMissing() that run, by type */
+  private embeddingRuns = new Map<string, Promise<unknown>>()
   private batchJobs = new Map<
     string,
     { status: string; total: number; processed: number; errors: number }
@@ -3250,6 +3277,7 @@ export class DatabaseDO extends DurableObjectBase {
       )
       this.embeddingsConfig.model = model
       this.typesWithOutdatedWarning.clear()
+      this.refusedTexts.clear()
     }
 
     return Response.json(this.embeddingsConfig)
@@ -3273,24 +3301,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // If type is specified, generate embeddings for entities without them (lazy generation)
     if (entityType) {
-      const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', entityType).toArray()
-      for (const row of entities) {
-        const entity = this.deserializeDataRow(row)
-        const existing = this.sql
-          .exec(
-            'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-            entityType,
-            entity['id']
-          )
-          .toArray()
-        if (existing.length === 0) {
-          await this.tryToEmbed(
-            entityType,
-            entity['id'] as string,
-            entity['data'] as Record<string, unknown>
-          )
-        }
-      }
+      await this.embedMissing(entityType, this.idsOf(entityType))
     }
 
     let query = 'SELECT * FROM _embeddings'
@@ -3314,7 +3325,7 @@ export class DatabaseDO extends DurableObjectBase {
         content_hash: embRow.content_hash,
         created_at: embRow.created_at,
         updated_at: embRow.updated_at,
-        source: embRow.source ?? null,
+        source: sourceOf(embRow),
       }
     })
 
@@ -3346,33 +3357,8 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const type = rawType as string
 
-    // Get all entities of this type
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
-    let warmed = 0
-    let errors = 0
     this.checkSources(type)
-
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
-      // Check if embedding already exists
-      const existing = this.sql
-        .exec(
-          'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-          type,
-          entity['id']
-        )
-        .toArray() as EmbeddingRow[]
-
-      if (!existing[0] || this.isOutdated(existing[0])) {
-        const done = await this.tryToEmbed(
-          type,
-          entity['id'] as string,
-          entity['data'] as Record<string, unknown>
-        )
-        if (done) warmed++
-        else errors++
-      }
-    }
+    const { made: warmed, errors } = await this.embedMissing(type, this.idsOf(type), true)
 
     return Response.json({ warmed, errors })
   }
@@ -3395,21 +3381,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const type = rawType as string
 
-    // Get all entities of this type
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
-    let generated = 0
-    let errors = 0
-
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
-      const done = await this.tryToEmbed(
-        type,
-        entity['id'] as string,
-        entity['data'] as Record<string, unknown>
-      )
-      if (done) generated++
-      else errors++
-    }
+    const { made: generated, errors } = await this.embedAll(type, this.idsOf(type))
 
     return Response.json({ generated, errors })
   }
@@ -3432,9 +3404,9 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const type = rawType as string
 
-    let processed = 0
+    const wanted: string[] = []
     let skipped = 0
-    let errors = 0
+    let missing = 0
     this.checkSources(type)
 
     for (const id of ids) {
@@ -3443,7 +3415,7 @@ export class DatabaseDO extends DurableObjectBase {
         .exec('SELECT * FROM _data WHERE id = ? AND type = ?', id, type)
         .toArray()
       if (entityRows.length === 0) {
-        errors++
+        missing++
         continue
       }
 
@@ -3458,17 +3430,11 @@ export class DatabaseDO extends DurableObjectBase {
         }
       }
 
-      const entity = this.deserializeDataRow(entityRows[0])
-      const done = await this.tryToEmbed(
-        type,
-        id as string,
-        entity['data'] as Record<string, unknown>
-      )
-      if (done) processed++
-      else errors++
+      wanted.push(id as string)
     }
 
-    return Response.json({ processed, skipped, errors, success: true })
+    const { made: processed, errors } = await this.embedAll(type, wanted)
+    return Response.json({ processed, skipped, errors: errors + missing, success: true })
   }
 
   /**
@@ -3527,23 +3493,12 @@ export class DatabaseDO extends DurableObjectBase {
     job.status = 'processing'
 
     // Get all entities of this type
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
+    const ids = this.idsOf(type)
 
-    for (let i = 0; i < entities.length; i += batchSize) {
-      const batch = entities.slice(i, i + batchSize)
-      for (const row of batch) {
-        try {
-          const entity = this.deserializeDataRow(row)
-          await this.generateEmbeddingForEntity(
-            type,
-            entity['id'] as string,
-            entity['data'] as Record<string, unknown>
-          )
-          job.processed++
-        } catch {
-          job.errors++
-        }
-      }
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const { made, errors } = await this.embedAll(type, ids.slice(i, i + batchSize))
+      job.processed += made
+      job.errors += errors
     }
 
     job.status = 'completed'
@@ -3595,7 +3550,7 @@ export class DatabaseDO extends DurableObjectBase {
         content_hash: embRow.content_hash,
         created_at: embRow.created_at,
         updated_at: embRow.updated_at,
-        source: embRow.source ?? null,
+        source: sourceOf(embRow),
       })
     }
 
@@ -3651,27 +3606,12 @@ export class DatabaseDO extends DurableObjectBase {
     const wanted = new Set(entities.map(({ id }) => id))
 
     // Generate embedding for query
-    const queryEmbedding = await this.generateEmbedding(query)
+    const queryEmbedding = await this.embedQuery(query)
 
     // Generate embeddings for entities that don't have them yet (lazy generation). One that the
     // model cannot embed is not found.
     this.checkSources(type)
-    for (const entity of entities) {
-      const existingEmbedding = this.sql
-        .exec(
-          'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-          type,
-          entity['id']
-        )
-        .toArray()
-      if (existingEmbedding.length === 0) {
-        await this.tryToEmbed(
-          type,
-          entity['id'] as string,
-          entity['data'] as Record<string, unknown>
-        )
-      }
-    }
+    await this.embedMissing(type, [...wanted])
 
     // Get all embeddings for this type
     const embeddingRows = this.searchableRows(type, wanted, queryEmbedding)
@@ -3784,26 +3724,11 @@ export class DatabaseDO extends DurableObjectBase {
     const semanticScores = new Map<string, number>()
 
     // Before the records, which would each fail too
-    const queryEmbedding = await this.generateEmbedding(query)
+    const queryEmbedding = await this.embedQuery(query)
 
     // Ensure embeddings exist for all entities (lazy generation)
     this.checkSources(type)
-    for (const entity of entities) {
-      const existingEmbedding = this.sql
-        .exec(
-          'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-          type,
-          entity['id']
-        )
-        .toArray()
-      if (existingEmbedding.length === 0) {
-        await this.tryToEmbed(
-          type,
-          entity['id'] as string,
-          entity['data'] as Record<string, unknown>
-        )
-      }
-    }
+    await this.embedMissing(type, [...wanted])
 
     const embeddingRows = this.searchableRows(type, wanted, queryEmbedding)
 
@@ -3908,101 +3833,242 @@ export class DatabaseDO extends DurableObjectBase {
       return null
     }
 
-    const contentHash = this.hashContent(text)
-    const isCurrent = () => this.textOf(entityType, entityId) === text
-    const readRow = () =>
-      this.sql
-        .exec(
-          'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-          entityType,
-          entityId
-        )
-        .toArray()[0] as EmbeddingRow | undefined
-
-    let made: QueryableEmbedding
     try {
-      made = await this.generateEmbedding(text)
+      const [embedding] = await this.embedRecords(entityType, [{ id: entityId, text }])
+      return embedding ?? null
     } catch (error) {
-      if (isCurrent()) {
-        const row = readRow()
-        const isOfThisText = row?.content_hash === contentHash && !this.isWordVector(row, text)
-        if (!isOfThisText) this.deleteEmbedding(entityType, entityId)
-      }
+      this.deleteOldEmbedding(entityType, entityId, text)
       throw error
-    }
-    if (!isCurrent()) return null
-
-    const { vector, source, model } = made
-    const now = new Date().toISOString()
-    const existing = readRow()
-    // The model was changed meanwhile, and the record already has a vector of the new one
-    if (
-      existing &&
-      model !== this.embeddingsConfig.model &&
-      existing.model === this.embeddingsConfig.model &&
-      existing.content_hash === contentHash
-    ) {
-      return null
-    }
-    const createdAt = existing?.created_at ?? now
-    const vectorJson = JSON.stringify(vector)
-
-    if (existing) {
-      this.sql.exec(
-        `UPDATE _embeddings SET model = ?, vector = ?, content_hash = ?, updated_at = ?, source = ?
-         WHERE entity_type = ? AND entity_id = ?`,
-        model,
-        vectorJson,
-        contentHash,
-        now,
-        source,
-        entityType,
-        entityId
-      )
-    } else {
-      this.sql.exec(
-        `INSERT INTO _embeddings (id, entity_type, entity_id, model, vector, content_hash, created_at, updated_at, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        crypto.randomUUID(),
-        entityType,
-        entityId,
-        model,
-        vectorJson,
-        contentHash,
-        now,
-        now,
-        source
-      )
-    }
-
-    return {
-      entity_type: entityType,
-      entity_id: entityId,
-      model,
-      vector,
-      content_hash: contentHash,
-      created_at: createdAt,
-      updated_at: now,
-      source,
     }
   }
 
-  /** As generateEmbeddingForEntity(), but a failure is only a warning. Returns false for one. */
+  /** As generateEmbeddingForEntity(), but a failure is only a warning */
   private async tryToEmbed(
     entityType: string,
     entityId: string,
     data: Record<string, unknown>
-  ): Promise<boolean> {
+  ): Promise<void> {
     try {
       await this.generateEmbeddingForEntity(entityType, entityId, data)
-      return true
     } catch (error) {
       logWarn(
         `No embedding stored for ${entityType}/${entityId}:`,
         thrownError(error, 'The AI binding')
       )
-      return false
     }
+  }
+
+  /**
+   * Generate the embeddings of those records that have none, before a search or list. `errors` is how
+   * many still have none. With `alsoOutdated`, one of an earlier model counts as none.
+   *
+   * A model that is down, or refuses many texts, must not make every search ask for all of them again.
+   * So this stops after some failures in a row, and leaves out a refused text for some minutes. The
+   * next call goes on with other records, so that a refused text does not keep them back.
+   */
+  private async embedMissing(
+    entityType: string,
+    ids: string[],
+    alsoOutdated = false
+  ): Promise<{ made: number; errors: number }> {
+    const isMissing = (id: string) => {
+      const [row] = this.sql
+        .exec(
+          'SELECT model, source, updated_at FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
+          entityType,
+          id
+        )
+        .toArray() as EmbeddingRow[]
+      return !row || (alsoOutdated && this.isOutdated(row))
+    }
+    if (!ids.some(isMissing)) return { made: 0, errors: 0 }
+
+    // Of two requests at once, the second uses the embeddings of the first
+    while (this.embeddingRuns.has(entityType)) await this.embeddingRuns.get(entityType)
+    const run = this.embedInTurn(entityType, ids.filter(isMissing))
+    this.embeddingRuns.set(
+      entityType,
+      run.catch(() => {})
+    )
+    try {
+      return await run
+    } finally {
+      this.embeddingRuns.delete(entityType)
+    }
+  }
+
+  private async embedInTurn(
+    entityType: string,
+    ids: string[]
+  ): Promise<{ made: number; errors: number }> {
+    const now = Date.now()
+    const fresh: string[] = []
+    const refused: { id: string; retryAt: number }[] = []
+    for (const id of ids) {
+      const refusal = this.refusedTexts.get(`${entityType}/${id}`)
+      const isSameText =
+        refusal?.hash === this.hashContent(this.textOf(entityType, id) ?? '') && refusal
+      if (isSameText) refused.push({ id, retryAt: isSameText.retryAt })
+      else fresh.push(id)
+    }
+    // After a restart nobody knows which texts were refused. From a random start, also the records
+    // behind them get their turn.
+    const start = Math.floor(Math.random() * fresh.length)
+    const due = refused
+      .filter(({ retryAt }) => retryAt <= now)
+      .sort((a, b) => a.retryAt - b.retryAt)
+      .map(({ id }) => id)
+    const next = [...fresh.slice(start), ...fresh.slice(0, start), ...due]
+    return this.embedAll(entityType, next, {
+      failuresInARow: FAILURES_IN_A_ROW,
+      leftOut: refused.length - due.length,
+    })
+  }
+
+  /**
+   * Generate the embeddings of these records again, several with each request to the model, and warn
+   * once if some have none in the end. `leftOut` is how many have none because of earlier failures.
+   */
+  private async embedAll(
+    entityType: string,
+    ids: string[],
+    { failuresInARow = Infinity, leftOut = 0 } = {}
+  ): Promise<{ made: number; errors: number }> {
+    let made = 0
+    let failures = 0
+    let firstFailure: { id: string; error: unknown } | undefined
+
+    for (let i = 0; i < ids.length && failures < failuresInARow; i += EMBEDDINGS_PER_REQUEST) {
+      const records: { id: string; text: string }[] = []
+      for (const id of ids.slice(i, i + EMBEDDINGS_PER_REQUEST)) {
+        const text = this.textOf(entityType, id)
+        if (text?.trim()) {
+          records.push({ id, text })
+        } else {
+          this.deleteEmbedding(entityType, id)
+          made++
+        }
+      }
+
+      if (records.length > 1) {
+        try {
+          await this.embedRecords(entityType, records)
+          made += records.length
+          failures = 0
+          continue
+        } catch {
+          // One text can be the reason. Below, each is sent alone.
+        }
+      }
+      for (const { id, text } of records) {
+        if (failures >= failuresInARow) break
+        try {
+          await this.embedRecords(entityType, [{ id, text }])
+          made++
+          failures = 0
+        } catch (error) {
+          failures++
+          firstFailure ??= { id, error }
+          this.deleteOldEmbedding(entityType, id, text)
+          this.refusedTexts.set(`${entityType}/${id}`, {
+            hash: this.hashContent(text),
+            retryAt: Date.now() + RETRY_REFUSED_MS,
+          })
+        }
+      }
+    }
+
+    const errors = ids.length - made + leftOut
+    if (firstFailure) {
+      logWarn(
+        `Records of ${entityType} without an embedding, which a search by meaning does not find: ${errors}. The first that failed is ${firstFailure.id}:`,
+        thrownError(firstFailure.error, 'The AI binding')
+      )
+    }
+    return { made, errors }
+  }
+
+  /**
+   * Embed the texts of these records with one request, and store the vector of each record that still
+   * has that text. Returns null for the others.
+   */
+  private async embedRecords(
+    entityType: string,
+    records: { id: string; text: string }[]
+  ): Promise<(Record<string, unknown> | null)[]> {
+    const { vectors, source, model } = await this.generateEmbeddings(
+      records.map(({ text }) => text)
+    )
+    return records.map(({ id, text }, index) => {
+      if (this.textOf(entityType, id) !== text) return null
+      this.refusedTexts.delete(`${entityType}/${id}`)
+
+      const vector = vectors[index]!
+      const contentHash = this.hashContent(text)
+      const now = new Date().toISOString()
+      const existing = this.embeddingRow(entityType, id)
+      // The model was changed meanwhile, and the record already has a vector of the new one
+      const configured = this.embeddingsConfig.model
+      if (
+        model !== configured &&
+        existing?.model === configured &&
+        existing.content_hash === contentHash
+      ) {
+        return null
+      }
+      const createdAt = existing?.created_at ?? now
+      this.sql.exec(
+        `INSERT INTO _embeddings (id, entity_type, entity_id, model, vector, content_hash, created_at, updated_at, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (entity_type, entity_id) DO UPDATE SET model = excluded.model, vector = excluded.vector,
+           content_hash = excluded.content_hash, updated_at = excluded.updated_at, source = excluded.source`,
+        crypto.randomUUID(),
+        entityType,
+        id,
+        model,
+        JSON.stringify(vector),
+        contentHash,
+        createdAt,
+        now,
+        sourceMark(source, now)
+      )
+      return {
+        entity_type: entityType,
+        entity_id: id,
+        model,
+        vector,
+        content_hash: contentHash,
+        created_at: createdAt,
+        updated_at: now,
+        source,
+      }
+    })
+  }
+
+  private idsOf(entityType: string): string[] {
+    return this.sql
+      .exec('SELECT id FROM _data WHERE type = ?', entityType)
+      .toArray()
+      .map((row) => (row as { id: string }).id)
+  }
+
+  private embeddingRow(entityType: string, entityId: string): EmbeddingRow | undefined {
+    return this.sql
+      .exec(
+        'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
+        entityType,
+        entityId
+      )
+      .toArray()[0] as EmbeddingRow | undefined
+  }
+
+  /** After the model failed for this text, delete the embedding if it is of an older text */
+  private deleteOldEmbedding(entityType: string, entityId: string, text: string): void {
+    if (this.textOf(entityType, entityId) !== text) return
+    const row = this.embeddingRow(entityType, entityId)
+    const isOfThisText =
+      row?.content_hash === this.hashContent(text) && !this.isWordVector(row, text)
+    if (!isOfThisText) this.deleteEmbedding(entityType, entityId)
   }
 
   private deleteEmbedding(entityType: string, entityId: string): void {
@@ -4030,9 +4096,10 @@ export class DatabaseDO extends DurableObjectBase {
    * Whether a stored vector is one of the word table for this text. Versions that did not store the
    * source also used the table when the model failed, under the name of the model.
    */
-  private isWordVector({ source, vector }: EmbeddingRow, text: string): boolean {
-    if (source != null) return source === 'mock'
-    const stored = JSON.parse(vector) as number[]
+  private isWordVector(row: EmbeddingRow, text: string): boolean {
+    const source = sourceOf(row)
+    if (source) return source === 'mock'
+    const stored = JSON.parse(row.vector) as number[]
     const words = this.generateDeterministicEmbedding(text)
     // Math.sin() can differ in the last digits between versions of the runtime
     return (
@@ -4042,8 +4109,8 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   /** Whether a vector is of another model than the configured one. The word table has no model. */
-  private isOutdated({ source, model }: EmbeddingRow): boolean {
-    return source === 'ai' && model !== this.embeddingsConfig.model
+  private isOutdated(row: EmbeddingRow): boolean {
+    return sourceOf(row) === 'ai' && row.model !== this.embeddingsConfig.model
   }
 
   /**
@@ -4055,7 +4122,7 @@ export class DatabaseDO extends DurableObjectBase {
   private searchableRows(
     entityType: string,
     ids: Set<string>,
-    query: QueryableEmbedding
+    query: QueryEmbedding
   ): EmbeddingRow[] {
     const rows = (
       this.sql
@@ -4064,14 +4131,14 @@ export class DatabaseDO extends DurableObjectBase {
     ).filter(({ entity_id }) => ids.has(entity_id))
 
     if (query.source === 'mock') {
-      const real = rows.find(({ source }) => source === 'ai')
+      const real = rows.find((row) => sourceOf(row) === 'ai')
       if (!real) return rows
       throw new Error(
         `Cannot search ${entityType}: its embeddings are of the model ${real.model}, and there is no AI binding to embed the query. Add the binding again, or replace the embeddings with POST /embeddings/generate.`
       )
     }
 
-    const searchable = rows.filter(({ source, model }) => source === 'ai' && model === query.model)
+    const searchable = rows.filter((row) => sourceOf(row) === 'ai' && row.model === query.model)
     const left = rows.length - searchable.length
     if (left > 0 && !this.typesWithOutdatedWarning.has(entityType)) {
       this.typesWithOutdatedWarning.add(entityType)
@@ -4083,11 +4150,11 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   /**
-   * Find out where each vector of a type is from that an older version stored without a source.
+   * Find out where each vector of a type is from that an older version stored.
    *
    * With an `AI` binding, also delete the vectors of the word table, which are no measure of
    * similarity with those of the model. Whatever needs an embedding then makes it again. Once for
-   * each type, as no new ones come. A vector without a source whose record has another text now goes
+   * each type, as no new ones come. A vector of unknown source whose record has another text now goes
    * too, because nothing tells where it is from.
    */
   private checkSources(entityType: string): void {
@@ -4096,38 +4163,55 @@ export class DatabaseDO extends DurableObjectBase {
     if (this.typesWithKnownSources.has(key)) return
     const ids = this.sql
       .exec(
-        `SELECT entity_id FROM _embeddings WHERE entity_type = ? AND (source IS NULL OR source = 'mock')`,
+        `SELECT entity_id FROM _embeddings WHERE entity_type = ? AND source IS NOT 'ai@' || updated_at`,
         entityType
       )
       .toArray() as Pick<EmbeddingRow, 'entity_id'>[]
     for (const { entity_id: id } of ids) {
-      const [row] = this.sql
-        .exec('SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?', entityType, id)
-        .toArray() as EmbeddingRow[]
+      const row = this.embeddingRow(entityType, id)
       const text = this.textOf(entityType, id)
       const isKnown =
-        row && text !== undefined && (row.source || row.content_hash === this.hashContent(text))
+        row && text !== undefined && (sourceOf(row) || row.content_hash === this.hashContent(text))
       const source = isKnown && (this.isWordVector(row, text) ? 'mock' : 'ai')
-      if (!source || (hasAI && source === 'mock')) this.deleteEmbedding(entityType, id)
-      else this.sql.exec('UPDATE _embeddings SET source = ? WHERE id = ?', source, row!.id)
+      if (!source || (hasAI && source === 'mock')) {
+        this.deleteEmbedding(entityType, id)
+      } else {
+        this.sql.exec(
+          `UPDATE _embeddings SET source = ? || '@' || updated_at WHERE id = ?`,
+          source,
+          row!.id
+        )
+      }
     }
     this.typesWithKnownSources.add(key)
   }
 
   /**
-   * Generate the embedding of a text with the `AI` binding, or with the word table if there is none.
+   * Generate the embeddings of texts with the `AI` binding, or with the word table if there is none.
    *
    * Throws if the binding fails. The word table never stands in for it, because its vectors are no
    * measure of similarity with those of the model.
    */
-  private async generateEmbedding(text: string): Promise<QueryableEmbedding> {
+  private async generateEmbeddings(
+    texts: string[]
+  ): Promise<{ vectors: number[][]; source: EmbeddingSource; model: string }> {
     const { ai } = this
     const { model } = this.embeddingsConfig
-    if (!ai) return { vector: this.generateDeterministicEmbedding(text), source: 'mock', model }
+    if (!ai) {
+      const vectors = texts.map((text) => this.generateDeterministicEmbedding(text))
+      return { vectors, source: 'mock', model }
+    }
 
-    const vector = (await ai.run(model, { text: [text] }))?.data?.[0]
-    if (!vector?.length) throw new Error(`The embedding model ${model} returned no embedding`)
-    return { vector, source: 'ai', model }
+    const vectors = (await ai.run(model, { text: texts }))?.data ?? []
+    if (vectors.length !== texts.length || !vectors.every((vector) => vector?.length)) {
+      throw new Error(`The embedding model ${model} returned no embedding`)
+    }
+    return { vectors, source: 'ai', model }
+  }
+
+  private async embedQuery(query: string): Promise<QueryEmbedding> {
+    const { vectors, ...rest } = await this.generateEmbeddings([query])
+    return { ...rest, vector: vectors[0]! }
   }
 
   /**
