@@ -1,6 +1,6 @@
 /** The settings of a call reach the model, and an answer that was cut off does not look complete. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { simulateReadableStream, stepCountIs } from 'ai'
+import { NoObjectGeneratedError, simulateReadableStream, stepCountIs } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { z } from 'zod'
 import {
@@ -14,6 +14,7 @@ import {
   withRetry,
   write,
 } from '../src/index.js'
+import { limitErrorOf } from '../src/output-limit.js'
 import { generate } from '../src/primitives.js'
 import { AIPromise, createTextPromise } from '../src/ai-promise.js'
 import { createBatchMap } from '../src/batch-map.js'
@@ -196,10 +197,10 @@ describe('an answer that was cut off', () => {
     model.doGenerate = async (options) => ({ ...(await doGenerate(options)), finishReason: full })
     await generateText({ model, prompt: 'Hi' })
     expect(warn.mock.calls[0]![0]).toContain('context window')
-    const onStepFinish = vi.fn()
-    const object = generateObject({ model, prompt: 'Hi', schema, onStepFinish } as never)
+    const onFinish = vi.fn()
+    const object = generateObject({ model, prompt: 'Hi', schema, onFinish } as never)
     await expect(object).rejects.toMatchObject({ name: 'OutputLimitError', reason: full.raw })
-    expect(onStepFinish).toHaveBeenCalledOnce()
+    expect(onFinish).toHaveBeenCalledOnce()
     // Older packages give only the answer of the provider
     model.doGenerate = async (options) => ({
       ...(await doGenerate(options)),
@@ -215,6 +216,63 @@ describe('an answer that was cut off', () => {
     await expect(generate('text', 'Hi')).rejects.toMatchObject({
       name: 'OutputLimitError',
       reason: full.raw,
+    })
+  })
+
+  it('tells the tokens of all steps', async () => {
+    const [call, end] = [answering('', 'tool-calls'), answering('{"a":"b', 'length')]
+    const answers = [call, end]
+    const model = answering('')
+    model.doGenerate = async (options) => answers.shift()!.doGenerate(options)
+    const tools = { look: { inputSchema: z.object({}), execute: async () => 'seen' } }
+    const object = generateObject({ model, prompt: 'Hi', schema, tools, maxSteps: 3 } as never)
+    await expect(object).rejects.toMatchObject({
+      name: 'OutputLimitError',
+      usage: { inputTokens: 2, outputTokens: 2 },
+    })
+  })
+
+  // Only newer versions of the AI SDK throw this error for a cut-off object, and the lockfile can
+  // have an older one
+  describe('in an error of the AI SDK', () => {
+    const failed = (finishReason: End, body?: object) =>
+      new NoObjectGeneratedError({
+        text: '{"a":"b',
+        finishReason,
+        usage: { inputTokens: 1 } as never,
+        response: { id: '1', modelId: 'm', timestamp: new Date(), body } as never,
+      })
+
+    it('becomes an OutputLimitError', () => {
+      const error = failed('length')
+      const found = limitErrorOf(error, undefined, 5)
+      expect(found).toBeInstanceOf(OutputLimitError)
+      expect(found).toMatchObject({
+        text: '{"a":"b',
+        reason: 'length',
+        usage: { inputTokens: 1 },
+        cause: error,
+        retryable: false,
+        message: expect.stringContaining('maxTokens: 5'),
+      })
+      const end = { finishReason: 'length', totalUsage: { inputTokens: 3 } }
+      expect(limitErrorOf(error, end)).toMatchObject({ usage: { inputTokens: 3 } })
+    })
+
+    it('finds a full context window in what the provider said', () => {
+      const reason = 'model_context_window_exceeded'
+      const error = failed('stop')
+      expect(limitErrorOf(error, { rawFinishReason: reason })).toMatchObject({ reason })
+      expect(limitErrorOf(failed('stop', { stop_reason: reason }), undefined)).toMatchObject({
+        reason,
+      })
+    })
+
+    it('stays as it is if the answer was not cut off, or if it is another error', () => {
+      const [complete, other] = [failed('stop'), new Error('busy')]
+      expect(limitErrorOf(complete, { finishReason: 'stop' })).toBe(complete)
+      expect(limitErrorOf(other, { finishReason: 'length' })).toBe(other)
+      expect(limitErrorOf('busy', { finishReason: 'length' })).toBe('busy')
     })
   })
 

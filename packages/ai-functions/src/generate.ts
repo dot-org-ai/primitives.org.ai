@@ -196,16 +196,17 @@ export async function generateObject<T>(
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
-  const { onStepFinish } = rest as Pick<SdkOptions, 'onStepFinish'>
+  const { onFinish } = rest as Pick<SdkOptions, 'onFinish'>
   let end: End | undefined
   const result = await sdkGenerateText({
     ...rest,
     model,
     output: Output.object({ schema }),
-    // An error of the SDK does not have the raw reason, which alone tells of a full context window
-    onStepFinish: (step: Parameters<NonNullable<typeof onStepFinish>>[0]) => {
-      end = step
-      return onStepFinish?.(step)
+    // An error of the SDK has neither the usage of all steps nor the raw reason, which alone tells of
+    // a full context window. This comes before the error.
+    onFinish: (event: Parameters<NonNullable<typeof onFinish>>[0]) => {
+      end = event
+      return onFinish?.(event)
     },
   } as unknown as SdkOptions).catch((error: unknown) => {
     throw limitErrorOf(error, end, limitOf(options))
@@ -290,7 +291,7 @@ export async function streamObject<T>(
     yield* result.partialOutputStream as AsyncIterable<T>
     const reason = cutOffReason(await streamEnd(result))
     if (reason) {
-      const [text, usage] = await Promise.all([result.text, result.usage])
+      const [text, usage] = await Promise.all([result.text, result.totalUsage])
       throw new OutputLimitError({ text, usage, maxTokens: limitOf(options), reason })
     }
   }

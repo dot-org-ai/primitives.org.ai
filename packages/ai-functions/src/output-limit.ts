@@ -26,7 +26,7 @@ export class OutputLimitError extends NonRetryableError {
   readonly text?: string
   /** `length`, or `model_context_window_exceeded` when the prompt left no room */
   readonly reason: string
-  /** The tokens of the call, which are paid for, if the AI SDK told them */
+  /** The tokens of all steps of the call, which are paid for, if the AI SDK told them */
   readonly usage?: unknown
   /** For `.map()`: the results of the other items that have one, in their places */
   readonly results?: unknown[]
@@ -57,6 +57,10 @@ export interface End {
   /** What the provider said, if its package tells */
   rawFinishReason?: string | undefined
   response?: { body?: unknown }
+  /** The tokens of the last step */
+  usage?: unknown
+  /** The tokens of all steps */
+  totalUsage?: unknown
 }
 
 /**
@@ -71,13 +75,15 @@ export function cutOffReason({ finishReason, rawFinishReason, response }: End): 
 }
 
 /** The text of an answer, for a function that returns nothing else. Throws if it was cut off. */
-export function completeText(
-  result: { text: string; usage?: unknown } & End,
-  maxTokens?: number
-): string {
+export function completeText(result: { text: string } & End, maxTokens?: number): string {
   const reason = cutOffReason(result)
   if (reason) {
-    throw new OutputLimitError({ text: result.text, maxTokens, reason, usage: result.usage })
+    throw new OutputLimitError({
+      text: result.text,
+      maxTokens,
+      reason,
+      usage: result.totalUsage ?? result.usage,
+    })
   }
   return result.text
 }
@@ -89,14 +95,14 @@ export function completeText(
 export function limitErrorOf(error: unknown, end: End | undefined, maxTokens?: number): unknown {
   // By its name, because an application can have more than one copy of the SDK
   if (!(error instanceof Error) || error.name !== 'AI_NoObjectGeneratedError') return error
-  const from = error as Error & End & { text?: string; usage?: unknown }
+  const from = error as Error & End & { text?: string }
   const reason = (end && cutOffReason(end)) ?? cutOffReason(from)
   if (!reason) return error
   return new OutputLimitError({
     text: from.text,
     maxTokens,
     reason,
-    usage: from.usage,
+    usage: end?.totalUsage ?? from.usage,
     cause: error,
   })
 }
