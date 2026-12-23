@@ -1,7 +1,7 @@
 /**
  * ai-evaluate v3.1.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-12-23T10:48:40.483Z
+ * Generated: 2026-12-23T10:59:27.860Z
  *
  * @license MIT
  */
@@ -204,7 +204,9 @@ const __logText__ = (value) => {
 // within 500 characters of the line goes.
 const __quotedLogin__ = /(?<=["'\x60<][\w+.-]{0,30}:?)\/\/(?:[^\s/"'\x60<>]*@)?(?=[^\s/?#@:"'\x60<>]+(?::\d+)?\\?(?:[/?#][^\s@"'\x60<>]*)?["'\x60>](?:[\s,;:)\]}\\]|$))/;
 const __login__ = /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/;
-const __logins__ = new RegExp(__quotedLogin__.source + '|' + __login__.source, 'g');
+// The usual form of an address for git has a path after the colon
+const __gitLogin__ = /(?<=ssh:)\/\/git@(?=[^\s/:@]+:)/;
+const __logins__ = new RegExp([__quotedLogin__, __gitLogin__, __login__].map((each) => each.source).join('|'), 'g');
 const __withoutLogins__ = (text) => text.replace(__logins__, '//');
 // The code and message of the cause of an Error, or ''
 const __causeText__ = (error) => {

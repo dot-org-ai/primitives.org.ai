@@ -41,6 +41,8 @@ describe('the text of an error', () => {
     ['https://me@x.com:s3/cret@h', 'https://h'],
     ['https://s3cret@h:3000/@x/y', 'https://h:3000/@x/y'],
     ['https://u:s3 cret@h: refused', 'https://h: refused'],
+    ['git+ssh://git@h:org/repo.git from a@b.c', 'git+ssh://h:org/repo.git from a@b.c'],
+    ['https://git@x.com:s3/cret@h', 'https://h'],
     // The quote ends the address, so a later `@` is not of its login
     ['{"url":"https://u:s3cret@h","mail":"a@b.co"}', '{"url":"https://h","mail":"a@b.co"}'],
     ['<https://u:s3cret@h:80>, <a@b.co>', '<https://h:80>, <a@b.co>'],

@@ -9,7 +9,10 @@ const MAX_LENGTH = 1_000
 const LOGIN = new RegExp(
   // In quotes, also without a login, so that the other forms do not look behind the quote
   /(?<=["'`<][\w+.-]{0,30}:?)\/\/(?:[^\s/"'`<>]*@)?(?=[^\s/?#@:"'`<>]+(?::\d+)?\\?(?:[/?#][^\s@"'`<>]*)?["'`>](?:[\s,;:)\]}\\]|$))/
-    .source + /|\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/.source,
+    .source +
+    // The usual form of an address for git has a path after the colon
+    /|(?<=ssh:)\/\/git@(?=[^\s/:@]+:)/.source +
+    /|\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/.source,
   'g'
 )
 
