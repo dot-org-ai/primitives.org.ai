@@ -813,6 +813,27 @@ const executeInside = (
 }
 
 /**
+ * Whether a value has its content in fields, so that a copy of them is enough. A list, a `Map`, a `Date` or
+ * an `Error` has another tag, and would lose its content.
+ */
+function hasOnlyFields(value: unknown): value is object {
+  if (Object.prototype.toString.call(value) !== '[object Object]') return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  // That of a plain object has no prototype itself, also if it is from another realm
+  const isPlain = prototype === null || Object.getPrototypeOf(prototype) === null
+  return isPlain || Object.keys(value as object).length > 0
+}
+
+/**
+ * The result of a workflow whose error handler returned this value. The fields of an object are added to
+ * the results of the earlier steps. Any other value cannot be, so it is the result itself.
+ */
+function endWith(value: unknown, before: Record<string, unknown>): unknown {
+  if (value == null) return before
+  return hasOnlyFields(value) ? { ...before, ...value } : value
+}
+
+/**
  * Execute a workflow
  */
 async function executeWorkflow(
@@ -864,9 +885,10 @@ async function executeWorkflow(
             handlerFailure = { error: failure }
             throw failure
           }
-          result = { ...result, ...(handlerResult as Record<string, unknown>) }
-          // Stop execution after workflow error handler (don't continue to next step)
-          return result
+          // Stop execution after workflow error handler (don't continue to next step).
+          // A number here is most often that of `errors.push()`, and was never the result.
+          const isResult = typeof handlerResult === 'string' || typeof handlerResult === 'object'
+          return isResult ? endWith(handlerResult, result) : result
         } else {
           throw error
         }
@@ -889,7 +911,7 @@ async function executeWorkflow(
       // A step that ran out of time can still end while the handler runs
       const before = result
       const handlerResult = await workflowErrorHandler(error as Error, createContext(current))
-      return { ...before, ...(handlerResult as Record<string, unknown>) }
+      return endWith(handlerResult, before)
     }
     throw error
   }

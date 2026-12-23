@@ -10,17 +10,20 @@
  *
  * Tests are split into:
  * 1. Unit tests using memory provider for data storage
- * 2. Integration tests using real AI Gateway (skipIf no gateway)
+ * 2. Integration tests using real models (skipped without its keys)
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
-import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import {
+  liveProviderSkipReason,
+  liveTitle,
+} from '../../ai-functions/test/support/model-environment.js'
 import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
-// Check for AI Gateway availability
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+// Embeddings of Cloudflare, and no other model
+const skipReason = liveProviderSkipReason('cloudflare')
 
 describe('Backward Fuzzy (<~) Reference Grounding', () => {
   beforeEach(() => {

@@ -19,6 +19,7 @@ import {
   type CallGroup,
   type ModelRequest,
 } from './budget-context.js'
+import { cacheTokens, type CacheTokens } from './cache-tokens.js'
 import { reportedCost } from './reported-cost.js'
 import { unreadUsage } from './unread-answer.js'
 
@@ -67,6 +68,12 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
       rest.outputTokens -= usage.outputTokens - outputTokens
       if (inputTokens + outputTokens === 0) continue
       const missing = { ...usage, inputTokens, outputTokens }
+      if (inputTokens < usage.inputTokens) {
+        // Nobody knows which have counted, so the rest has the highest price that is possible: those
+        // written to the cache cost the most, and those read from it the least
+        delete missing.cachedInputTokens
+        missing.cacheWriteInputTokens = Math.min(usage.cacheWriteInputTokens ?? 0, inputTokens)
+      }
       cover(group, each, missing)
       each.addCall(missing)
       if (each === tracker) addStep(group, missing)
@@ -76,7 +83,7 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
 }
 
 /** Usage as batches and `AgenticLoop` have it. A provider can leave out a number. */
-interface PlainUsage {
+interface PlainUsage extends CacheTokens {
   promptTokens?: number
   completionTokens?: number
 }
@@ -88,7 +95,12 @@ const isCount = (value: unknown): value is number =>
 function toTokenUsage(usage: PlainUsage | undefined): TokenUsage | undefined {
   const { promptTokens: input, completionTokens: output } = usage ?? {}
   if (!isCount(input) && !isCount(output)) return undefined
-  return { inputTokens: isCount(input) ? input : 0, outputTokens: isCount(output) ? output : 0 }
+  return {
+    inputTokens: isCount(input) ? input : 0,
+    cachedInputTokens: usage?.cachedInputTokens,
+    cacheWriteInputTokens: usage?.cacheWriteInputTokens,
+    outputTokens: isCount(output) ? output : 0,
+  }
 }
 
 const estimateText = (value: unknown): number =>
@@ -179,7 +191,8 @@ interface Model {
   doStream(options: unknown): PromiseLike<{ stream: ReadableStream<Part> }>
 }
 
-function countOf(count: Count): number | undefined {
+/** A model of AI SDK 5 has a number, and one of AI SDK 6 an object */
+export function countOf(count: Count): number | undefined {
   const value = typeof count === 'object' ? count?.total : count
   return isCount(value) ? value : undefined
 }
@@ -246,6 +259,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
       input === undefined || output === undefined ? estimated() : [0, 0]
     return {
       model: target.modelId,
+      ...cacheTokens(answer),
       inputTokens: input ?? estimatedInput,
       outputTokens: output ?? estimatedOutput,
       reportedCost: reportedCost(answer.providerMetadata),

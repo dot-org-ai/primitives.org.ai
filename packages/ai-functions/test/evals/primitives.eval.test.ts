@@ -5,38 +5,24 @@
  * across multiple models to ensure consistent behavior and quality.
  *
  * Run with: pnpm test:live test/evals/primitives.eval.test.ts
- * Run specific model: MODEL=sonnet pnpm test -- test/evals/primitives.eval.test.ts
+ * Run specific model: MODEL=sonnet pnpm test:live test/evals/primitives.eval.test.ts
  */
 
 import { describe, it, expect, beforeAll } from 'vitest'
 import { ai, code, list, is, summarize, extract, write, lists } from '../../src/primitives.js'
-import { EVAL_MODELS, type EvalModel, type ModelTier } from '../../src/eval/models.js'
-import { liveSkipReason, liveTitle } from '../support/model-environment.js'
+import { evalModels } from '../support/live-models.js'
+import { liveTitle } from '../support/model-environment.js'
 
-// Configuration
-const EVAL_TIERS: ModelTier[] = (process.env.EVAL_TIERS?.split(',') as ModelTier[]) || ['fast']
-const SINGLE_MODEL = process.env.MODEL
-
-// Get models to test
-function getTestModels(): EvalModel[] {
-  if (SINGLE_MODEL) {
-    const model = EVAL_MODELS.find(m => m.id === SINGLE_MODEL || m.name.toLowerCase().includes(SINGLE_MODEL.toLowerCase()))
-    return model ? [model] : EVAL_MODELS.filter(m => m.tier === 'fast').slice(0, 1)
-  }
-  return EVAL_MODELS.filter(m => EVAL_TIERS.includes(m.tier))
-}
-
-// Skip if no API access
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY')
+const { models, skipReason } = await evalModels()
 
 // Test timeout for AI calls
 const AI_TIMEOUT = 30000
 
 describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => {
-  const models = getTestModels()
-
   beforeAll(() => {
-    console.log(`\nRunning evals on ${models.length} models: ${models.map(m => m.name).join(', ')}\n`)
+    console.log(
+      `\nRunning evals on ${models.length} models: ${models.map((m) => m.name).join(', ')}\n`
+    )
   })
 
   // ==========================================================================
@@ -75,10 +61,14 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await code(tc.prompt, { model: model.id })
-            tc.validate(result)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await code(tc.prompt, { model: model.id })
+              tc.validate(result)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }
@@ -110,10 +100,14 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await ai(tc.prompt, { model: model.id })
-            tc.validate(result)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await ai(tc.prompt, { model: model.id })
+              tc.validate(result)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }
@@ -130,7 +124,7 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
         validate: (result: string[]) => {
           expect(Array.isArray(result)).toBe(true)
           expect(result.length).toBeGreaterThanOrEqual(3)
-          expect(result.every(item => typeof item === 'string')).toBe(true)
+          expect(result.every((item) => typeof item === 'string')).toBe(true)
         },
       },
       {
@@ -156,10 +150,14 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await list(tc.prompt, { model: model.id })
-            tc.validate(result)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await list(tc.prompt, { model: model.id })
+              tc.validate(result)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }
@@ -205,11 +203,15 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await is(tc.prompt, { model: model.id })
-            expect(typeof result).toBe('boolean')
-            expect(result).toBe(tc.expected)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await is(tc.prompt, { model: model.id })
+              expect(typeof result).toBe('boolean')
+              expect(result).toBe(tc.expected)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }
@@ -241,7 +243,8 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
       },
       {
         name: 'summarizes technical content',
-        input: 'REST (Representational State Transfer) is an architectural style for distributed hypermedia systems. It was introduced by Roy Fielding in 2000. REST APIs use HTTP methods (GET, POST, PUT, DELETE) to perform CRUD operations on resources identified by URIs.',
+        input:
+          'REST (Representational State Transfer) is an architectural style for distributed hypermedia systems. It was introduced by Roy Fielding in 2000. REST APIs use HTTP methods (GET, POST, PUT, DELETE) to perform CRUD operations on resources identified by URIs.',
         validate: (result: string) => {
           expect(typeof result).toBe('string')
           expect(result.length).toBeGreaterThan(10)
@@ -253,10 +256,14 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await summarize(tc.input, { model: model.id })
-            tc.validate(result)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await summarize(tc.input, { model: model.id })
+              tc.validate(result)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }
@@ -269,7 +276,8 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     const testCases = [
       {
         name: 'extracts email addresses',
-        prompt: 'email addresses from "Contact us at support@example.com or sales@company.org for assistance"',
+        prompt:
+          'email addresses from "Contact us at support@example.com or sales@company.org for assistance"',
         validate: (result: unknown[]) => {
           expect(Array.isArray(result)).toBe(true)
           expect(result.length).toBeGreaterThanOrEqual(1)
@@ -280,7 +288,8 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
       },
       {
         name: 'extracts names',
-        prompt: 'person names from "The meeting was attended by John Smith, Jane Doe, and Bob Johnson"',
+        prompt:
+          'person names from "The meeting was attended by John Smith, Jane Doe, and Bob Johnson"',
         validate: (result: unknown[]) => {
           expect(Array.isArray(result)).toBe(true)
           expect(result.length).toBeGreaterThanOrEqual(2)
@@ -288,7 +297,8 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
       },
       {
         name: 'extracts numbers',
-        prompt: 'numbers from "The product costs $49.99 and we sold 150 units in Q3 with 23% growth"',
+        prompt:
+          'numbers from "The product costs $49.99 and we sold 150 units in Q3 with 23% growth"',
         validate: (result: unknown[]) => {
           expect(Array.isArray(result)).toBe(true)
           expect(result.length).toBeGreaterThanOrEqual(2)
@@ -299,10 +309,14 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await extract(tc.prompt, { model: model.id })
-            tc.validate(result)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await extract(tc.prompt, { model: model.id })
+              tc.validate(result)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }
@@ -336,10 +350,14 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await write(tc.prompt, { model: model.id })
-            tc.validate(result)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await write(tc.prompt, { model: model.id })
+              tc.validate(result)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }
@@ -374,10 +392,14 @@ describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => 
     for (const model of models) {
       describe(`[${model.name}]`, () => {
         for (const tc of testCases) {
-          it(tc.name, async () => {
-            const result = await lists(tc.prompt, { model: model.id })
-            tc.validate(result)
-          }, AI_TIMEOUT)
+          it(
+            tc.name,
+            async () => {
+              const result = await lists(tc.prompt, { model: model.id })
+              tc.validate(result)
+            },
+            AI_TIMEOUT
+          )
         }
       })
     }

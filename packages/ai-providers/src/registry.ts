@@ -28,6 +28,7 @@ import {
 import { workersAIName } from 'language-models/workers-ai'
 import { openRouterUsage } from './openrouter-usage.js'
 import { sameHostFetch } from './same-host-fetch.js'
+import { wholeUsage } from './whole-usage.js'
 
 /**
  * Available provider IDs
@@ -299,12 +300,29 @@ function sdkOptions(
   )
 }
 
+interface LanguageModels {
+  languageModel(id: string): Parameters<typeof wrapLanguageModel>[0]['model']
+}
+
+/** The provider with the whole prompt in `usage.inputTokens`. See `wholeUsage`. */
+function withWholeUsage<P extends LanguageModels>(provider: P, isCachePart: boolean): P {
+  const middleware = wholeUsage(isCachePart)
+  return {
+    ...provider,
+    languageModel: (id: string) =>
+      wrapLanguageModel({ model: provider.languageModel(id), middleware }),
+  }
+}
+
 /**
  * Create OpenAI provider
  */
 async function createOpenAIProvider(config: ProviderConfig): Promise<unknown> {
   const { createOpenAI } = await import('@ai-sdk/openai')
-  return createOpenAI(sdkOptions('openai', config, config.openaiApiKey, 'OPENAI_API_KEY'))
+  return withWholeUsage(
+    createOpenAI(sdkOptions('openai', config, config.openaiApiKey, 'OPENAI_API_KEY')),
+    true
+  )
 }
 
 /**
@@ -312,8 +330,9 @@ async function createOpenAIProvider(config: ProviderConfig): Promise<unknown> {
  */
 async function createAnthropicProvider(config: ProviderConfig): Promise<unknown> {
   const { createAnthropic } = await import('@ai-sdk/anthropic')
-  return createAnthropic(
-    sdkOptions('anthropic', config, config.anthropicApiKey, 'ANTHROPIC_API_KEY')
+  return withWholeUsage(
+    createAnthropic(sdkOptions('anthropic', config, config.anthropicApiKey, 'ANTHROPIC_API_KEY')),
+    false
   )
 }
 
@@ -322,8 +341,11 @@ async function createAnthropicProvider(config: ProviderConfig): Promise<unknown>
  */
 async function createGoogleProvider(config: ProviderConfig): Promise<unknown> {
   const { createGoogleGenerativeAI } = await import('@ai-sdk/google')
-  return createGoogleGenerativeAI(
-    sdkOptions('google', config, config.googleApiKey, 'GOOGLE_GENERATIVE_AI_API_KEY')
+  return withWholeUsage(
+    createGoogleGenerativeAI(
+      sdkOptions('google', config, config.googleApiKey, 'GOOGLE_GENERATIVE_AI_API_KEY')
+    ),
+    true
   )
 }
 
@@ -352,7 +374,10 @@ async function createOpenRouterProvider(config: ProviderConfig): Promise<unknown
   return {
     ...provider,
     languageModel: (id: string) =>
-      wrapLanguageModel({ model: provider.languageModel(id), middleware: openRouterUsage }),
+      wrapLanguageModel({
+        model: provider.languageModel(id),
+        middleware: [openRouterUsage, wholeUsage(true)],
+      }),
   }
 }
 
@@ -371,11 +396,10 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
   // When using bearer token, go directly to AWS (skip gateway)
   // Gateway doesn't support bearer token auth for Bedrock
   if (bearerToken) {
-    return createAmazonBedrock({
-      region,
-      apiKey: bearerToken,
-      fetch: sameHostFetch,
-    })
+    return withWholeUsage(
+      createAmazonBedrock({ region, apiKey: bearerToken, fetch: sameHostFetch }),
+      false
+    )
   }
 
   // For SigV4 auth, can optionally route through gateway
@@ -383,13 +407,16 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
   const blank = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'].find(
     (name) => firstKey(process.env[name]) === ''
   )
-  return createAmazonBedrock({
-    fetch: blank
-      ? withoutKey(`${blank} is blank, so no request was sent. Set the credentials of AWS.`)
-      : sameHostFetch,
-    ...(baseURL && { baseURL }),
-    region,
-  })
+  return withWholeUsage(
+    createAmazonBedrock({
+      fetch: blank
+        ? withoutKey(`${blank} is blank, so no request was sent. Set the credentials of AWS.`)
+        : sameHostFetch,
+      ...(baseURL && { baseURL }),
+      region,
+    }),
+    false
+  )
 }
 
 /**

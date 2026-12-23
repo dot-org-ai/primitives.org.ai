@@ -16,12 +16,13 @@ const amount = (value: unknown): number | undefined =>
  *
  * @example
  * ```ts
- * for (const { usage, providerMetadata } of steps) {
+ * for (const step of steps) {
  *   tracker.recordUsage({
- *     inputTokens: usage.inputTokens ?? 0,
- *     outputTokens: usage.outputTokens ?? 0,
+ *     inputTokens: step.usage.inputTokens ?? 0,
+ *     outputTokens: step.usage.outputTokens ?? 0,
+ *     ...cacheTokens(step),
  *     model,
- *     reportedCost: reportedCost(providerMetadata),
+ *     reportedCost: reportedCost(step.providerMetadata),
  *   })
  * }
  * ```
