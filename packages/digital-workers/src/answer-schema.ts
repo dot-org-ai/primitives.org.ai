@@ -18,7 +18,7 @@ const isType: Record<string, (value: unknown) => boolean> = {
 const isTypeName = (value: unknown) => typeof value === 'string' && Object.hasOwn(isType, value)
 
 /**
- * Checks `type`, `properties`, `required`, `items` and `enum`. Any other keyword, and a part
+ * Checks `type`, `properties`, `required`, `items`, `enum` and `const`. Any other keyword, and a part
  * that is no schema, refuses nothing.
  */
 function fitsJsonSchema(value: unknown, schema: unknown): boolean {
@@ -27,9 +27,11 @@ function fitsJsonSchema(value: unknown, schema: unknown): boolean {
   if (value === null && schema['nullable'] === true) return true
   const types = Array.isArray(type) ? type : [type]
   if (types.every(isTypeName) && !types.some((name: string) => isType[name]!(value))) return false
-  if (Array.isArray(schema['enum'])) {
+  const { enum: members, const: only } = schema
+  for (const allowed of [members, only !== undefined && [only]]) {
+    if (!Array.isArray(allowed)) continue
     const json = jsonOf(value)
-    if (!schema['enum'].some((member) => jsonOf(member) === json)) return false
+    if (!allowed.some((member) => jsonOf(member) === json)) return false
   }
   if (Array.isArray(value)) return value.every((item) => fitsJsonSchema(item, items))
   if (!isObject(value)) return true
@@ -61,6 +63,10 @@ const isSchema = (value: unknown) => isObject(value) || typeof value === 'boolea
 const KEYWORDS = new Map<string, (value: unknown) => boolean>([
   ['type', (value) => (Array.isArray(value) ? value.every(isTypeName) : isTypeName(value))],
   ...['title', 'description', 'format', 'pattern'].map((key) => [key, isText] as const),
+  ...['$id', '$anchor', '$dynamicAnchor', '$dynamicRef', '$recursiveRef', '$comment'].map(
+    (key) => [key, isText] as const
+  ),
+  ...['$defs', '$vocabulary'].map((key) => [key, isObject] as const),
   ...['contentEncoding', 'contentMediaType'].map((key) => [key, isText] as const),
   ...['const', 'default', 'example'].map((key) => [key, () => true] as const),
   ...['enum', 'required', 'examples', 'prefixItems'].map((key) => [key, Array.isArray] as const),
@@ -80,14 +86,14 @@ const KEYWORDS = new Map<string, (value: unknown) => boolean>([
 ])
 
 const isKeyword = ([key, value]: [string, unknown]) =>
-  /^(x-|\$)/.test(key) || KEYWORDS.get(key)?.(value) === true
+  key.startsWith('x-') || KEYWORDS.get(key)?.(value) === true
 
-/** Keywords that are unlikely names of a field, unlike `title`, `description` or `items` */
+/** Keywords that are unlikely names of a field, unlike `$id`, `title`, `description` or `items` */
 const SIGNS = new Set([
   ...['type', 'not', 'if', 'then', 'else', 'contentSchema', 'patternProperties', 'propertyNames'],
   ...['dependentRequired', 'dependentSchemas', 'unevaluatedItems', 'unevaluatedProperties'],
 ])
-const isSign = (key: string) => key.startsWith('$') || SIGNS.has(key)
+const isSign = (key: string) => (key.startsWith('$') && key !== '$id') || SIGNS.has(key)
 
 /**
  * The form of a schema. Every key of the short form is a field, so `{ type: 'string', name:
