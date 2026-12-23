@@ -67,6 +67,9 @@ export interface Transaction {
  * Database provider interface that adapters must implement
  */
 export interface DBProvider {
+  /** Fields of a record that hold values of the provider (optional), and lose any other */
+  readonly reservedFields?: readonly string[]
+
   /** Get an entity */
   get(type: string, id: string): Promise<Record<string, unknown> | null>
 

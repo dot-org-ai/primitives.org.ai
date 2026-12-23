@@ -13,6 +13,8 @@ import {
   type MigrationOperation,
 } from '../src/schema/migration.js'
 import { getSchemaVersion } from '../src/schema/version.js'
+import { createRDBAdapter } from '../src/rdb-provider-adapter.js'
+import { InMemoryRDB } from './utils/in-memory-rdb.js'
 
 describe('Schema Migration', () => {
   let provider: ReturnType<typeof createMemoryProvider>
@@ -575,10 +577,22 @@ describe('a migration step that would lose data', () => {
     ['a rename to $id', rename('name', '$id'), /provider sets \$id/],
     ['a rename to createdAt', rename('name', 'createdAt'), /provider sets createdAt/],
     ['a rename of $id', rename('$id', 'slug'), /\$id cannot be renamed/],
+    ['a rename of createdAt', rename('createdAt', 'born'), /createdAt cannot be renamed/],
+    ['a rename of updatedAt', rename('updatedAt', 'seen'), /updatedAt cannot be renamed/],
+    [
+      'the removal of createdAt',
+      { type: 'removeField', entityName: 'User', fieldName: 'createdAt' },
+      /createdAt cannot be removed/,
+    ],
+    [
+      'the removal of updatedAt',
+      { type: 'removeField', entityName: 'User', fieldName: 'updatedAt' },
+      /updatedAt cannot be removed/,
+    ],
     [
       'the removal of $type',
       { type: 'removeField', entityName: 'User', fieldName: '$type' },
-      /\$type cannot be changed/,
+      /\$type cannot be removed/,
     ],
     [
       'a new type for $id',
@@ -624,6 +638,23 @@ describe('a migration step that would lose data', () => {
     expect(result.errors[0]!.error.message).toMatch(message)
     expect(await provider.get('User', 'ann')).toEqual(ann)
   })
+
+  it.each(['id', 'type', '_created_at', '_updated_at'])(
+    'refuses a rename to %s only for the RDB adapter, which has its own value there',
+    async (name) => {
+      const migrations = [{ version: 1, description: 'd', up: [rename('name', name)], down: [] }]
+      const rdb = createRDBAdapter(new InMemoryRDB())
+      await rdb.create('User', 'ann', { name: 'Ann' })
+      const { errors } = await runMigrations(rdb, migrations)
+      expect(errors[0]?.error.message).toContain(`the provider sets ${name} itself`)
+      expect(await rdb.get('User', 'ann')).toMatchObject({ name: 'Ann' })
+
+      const memory = createMemoryProvider()
+      await memory.create('User', 'ann', { name: 'Ann' })
+      expect(await runMigrations(memory, migrations)).toMatchObject({ toVersion: 1, errors: [] })
+      expect(await memory.get('User', 'ann')).toMatchObject({ [name]: 'Ann' })
+    }
+  )
 
   it('refuses it in a rollback, and does not mind it in a migration that ran before', async () => {
     const provider = createMemoryProvider()
