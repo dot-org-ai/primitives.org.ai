@@ -572,6 +572,13 @@ describe('sdk.aiGatewayUrl', () => {
     expect(check(url)).toThrow(/^sdk\.aiGatewayUrl must be an http\(s\) URL$/)
   })
 
+  it.each(['https://user:s3cret@gateway.test/v1', 'https://s3cret@gateway.test'])(
+    'refuses the login in %j, which is not sent, and does not repeat it',
+    (url) => {
+      expect(check(url)).toThrow(/^sdk\.aiGatewayUrl must not have a login.*aiGatewayToken$/)
+    }
+  )
+
   it.each(['https://gateway.test/v1/a/b', "http://127.0.0.1:80/it's", '', undefined])(
     'accepts %j',
     (url) => {
