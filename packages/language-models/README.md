@@ -65,7 +65,11 @@ resolve('llama')                     // 'meta-llama/llama-4-maverick'
 resolve('anthropic/claude-opus-4.5') // Pass-through for full IDs
 ```
 
-A partial name such as `claude-opus` keeps the model it had when the list gets newer ones. Name a newer model in full: `claude-opus-5.6`.
+A partial name such as `claude-opus` keeps the model it had when the list gets newer ones. Name a newer model in full: `claude-opus-5.6`. A new name that fits several models, such as `gpt-6`, is returned unchanged.
+
+### `modelsFor(name: string): ModelInfo[]`
+
+Get the models that a short name can mean: the one that `resolve()` finds, or all that fit if it finds none.
 
 ### `resolveWithProvider(input: string): ResolvedModel`
 

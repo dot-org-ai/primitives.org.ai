@@ -8,6 +8,7 @@
 
 export {
   resolve,
+  modelsFor,
   resolveWithProvider,
   list,
   get,

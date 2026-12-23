@@ -91,9 +91,37 @@ const isSpecial = (model: ModelInfo): boolean =>
   RESTRICTED.test(model.id) ||
   (model.architecture?.output_modalities ?? []).some((kind) => kind !== 'text')
 
-/** `gpt-6.2-astra-pro` is an edition of `gpt-6.2-astra`, but `muse-ember-1.1` is a newer `muse-ember` */
-const isEditionOf = (model: ModelInfo, base: ModelInfo): boolean =>
-  model.id.startsWith(`${base.id}-`) && !/^v?\d/.test(model.id.slice(base.id.length + 1))
+/** Whether a word in the id or name of the model starts with this: `gpt-6` or `sol`, but not `ol` */
+const startsWord = (text: string, { id, name }: ModelInfo): boolean =>
+  [id, name].some((full) => {
+    const lower = full.toLowerCase()
+    for (let at = lower.indexOf(text); at >= 0; at = lower.indexOf(text, at + 1)) {
+      if (at === 0 || !/[a-z0-9]/.test(lower[at - 1]!)) return true
+    }
+    return false
+  })
+
+/** The models that fit a short name best: normal ones, or else special ones */
+function fitting(normalized: string): ModelInfo[] {
+  const fits = search(normalized).filter((m) => startsWord(normalized, m))
+  const normal = fits.filter((m) => !isSpecial(m))
+  if (normal.length > 0) return normal
+  const noVariants = fits.filter((m) => !isVariant(m))
+  return noVariants.length > 0 ? noVariants : fits
+}
+
+/**
+ * The models that a short name can mean: the one that `resolve()` finds, or all that fit if it finds
+ * none, such as each `openai/gpt-6…` for `gpt-6`. Empty for a full ID, and for a text that no word in the
+ * name of a model starts with.
+ */
+export function modelsFor(name: string): ModelInfo[] {
+  const normalized = name.toLowerCase().trim()
+  if (!normalized || normalized.includes('/')) return []
+  const model = get(resolve(name))
+  if (!model) return fitting(normalized)
+  return Object.hasOwn(ALIASES, normalized) || startsWord(normalized, model) ? [model] : []
+}
 
 /**
  * Resolve a model alias or partial name to a full model ID
@@ -103,8 +131,8 @@ const isEditionOf = (model: ModelInfo, base: ModelInfo): boolean =>
  * 2. Check if it's already a full ID (contains '/')
  * 3. Search for the newest matching model without `added`, so that a name keeps its model when the
  *    list gets newer ones
- * 4. Search the other models: first for the whole name, then for the newest one that is not special,
- *    and rather `gpt-6.2-astra` than `gpt-6.2-astra-pro`
+ * 4. Search the other models for the whole name, then for a part of it if only one normal model fits.
+ *    `gpt-6` could be several, so it is returned as it is.
  *
  * @example
  * resolve('opus')           // 'anthropic/claude-opus-4.5'
@@ -129,18 +157,17 @@ export function resolve(input: string): string {
 
   // Search for matching model
   const matches = search(normalized)
-  const newest = matches.find((m) => !isSpecial(m))
   const firstMatch =
     matches.find((m) => !m.added) ??
-    matches.find((m) => m.id.slice(m.id.indexOf('/') + 1).toLowerCase() === normalized) ??
-    (newest && matches.find((m) => isEditionOf(newest, m))) ??
-    newest ??
-    matches[0]
+    matches.find((m) => m.id.slice(m.id.indexOf('/') + 1).toLowerCase() === normalized)
   if (firstMatch) {
     return firstMatch.id
   }
 
-  // Return as-is if nothing found
+  const [only, ...others] = fitting(normalized)
+  if (only && others.length === 0 && !isSpecial(only)) return only.id
+
+  // Return as-is if nothing or no single model is found
   return input
 }
 
