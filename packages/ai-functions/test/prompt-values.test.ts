@@ -1,6 +1,6 @@
 /** How the values in a template become text for the model */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ai, configure, decide, list, parseTemplate } from '../src/index.js'
+import { AIPromise, ai, configure, decide, list, parseTemplate } from '../src/index.js'
 import { generateObject } from '../src/generate.js'
 
 vi.mock('../src/generate.js', () => ({
@@ -121,5 +121,27 @@ describe('a value with a text of its own', () => {
   it('is the same in an object with a promise', async () => {
     await ai`about ${{ title: book().title, error: requestError, cost: new Money(500) }}.`
     expect(prompts()[1]).toBe('about \ntitle: Dune\nerror: "Error: bad thing"\ncost: $5.')
+  })
+})
+
+describe('what libraries read of every object', () => {
+  it('does not change the schema', async () => {
+    const b = book()
+    JSON.stringify({ b, title: b.title, author: b.author })
+    for (const value of [b, b.author]) {
+      const fields = value as unknown as Record<string, unknown>
+      for (const name of ['toJSON', 'nodeType', '$$typeof']) expect(fields[name]).toBeUndefined()
+    }
+    await b.title
+    expect(requests[0]!.schema).toEqual({ title: 'The title', author: 'The author' })
+  })
+
+  it('is a field when the schema has it', async () => {
+    const baseSchema = { nodeType: 'The type', nodes: [{ nodeType: 'The type' }] }
+    const answer = { nodeType: 'page', nodes: [{ nodeType: 'link' }] }
+    vi.mocked(generateObject).mockResolvedValue({ object: answer } as never)
+    const page = new AIPromise('a page', { type: 'object', baseSchema }) as unknown as typeof answer
+    expect(await page.nodeType).toBe('page')
+    expect(await page.nodes[0]!.nodeType).toBe('link')
   })
 })

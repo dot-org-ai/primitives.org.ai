@@ -602,6 +602,21 @@ export class AIPromise<T> implements PromiseLike<T> {
 // Proxy Handlers
 // ============================================================================
 
+/** What JSON.stringify(), React and test tools read of every object. It is no use of a field. */
+const PROBED = new Set(['toJSON', 'nodeType', '$$typeof'])
+
+/** Whether a schema has a field at a path. The items of a list have the schema of the first. */
+function isInSchema(schema: unknown, path: string[]): boolean {
+  let current = schema
+  for (const key of path) {
+    if (typeof current !== 'object' || current === null) return false
+    if (Array.isArray(current)) current = current[0]
+    else if (Object.hasOwn(current, key)) current = (current as Record<string, unknown>)[key]
+    else return false
+  }
+  return true
+}
+
 const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
   get(target, prop: string | symbol, _receiver) {
     // Handle symbols
@@ -641,6 +656,10 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
       prop === 'accessedProps'
     ) {
       return (target as unknown as Record<string, unknown>)[prop]
+    }
+
+    if (PROBED.has(prop) && !isInSchema(target['_options'].baseSchema, [...target.path, prop])) {
+      return undefined
     }
 
     // Track property access for schema inference
