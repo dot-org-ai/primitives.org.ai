@@ -77,6 +77,18 @@ export function Service(definition: ServiceDefinition): Service {
     }
   }
 
+  const warned = new Set<string>()
+  const warnOnce = (kind: 'on' | 'every' | 'queue') => {
+    if (warned.has(kind)) return
+    warned.add(kind)
+    console.warn(
+      `[services-as-software] ${kind}() of the service "${definition.name}" only stores its handlers: nothing runs them yet`
+    )
+  }
+  const addHandler = (event: string, handler: EventHandler['handler']) => {
+    eventHandlers.set(event, [...(eventHandlers.get(event) ?? []), { event, handler }])
+  }
+
   // Create the service instance
   const service: Service = {
     definition,
@@ -200,19 +212,13 @@ export function Service(definition: ServiceDefinition): Service {
       event: string,
       handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>
     ): void {
-      const handlers = eventHandlers.get(event) || []
-      handlers.push({
-        event,
-        handler: handler as (payload: unknown, context?: ServiceContext) => void | Promise<void>,
-      })
-      eventHandlers.set(event, handlers)
+      warnOnce('on')
+      addHandler(event, handler as EventHandler['handler'])
     },
 
     // Schedule recurring task
-    every(
-      schedule: string,
-      handler: (context?: ServiceContext) => void | Promise<void>
-    ): void {
+    every(schedule: string, handler: (context?: ServiceContext) => void | Promise<void>): void {
+      warnOnce('every')
       const taskName = `task-${scheduledTasks.size + 1}`
       scheduledTasks.set(taskName, {
         name: taskName,
@@ -227,8 +233,8 @@ export function Service(definition: ServiceDefinition): Service {
       name: string,
       handler: (job: TJob, context?: ServiceContext) => void | Promise<void>
     ): void {
-      // Nothing runs it yet, as with on() and every()
-      service.on(`queue:${name}`, handler)
+      warnOnce('queue')
+      addHandler(`queue:${name}`, handler as EventHandler['handler'])
     },
 
     asRPC(): never {

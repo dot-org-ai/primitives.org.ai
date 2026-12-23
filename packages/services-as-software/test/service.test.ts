@@ -533,6 +533,30 @@ describe('Service', () => {
     })
   })
 
+  it('warns once for each service and kind that nothing runs the handlers', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const create = (name: string) => Service({ name, version: '1.0.0', endpoints: [] })
+      const [shop, bank] = [create('shop'), create('bank')]
+      expect(warn).not.toHaveBeenCalled()
+      for (const service of [shop, shop, bank]) {
+        service.on('order.created', () => {})
+        service.every('0 * * * *', () => {})
+        service.queue('orders', () => {})
+      }
+      const texts = warn.mock.calls.map(([text]) => String(text))
+      expect(texts).toHaveLength(6)
+      for (const name of ['shop', 'bank']) {
+        for (const kind of ['on', 'every', 'queue']) {
+          const matching = texts.filter((t) => t.includes(`"${name}"`) && t.includes(`${kind}()`))
+          expect(matching).toEqual([expect.stringMatching(/nothing runs/)])
+        }
+      }
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   describe('event handlers', () => {
     it('should register event handlers', () => {
       const service = Service({
