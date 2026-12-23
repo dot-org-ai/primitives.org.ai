@@ -300,7 +300,9 @@ export class BatchQueue {
       getLogger().error(`A handler of the batch event '${event}' failed:`, error)
     for (const handler of [...(this._eventHandlers.get(event) ?? [])]) {
       try {
-        Promise.resolve(handler(data) as unknown).catch(report)
+        const returned = handler(data) as unknown
+        // Not of any thenable: an `AIPromise` asks the model once somebody calls its then() or catch()
+        if (returned instanceof Promise) returned.catch(report)
       } catch (error) {
         report(error)
       }
@@ -528,11 +530,18 @@ export class BatchQueue {
         // Emit complete event
         this.emit('complete', results)
       },
-      // Whoever has the completion gets the error from that too
-      (error) => this.emit('error', error)
+      (error) => {
+        for (const item of this.items) {
+          if (item.status !== 'pending') continue
+          item.status = 'failed'
+          item.error = error instanceof Error ? error.message : String(error)
+        }
+        this.emit('error', error)
+      }
     )
 
-    return { ...result, completion }
+    // A promise of its own, because the handler above would hide a failure from who ignores this one
+    return { ...result, completion: completion.then((results) => results) }
   }
 
   /**
@@ -564,6 +573,8 @@ export class BatchQueue {
       item.status = result.status
       if (result.result !== undefined) item.result = result.result
       if (result.error !== undefined) item.error = result.error
+      // Of a completion that failed, before wait() got the results
+      else delete item.error
       return result
     })
     return [...own, ...others]
