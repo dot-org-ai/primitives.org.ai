@@ -1,0 +1,80 @@
+/**
+ * Gives every provider the same count of input tokens: the whole prompt. Anthropic and Bedrock leave out the
+ * tokens that they read from their cache or write to it, and their packages for AI SDK 5 pass that on, so a
+ * budget counted a small part of a cached prompt.
+ *
+ * The usage of AI SDK 5 has no field for the other tokens, and AI SDK 6 drops what it does not know there. So
+ * they are in `providerMetadata['ai-providers']`, where `cacheTokens()` of ai-functions reads them.
+ *
+ * @see https://platform.claude.com/docs/en/build-with-claude/prompt-caching#tracking-cache-performance
+ * @see https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html#prompt-caching-converse
+ * @packageDocumentation
+ */
+
+import type { LanguageModelMiddleware } from 'ai'
+
+type Result = Awaited<
+  ReturnType<Parameters<NonNullable<LanguageModelMiddleware['wrapGenerate']>>[0]['doGenerate']>
+>
+type Counted = Pick<Result, 'usage' | 'providerMetadata'>
+
+const count = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+
+/** The tokens written to a cache. Only these two packages say how many. */
+function written(metadata: Counted['providerMetadata']): number {
+  const bedrock = metadata?.['bedrock']?.['usage'] as
+    | { cacheWriteInputTokens?: unknown }
+    | undefined
+  return count(
+    metadata?.['anthropic']?.['cacheCreationInputTokens'] ?? bedrock?.cacheWriteInputTokens
+  )
+}
+
+function wholeCount(answer: Counted, isCachePart: boolean): Partial<Counted> {
+  const { usage, providerMetadata } = answer
+  const cacheReadTokens = count(usage?.cachedInputTokens)
+  const cacheWriteTokens = written(providerMetadata)
+  const { inputTokens } = usage ?? {}
+  if (cacheReadTokens + cacheWriteTokens === 0 || typeof inputTokens !== 'number') return {}
+
+  const cached = cacheReadTokens + cacheWriteTokens
+  const noCacheTokens = isCachePart ? Math.max(0, inputTokens - cached) : inputTokens
+  const added = isCachePart ? 0 : cached
+  return {
+    usage: {
+      ...usage,
+      inputTokens: inputTokens + added,
+      totalTokens: usage.totalTokens === undefined ? undefined : usage.totalTokens + added,
+    },
+    providerMetadata: {
+      ...providerMetadata,
+      'ai-providers': { inputTokenDetails: { noCacheTokens, cacheReadTokens, cacheWriteTokens } },
+    },
+  }
+}
+
+/** @param isCachePart - Whether the provider counts the tokens of its cache in `inputTokens` */
+export const wholeUsage = (isCachePart: boolean): LanguageModelMiddleware => ({
+  async wrapGenerate({ doGenerate }) {
+    const result = await doGenerate()
+    return { ...result, ...wholeCount(result, isCachePart) }
+  },
+
+  async wrapStream({ doStream }) {
+    const { stream, ...rest } = await doStream()
+    type Part = typeof stream extends ReadableStream<infer P> ? P : never
+    return {
+      ...rest,
+      stream: stream.pipeThrough(
+        new TransformStream<Part, Part>({
+          transform(part, controller) {
+            controller.enqueue(
+              part.type === 'finish' ? { ...part, ...wholeCount(part, isCachePart) } : part
+            )
+          },
+        })
+      ),
+    }
+  },
+})

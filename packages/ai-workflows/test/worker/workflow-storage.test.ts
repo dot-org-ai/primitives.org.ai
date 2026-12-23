@@ -636,7 +636,13 @@ describe('due events', () => {
     accepted(await owner.call('emitWithDelay', [id, 'Order.placed', 1, 30]))
     await new Promise((resolve) => setTimeout(resolve, 100))
     await runDurableObjectAlarm(owner)
-    const history = accepted(await owner.call('getEventHistory', [id]))
-    expect(history).toMatchObject([{ event: 'Order.placed', data: 1 }])
+    // The alarm can also have gone off by itself, and then it may still be at work
+    await vi.waitFor(
+      async () => {
+        const history = accepted(await owner.call('getEventHistory', [id]))
+        expect(history).toMatchObject([{ event: 'Order.placed', data: 1 }])
+      },
+      { timeout: 20_000, interval: 50 }
+    )
   })
 })

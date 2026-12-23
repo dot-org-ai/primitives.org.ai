@@ -31,6 +31,13 @@ import { findModelPricing } from './model-pricing.js'
 export interface TokenUsage {
   /** All tokens of the prompt, those from a cache too */
   inputTokens: number
+  /**
+   * Those of `inputTokens` that the provider read from its cache, such as from `cacheTokens()`. They have a
+   * price of their own if it is known, else that of the input.
+   */
+  cachedInputTokens?: number | undefined
+  /** Those of `inputTokens` that the provider wrote to its cache. Their price is found in the same way. */
+  cacheWriteInputTokens?: number | undefined
   outputTokens: number
   model?: string
   /**
@@ -45,6 +52,13 @@ export interface TokenUsage {
 /** Model pricing per million tokens */
 export interface ModelPricing {
   inputPricePerMillion: number
+  /** The price of input tokens that the provider reads from its cache. Without it, they cost as much as others. */
+  cachedInputPricePerMillion?: number
+  /**
+   * The price of input tokens that the provider writes to its cache. Without it, they cost as much as others.
+   * The catalog has that for 5 minutes. Anthropic charges more for an hour, which is not counted.
+   */
+  cacheWriteInputPricePerMillion?: number
   outputPricePerMillion: number
   /** The prices of a whole request whose prompt is longer. The highest limit that it exceeds counts. */
   longPrompts?: LongPromptPricing[]
@@ -59,6 +73,9 @@ export interface ModelPricing {
 export interface LongPromptPricing {
   aboveTokens: number
   inputPricePerMillion: number
+  /** See `ModelPricing` */
+  cachedInputPricePerMillion?: number
+  cacheWriteInputPricePerMillion?: number
   outputPricePerMillion: number
 }
 
@@ -106,7 +123,9 @@ export interface RequestInfo {
   endTime: number
   inputTokens: number
   outputTokens: number
-  /** See `TokenUsage` */
+  /** See `TokenUsage`, also for the next two */
+  cachedInputTokens?: number | undefined
+  cacheWriteInputTokens?: number | undefined
   reportedCost?: number | undefined
   duration?: number
 }
@@ -170,10 +189,11 @@ const countableUsage = <U extends TokenUsage>(usage: U): U => ({
   outputTokens: countable(usage.outputTokens),
 })
 
+const isRate = (rate: number | undefined): rate is number =>
+  typeof rate === 'number' && Number.isFinite(rate) && rate >= 0
+
 const isPrice = (price: LongPromptPricing | ModelPricing): boolean =>
-  [price.inputPricePerMillion, price.outputPricePerMillion].every(
-    (each) => Number.isFinite(each) && each >= 0
-  )
+  isRate(price.inputPricePerMillion) && isRate(price.outputPricePerMillion)
 
 const hasPrices = (price: ModelPricing): boolean =>
   [price, ...(price.longPrompts ?? [])].every(isPrice)
@@ -443,7 +463,8 @@ export class BudgetTracker {
   }
 
   private add(usage: TokenUsage): void {
-    const { inputTokens, outputTokens, model = NO_MODEL, reportedCost } = countableUsage(usage)
+    const counted = countableUsage(usage)
+    const { inputTokens, outputTokens, model = NO_MODEL, reportedCost } = counted
     const given = usage.pricing && hasPrices(usage.pricing) ? usage.pricing : undefined
 
     this.totalInputTokens += inputTokens
@@ -458,8 +479,7 @@ export class BudgetTracker {
 
     // Calculate cost for this usage
     const cost =
-      chargedCost(reportedCost) ??
-      this.calculateCost(inputTokens, outputTokens, given ?? this.getPricing(model))
+      chargedCost(reportedCost) ?? this.calculateCost(counted, given ?? this.getPricing(model))
     this.usageByModel[model].cost += cost
   }
 
@@ -468,12 +488,12 @@ export class BudgetTracker {
     const current: BudgetSnapshot['usageByModel'] = Object.create(null)
     for (const [model, usage] of Object.entries(this.usageByModel)) current[model] = { ...usage }
     for (const { usage, model, pricing } of this.pending) {
-      const { inputTokens, outputTokens, reportedCost } = countableUsage(usage())
+      const counted = countableUsage(usage())
+      const { inputTokens, outputTokens, reportedCost } = counted
       const total = (current[model] ??= { inputTokens: 0, outputTokens: 0, cost: 0 })
       total.inputTokens += inputTokens
       total.outputTokens += outputTokens
-      total.cost +=
-        chargedCost(reportedCost) ?? this.calculateCost(inputTokens, outputTokens, pricing)
+      total.cost += chargedCost(reportedCost) ?? this.calculateCost(counted, pricing)
     }
     return current
   }
@@ -499,6 +519,8 @@ export class BudgetTracker {
     // Also record the token usage
     this.recordUsage({
       inputTokens: info.inputTokens,
+      cachedInputTokens: info.cachedInputTokens,
+      cacheWriteInputTokens: info.cacheWriteInputTokens,
       outputTokens: info.outputTokens,
       model: info.model,
       reportedCost: info.reportedCost,
@@ -537,8 +559,10 @@ export class BudgetTracker {
       const pricing = this.getPricing(model)
       // Estimate cost assuming half input, half output
       const estimatedCost = this.calculateCost(
-        Math.floor(estimatedTokens / 2),
-        Math.ceil(estimatedTokens / 2),
+        {
+          inputTokens: Math.floor(estimatedTokens / 2),
+          outputTokens: Math.ceil(estimatedTokens / 2),
+        },
         pricing
       )
       const projectedCost = this.getTotalCost() + estimatedCost
@@ -756,12 +780,20 @@ export class BudgetTracker {
   /**
    * Calculate the cost of one request
    */
-  private calculateCost(inputTokens: number, outputTokens: number, pricing: ModelPricing): number {
+  private calculateCost(usage: TokenUsage, pricing: ModelPricing): number {
+    const { inputTokens, outputTokens } = usage
     const long = pricing.longPrompts
       ?.filter(({ aboveTokens }) => inputTokens > aboveTokens)
       .sort((a, b) => b.aboveTokens - a.aboveTokens)[0]
-    const { inputPricePerMillion, outputPricePerMillion } = long ?? pricing
-    const inputCost = (inputTokens / 1_000_000) * inputPricePerMillion
+    const price = long ?? pricing
+    const { inputPricePerMillion, outputPricePerMillion } = price
+    const orInput = (rate: number | undefined) => (isRate(rate) ? rate : inputPricePerMillion)
+    const cached = Math.min(countable(usage.cachedInputTokens), inputTokens)
+    const written = Math.min(countable(usage.cacheWriteInputTokens), inputTokens - cached)
+    const inputCost =
+      ((inputTokens - cached - written) / 1_000_000) * inputPricePerMillion +
+      (cached / 1_000_000) * orInput(price.cachedInputPricePerMillion) +
+      (written / 1_000_000) * orInput(price.cacheWriteInputPricePerMillion)
     const outputCost = (outputTokens / 1_000_000) * outputPricePerMillion
     return inputCost + outputCost
   }

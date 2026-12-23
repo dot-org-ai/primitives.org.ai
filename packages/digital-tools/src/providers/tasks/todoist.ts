@@ -121,6 +121,18 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     }
   }
 
+  /** Todoist takes the ID of an assignee as a number, although it gives the same ID as text */
+  function userNumber(id: string): number {
+    const number = Number(id)
+    if (/^[1-9]\d*$/.test(id)) {
+      if (Number.isSafeInteger(number)) return number
+      throw new Error(
+        `The assigneeId "${id}" is too large to send as a number, as Todoist asks for, so nothing was sent.`
+      )
+    }
+    throw new Error(`The assigneeId "${id}" is not the ID of a Todoist user, such as "1234567".`)
+  }
+
   /**
    * Convert Todoist task to TaskData
    */
@@ -235,7 +247,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
       }
 
       if (task.assigneeId) {
-        body['assignee_id'] = task.assigneeId
+        body['assignee_id'] = userNumber(task.assigneeId)
       }
 
       const created = await todoistRequest<TodoistTask>('/tasks', {
@@ -277,7 +289,9 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
       }
 
       if (updates.assigneeId !== undefined) {
-        body['assignee_id'] = updates.assigneeId
+        // Todoist takes the assignee away for null, although the type has no null
+        const id = updates.assigneeId as string | null
+        body['assignee_id'] = id === null ? null : userNumber(id)
       }
 
       await todoistRequest<void>(`/tasks/${taskId}`, {

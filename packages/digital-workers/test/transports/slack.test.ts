@@ -14,6 +14,7 @@ import {
   slackButton,
   slackActions,
 } from '../../src/transports/slack.js'
+import type { DeliveryResult } from '../../src/transports.js'
 import type {
   SlackTransportConfig,
   SlackWebhookRequest,
@@ -463,6 +464,19 @@ describe('SlackTransport', () => {
       expect(userId).toBe('U123456')
     })
 
+    it('sends a form, because Slack ignores JSON for this method', async () => {
+      mockFetch.mockImplementationOnce(async (url: string, init: RequestInit) => {
+        const email = new URLSearchParams(await new Request(url, init).text()).get('email')
+        const isForm = new Request(url, init).headers
+          .get('Content-Type')
+          ?.startsWith('application/x-www-form-urlencoded')
+        return isForm && email === 'ann+x@company.com'
+          ? Response.json({ ok: true, user: { id: 'U1' } })
+          : Response.json({ ok: false, error: 'invalid_arguments' })
+      })
+      expect(await transport.lookupUserByEmail('ann+x@company.com')).toBe('U1')
+    })
+
     it('should return null when not found', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -661,20 +675,22 @@ describe('SlackTransport', () => {
   })
 
   describe('when Slack asks to wait', () => {
-    const post = async (...waits: (string | undefined)[]) => {
+    const post = async (...waits: (string | undefined)[]) =>
+      sendAll(() => transport.sendNotification('C1', 'Hi'), waits)
+    const sendAll = async (send: () => Promise<DeliveryResult>, waits: (string | undefined)[]) => {
       vi.useFakeTimers()
       const times: number[] = []
       const start = Date.now()
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
         const wait = waits[times.length]
-        const limited = times.length < waits.length
+        const limited = times.length < waits.length && wait !== 'none'
         times.push((Date.now() - start) / 1000)
         if (!limited) return Response.json({ ok: true, channel: 'C1', ts: '1.1' })
         const headers = wait === undefined ? {} : { 'Retry-After': wait }
         return Response.json({ ok: false, error: 'ratelimited' }, { status: 429, headers })
       })
       try {
-        const sending = transport.sendNotification('C1', 'Hi')
+        const sending = send()
         await vi.runAllTimersAsync()
         return { result: await sending, times }
       } finally {
@@ -698,8 +714,30 @@ describe('SlackTransport', () => {
       expect(twice.result.success).toBe(false)
     })
 
+    it('waits a second at least', async () => {
+      for (const wait of ['0', '0.2']) expect((await post(wait)).times).toEqual([0, 1])
+    })
+
+    it('sends nothing after the time that the request has', async () => {
+      const ask = (to: string | string[], timeout: number, ...waits: string[]) => {
+        const payload = { to, body: 'Deploy?', type: 'approval' as const, timeout }
+        return sendAll(() => transport.getHandler()(payload, testConfig as never), waits)
+      }
+      const late = await ask('C1', 1000, '2')
+      expect(late.times).toEqual([0])
+      expect(late.result).toMatchObject({ success: false, error: expect.stringContaining('2 sec') })
+      expect((await ask('C1', 2000, '2')).times).toEqual([0])
+      expect((await ask('C1', 2001, '2')).result.success).toBe(true)
+      // 0 and Infinity are no limit
+      for (const none of [0, Infinity]) expect((await ask('C1', none, '2')).times).toEqual([0, 2])
+      // The time is for all recipients together
+      const several = await ask(['C1', 'C2'], 3000, '2', 'none', '2')
+      expect(several.times).toEqual([0, 2, 2])
+      expect(several.result.success).toBe(false)
+    })
+
     it('does not guess a time', async () => {
-      for (const wait of [undefined, 'soon', '0', '-1']) {
+      for (const wait of [undefined, 'soon', '-1']) {
         const { result, times } = await post(wait)
         expect(times).toEqual([0])
         expect(result).toMatchObject({ success: false, error: expect.stringContaining('429') })
