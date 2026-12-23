@@ -31,7 +31,7 @@ import {
   type AnswerPart,
   textOf,
   tryParseJson,
-  usageOf,
+  usageWithCache,
   zodToJsonSchema,
   type BatchAdapter,
   type BatchItem,
@@ -240,7 +240,7 @@ function parseOpenAIResult(line: string): BatchResult {
       customId: id,
       status: 'completed',
       result: tryParseJson(content),
-      ...usageOf(body.usage?.prompt_tokens, body.usage?.completion_tokens),
+      ...usageWithCache(body.usage, body.usage?.completion_tokens),
     },
     choice?.finish_reason,
     { refusal: choice?.message?.refusal ?? null }
@@ -434,7 +434,7 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...usageOf(data.usage?.prompt_tokens, data.usage?.completion_tokens),
+      ...usageWithCache(data.usage, data.usage?.completion_tokens),
     },
     choice?.finish_reason,
     {

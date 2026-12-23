@@ -8,10 +8,10 @@
 import { describe, it, expect } from 'vitest'
 import { generateObject, generateText } from '../src/generate.js'
 import { z } from 'zod'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveProviderSkipReason, liveTitle } from './support/model-environment.js'
 
-// Skip tests if no gateway configured
-const skipReason = liveSkipReason('AI_GATEWAY_URL')
+// They ask `haiku`
+const skipReason = liveProviderSkipReason('anthropic')
 
 // ============================================================================
 // generate(type, prompt, opts) signature tests

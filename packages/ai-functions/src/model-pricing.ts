@@ -109,11 +109,13 @@ const perMillion = (price: string): number => Number(price) * 1_000_000
 
 /**
  * The prices of tokens from a cache and to it. The catalog has a 0 for a model whose input is not free, so a 0
- * does not count.
+ * does not count. A price for writing that is below that of the input is no price for the tokens: Gemini has
+ * a fee for storage there.
  */
-const cachePrices = (read: string | undefined, write: string | undefined) => ({
+const cachePrices = (input: string, read: string | undefined, write: string | undefined) => ({
   ...(Number(read) > 0 && { cachedInputPricePerMillion: perMillion(read!) }),
-  ...(Number(write) > 0 && { cacheWriteInputPricePerMillion: perMillion(write!) }),
+  ...(Number(write) > 0 &&
+    Number(write) >= Number(input) && { cacheWriteInputPricePerMillion: perMillion(write!) }),
 })
 
 /** Vendors whose higher price starts at the limit. That of the others starts above it. */
@@ -132,6 +134,7 @@ function longPrompts({ id, pricing }: ModelInfo) {
             aboveTokens: override.min_prompt_tokens - (FROM_LIMIT.test(id) ? 1 : 0),
             inputPricePerMillion: perMillion(override.prompt ?? prompt),
             ...cachePrices(
+              override.prompt ?? prompt,
               override.input_cache_read ?? pricing.input_cache_read,
               override.input_cache_write ?? pricing.input_cache_write
             ),
@@ -155,7 +158,7 @@ function readCatalog(): Map<string, ModelPricing> {
     const long = longPrompts(model)
     const price: ModelPricing = {
       inputPricePerMillion: perMillion(pricing.prompt),
-      ...cachePrices(pricing.input_cache_read, pricing.input_cache_write),
+      ...cachePrices(pricing.prompt, pricing.input_cache_read, pricing.input_cache_write),
       outputPricePerMillion: perMillion(pricing.completion),
       ...(long.length > 0 && { longPrompts: long }),
     }

@@ -6,7 +6,8 @@
  *
  * They run only with AI_LIVE_TESTS=true, and cost money. Required env vars:
  * - AI_GATEWAY_URL: Cloudflare AI Gateway URL
- * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
+ * - AI_GATEWAY_TOKEN: Gateway auth token
+ * Or, without a gateway, ANTHROPIC_API_KEY and OPENROUTER_API_KEY.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
@@ -24,9 +25,14 @@ import {
   configure,
   resetContext,
 } from '../src/index.js'
-import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import {
+  liveProviderSkipReason,
+  liveTitle,
+} from '../../ai-functions/test/support/model-environment.js'
 
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+// The model of configure() does not count for direct calls such as write(), which ask `sonnet` at
+// OpenRouter (aip-sx2r). The others ask `haiku` at Anthropic.
+const skipReason = liveProviderSkipReason('anthropic', 'openrouter')
 
 // Use haiku model for fast/cheap tests
 const TEST_MODEL = 'haiku'

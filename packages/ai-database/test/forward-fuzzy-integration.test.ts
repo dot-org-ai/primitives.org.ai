@@ -14,22 +14,25 @@
  *
  * Tests are split into:
  * 1. Unit tests using memory provider for data storage
- * 2. Integration tests using real AI Gateway (skipIf no gateway)
+ * 2. Integration tests using real models (skipped without its keys)
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
-import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import { liveTitle } from '../../ai-functions/test/support/model-environment.js'
 import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
-// Live runs keep the real module
-vi.mock('ai-functions', (importOriginal) =>
-  process.env['AI_LIVE_TESTS'] === 'true' ? importOriginal() : import('./utils/fixture-model.js')
-)
+// Embeddings of Cloudflare, and `sonnet` for a record without a match
+const { skipReason } = await vi.hoisted(async () => {
+  const keys = await import('../../ai-functions/test/support/model-environment.js')
+  return { skipReason: keys.liveProviderSkipReason('cloudflare', 'openrouter') }
+})
 
-// Check for AI Gateway availability
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+// The real module only if the live suite runs
+vi.mock('ai-functions', (importOriginal) =>
+  skipReason ? import('./utils/fixture-model.js') : importOriginal()
+)
 
 describe('Forward Fuzzy (~>) Semantic Search', () => {
   beforeEach(() => {

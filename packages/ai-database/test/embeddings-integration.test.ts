@@ -6,16 +6,19 @@
  *
  * Tests are split into:
  * 1. Unit tests using memory provider for data storage (no AI mocking)
- * 2. Integration tests using real AI Gateway for embeddings (skipIf no gateway)
+ * 2. Integration tests using real embeddings (skipped without its keys)
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema, EmbeddingProvider } from '../src/index.js'
-import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import {
+  liveProviderSkipReason,
+  liveTitle,
+} from '../../ai-functions/test/support/model-environment.js'
 
-// Check for AI Gateway availability
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+// Embeddings of Cloudflare, and no other model
+const skipReason = liveProviderSkipReason('cloudflare')
 
 describe('ai-functions Embeddings Integration', () => {
   beforeEach(() => {

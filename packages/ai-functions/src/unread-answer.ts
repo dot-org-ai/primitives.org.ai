@@ -5,7 +5,9 @@
  * @packageDocumentation
  */
 
-interface Usage {
+import { sentInput, type CacheTokens } from './cache-tokens.js'
+
+interface Usage extends CacheTokens {
   inputTokens: number
   outputTokens: number
 }
@@ -31,15 +33,14 @@ export function unreadUsage(error: unknown): Usage | undefined {
   const body = (unreadAnswer(error) ?? {}) as Record<string, unknown>
   const usage = body['usage'] as Record<string, unknown> | undefined
   const google = body['usageMetadata'] as Record<string, unknown> | undefined
-  const input = usage?.['input_tokens'] ?? usage?.['prompt_tokens'] ?? google?.['promptTokenCount']
+  const { inputTokens, ...cache } = sentInput(usage ?? google)
   const output = usage?.['output_tokens'] ?? usage?.['completion_tokens']
   const outputs = [output, google?.['candidatesTokenCount'], google?.['thoughtsTokenCount']]
   const counts = outputs.filter(isCount)
-  // Anthropic leaves them out of `input_tokens`
-  const cached = [usage?.['cache_read_input_tokens'], usage?.['cache_creation_input_tokens']]
-  if (!isCount(input) && counts.length === 0) return undefined
+  if (inputTokens === undefined && counts.length === 0) return undefined
   return {
-    inputTokens: [input, ...cached].filter(isCount).reduce((sum, count) => sum + count, 0),
+    inputTokens: inputTokens ?? 0,
+    ...cache,
     outputTokens: counts.reduce((sum, count) => sum + count, 0),
   }
 }

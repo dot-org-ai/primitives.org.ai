@@ -33,6 +33,8 @@ function written(metadata: Counted['providerMetadata']): number {
 
 function wholeCount(answer: Counted, isCachePart: boolean): Partial<Counted> {
   const { usage, providerMetadata } = answer
+  // A wrapper inside this one has added them already
+  if (providerMetadata?.['ai-providers']) return {}
   const cacheReadTokens = count(usage?.cachedInputTokens)
   const cacheWriteTokens = written(providerMetadata)
   const { inputTokens } = usage ?? {}

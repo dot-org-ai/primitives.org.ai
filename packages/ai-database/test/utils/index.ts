@@ -19,8 +19,8 @@
  *
  * Pattern for real AI tests:
  * ```ts
- * const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
- * describe.skipIf(!hasGateway)('real semantic tests', () => {
+ * const skipReason = liveProviderSkipReason('cloudflare')
+ * describe.skipIf(skipReason)(liveTitle('real semantic tests', skipReason), () => {
  *   // Real AI calls via gateway
  * })
  * ```
