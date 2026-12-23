@@ -261,3 +261,93 @@ it('is not the answer of a promise in a map, whenever it ends', async () => {
   }).resolve()
   expect(answers).toEqual([JSON.stringify(WHOLE.object)])
 })
+
+/** In a map, `await promise` gives what the promise gives without a stream, whatever was read before */
+describe('a promise in a map, after its streams', () => {
+  const inMap = async (
+    kind: Kind,
+    body: (stream: Stream, answer: () => Promise<unknown>) => Promise<unknown>
+  ) => {
+    fixture.model = answering(DELTAS[kind])
+    const [answer] = (await createBatchMap(['Hi'], async (each) => {
+      const promise = (kind === 'text' ? write`${each}` : ai`${each}`) as unknown as {
+        a: unknown
+        stream(): Stream
+      }
+      if (kind === 'object') void promise.a
+      return body(promise.stream(), async () => await (promise as unknown as Promise<unknown>))
+    }).resolve()) as unknown[]
+    return answer
+  }
+  const all = Infinity
+
+  it.each([
+    ['textStream', all, 'partialObjectStream', 2],
+    ['textStream', 1, 'partialObjectStream', 2],
+    ['partialObjectStream', all, 'textStream', 2],
+    // The promise asks for itself, because the text is no object
+    ['textStream', all, undefined, 2],
+    ['textStream', 1, undefined, 2],
+    ['partialObjectStream', all, undefined, 1],
+    [undefined, all, undefined, 1],
+  ] as const)('is the object after %s (%d) and %s', async (first, most, second, count) => {
+    const answer = await inMap('object', async (stream, answer) => {
+      if (first) await read(stream[first], { most })
+      if (second) await read(stream[second])
+      return answer()
+    })
+    expect(answer).toEqual(WHOLE.object)
+    expect(requests()).toBe(count)
+  })
+
+  it('waits for the objects that are on their way, also when the text stops meanwhile', async () => {
+    const answer = await inMap('object', async (stream, answer) => {
+      const text = read(stream.textStream, { most: 3 })
+      await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1 })
+      const objects = read(stream.partialObjectStream)
+      const value = await answer()
+      await Promise.all([text, objects])
+      return value
+    })
+    expect(answer).toEqual(WHOLE.object)
+    expect(requests()).toBe(2)
+  })
+
+  it('makes no request of its own when nobody waits for it', async () => {
+    await inMap('object', async (stream) => (await read(stream.textStream)).chunks.length)
+    expect(requests()).toBe(1)
+  })
+
+  it.each([all, 1])('is the text of the other stream too, after %d chunks', async (most) => {
+    fixture.model = answering(DELTAS.text)
+    const answer = await inMap('text', async (stream, answer) => {
+      await read(stream.textStream, { most })
+      fixture.model = answering(['{"text":"', 'other', '"}'])
+      await read(stream.partialObjectStream)
+      return answer()
+    })
+    expect(answer).toBe(most === all ? 'abcd' : 'other')
+  })
+
+  it.each(['partialObjectStream', undefined] as const)(
+    'fails with the error of the text that was read first, then %s',
+    async (second) => {
+      const failing = inMap('object', async (stream, answer) => {
+        fixture.model = answering(['x'], 'lost')
+        await read(stream.textStream)
+        if (second) await read(stream[second])
+        return answer()
+      })
+      await expect(failing).rejects.toThrow('connection lost')
+    }
+  )
+
+  it('fails when its objects were stopped, whatever the text is', async () => {
+    const failing = inMap('object', async (stream, answer) => {
+      await read(stream.partialObjectStream, { most: 1 })
+      await read(stream.textStream)
+      return answer()
+    })
+    await expect(failing).rejects.toThrow('stopped before the end')
+  })
+})
