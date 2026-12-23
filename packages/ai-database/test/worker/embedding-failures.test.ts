@@ -5,6 +5,8 @@ import { setLogger, type Logger } from '../../src/logger.js'
 import type { DatabaseDO, EmbeddingRow, EnvWithAI } from '../../src/worker.js'
 import { doJSON, doRequest, getStub, insertData } from './test-helpers.js'
 
+type Sql = { exec(query: string, ...bindings: unknown[]): { rowsWritten: number } }
+
 type Run = NonNullable<EnvWithAI['AI']>['run']
 
 let stub: DurableObjectStub
@@ -637,13 +639,13 @@ describe('a restart', () => {
   const writtenAfterRestart = async () => {
     await forget()
     const written = await inside((instance) => {
-      const object = instance as unknown as { sql: SqlStorage }
+      const object = instance as unknown as { sql: Sql }
       const { sql } = object
       const cursors: { rowsWritten: number }[] = []
       object.sql = new Proxy(sql, {
         get: (target, key) =>
           key === 'exec'
-            ? (...args: Parameters<SqlStorage['exec']>) => {
+            ? (...args: Parameters<Sql['exec']>) => {
                 const cursor = target.exec(...args)
                 cursors.push(cursor)
                 return cursor
