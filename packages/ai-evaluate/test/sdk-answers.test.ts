@@ -1,0 +1,136 @@
+/** The SDK in the sandbox never makes up an answer. What it cannot do is an error. */
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createLocalRuntime, type LocalRuntime } from '../src/node.js'
+import type { SDKConfig } from '../src/types.js'
+
+/** A gateway: the model answers `answer`, and an embedding counts the letters a and b */
+let answer = ''
+let calls = 0
+let gateway: Server
+let aiGatewayUrl: string
+let runtime: LocalRuntime
+beforeAll(async () => {
+  gateway = createServer(async (request, response) => {
+    calls++
+    let body = ''
+    for await (const chunk of request) body += chunk
+    if (request.url?.includes('embed')) {
+      const { text } = JSON.parse(body).content.parts[0]
+      if (text.includes('fail')) return void response.writeHead(500).end('no embedding')
+      const values = ['a', 'b'].map((letter) => text.split(letter).length - 1)
+      response.end(JSON.stringify(text.includes('empty') ? {} : { embedding: { values } }))
+    } else {
+      response.end(JSON.stringify({ output: { message: { content: [{ text: answer }] } } }))
+    }
+  }).listen(0, '127.0.0.1')
+  await new Promise((resolve) => gateway.once('listening', resolve))
+  aiGatewayUrl = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`
+  runtime = createLocalRuntime()
+})
+afterAll(async () => {
+  await runtime.dispose()
+  gateway.close()
+})
+
+const run = (script: string, sdk: SDKConfig | true = true) => runtime.evaluate({ sdk, script })
+const things = `
+  await db.Post.create('one', { word: 'aaa' })
+  await db.Post.create('two', { word: 'bbb' })
+`
+
+describe('without aiGatewayUrl', () => {
+  it.each([
+    'return ai`Say hello`',
+    "return ai('Say hello')",
+    "return ai.generate('Say hello')",
+    "return ai.chat([{ role: 'user', content: 'Say hello' }])",
+    "return ai.complete('Say hello')",
+    "return ai.classify('Great', ['good', 'bad'])",
+    "return ai.extract('Ann is 40', { age: 'number' })",
+    "return ai.summarize('A long text')",
+    "return ai.embed('A text')",
+    "return ai.embedMany(['A text'])",
+    "return $.ai.generate('Say hello')",
+    `${things} return db.search({ query: 'aaa', semantic: true })`,
+    `${things} return db.Post.search({ query: 'aaa', semantic: true })`,
+  ])('%s says what is missing', async (script) => {
+    const result = await run(script)
+    expect(result.error).toMatch(/No model .*`sdk: \{ aiGatewayUrl \}`/)
+    expect(result.success).toBe(false)
+  })
+
+  it('still finds text', async () => {
+    const result = await run(
+      `${things} return (await db.search({ query: 'aaa' })).map((t) => t.id)`
+    )
+    expect(result.value).toEqual(['one'])
+  })
+})
+
+describe('with aiGatewayUrl', () => {
+  const ask = (script: string, text = '') => {
+    answer = text
+    return run(script, { aiGatewayUrl })
+  }
+
+  it('returns what the model says', async () => {
+    expect((await ask('return ai`Say hello`', 'Hello')).value).toBe('Hello')
+    expect((await ask("return ai.embed('aab')")).value).toEqual([2, 1])
+  })
+
+  it('classify() returns the label, and no invented confidence', async () => {
+    const script = "return ai.classify('Great', ['bad', 'good'])"
+    expect((await ask(script, 'Good.')).value).toEqual({ label: 'good' })
+    // It took the first label
+    expect((await ask(script, 'I cannot say')).error).toMatch(/none of the labels.*I cannot say/)
+  })
+
+  it('extract() returns the JSON of the model, or throws', async () => {
+    const script = "return ai.extract('Ann is 40', { age: 'number' })"
+    expect((await ask(script, '{"age":40}')).value).toEqual({ age: 40 })
+    expect((await ask(script, '```json\n{"age":40}\n```')).value).toEqual({ age: 40 })
+    expect((await ask(script, 'Ann is 40')).error).toMatch(/not JSON.*Ann is 40/)
+  })
+
+  it('a semantic search compares embeddings, or throws', async () => {
+    const search = (query: string) =>
+      ask(
+        `${things} return (await db.search({ query: '${query}', semantic: true })).map((t) => t.id)`
+      )
+    expect((await search('aab')).value).toEqual(['one', 'two'])
+    expect((await search('abb')).value).toEqual(['two', 'one'])
+    expect((await search('fail')).error).toMatch(/AI Gateway error: 500/)
+    expect((await search('empty')).error).toMatch(/no embedding/)
+  })
+})
+
+describe('what the local SDK cannot do', () => {
+  it.each([
+    "db.generate('Post/one', { prompt: 'A post' })",
+    "db.get('Post/one', { generate: true })",
+  ])('%s throws, and stores nothing', async (call) => {
+    const script = `const error = await ${call}.then(() => null, (e) => e.message)
+        return { error, things: (await db.list()).length }`
+    const before = calls
+    const { value } = await run(script, { aiGatewayUrl })
+    expect(value).toEqual({
+      error: expect.stringMatching(/db\.generate\(\).*db\.create\(\)/),
+      things: 0,
+    })
+    expect(calls).toBe(before)
+  })
+
+  it('actor().send() does not say that it delivered a message', async () => {
+    const script = `actor('user').register('ann'); return actor('user').send('ann', 'Hi')`
+    expect((await run(script)).error).toMatch(/actor\(\)\.send\(\)/)
+  })
+
+  it('a job with a cron expression has no invented next time', async () => {
+    const script = (interval: string) =>
+      `const job = every('${interval}', () => {}); job.stop(); return job.next()?.getTime() ?? null`
+    expect((await run(script('0 9 * * 1'))).value).toBeNull()
+    expect((await run(script('5m'))).value).toBeGreaterThan(Date.now() + 200_000)
+  })
+})
