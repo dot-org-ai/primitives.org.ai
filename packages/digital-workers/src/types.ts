@@ -398,6 +398,11 @@ export interface WorkerApproveOutput {
    * populate `ApprovalResult.approvedBy` when the dispatcher supplies it.
    */
   approvedBy?: WorkerRef
+  /**
+   * Set when nobody decided, and `approved` is the default that the host chose for that.
+   * Then `approvedBy` is not set.
+   */
+  byDefault?: true
 }
 
 /**
@@ -483,6 +488,10 @@ export interface WorkerDecideOutput<T = string> {
   decision: T
   /** Who made the decision. */
   decidedBy?: WorkerRef
+  /** Why, if the worker says so */
+  reasoning?: string
+  /** How sure the worker is, from 0 to 1, if it says so */
+  confidence?: number
 }
 
 /**
@@ -798,6 +807,8 @@ export interface NotifyResult {
 export interface PendingRequest {
   /** Whether a transport accepted it. If not, nobody will see it. */
   sent: boolean
+  /** If not sent, why each channel could not be used */
+  reason?: string
   /** The ID that the transport sent with it, to match the answer when that arrives */
   requestId?: string
 }
@@ -819,9 +830,14 @@ export interface AskResult<T = string> {
  * Approve result
  */
 export interface ApprovalResult {
-  /** Without `pending`, `false` is a refusal. With it, nobody has decided. */
+  /** `false` is a refusal, unless `pending` or `byDefault` says that nobody has decided */
   approved: boolean
   approvedBy?: WorkerRef
+  /**
+   * Set when nobody decided, and `approved` is the default that the host chose for that.
+   * Then `approvedBy` is not set.
+   */
+  byDefault?: true
   approvedAt?: Date
   notes?: string
   via?: ContactChannel
@@ -835,7 +851,8 @@ export interface ApprovalResult {
 export interface DecideResult<T = string> {
   choice: T
   reasoning: string
-  confidence: number
+  /** From 0 to 1. Absent when a worker decided and did not say how sure it was. */
+  confidence?: number
   alternatives?: Array<{ option: T; score: number }>
 }
 

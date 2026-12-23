@@ -96,6 +96,8 @@ export interface ClarificationResponse {
  *                            gate has not yet been implemented).
  * - `delivered`            — terminal-success event carrying the final
  *                            `TOut`; the handle's `result` resolves with it.
+ *                            `notReviewed` is set when the service has
+ *                            `evaluators`, because nothing asks them yet.
  * - `failed`               — terminal-failure event; the handle's `result`
  *                            rejects with the reason + detail. Nothing emits
  *                            the reason `'budget-exceeded'` yet, because no
@@ -113,7 +115,7 @@ export type InvocationEvent<TOut> =
       verdict: 'approve' | 'reject' | 'advisory'
       rationale: string
     }
-  | { kind: 'delivered'; payload: TOut }
+  | { kind: 'delivered'; payload: TOut; notReviewed?: true }
   | {
       kind: 'failed'
       reason: 'timeout' | 'evaluator-blocked' | 'budget-exceeded' | 'external-failure'

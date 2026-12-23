@@ -65,6 +65,8 @@ A back reference holds every record that points at this one. It is read when you
 
 For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post once, and holds them in memory, to find those with the tag. For a type with many records, store the link in a type of its own, such as `Tagging: { post: 'Post.taggings', tag: 'Tag.taggings' }`.
 
+Through `createWorkerProvider()` that read is one RPC call, which carries at most 32 MiB. If all Posts together are larger, `await tag.posts` rejects, however few of them have the tag.
+
 The inferred type of `author` does not include `posts`, so TypeScript needs a cast:
 
 ```typescript

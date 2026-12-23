@@ -14,7 +14,7 @@ import {
 } from '../src/index.js'
 import { isEntityExistsError } from '../src/errors.js'
 import type { DBProvider } from '../src/schema/provider.js'
-import { recordWrites } from '../src/schema/recorded-writes.js'
+import { generateId, recordWrites } from '../src/schema/recorded-writes.js'
 import { dynamicDB } from './utils/dynamic-db.js'
 
 const schema = {
@@ -35,6 +35,8 @@ export interface UndoSuiteOptions {
   removesChosenIds?: boolean
   /** False when the provider refuses a relation from a record that does not exist */
   relatesMissingRecords?: boolean
+  /** False when the provider cannot say which relations exist. Undo reports a failed one then. */
+  readsRelations?: boolean
   /** The ids that `type/id` is related to. By default from related(). */
   relatedIds?: (provider: DBProvider, type: string, id: string, verb: string) => Promise<unknown[]>
 }
@@ -45,6 +47,7 @@ export function createUndoSuite(
     factory,
     removesChosenIds = true,
     relatesMissingRecords = true,
+    readsRelations = true,
     relatedIds = async (provider, type, id, verb) =>
       (await provider.related(type, id, verb)).map((row) => row['$id']),
   }: UndoSuiteOptions
@@ -151,6 +154,84 @@ export function createUndoSuite(
       await provider.relate('Company', 'acme', 'employs', 'Person', 'ann')
       await undo(new Error('disk full'))
       await expectOriginal()
+    })
+
+    /** Ids that unreliable() has stored */
+    let created: string[] = []
+
+    /** The store, except that a write fails, after it was stored or before */
+    function unreliable(stores: boolean): DBProvider {
+      return new Proxy(store, {
+        get(target, key) {
+          const value: unknown = Reflect.get(target, key, target)
+          if (typeof value !== 'function') return value
+          if (!['create', 'update', 'relate'].includes(String(key))) return value.bind(target)
+          return async (...args: unknown[]) => {
+            const row = stores && (await value.apply(target, args))
+            if (row && key === 'create') created.push(row.$id)
+            throw new Error('timeout')
+          }
+        },
+      })
+    }
+
+    async function failedWrites(stores: boolean) {
+      created = []
+      await original()
+      await store.create('Person', 'bob', { name: 'Bob' })
+      const before = await store.get('Company', 'acme')
+      const { provider, undo } = recordWrites(unreliable(stores))
+      const changes = { name: 'New', notes: undefined, level: 3 }
+      const relateBob = () => provider.relate('Company', 'acme', 'employs', 'Person', 'bob')
+      for (const write of [
+        () => provider.create('Team', undefined, { name: 'No id' }),
+        () => provider.create('Team', generateId(provider), { name: 'New id' }),
+        () => provider.create('Team', 'chosen', { name: 'Chosen id' }),
+        () => provider.update('Company', 'acme', changes),
+        ...(readsRelations ? [relateBob] : []),
+      ]) {
+        // An old NS rejects the update itself
+        await expect(write()).rejects.toThrow(/timeout|Update the NS Worker/)
+      }
+      const { message } = await undo(new Error('timeout'))
+      await expectOriginal()
+      const after = await store.get('Company', 'acme')
+      expect(after!['level'] ?? null).toBeNull()
+      return { message, before, after }
+    }
+
+    it('takes back a write that failed after it was stored', async () => {
+      const { message } = await failedWrites(true)
+      // Another caller could have created this one, so it stays and is reported
+      expect(message).toMatch(/^timeout\. Could not undo: (.*, )?Team\/chosen$/)
+      expect(created).toHaveLength(3)
+      const rows = await Promise.all(created.map((id) => store.get('Team', id)))
+      expect(rows).toEqual([null, null, expect.objectContaining({ name: 'Chosen id' })])
+    })
+
+    it('changes and reports nothing for a write that failed before it was stored', async () => {
+      const { message, before, after } = await failedWrites(false)
+      expect(message).toBe('timeout')
+      expect(after).toEqual(before)
+      expect(created).toEqual([])
+    })
+
+    it.runIf(!readsRelations)('reports a failed relation that it cannot look up', async () => {
+      await original()
+      const { provider, undo } = recordWrites(unreliable(false))
+      const relate = provider.relate('Company', 'acme', 'employs', 'Person', 'bob')
+      await expect(relate).rejects.toThrow('timeout')
+      const { message } = await undo(new Error('timeout'))
+      expect(message).toBe('timeout. Could not undo: Company/acme.employs')
+    })
+
+    it('keeps what another caller wrote after an update that failed', async () => {
+      await original()
+      const { provider, undo } = recordWrites(unreliable(false))
+      await expect(provider.update('Company', 'acme', { name: 'New' })).rejects.toThrow('timeout')
+      await store.update('Company', 'acme', { name: 'Theirs' })
+      await undo(new Error('timeout'))
+      expect(await store.get('Company', 'acme')).toMatchObject({ name: 'Theirs' })
     })
 
     // Often in the same millisecond

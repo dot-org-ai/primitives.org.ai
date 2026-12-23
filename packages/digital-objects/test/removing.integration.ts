@@ -15,16 +15,19 @@ declare module 'cloudflare:test' {
 
 /** With `old`, the NS sees no names of removed fields, like one of an earlier version */
 function open(old = false) {
+  const ns = { old }
   const stub = env.NS.get(env.NS.newUniqueId())
   const requests: string[] = []
   const fetch = ((url: string, init: RequestInit = {}) => {
     requests.push(`${init.method ?? 'GET'} ${new URL(url).pathname}`)
     const drop = (key: string, value: unknown) => (key === 'remove' ? undefined : value)
     const body =
-      old && typeof init.body === 'string' ? JSON.stringify(JSON.parse(init.body), drop) : init.body
+      ns.old && typeof init.body === 'string'
+        ? JSON.stringify(JSON.parse(init.body), drop)
+        : init.body
     return stub.fetch(url, { ...init, ...(body && { body }) })
   }) as typeof globalThis.fetch
-  return { client: new NSClient({ baseUrl: 'https://ns.test', fetch }), requests }
+  return { client: new NSClient({ baseUrl: 'https://ns.test', fetch }), requests, ns }
 }
 
 describe('NS', () =>
@@ -76,5 +79,21 @@ describe('the WAL', () => {
     const target = new MemoryProvider()
     await replayWAL(target, env.BACKUPS, ns)
     expect((await target.get('ann'))!.data).toEqual({ a: 2 })
+  })
+
+  it('stops at an earlier NS, and finishes when repeated after its update', async () => {
+    const log = crypto.randomUUID()
+    const append = (entry: Record<string, unknown>) =>
+      appendWAL(env.BACKUPS, log, { ...entry, timestamp: 1 } as never)
+    await append({ type: 'create', noun: 'Person', id: 'ann', data: { ssn: 'secret' } })
+    await append({ type: 'update', id: 'ann', data: { ssn: undefined, a: 2 } })
+    await append({ type: 'create', noun: 'Person', id: 'bo', data: {} })
+    const { client, ns } = open(true)
+    await expect(replayWAL(client, env.BACKUPS, log)).rejects.toMatchObject({ statusCode: 501 })
+    expect(await client.get('bo')).toBeNull()
+    ns.old = false
+    await replayWAL(client, env.BACKUPS, log)
+    expect((await client.get('ann'))!.data).toEqual({ a: 2 })
+    expect(await client.get('bo')).not.toBeNull()
   })
 })

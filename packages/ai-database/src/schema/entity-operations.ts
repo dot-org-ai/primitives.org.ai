@@ -41,7 +41,12 @@ import {
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
 import { upsertEntity } from './upsert.js'
-import { resolveBackwardFuzzy, resolveReferenceSpec, getFuzzyThreshold } from './semantic.js'
+import {
+  resolveBackwardFuzzy,
+  resolveReferenceList,
+  resolveReferenceSpec,
+  getFuzzyThreshold,
+} from './semantic.js'
 import {
   isNotFoundError,
   isEntityExistsError,
@@ -380,15 +385,14 @@ export function createEntityOperations<T>(
       const { provider, undo: undoField } = recordWrites(recorded)
       try {
         if (Array.isArray(refSpec)) {
-          const resolvedIds: string[] = []
-          for (const spec of refSpec) {
-            const resolvedId = await resolveReferenceSpec(spec, resolved, schema, provider)
-            if (resolvedId) {
-              resolvedIds.push(resolvedId)
-              options?.onResolved?.(fieldName, resolvedId)
-            }
-          }
-          resolved[fieldName] = resolvedIds
+          resolved[fieldName] = await resolveReferenceList(
+            refSpec,
+            resolved,
+            schema,
+            provider,
+            undefined,
+            (id) => options?.onResolved?.(fieldName, id)
+          )
         } else {
           const resolvedId = await resolveReferenceSpec(refSpec, resolved, schema, provider)
           if (resolvedId) {

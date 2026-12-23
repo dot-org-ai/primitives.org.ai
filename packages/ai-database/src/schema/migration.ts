@@ -223,6 +223,45 @@ async function updateRecord(
 }
 
 /**
+ * Refuse a step that would lose data or do nothing on every record. This runs for all steps of a
+ * migration before the first of them changes anything.
+ */
+function checkOperation(provider: DBProvider, operation: MigrationOperation): void {
+  const refuse = (reason: string) => {
+    throw new Error(`Invalid ${operation.type} for ${operation.entityName}: ${reason}`)
+  }
+  const isIdentity = (field: string) => field === '$id' || field === '$type'
+  const isManaged = (field: string) =>
+    isIdentity(field) || field === 'createdAt' || field === 'updatedAt'
+
+  if (operation.type === 'renameField') {
+    const { oldFieldName, newFieldName } = operation
+    if (oldFieldName === newFieldName) refuse(`the old and the new name are both ${oldFieldName}`)
+    if (isManaged(oldFieldName)) refuse(`${oldFieldName} cannot be renamed`)
+    // The value would be gone with the old field
+    if (isManaged(newFieldName) || provider.reservedFields?.includes(newFieldName)) {
+      refuse(`the provider sets ${newFieldName} itself`)
+    }
+  }
+  if (operation.type === 'removeField' && isManaged(operation.fieldName)) {
+    refuse(`${operation.fieldName} cannot be removed`)
+  }
+  if (operation.type === 'changeType' && isIdentity(operation.fieldName)) {
+    refuse(`${operation.fieldName} cannot be changed`)
+  }
+}
+
+/** What a transform returned. A promise would be stored as {}, or ignored. */
+function transformed<T>(operation: MigrationOperation, value: T): T {
+  if (typeof (value as { then?: unknown } | null | undefined)?.then !== 'function') return value
+  // Its failure would otherwise be reported as an unhandled rejection
+  Promise.resolve(value).catch(() => {})
+  throw new Error(
+    `Invalid ${operation.type} for ${operation.entityName}: transform must not return a promise`
+  )
+}
+
+/**
  * Execute a single migration operation
  *
  * @param provider - The database provider
@@ -306,7 +345,9 @@ async function executeOperation(
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.fieldName] !== undefined) {
           const oldValue = entity[operation.fieldName]
-          const newValue = operation.transform ? operation.transform(oldValue) : oldValue
+          const newValue = operation.transform
+            ? transformed(operation, operation.transform(oldValue))
+            : oldValue
           await updateRecord(provider, operation.entityName, id, {
             [operation.fieldName]: newValue,
           })
@@ -325,10 +366,10 @@ async function executeOperation(
 
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id) {
-          const transformed = operation.transform(entity)
+          const changed = transformed(operation, operation.transform(entity))
           // Extract only the changed fields for update
           const updates = Object.fromEntries(
-            Object.entries(transformed).filter(
+            Object.entries(changed).filter(
               ([key, value]) => key !== '$id' && key !== '$type' && value !== entity[key]
             )
           )
@@ -432,6 +473,7 @@ export async function runMigrations(
 
       try {
         // Execute all up operations
+        for (const operation of migration.up) checkOperation(provider, operation)
         for (const operation of migration.up) {
           await executeOperation(provider, operation)
         }
@@ -466,6 +508,7 @@ export async function runMigrations(
 
       try {
         // Execute all down operations
+        for (const operation of migration.down) checkOperation(provider, operation)
         for (const operation of migration.down) {
           await executeOperation(provider, operation)
         }

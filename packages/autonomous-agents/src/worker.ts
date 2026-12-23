@@ -61,7 +61,7 @@ import type {
 import type { Agent as AutonomousAgent } from './types.js'
 import type { AIGenerateOptions, JSONSchema, SimpleSchema } from 'ai-functions'
 import { generateObject } from 'ai-functions'
-import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
+import { runAsk, runDo, runDecide, runDecideByNumber, runGenerate, runIs } from './ask-dispatch.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
@@ -187,7 +187,11 @@ export interface CoordinationResult {
   id: string
   pattern: CoordinationPattern
   status: 'pending' | 'running' | 'completed' | 'failed'
+  /** What each agent said */
   results: Record<string, unknown>
+  /** Why an agent, or `consensus`, has no result. Then the status is `failed`. */
+  errors?: Record<string, string>
+  /** With `collaborative`, what the model finds that the agents agree on */
   consensus?: unknown
   duration: number
 }
@@ -441,6 +445,30 @@ export class AgentStateDO extends DurableObject<Env> {
  */
 const settle = <T>(record: () => Promise<T>): Promise<T> => record().catch(record)
 
+/** The steps in the answer of a model. Throws if there are none, or one has no action. */
+function parsePlan(answer: string): PlanStep[] {
+  let steps: unknown
+  try {
+    steps = (JSON.parse(answer.match(/\{[\s\S]*\}/)?.[0] ?? '') as { steps?: unknown }).steps
+  } catch {
+    // It is not JSON
+  }
+  const isStep = (step: unknown): step is Pick<PlanStep, 'action'> & Partial<PlanStep> => {
+    const action = (step as { action?: unknown } | null)?.action
+    return typeof action === 'string' && action.trim() !== ''
+  }
+  if (!Array.isArray(steps) || steps.length === 0 || !steps.every(isStep)) {
+    throw new Error('plan() failed: the model gave no valid plan')
+  }
+  return steps.map((step, i) => ({
+    id: `step-${i + 1}`,
+    action: step.action,
+    description: step.description || step.action,
+    status: 'pending',
+    dependencies: step.dependencies || (i > 0 ? [`step-${i}`] : []),
+  }))
+}
+
 /**
  * AgentServiceCore - RpcTarget that provides agent operations
  *
@@ -535,6 +563,8 @@ export class AgentServiceCore extends RpcTarget {
 
   /**
    * Generate an action plan using AI
+   *
+   * Throws when there is no model, or when it gives no plan. The agent then keeps its old plan.
    */
   async plan(agentId: string, objective?: string): Promise<ActionPlan> {
     const agent = await this.#agent(agentId)
@@ -542,88 +572,16 @@ export class AgentServiceCore extends RpcTarget {
     const goalDescription =
       objective || agent.goals.map((g) => g.description).join(', ') || 'No specific goal'
 
-    // Use AI to generate a plan
-    let steps: PlanStep[] = []
-
-    try {
-      const ai = this.#env?.AI
-      if (ai) {
-        const response = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
-          messages: [
-            {
-              role: 'system',
-              content: `You are a planning assistant. Generate a step-by-step action plan as JSON.
+    const answer = await this.#complete(
+      `You are a planning assistant. Generate a step-by-step action plan as JSON.
 Your response MUST be valid JSON in this exact format:
 {"steps":[{"action":"action_name","description":"what to do"},{"action":"action_name","description":"what to do"}]}
 Only output the JSON, nothing else.`,
-            },
-            {
-              role: 'user',
-              content: `Create a plan with 2-4 steps to achieve: ${goalDescription}`,
-            },
-          ],
-        })) as { response?: string }
-
-        if (response?.response) {
-          try {
-            const parsed = JSON.parse(response.response)
-            if (parsed.steps && Array.isArray(parsed.steps)) {
-              steps = parsed.steps.map(
-                (
-                  s: { action: string; description: string; dependencies?: string[] },
-                  i: number
-                ) => ({
-                  id: `step-${i + 1}`,
-                  action: s.action || `step-${i + 1}`,
-                  description: s.description || 'Execute step',
-                  status: 'pending' as const,
-                  dependencies: s.dependencies || (i > 0 ? [`step-${i}`] : []),
-                })
-              )
-            }
-          } catch {
-            // Fallback to default steps if JSON parsing fails
-          }
-        }
-      }
-    } catch {
-      // AI not available, use default plan
-    }
-
-    // Fallback default steps if AI fails or returns nothing
-    if (steps.length === 0) {
-      steps = [
-        {
-          id: 'step-1',
-          action: 'analyze',
-          description: 'Analyze the goal and requirements',
-          status: 'pending',
-        },
-        {
-          id: 'step-2',
-          action: 'research',
-          description: 'Gather relevant information',
-          status: 'pending',
-          dependencies: ['step-1'],
-        },
-        {
-          id: 'step-3',
-          action: 'execute',
-          description: 'Execute the main task',
-          status: 'pending',
-          dependencies: ['step-2'],
-        },
-        {
-          id: 'step-4',
-          action: 'review',
-          description: 'Review and finalize results',
-          status: 'pending',
-          dependencies: ['step-3'],
-        },
-      ]
-    }
-
-    return accepted(await (await this.#owner()).setPlan(agentId, goalDescription, steps))
+      `Create a plan with 2-4 steps to achieve: ${goalDescription}`
+    )
+    // First check again that the caller still has access
+    const owner = await this.#owner()
+    return accepted(await owner.setPlan(agentId, goalDescription, parsePlan(answer)))
   }
 
   /**
@@ -642,8 +600,23 @@ Only output the JSON, nothing else.`,
 
   // ==================== Action Execution ====================
 
+  /** Ask the model. Throws when there is none, or when it gives no answer. */
+  async #complete(system: string, content: string): Promise<string> {
+    const ai = this.#env?.AI
+    if (!ai) throw new Error('There is no model: configure the AI binding of the Worker')
+    const answer = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content },
+      ],
+    })) as { response?: string } | undefined
+    if (!answer?.response?.trim()) throw new Error('The model gave no answer')
+    return answer.response
+  }
+
   /**
-   * Execute an action
+   * Execute an action. Only `think` and `reason` can succeed, and they need a model. A
+   * failure has the status `failure` and an `error`.
    */
   async execute(
     agentId: string,
@@ -663,43 +636,14 @@ Only output the JSON, nothing else.`,
       const tool = agent.config.tools?.find((t) => t.name === action)
 
       if (action === 'think' || action === 'reason') {
-        // Use AI for reasoning
-        const ai = this.#env?.AI
-        if (ai) {
-          const response = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
-            messages: [
-              {
-                role: 'system',
-                content: `You are ${agent.name}. Think carefully and provide your reasoning.`,
-              },
-              { role: 'user', content: `Think about: ${JSON.stringify(params)}` },
-            ],
-          })) as { response?: string }
-          result = response?.response || 'Completed thinking'
-        } else {
-          result = 'Thought process completed'
-        }
+        result = await this.#complete(
+          `You are ${agent.name}. Think carefully and provide your reasoning.`,
+          `Think about: ${JSON.stringify(params)}`
+        )
       } else if (tool) {
-        // Execute tool with AI
-        const ai = this.#env?.AI
-        if (ai) {
-          const response = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
-            messages: [
-              {
-                role: 'system',
-                content: `You are executing the "${tool.name}" tool. ${tool.description}`,
-              },
-              { role: 'user', content: `Execute with parameters: ${JSON.stringify(params)}` },
-            ],
-          })) as { response?: string }
-          result = response?.response || 'Tool executed'
-        } else {
-          result = `Executed ${action} with params: ${JSON.stringify(params)}`
-        }
-      } else if (action === 'longRunningTask') {
-        // Simulated long-running task
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        result = 'Long running task completed'
+        // A model could only make up what the tool returns
+        status = 'failure'
+        error = `The tool "${action}" was not run: an agent of this service stores the description of a tool, but no code for it`
       } else {
         // Unknown action
         status = 'failure'
@@ -821,29 +765,26 @@ Only output the JSON, nothing else.`,
   async coordinate(pattern: CoordinationPattern): Promise<CoordinationResult> {
     const startTime = Date.now()
     const results: Record<string, unknown> = {}
+    const errors: Record<string, string> = {}
+    const record = (agentId: string, { status, result, error }: ActionResult) => {
+      if (status === 'success') results[agentId] = result
+      else errors[agentId] = error ?? 'failed'
+    }
     let consensus: unknown
     const owner = await this.#owner()
+    const think = async (agentId: string) => {
+      if (!(await owner.get(agentId))) errors[agentId] = `Agent not found: ${agentId}`
+      else record(agentId, await this.execute(agentId, 'think', { about: pattern.goal }))
+    }
 
     if (pattern.type === 'sequential') {
       // Execute agents in sequence
       for (const agentId of pattern.agents) {
-        const agent = await owner.get(agentId)
-        if (agent && pattern.goal) {
-          const result = await this.execute(agentId, 'think', { about: pattern.goal })
-          results[agentId] = result.result
-        }
+        await think(agentId)
       }
     } else if (pattern.type === 'parallel') {
       // Execute agents in parallel
-      await Promise.all(
-        pattern.agents.map(async (agentId) => {
-          const agent = await owner.get(agentId)
-          if (agent && pattern.goal) {
-            const result = await this.execute(agentId, 'think', { about: pattern.goal })
-            results[agentId] = result.result
-          }
-        })
-      )
+      await Promise.all(pattern.agents.map(think))
     } else if (pattern.type === 'hierarchical') {
       // Lead agent coordinates others
       const leadId = (pattern.config?.['lead'] as string) || pattern.agents[0]
@@ -852,36 +793,49 @@ Only output the JSON, nothing else.`,
       // Lead first
       if (leadId) {
         const leadResult = await this.execute(leadId, 'think', { about: `Lead: ${pattern.goal}` })
-        results[leadId] = leadResult.result
+        record(leadId, leadResult)
       }
 
       // Then subordinates
       for (const subId of subordinates) {
         const result = await this.execute(subId, 'think', { about: pattern.goal })
-        results[subId] = result.result
+        record(subId, result)
       }
     } else if (pattern.type === 'collaborative') {
-      // All agents contribute to consensus
-      const contributions: unknown[] = []
+      // All agents contribute, and then the model compares what they said
+      if (pattern.agents.length === 0) {
+        throw new Error('A collaborative team needs at least one agent')
+      }
       for (const agentId of pattern.agents) {
         const result = await this.execute(agentId, 'think', { about: pattern.goal })
-        results[agentId] = result.result
-        contributions.push(result.result)
+        record(agentId, result)
       }
-      consensus = `Collaborative consensus from ${contributions.length} agents`
+      if (Object.keys(errors).length === 0) {
+        try {
+          consensus = await this.#complete(
+            'State what these contributions agree on. If they do not agree, say so. Add nothing.',
+            JSON.stringify({ goal: pattern.goal, contributions: Object.values(results) })
+          )
+        } catch (error) {
+          errors['consensus'] = error instanceof Error ? error.message : String(error)
+        }
+        await this.#owner()
+      }
     } else if (pattern.type === 'competitive') {
       // Agents compete for best solution
       for (const agentId of pattern.agents) {
         const result = await this.execute(agentId, 'think', { about: pattern.goal })
-        results[agentId] = result.result
+        record(agentId, result)
       }
     }
 
+    const failed = Object.keys(errors).length > 0
     return {
       id: generateId(),
       pattern,
-      status: 'completed',
+      status: failed ? 'failed' : 'completed',
       results,
+      ...(failed && { errors }),
       consensus,
       duration: Math.max(1, Date.now() - startTime),
     }
@@ -1002,8 +956,8 @@ export interface AgentWorkerAdapterOptions {
    * When supplied, the dispatcher uses `ai-functions.generateObject` with a
    * structured `{ approved, notes }` schema and a system prompt that
    * embeds the policy text verbatim, so the auto-decision is constrained by
-   * an EXPLICIT, AUDITABLE policy. The `defaultApproved` field is the
-   * fail-safe when the LLM refuses to render a verdict.
+   * an EXPLICIT, AUDITABLE policy. If the LLM renders no
+   * verdict, `approve` throws, unless you set `defaultApproved`.
    *
    * Example:
    * ```ts
@@ -1041,9 +995,9 @@ export interface AgentApprovePolicy {
    */
   instructions: string
   /**
-   * Fail-safe verdict returned when the LLM call fails or returns an invalid
-   * response. Defaults to `false` (deny on failure) — the safe default for
-   * approval flows.
+   * What to answer when the LLM call fails or returns no verdict. This is your choice
+   * and not a decision of the agent, so the result has `byDefault` and no `approvedBy`.
+   * Without it, `approve` throws then.
    */
   defaultApproved?: boolean
   /** Model to use. Defaults to `'sonnet'`. */
@@ -1193,9 +1147,6 @@ function agentDispatcher(
     },
 
     async decide<T = string>(input: WorkerDecideInput<T>): Promise<WorkerDecideOutput<T>> {
-      // `runDecide` is typed for `T extends string` — autonomous-agents.decide
-      // historically embeds the options as a string union. The dispatcher widens
-      // to `T = string` to match the digital-workers verb surface.
       const ctx =
         typeof input.context === 'string'
           ? input.context
@@ -1203,8 +1154,15 @@ function agentDispatcher(
           ? JSON.stringify(input.context)
           : undefined
       const opts = composeOptions()
-      const decision = await runDecide<string>(input.options as unknown as string[], ctx, opts)
-      return { decision: decision as unknown as T, decidedBy: agentRef }
+      const { options } = input
+      // A text with a line break or a bar could look like several options
+      const areWords = options.every(
+        (option) => typeof option === 'string' && !/[\r\n]| \| /.test(option)
+      )
+      const decision = areWords
+        ? ((await runDecide<string>(options as string[], ctx, opts)) as T)
+        : await runDecideByNumber(options, ctx, opts)
+      return { decision, decidedBy: agentRef }
     },
 
     async generate<T = unknown>(input: WorkerGenerateInput): Promise<WorkerGenerateOutput<T>> {
@@ -1230,7 +1188,6 @@ function agentDispatcher(
         approved: 'Whether the request should be approved (boolean)',
         notes: 'Reason for the decision, referencing the governing policy',
       }
-      const fallback = approvePolicy.defaultApproved ?? false
       try {
         const result = await generateObject({
           model: approvePolicy.model ?? 'sonnet',
@@ -1244,21 +1201,23 @@ function agentDispatcher(
             `Render a verdict ('approved': true|false) and notes citing the policy.`,
           temperature: approvePolicy.temperature ?? 0,
         })
-        const decision = result.object as unknown as { approved: boolean; notes: string }
+        const decision = result.object as unknown as { approved: unknown; notes: string }
+        if (typeof decision.approved !== 'boolean') throw new Error('the model gave no verdict')
         return {
-          approved: Boolean(decision.approved),
+          approved: decision.approved,
           notes: decision.notes,
           approvedBy: { id, type: 'agent', name },
         }
       } catch (err) {
-        // Fail closed (or open per policy) when the LLM call fails so the
-        // caller still gets a deterministic verdict.
+        const reason = err instanceof Error ? err.message : String(err)
+        const { defaultApproved } = approvePolicy
+        if (defaultApproved === undefined) {
+          throw new Error(`The agent "${name}" did not decide: ${reason}`, { cause: err })
+        }
         return {
-          approved: fallback,
-          notes: `agent approve failed (${
-            err instanceof Error ? err.message : String(err)
-          }); defaultApproved=${fallback}`,
-          approvedBy: { id, type: 'agent', name },
+          approved: defaultApproved,
+          notes: `The agent did not decide (${reason}); defaultApproved=${defaultApproved}`,
+          byDefault: true,
         }
       }
     }

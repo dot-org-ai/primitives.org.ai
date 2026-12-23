@@ -1280,6 +1280,12 @@ const executionHistory = new Map<string, Array<{ step: string; timestamp: string
  */
 const sharedState = new Map<string, Record<string, unknown>>()
 
+/** Waits until `Date.now()` has moved by `ms`. A timer in workerd can end before that. */
+async function waitByClock(ms: number): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < ms) await new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 /**
  * TestWorkflow - A Cloudflare Workflow class for testing DurableStep
  *
@@ -2433,7 +2439,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     })
     const ai = {
       async run<T>(model: string) {
-        await new Promise((resolve) => setTimeout(resolve, 20))
+        await waitByClock(20)
         if (model === 'fast') throw new Error('Overloaded')
         return { response: 'Hello' } as T & { response: string }
       },
@@ -2735,6 +2741,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     let calls = 0
     const cascadeStep = DurableStep.cascade('tier-metadata', {
       code: async () => {
+        await waitByClock(20)
         if (++calls < 3) throw new Error('Not yet')
         return { success: true }
       },

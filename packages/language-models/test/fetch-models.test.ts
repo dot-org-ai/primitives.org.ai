@@ -99,6 +99,8 @@ describe('fetchModels', () => {
         model('openai/same-search', '3', {
           pricing: { prompt: '3', completion: '1', web_search: '9' },
         }),
+        model('anthropic/claude-4.5', '4'),
+        model('anthropic/claude-4.5-fast', '5'),
         model('openai/x', '4'),
         model('openai/y', '5'),
       ],
@@ -108,6 +110,8 @@ describe('fetchModels', () => {
         entry('openai/same', 'same'),
         entry('openai/same-price', 'same'),
         entry('openai/same-search', 'same'),
+        entry('anthropic/claude-4.5', 'claude-4-5-20251001'),
+        entry('anthropic/claude-4.5-fast', 'claude-4-5-20251001'),
         entry('openai/x', 'z'),
         entry('openai/y', 'z'),
       ]
@@ -119,10 +123,57 @@ describe('fetchModels', () => {
       'openai/same': 'same',
       'openai/same-price': undefined,
       'openai/same-search': undefined,
+      'anthropic/claude-4.5': 'claude-4-5-20251001',
+      'anthropic/claude-4.5-fast': undefined,
       'openai/x': undefined,
       'openai/y': undefined,
     })
     expect(written['openai/x']).not.toHaveProperty('endpoint')
+  })
+
+  it('keeps a native ID that models with one price share only for the model and its shorter name', async () => {
+    const written = await run(
+      [
+        model('openai/o3-mini'),
+        model('openai/o3-mini-high'),
+        model('openai/gpt-4o'),
+        model('openai/gpt-4'),
+        model('anthropic/claude-haiku-4.5'),
+        model('anthropic/claude-haiku-4.5-fast'),
+        model('anthropic/claude-haiku'),
+        model('cohere/command-r'),
+        model('cohere/command-r-08-2024'),
+        model('mistralai/mistral-large'),
+        model('mistralai/mistral-large-2407'),
+      ],
+      [
+        entry('openai/o3-mini', 'o3-mini-2025-01-31'),
+        entry('openai/o3-mini-high', 'o3-mini-2025-01-31'),
+        entry('openai/gpt-4o', 'gpt-4o-2024-11-20'),
+        entry('openai/gpt-4', 'gpt-4o-2024-11-20'),
+        entry('anthropic/claude-haiku-4.5', 'claude-haiku-4-5-20251001'),
+        entry('anthropic/claude-haiku-4.5-fast', 'claude-haiku-4-5-20251001'),
+        entry('anthropic/claude-haiku', 'claude-haiku-4-5-20251001'),
+        entry('cohere/command-r', 'command-r-08-2024'),
+        entry('cohere/command-r-08-2024', 'command-r-08-2024'),
+        entry('mistralai/mistral-large', 'mistral-large-2407'),
+        entry('mistralai/mistral-large-2407', 'mistral-large-2407'),
+      ]
+    )
+    const natives = Object.values(written).map((item) => [item.id, item.provider_model_id])
+    expect(Object.fromEntries(natives)).toEqual({
+      'openai/o3-mini': 'o3-mini-2025-01-31',
+      'openai/o3-mini-high': undefined,
+      'openai/gpt-4o': 'gpt-4o-2024-11-20',
+      'openai/gpt-4': undefined,
+      'anthropic/claude-haiku-4.5': 'claude-haiku-4-5-20251001',
+      'anthropic/claude-haiku-4.5-fast': undefined,
+      'anthropic/claude-haiku': undefined,
+      'cohere/command-r': 'command-r-08-2024',
+      'cohere/command-r-08-2024': 'command-r-08-2024',
+      'mistralai/mistral-large': 'mistral-large-2407',
+      'mistralai/mistral-large-2407': 'mistral-large-2407',
+    })
   })
 
   it.each([

@@ -165,6 +165,51 @@ describe('~> without semantic search', () => {
   })
 })
 
+describe('a list in which several hints find the same record has it once', () => {
+  const schema = { about: ['~>Tag|Topic'] as [string] }
+  const input = { title: 'Hello', aboutHint: ['plants', 'rivers', 'herbs', 'plants'] }
+  beforeEach(async () => {
+    const search = provider as unknown as { semanticSearch: (...args: unknown[]) => unknown }
+    const found: Record<string, string> = { plants: 'Tag', herbs: 'Topic' }
+    search.semanticSearch = async (type, query) =>
+      found[query as string] === type ? [{ $id: 'same', $score: 0.9 }] : []
+    // The two have the same id, and are different records
+    await provider.create('Tag', 'same', { name: 'plants' })
+    await provider.create('Topic', 'same', { name: 'herbs' })
+  })
+
+  it('through create()', async () => {
+    await open(schema).Post.create('p', input)
+    const post = await provider.get('Post', 'p')
+    expect(post).toMatchObject({
+      about: ['same', expect.not.stringMatching(/^same$/), 'same'],
+      about$matchedTypes: ['Tag', 'Tag', 'Topic'],
+    })
+  })
+
+  it('through draft() and resolve()', async () => {
+    const { Post } = open(schema)
+    const seen: string[] = []
+    const post = await Post.resolve(await Post.draft(input), {
+      onResolved: (_, id) => void seen.push(id),
+    })
+    expect(post['about']).toEqual(['same', expect.not.stringMatching(/^same$/), 'same'])
+    expect(seen).toEqual(post['about'])
+  })
+
+  it('through createEntityOperations()', async () => {
+    setProvider(provider)
+    const parsed = parseSchema({
+      Post: { title: 'string', ...schema },
+      Tag: { name: 'string' },
+      Topic: { name: 'string' },
+    })
+    const posts = createEntityOperations<DynamicData>('Post', parsed.entities.get('Post')!, parsed)
+    await posts.create('p', { title: 'Hello', aboutHint: ['plants', 'plants', 'herbs'] })
+    expect(await provider.get('Post', 'p')).toMatchObject({ about: ['same', 'same'] })
+  })
+})
+
 it('createEntityOperations() does not change the record that a ~> reference finds', async () => {
   await provider.create('Tag', 'tag-1', { name: 'plants', score: 0.9 })
   const before = await provider.get('Tag', 'tag-1')

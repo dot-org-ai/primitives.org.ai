@@ -100,6 +100,18 @@ function makePersona(name: string, extraConfig: Record<string, unknown> = {}): A
 // Tests
 // ============================================================================
 
+describe('EvaluatorPanel — signOffPolicy', () => {
+  it("refuses 'weighted', because personas have no weights", () => {
+    const spec = {
+      $id: 'panel:weighted',
+      personas: [makePersona('p1')],
+      signOffPolicy: 'weighted' as 'majority',
+      iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'escalate' as const },
+    }
+    expect(() => EvaluatorPanel.define(spec)).toThrow(/"weighted" is not supported/)
+  })
+})
+
 describe('EvaluatorPanel — panel-level model injection', () => {
   it('uses the panel-level model for all internal LLM calls when supplied', async () => {
     const stub = makeRecordingStub({ provider: 'test', modelId: 'panel-default' })

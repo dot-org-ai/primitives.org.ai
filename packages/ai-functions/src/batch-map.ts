@@ -62,6 +62,8 @@ export interface CapturedOperation {
   type: 'text' | 'object' | 'boolean' | 'list'
   /** System prompt */
   system?: string
+  /** Makes the result from what the model generated */
+  finish?: (generated: unknown, done: boolean) => unknown
 }
 
 /**
@@ -360,7 +362,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           prompt,
           ...(op.system !== undefined && { system: op.system }),
         })
-        return objResult.object
+        return op.finish ? op.finish(objResult.object, true) : objResult.object
       }
     }
   }
@@ -392,10 +394,13 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       const { itemIndex, opIndex } = mapping
       const operations = this._operations[itemIndex] || []
 
+      // A failed request has no result to finish
+      const finish = batchResult.result === undefined ? undefined : operations[opIndex]?.finish
+      const result = finish ? finish(batchResult.result, true) : batchResult.result
       if (operations.length === 1) {
-        results[itemIndex] = batchResult.result as T
+        results[itemIndex] = result as T
       } else {
-        ;(results[itemIndex] as Record<string, unknown>)[`op_${opIndex}`] = batchResult.result
+        ;(results[itemIndex] as Record<string, unknown>)[`op_${opIndex}`] = result
       }
     }
 
@@ -491,12 +496,14 @@ export function getCurrentItemPlaceholder(): string | null {
  * @param type - The operation type (text, object, boolean, list)
  * @param schema - Optional schema for structured output
  * @param system - Optional system prompt
+ * @param finish - Makes the result from what the model generated
  */
 export function captureOperation(
   prompt: string,
   type: CapturedOperation['type'],
   schema?: SimpleSchema,
-  system?: string
+  system?: string,
+  finish?: CapturedOperation['finish']
 ): void {
   if (!isRecording) return
 
@@ -507,6 +514,7 @@ export function captureOperation(
     ...(schema !== undefined && { schema }),
     type,
     ...(system !== undefined && { system }),
+    ...(finish !== undefined && { finish }),
   })
 }
 

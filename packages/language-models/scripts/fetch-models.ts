@@ -60,6 +60,13 @@ function removeNativeId(model: Model): void {
   delete model.endpoint
 }
 
+/** `claude-haiku-4.5` is `claude-haiku-4-5` at its host */
+const plainName = (name: string): string => name.replaceAll('.', '-')
+
+const DATE = /-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/
+/** Also month and year, as in `command-r-08-2024` */
+const VERSION = /-(?:\d{3,}|latest)$|-\d{2}-\d{4}$|-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/
+
 /** Adds the host and the native ID of each model. A variant never stands in for its model. */
 function addRouting(models: Model[], catalog: CatalogEntry[]): void {
   const standard = new Map(
@@ -83,16 +90,20 @@ function addRouting(models: Model[], catalog: CatalogEntry[]): void {
     sharing.set(key, [...(sharing.get(key) ?? []), model])
   }
 
-  // Models with different prices are not the same model, whatever the catalog says. The native ID
-  // belongs to the one with that name.
+  // The native ID belongs to the model with that name. Another model with the same price can be that
+  // name without its version, as `mistral-large` for `mistral-large-2407`, but nothing else:
+  // `o3-mini-high` is `o3-mini` with a setting that the native ID does not have.
   for (const group of sharing.values()) {
     const prices = new Set(
       group.map(({ pricing }) => JSON.stringify(Object.entries(pricing).sort()))
     )
-    if (prices.size === 1) continue
+    if (group.length === 1) continue
     for (const model of group) {
-      const name = model.provider_model_id!.replace(/-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/, '')
-      if (name !== model.id.slice(model.id.indexOf('/') + 1)) removeNativeId(model)
+      const nativeId = model.provider_model_id!
+      const name = plainName(model.id.slice(model.id.indexOf('/') + 1))
+      const isSame = plainName(nativeId.replace(DATE, '')) === name
+      const isShorter = prices.size === 1 && plainName(nativeId.replace(VERSION, '')) === name
+      if (!isSame && !isShorter && plainName(nativeId) !== name) removeNativeId(model)
     }
   }
 }

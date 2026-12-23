@@ -161,4 +161,16 @@ describe('a bundler error', () => {
     expect((await run(options)).error).toBe('loaded')
     expect(requested).toEqual([PACKAGE])
   })
+
+  it('is in the logs, without the secrets of an address, when esm.sh fails too', async () => {
+    overrideBundler(async () => {
+      throw new Error('no answer from https://me:secret1@npm.test/a.tgz?token=secret2#secret3')
+    })
+    const result = await run(options)
+    expect(result.error).toMatch(/Failed to fetch dependency is-number@7.0.0: .*404/)
+    expect(result.logs.map(({ message }) => message)).toEqual([
+      '[ai-evaluate] bundler failed (no answer from (address)); ' +
+        'dependencies resolved from esm.sh instead',
+    ])
+  })
 })

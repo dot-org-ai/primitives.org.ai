@@ -40,6 +40,8 @@ import { deriveNoun, deriveVerb } from './linguistic.js'
 import { requireThingId, validateData } from './schema-validation.js'
 import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
 import { CreationTimes } from './creation-times.js'
+import { recordJSON, recordsJSON } from './record-json.js'
+import { sortByField } from './sort-order.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
 import { ZodError } from 'zod'
 import {
@@ -66,6 +68,9 @@ function zodErrorToValidationError(error: ZodError): ValidationError {
   }))
   return new ValidationError('Request validation failed', fieldErrors)
 }
+
+const json = (text: string) =>
+  new Response(text, { headers: { 'Content-Type': 'application/json' } })
 
 /** Read the status query parameter. It accepts every word that means exactly one status. */
 function actionStatusParam(value: string): ActionStatusType {
@@ -134,61 +139,129 @@ function effectiveLimit(requestedLimit?: number): number {
   return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
 }
 
-/** SQL for `where`, to add to a query on things. Undefined if no stored value can match. */
-function whereConditions(
-  where: Record<string, unknown> | undefined
-): { sql: string; params: unknown[] } | undefined {
-  let sql = ''
+interface Conditions {
+  sql: string
+  params: unknown[]
+  /** Whether a row that SQL gives meets the conditions. Absent if it always does. */
+  matches?: ((row: Record<string, unknown>) => boolean) | undefined
+  /** Set if `matches` can only refuse a row that is not {@link READABLE} */
+  onlyDeep?: boolean
+}
+
+/**
+ * Whether SQLite can read the JSON of a thing. It reads up to 1,000 levels, and a JSON function
+ * fails for a row with more, and so does the whole query. Each of them therefore stands in a CASE
+ * after this check, which is the only thing that fixes the order. Less text cannot have as many
+ * levels.
+ */
+const READABLE = '(length(data) <= 2000 OR json_valid(data))'
+const canBeDeep = (row: Record<string, unknown>) => (row['data'] as string).length > 2000
+
+/** How many levels must be left when a thing is stored, since the code that reads it needs some */
+const SPARE_LEVELS = 500
+
+/** Whether the data has a field with this value. An absent field has the value undefined. */
+function hasValue(data: unknown, [key, value]: [key: string, value: unknown]): boolean {
+  const isObject = typeof data === 'object' && data !== null && !Array.isArray(data)
+  const found =
+    isObject && Object.hasOwn(data, key) ? (data as Record<string, unknown>)[key] : undefined
+  return found === value
+}
+
+function isStorable(value: unknown): boolean {
+  return value == null || ['boolean', 'number', 'string'].includes(typeof value)
+}
+
+/**
+ * What a statement of a Durable Object has room for. An expression can be 100 levels deep, and each
+ * field of a `where` takes two. The names are part of the text, which can have 100 KB.
+ */
+const MAX_SQL_FIELDS = 30
+const MAX_SQL_NAME = 200
+
+/**
+ * SQL for `where`, to add to a query on things. It passes on every row that SQLite cannot read, and
+ * the check decides on them. Undefined if no stored value can match.
+ */
+function whereConditions(where: Record<string, unknown> | undefined): Conditions | undefined {
+  const parts: string[] = []
   const params: unknown[] = []
+  const fields: [key: string, value: unknown][] = []
+  /** The fields that SQL has no room for */
+  const others: [key: string, value: unknown][] = []
   // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.entries
   for (const key of Object.getOwnPropertyNames(where ?? {})) {
     // Validate field name to prevent JSON path traversal and prototype pollution
     validateWhereField(key)
     const value = where![key]
+    if (typeof value === 'number' ? !Number.isFinite(value) : !isStorable(value)) return undefined
+    fields.push([key, value])
+    if (parts.length === MAX_SQL_FIELDS || key.length > MAX_SQL_NAME) {
+      others.push([key, value])
+      continue
+    }
     const type = `json_type(data, '$.${key}')`
     // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
     if (value === undefined) {
-      sql += ` AND ${type} IS NULL`
+      parts.push(`${type} IS NULL`)
     } else if (value === null || typeof value === 'boolean') {
-      sql += ` AND ${type} = ?`
+      parts.push(`${type} = ?`)
       params.push(String(value))
-    } else if (typeof value === 'string' || Number.isFinite(value)) {
-      sql +=
-        typeof value === 'string' ? ` AND ${type} = 'text'` : ` AND ${type} IN ('integer', 'real')`
-      sql += ` AND json_extract(data, '$.${key}') = ?`
-      params.push(value)
     } else {
-      return undefined
+      const types = typeof value === 'string' ? `= 'text'` : `IN ('integer', 'real')`
+      parts.push(`${type} ${types} AND json_extract(data, '$.${key}') = ?`)
+      params.push(value)
     }
   }
-  return { sql, params }
+  if (fields.length === 0) return { sql: '', params }
+  return {
+    sql: parts.length ? ` AND CASE WHEN ${READABLE} THEN ${parts.join(' AND ')} ELSE 1 END` : '',
+    params,
+    matches: (row) => {
+      const unchecked = canBeDeep(row) ? fields : others
+      if (unchecked.length === 0) return true
+      const data: unknown = JSON.parse(row['data'] as string)
+      return unchecked.every((field) => hasValue(data, field))
+    },
+    onlyDeep: others.length === 0,
+  }
 }
 
 /** One RPC call carries 32 MiB, and a character can take two bytes */
 const MAX_FIND_SIZE = 12_000_000
 
-/** SQL for a filter, to use after WHERE in a query on things. Undefined if no stored value can match. */
-function thingConditions({
-  noun,
-  where,
-  query,
-}: ExportFilter): { sql: string; params: unknown[] } | undefined {
+/**
+ * SQL for a filter, to use after WHERE in a query on things, and a check for each row that it
+ * gives. Undefined if no stored value can match.
+ *
+ * SQLite lowers only ASCII letters, so it passes on every row with other characters, and the check
+ * compares as the memory provider does. LIKE is of no use: a Durable Object refuses a pattern of
+ * more than 50 bytes.
+ */
+function thingConditions({ noun, where, query }: ExportFilter): Conditions | undefined {
   const conditions = whereConditions(where)
   if (!conditions) return undefined
   const parts: string[] = []
   const params: unknown[] = []
-  if (query !== undefined) {
-    // Escape LIKE wildcards (%, _, \) so they match literally
-    parts.push(`LOWER(data) LIKE ? ESCAPE '\\'`)
-    params.push(`%${escapeLikePattern(query.toLowerCase())}%`)
+  const text = query?.toLowerCase()
+  if (text !== undefined) {
+    parts.push('(instr(LOWER(data), ?) > 0 OR length(data) < length(CAST(data AS BLOB)))')
+    params.push(text)
   }
   if (noun !== undefined) {
     parts.push('noun = ?')
     params.push(noun)
   }
+  const { matches, onlyDeep = true } = conditions
   return {
+    onlyDeep: onlyDeep && text === undefined,
     sql: (parts.join(' AND ') || '1=1') + conditions.sql,
     params: [...params, ...conditions.params],
+    matches:
+      text === undefined
+        ? matches
+        : (row) =>
+            (row['data'] as string).toLowerCase().includes(text) && (!matches || matches(row)),
   }
 }
 
@@ -301,20 +374,6 @@ function validateWhereField(field: string): void {
   }
 }
 
-/**
- * Escapes LIKE pattern special characters (%, _, \) in a search query.
- * This prevents SQL LIKE wildcards from being interpreted as pattern characters.
- *
- * - % matches zero or more characters in LIKE
- * - _ matches exactly one character in LIKE
- * - \ is the escape character itself
- *
- * Example: "100%" becomes "100\%" to match literal "100%"
- */
-function escapeLikePattern(query: string): string {
-  return query.replace(/[%_\\]/g, '\\$&')
-}
-
 // Environment bindings
 export interface Env {
   NS: DurableObjectNamespace
@@ -423,56 +482,56 @@ export class NS implements DigitalObjectsProvider {
         const rawBody = await request.json()
         const body = NounDefinitionSchema.parse(rawBody)
         const noun = await this.defineNoun(body)
-        return Response.json(noun)
+        return json(recordJSON(noun))
       }
 
       if (path.startsWith('/nouns/') && method === 'GET') {
         const name = decodeURIComponent(path.slice('/nouns/'.length))
         const noun = await this.getNoun(name)
-        return noun ? Response.json(noun) : new Response('Not found', { status: 404 })
+        return noun ? json(recordJSON(noun)) : new Response('Not found', { status: 404 })
       }
 
       if (path === '/nouns' && method === 'GET') {
         const nouns = await this.listNouns()
-        return Response.json(nouns)
+        return json(recordsJSON(nouns))
       }
 
       if (path === '/verbs' && method === 'POST') {
         const rawBody = await request.json()
         const body = VerbDefinitionSchema.parse(rawBody)
         const verb = await this.defineVerb(body)
-        return Response.json(verb)
+        return json(recordJSON(verb))
       }
 
       if (path.startsWith('/verbs/') && method === 'GET') {
         const name = decodeURIComponent(path.slice('/verbs/'.length))
         const verb = await this.getVerb(name)
-        return verb ? Response.json(verb) : new Response('Not found', { status: 404 })
+        return verb ? json(recordJSON(verb)) : new Response('Not found', { status: 404 })
       }
 
       if (path === '/verbs' && method === 'GET') {
         const verbs = await this.listVerbs()
-        return Response.json(verbs)
+        return json(recordsJSON(verbs))
       }
 
       if (path === '/things' && method === 'POST') {
         const rawBody = await request.json()
         const { noun, data, id } = CreateThingSchema.parse(rawBody)
         const thing = await this.create(noun, data, id)
-        return Response.json(thing)
+        return json(recordJSON(thing))
       }
 
       if (path.startsWith('/things/') && method === 'GET') {
         const id = decodeURIComponent(path.slice('/things/'.length))
         const thing = await this.get(id)
-        return thing ? Response.json(thing) : new Response('Not found', { status: 404 })
+        return thing ? json(recordJSON(thing)) : new Response('Not found', { status: 404 })
       }
 
       if (path.startsWith('/things/') && method === 'PATCH') {
         const id = decodeURIComponent(path.slice('/things/'.length))
         const rawBody = await request.json()
         const thing = await this.update(id, decodeUpdate(UpdateThingSchema.parse(rawBody)))
-        return Response.json(thing)
+        return json(recordJSON(thing))
       }
 
       if (path.startsWith('/things/') && method === 'PUT') {
@@ -480,7 +539,7 @@ export class NS implements DigitalObjectsProvider {
         const rawBody = (await request.json()) as object
         const { noun, data } = PutThingSchema.parse({ ...rawBody, id })
         const thing = await this.put(noun, data, id)
-        return Response.json(thing)
+        return json(recordJSON(thing))
       }
 
       if (path.startsWith('/things/') && method === 'DELETE') {
@@ -495,27 +554,27 @@ export class NS implements DigitalObjectsProvider {
           return new Response('noun parameter required', { status: 400 })
         }
         const things = await this.list(noun, listOptionsFromUrl(url))
-        return Response.json(things)
+        return json(recordsJSON(things))
       }
 
       if (path === '/search' && method === 'GET') {
         const query = url.searchParams.get('q') ?? ''
         const noun = url.searchParams.get('noun') ?? undefined
         const things = await this.search(query, { ...listOptionsFromUrl(url), noun })
-        return Response.json(things)
+        return json(recordsJSON(things))
       }
 
       if (path === '/actions' && method === 'POST') {
         const rawBody = await request.json()
         const { verb, subject, object, data } = PerformActionSchema.parse(rawBody)
         const action = await this.perform(verb, subject, object, data)
-        return Response.json(action)
+        return json(recordJSON(action))
       }
 
       if (path.startsWith('/actions/') && method === 'GET') {
         const id = decodeURIComponent(path.slice('/actions/'.length))
         const action = await this.getAction(id)
-        return action ? Response.json(action) : new Response('Not found', { status: 404 })
+        return action ? json(recordJSON(action)) : new Response('Not found', { status: 404 })
       }
 
       if (path.startsWith('/actions/') && method === 'DELETE') {
@@ -539,7 +598,7 @@ export class NS implements DigitalObjectsProvider {
         if (offset) options.offset = parseInt(offset, 10)
         if (status) options.status = actionStatusParam(status)
         const actions = await this.listActions(options)
-        return Response.json(actions)
+        return json(recordsJSON(actions))
       }
 
       if (path.startsWith('/edges/') && method === 'GET') {
@@ -548,7 +607,7 @@ export class NS implements DigitalObjectsProvider {
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
         const edges = await this.edges(id, verb, direction, listOptionsFromUrl(url))
-        return Response.json(edges)
+        return json(recordsJSON(edges))
       }
 
       if (path.startsWith('/related/') && method === 'GET') {
@@ -557,7 +616,7 @@ export class NS implements DigitalObjectsProvider {
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
         const things = await this.related(id, verb, direction, listOptionsFromUrl(url))
-        return Response.json(things)
+        return json(recordsJSON(things))
       }
 
       // Batch operations
@@ -565,7 +624,7 @@ export class NS implements DigitalObjectsProvider {
         const rawBody = await request.json()
         const { noun, items } = BatchCreateThingsSchema.parse(rawBody)
         const things = await this.createMany(noun, items)
-        return Response.json(things)
+        return json(recordsJSON(things))
       }
 
       if (path === '/batch/things' && method === 'PATCH') {
@@ -574,7 +633,7 @@ export class NS implements DigitalObjectsProvider {
         const things = await this.updateMany(
           updates.map((update) => ({ id: update.id, data: decodeUpdate(update) }))
         )
-        return Response.json(things)
+        return json(recordsJSON(things))
       }
 
       if (path === '/batch/things' && method === 'DELETE') {
@@ -590,7 +649,7 @@ export class NS implements DigitalObjectsProvider {
         const results = await this.performMany(
           actions as Array<{ verb: string; subject?: string; object?: string; data?: unknown }>
         )
-        return Response.json(results)
+        return json(recordsJSON(results))
       }
 
       if (path.startsWith('/export/') && method === 'GET') {
@@ -605,9 +664,12 @@ export class NS implements DigitalObjectsProvider {
           where: whereFromUrl(url),
           query: url.searchParams.get('q') ?? undefined,
         }
-        return Response.json(
-          await this.exportPage(kind as 'things', after, kind === 'things' ? filter : undefined)
+        const { items, next } = await this.exportPage(
+          kind as 'things',
+          after,
+          kind === 'things' ? filter : undefined
         )
+        return json(`{"items":${recordsJSON(items)}${next === undefined ? '' : `,"next":${next}`}}`)
       }
 
       return Response.json({ error: 'NOT_FOUND', message: 'Endpoint not found' }, { status: 404 })
@@ -627,7 +689,8 @@ export class NS implements DigitalObjectsProvider {
     const derived = deriveNoun(def.name)
     const now = Date.now()
 
-    this.sql.exec(
+    this.store(
+      `noun "${def.name}"`,
       `INSERT OR REPLACE INTO nouns (name, singular, plural, slug, description, schema, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       def.name,
@@ -726,7 +789,8 @@ export class NS implements DigitalObjectsProvider {
       canonical: def.canonical ?? false,
       createdAt: new Date(now),
     }
-    this.sql.exec(
+    this.store(
+      `verb "${def.name}"`,
       `INSERT OR REPLACE INTO verbs
        (name, action, act, activity, event, reverse_by, reverse_at, reverse_in, inverse, description, created_at, frame, source, canonical)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -796,12 +860,14 @@ export class NS implements DigitalObjectsProvider {
     requireThingId(thingId)
     const now = this.creationTimes.next(thingId)
 
-    this.sql.exec(
+    const record = `thing "${thingId}"`
+    this.store(
+      record,
       `INSERT INTO things (id, noun, data, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)`,
       thingId,
       noun,
-      JSON.stringify(data),
+      this.encode(record, data),
       now,
       now
     )
@@ -812,6 +878,47 @@ export class NS implements DigitalObjectsProvider {
       data,
       createdAt: new Date(now),
       updatedAt: new Date(now),
+    }
+  }
+
+  /** A statement with data to store. A Durable Object limits the size of a value and of a row. */
+  private store(
+    record: string,
+    sql: string,
+    ...params: unknown[]
+  ): Iterable<Record<string, unknown>> {
+    try {
+      return this.sql.exec(sql, ...params)
+    } catch (error) {
+      if (!String(error).includes('SQLITE_TOOBIG')) throw error
+      throw new ValidationError(`The data of ${record} is too large to store in one record`, [
+        { field: 'data', message: 'Too large' },
+      ])
+    }
+  }
+
+  /**
+   * The JSON of a thing or an action. Some data with thousands of levels needs stack for each level.
+   * See recordJSON(). Leave some for the code that reads it, or else nothing could read the record,
+   * nor any list or export with it.
+   */
+  private encode(record: string, data: unknown): string {
+    try {
+      const json = JSON.stringify(data)
+      if (json?.length > 2000) {
+        const [row] = this.store(record, 'SELECT json_valid(?) AS valid', json)
+        if (row?.['valid'] === 0) {
+          let answer: unknown = { data }
+          for (let i = 0; i < SPARE_LEVELS; i++) answer = [answer]
+          JSON.stringify(answer)
+        }
+      }
+      return json
+    } catch (error) {
+      if (!(error instanceof RangeError && /call stack/i.test(error.message))) throw error
+      throw new ValidationError(`The data of ${record} is nested too deeply to be stored`, [
+        { field: 'data', message: 'Nested too deeply' },
+      ])
     }
   }
 
@@ -843,20 +950,29 @@ export class NS implements DigitalObjectsProvider {
   /** The things that meet a filter, in order, from the offset to the limit */
   private select<T>(filter: ExportFilter, options?: ListOptions): Thing<T>[] {
     const conditions = thingConditions(filter)
+    // Validate orderBy field to prevent SQL injection
+    if (options?.orderBy && !validateOrderByField(options.orderBy)) {
+      throw new ValidationError(`Invalid orderBy field: ${options.orderBy}`, [
+        { field: 'orderBy', message: 'Expected a field name' },
+      ])
+    }
     if (!conditions) return []
-    let sql = `SELECT * FROM things WHERE ${conditions.sql}`
-    const { params } = conditions
+    const orderBy = options?.orderBy
+    if (!conditions.onlyDeep || (orderBy?.length ?? 0) > MAX_SQL_NAME)
+      return this.selectMatching<T>(conditions, options)
+    if (!orderBy && conditions.matches) return this.selectMatching<T>(conditions, options)
+    const params = [...conditions.params]
+    let sql = `SELECT *${orderBy ? `, ${READABLE} AS readable` : ''} FROM things WHERE ${
+      conditions.sql
+    }`
 
-    if (options?.orderBy) {
-      // Validate orderBy field to prevent SQL injection
-      if (!validateOrderByField(options.orderBy)) {
-        throw new ValidationError(`Invalid orderBy field: ${options.orderBy}`, [
-          { field: 'orderBy', message: 'Expected a field name' },
-        ])
-      }
+    if (orderBy) {
+      // Only code can check and sort what SQLite cannot read, so that comes first, to be noticed
+      if (options.offset && this.hasDeep(conditions))
+        return this.selectMatching<T>(conditions, options)
       // The order of sort-order.ts
       const nulls = options.order === 'desc' ? 'DESC NULLS FIRST' : 'ASC NULLS LAST'
-      sql += ` ORDER BY json_extract(data, '$.${options.orderBy}') ${nulls}, rowid`
+      sql += ` ORDER BY readable, CASE WHEN ${READABLE} THEN json_extract(data, '$.${orderBy}') END ${nulls}, rowid`
     } else {
       sql += ' ORDER BY rowid'
     }
@@ -870,7 +986,75 @@ export class NS implements DigitalObjectsProvider {
       params.push(options.offset)
     }
 
-    return [...this.sql.exec(sql, ...params)].map(thingFromRow<T>)
+    const things: Thing<T>[] = []
+    for (const row of this.sql.exec(sql, ...params)) {
+      if (orderBy && !row['readable']) return this.selectMatching<T>(conditions, options)
+      things.push(thingFromRow<T>(row))
+    }
+    return things
+  }
+
+  /** Whether there is a thing that SQLite cannot read among those that meet the conditions in SQL */
+  private hasDeep({ sql, params }: Conditions): boolean {
+    const found = this.sql.exec(
+      `SELECT 1 FROM things WHERE ${sql} AND NOT ${READABLE} LIMIT 1`,
+      ...params
+    )
+    return [...found].length > 0
+  }
+
+  /** `select()` with a part that is done here and not in SQL */
+  private selectMatching<T>(
+    conditions: Conditions,
+    { orderBy, order, limit, offset }: ListOptions = {}
+  ): Thing<T>[] {
+    const start = Math.max(0, offset ?? 0)
+    const count = effectiveLimit(limit)
+    if (Number.isNaN(start + count)) return []
+    // SQLite takes a negative limit as none
+    const end = count < 0 ? Infinity : start + count
+    let things: Thing<T>[] = []
+    if (!orderBy) {
+      let skip = start
+      for (const row of this.matchingRows('things', conditions, 0, end))
+        if (skip-- <= 0) things.push(thingFromRow<T>(row))
+      return things
+    }
+    for (const row of this.matchingRows('things', conditions)) {
+      things.push(thingFromRow<T>(row))
+      // Keep no more in memory than the answer can need
+      if (things.length >= 2 * end) things = sortByField(things, orderBy, order).slice(0, end)
+    }
+    return sortByField(things, orderBy, order).slice(start, end)
+  }
+
+  /** At most `count` rows after a position, in the order of creation */
+  private *matchingRows(
+    table: 'things' | 'actions',
+    { sql, params, matches }: Conditions,
+    after = 0,
+    count = Infinity
+  ): Iterable<Record<string, unknown>> {
+    let read: number
+    let wanted: number
+    do {
+      // SQL has to know how many to give, because a cursor always looks for one more. It
+      // continues after the last row when some of them did not match.
+      read = 0
+      wanted = count
+      for (const row of this.sql.exec(
+        `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? AND ${sql} ORDER BY rowid LIMIT ?`,
+        after,
+        ...params,
+        Number.isFinite(wanted) ? wanted : -1
+      )) {
+        read++
+        after = row['position'] as number
+        if (matches && !matches(row)) continue
+        count--
+        yield row
+      }
+    } while (count > 0 && read === wanted)
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
@@ -883,6 +1067,7 @@ export class NS implements DigitalObjectsProvider {
       `SELECT * FROM things WHERE ${conditions.sql} ORDER BY rowid`,
       ...conditions.params
     )) {
+      if (conditions.matches && !conditions.matches(row)) continue
       size += (row['data'] as string).length + 200
       if (size > MAX_FIND_SIZE)
         throw new ValidationError(
@@ -910,9 +1095,11 @@ export class NS implements DigitalObjectsProvider {
 
     const now = updateTime(existing)
 
-    this.sql.exec(
+    const record = `thing "${id}"`
+    this.store(
+      record,
       `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
-      JSON.stringify(updated),
+      this.encode(record, updated),
       now,
       id
     )
@@ -937,14 +1124,16 @@ export class NS implements DigitalObjectsProvider {
     const existing = this.readThing(id)
     if (existing) this.creationTimes.deleted(id, existing.createdAt)
     const now = this.creationTimes.next(id)
-    this.sql.exec(
+    const record = `thing "${id}"`
+    this.store(
+      record,
       `INSERT INTO things (id, noun, data, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET noun = excluded.noun, data = excluded.data,
          created_at = excluded.created_at, updated_at = excluded.updated_at`,
       id,
       noun,
-      JSON.stringify(data),
+      this.encode(record, data),
       now,
       now
     )
@@ -980,14 +1169,16 @@ export class NS implements DigitalObjectsProvider {
     const id = crypto.randomUUID()
     const now = Date.now()
 
-    this.sql.exec(
+    const record = `action "${verb}"`
+    this.store(
+      record,
       `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       verb,
       subject ?? null,
       object ?? null,
-      data === undefined ? null : JSON.stringify(data),
+      data === undefined ? null : this.encode(record, data),
       ActionStatus.COMPLETED,
       now,
       now
@@ -1034,7 +1225,7 @@ export class NS implements DigitalObjectsProvider {
     }
 
     if (options?.status) {
-      const statuses = [options.status].flat().flatMap(storedActionStatuses)
+      const statuses = [...new Set([options.status].flat().flatMap(storedActionStatuses))]
       sql += ` AND status IN (${statuses.map(() => '?').join(', ')})`
       params.push(...statuses)
     }
@@ -1148,12 +1339,7 @@ export class NS implements DigitalObjectsProvider {
     const items: (Thing<unknown> | Action<unknown>)[] = []
     let size = 0
     // A rowid stays with its row, so deleting other rows does not move the next page
-    for (const row of this.sql.exec(
-      `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? AND ${conditions.sql} ORDER BY rowid LIMIT ?`,
-      after,
-      ...conditions.params,
-      MAX_LIMIT
-    )) {
+    for (const row of this.matchingRows(table, conditions, after, MAX_LIMIT)) {
       items.push(decode(row))
       size += (row['data'] as string | null)?.length ?? 0
       if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE)
@@ -1178,14 +1364,16 @@ export class NS implements DigitalObjectsProvider {
 
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
-      for (const item of items) {
+      for (const [index, item] of items.entries()) {
+        const record = `item ${index}`
         const thingId = crypto.randomUUID()
-        this.sql.exec(
+        this.store(
+          record,
           `INSERT INTO things (id, noun, data, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?)`,
           thingId,
           noun,
-          JSON.stringify(item),
+          this.encode(record, item),
           now,
           now
         )
@@ -1222,9 +1410,11 @@ export class NS implements DigitalObjectsProvider {
         const now = updateTime(existing)
 
         const updated = { ...existing.data, ...data } as T
-        this.sql.exec(
+        const record = `thing "${id}"`
+        this.store(
+          record,
           `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
-          JSON.stringify(updated),
+          this.encode(record, updated),
           now,
           id
         )
@@ -1277,16 +1467,18 @@ export class NS implements DigitalObjectsProvider {
 
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
-      for (const action of actions) {
+      for (const [index, action] of actions.entries()) {
+        const record = `action ${index}`
         const id = crypto.randomUUID()
-        this.sql.exec(
+        this.store(
+          record,
           `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           id,
           action.verb,
           action.subject ?? null,
           action.object ?? null,
-          action.data === undefined ? null : JSON.stringify(action.data),
+          action.data === undefined ? null : this.encode(record, action.data),
           ActionStatus.COMPLETED,
           now,
           now

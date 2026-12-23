@@ -92,7 +92,7 @@ export interface AgenticPersona {
    * Sign-off requirement for *this* persona within the panel.
    *   - `'must-approve'` — this persona's approval is load-bearing; rejection
    *     blocks the overall verdict regardless of `signOffPolicy`.
-   *   - `'advisory'` — verdict counts toward `majority` / `weighted` policies
+   *   - `'advisory'` — verdict counts toward the `majority` policy
    *     but rejection alone does not block the panel.
    */
   signOff: 'must-approve' | 'advisory'
@@ -236,10 +236,9 @@ export interface EvaluatorPanelSpec {
   /**
    * Aggregation policy across persona verdicts:
    *   - `'all-approve'` — every must-approve persona must approve;
-   *   - `'majority'`    — > 50% of votes (weighted by must-approve = 1, advisory = 1);
-   *   - `'weighted'`    — runtime resolves a weight map (deferred; pending v3 §9 follow-up).
+   *   - `'majority'`    — > 50% of votes, each with the same weight.
    */
-  signOffPolicy: 'all-approve' | 'majority' | 'weighted'
+  signOffPolicy: 'all-approve' | 'majority'
   /**
    * Iteration policy when at least one persona rejects.
    *   - `maxRounds`      — total review rounds, including the first.
@@ -300,7 +299,7 @@ export interface EvaluatorPanel {
   readonly $id: string
   readonly $type: 'EvaluatorPanel'
   readonly personas: AgenticPersona[]
-  readonly signOffPolicy: 'all-approve' | 'majority' | 'weighted'
+  readonly signOffPolicy: 'all-approve' | 'majority'
   readonly iterationPolicy: {
     maxRounds: number
     onMaxRoundsExceeded: 'escalate' | 'auto-fail'
@@ -625,13 +624,12 @@ async function runAggregateCall(
  *     approval exists → `'partial'`; else `'rejected'`. Must-approve
  *     rejections still hard-block to `'rejected'` (a must-approve persona
  *     overriding majority is the whole point of the must-approve flag).
- *   - `'weighted'`    — TODO: weight metadata pending. Treat as 'majority'.
  */
 function resolveVerdict(
   personas: AgenticPersona[],
   approvals: PanelApproval[],
   rejections: PanelRejection[],
-  policy: 'all-approve' | 'majority' | 'weighted'
+  policy: 'all-approve' | 'majority'
 ): 'all-approved' | 'partial' | 'rejected' {
   const personaByName = new Map(personas.map((p) => [p.name, p]))
 
@@ -648,7 +646,6 @@ function resolveVerdict(
     return 'partial'
   }
 
-  // 'majority' (and 'weighted' for now — TODO: weight metadata pending).
   if (mustApproveRejected) return 'rejected'
   const total = approvals.length + rejections.length
   if (total === 0) return 'rejected'
@@ -667,6 +664,15 @@ function resolveVerdict(
  */
 function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
   const mode = spec.mode ?? 'parallel-multi-call'
+  if (spec.signOffPolicy !== 'all-approve' && spec.signOffPolicy !== 'majority') {
+    throw new Error(
+      `EvaluatorPanel.define(${JSON.stringify(spec.$id)}): the signOffPolicy ` +
+        `${JSON.stringify(
+          spec.signOffPolicy
+        )} is not supported. Use 'all-approve' or 'majority'. ` +
+        `Personas have no weights, so there is no 'weighted'.`
+    )
+  }
   const { model: panelModel, modelHint } = spec
   if (mode === 'aggregate-single-call' && panelModel === undefined && !modelHint?.trim()) {
     throw new Error(

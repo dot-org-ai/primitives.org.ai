@@ -134,9 +134,9 @@ export interface HumanReviewRequest {
  * Context provided to durable cascade tier handlers
  */
 export interface DurableCascadeTierContext<TInput = unknown> extends TierContext<TInput> {
-  /** AI binding for generative/agentic tiers */
+  /** AI binding for generative/agentic tiers. Without one, `run()` throws. */
   ai: AiBinding
-  /** Request human review */
+  /** Request human review. Throws when the cascade has no handler for it. */
   requestHumanReview: (request: HumanReviewRequest) => Promise<{ reviewId: string; status: string }>
   /** Workflow step for nested durable operations */
   workflowStep: WorkflowStep
@@ -261,6 +261,13 @@ export function createAIGatewayConfig(config: AIGatewayConfig): {
 // DurableCascadeExecutor
 // ============================================================================
 
+/** What a tier gets when the cascade has no AI binding */
+const NO_AI: AiBinding = {
+  run: async () => {
+    throw new Error('There is no AI binding: pass `ai` to run() or call setAi()')
+  },
+}
+
 /**
  * DurableCascadeExecutor - Durable tiered execution with cascade pattern
  *
@@ -368,13 +375,14 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
         input,
         cascadeContext,
         previousErrors: [...previousErrors],
-        ai: ai ?? this.createMockAi(),
+        ai: ai ?? NO_AI,
         requestHumanReview: async (request) => {
           if (humanReviewHandler) {
             return humanReviewHandler(request)
           }
-          const reviewId = `review-${Date.now()}-${Math.random().toString(36).slice(2)}`
-          return { reviewId, status: 'pending-human' }
+          throw new Error(
+            'Nobody can review: pass humanReviewHandler to run() or call setHumanReviewHandler()'
+          )
         },
         workflowStep,
       }
@@ -660,15 +668,6 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
   private emitEvent(event: FiveWHEvent): void {
     if (this.config.onEvent) {
       this.config.onEvent(event)
-    }
-  }
-
-  /**
-   * Create a mock AI binding for testing
-   */
-  private createMockAi(): AiBinding {
-    return {
-      run: async <T>(): Promise<T> => ({ response: 'mock response' } as unknown as T),
     }
   }
 }
