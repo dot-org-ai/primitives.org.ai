@@ -115,7 +115,8 @@ export function facetDoorName(sandboxId: string, facet: string, codeId: string):
 export function facetChangedError(name: string): Error {
   return new Error(
     `another evaluation of this sandboxId changed the facet ${name}: evaluations that use one ` +
-      'facet at the same time need the same module, imports, env, bindings and fetch policy'
+      'facet at the same time need the same module, imports, env, bindings, limits, ' +
+      'compatibility settings, fetch policy and outboundRpc function'
   )
 }
 
