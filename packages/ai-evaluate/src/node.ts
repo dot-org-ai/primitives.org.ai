@@ -28,8 +28,8 @@ import { HOST_WORKER_NAME, loadHostWorker, type HostWorkerModules } from './host
 import { SANDBOX_HOST_EXPORT } from './facets.js'
 
 /**
- * Extra time (ms) the Node side waits past `timeout` before treating the
- * host as wedged. The host worker's own `AbortSignal.timeout` fires first for
+ * Extra time (ms) the Node side waits past `timeout` for an answer of the host
+ * before treating it as wedged. The host worker's own `AbortSignal.timeout` fires first for
  * async hangs; the Node backstop only triggers for CPU-bound loops, which
  * block the single-threaded local workerd (no CPU limits are enforced there).
  *
@@ -43,6 +43,15 @@ import { SANDBOX_HOST_EXPORT } from './facets.js'
  * it is reported as `WEDGED_HOST_ERROR` rather than a bare `fetch failed`.
  */
 const TIMEOUT_GRACE_MS = 250
+
+/**
+ * The limit for each thing that comes before the script and is not its time: the start of the
+ * host, and what the host does for one evaluation, such as the download of packages.
+ */
+const START_LIMIT_SECONDS = 60
+
+/** How often to ask a host whether it is wedged, when an evaluation takes longer than its timeout */
+const CHECK_MS = 1000
 
 /** Error reported by evaluations caught in flight when a wedged host is reset */
 export const WEDGED_HOST_ERROR =
@@ -142,6 +151,10 @@ function activeHandles(): unknown[] {
   return typeof getter === 'function' ? getter.call(process) : []
 }
 
+function isWorkerd(handle: unknown): boolean {
+  return handle instanceof ChildProcess && basename(handle.spawnfile).startsWith('workerd')
+}
+
 /**
  * Pick out, from the handles that appeared during host startup, the ones that
  * belong to Miniflare: the `workerd` child (matched by its executable name,
@@ -155,7 +168,7 @@ function findHostHandles(before: Set<unknown>, after: unknown[]): HostHandles {
   for (const handle of after) {
     if (before.has(handle)) continue
     if (handle instanceof ChildProcess) {
-      if (!basename(handle.spawnfile).startsWith('workerd')) continue
+      if (!isWorkerd(handle)) continue
       workerd ??= handle
       for (const pipe of handle.stdio) if (pipe instanceof Socket) others.push(pipe)
     } else if (handle instanceof Server) {
@@ -181,6 +194,60 @@ function setHandlesActive(handles: HostHandles, active: boolean): void {
     } catch {
       // Handle already closed - nothing to (un)ref
     }
+  }
+}
+
+/** The value, or an error when it takes longer than the limit for a start */
+async function withStartLimit<T>(value: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), START_LIMIT_SECONDS * 1000)
+  })
+  try {
+    return await Promise.race([value, limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Finds out why an evaluation takes longer than its timeout. The host stops a script that waits, so
+ * the script either has not started or has wedged the host.
+ *
+ * Only a wedged host does not answer. The script may have started right after the last answer, so
+ * the host is wedged when it has been silent for the whole timeout and the grace. Resolves with null
+ * when `ended` aborts first.
+ */
+async function findDelay(
+  host: Host,
+  timeout: number,
+  ended: AbortSignal
+): Promise<'wedged' | 'not started' | null> {
+  const sent = Date.now()
+  let answered = sent
+  let wait = timeout
+  for (;;) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, wait)
+      ended.addEventListener('abort', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+    if (ended.aborted) return null
+    const left = answered + timeout + TIMEOUT_GRACE_MS - Date.now()
+    const silent = AbortSignal.timeout(Math.max(left, TIMEOUT_GRACE_MS))
+    try {
+      await host.miniflare.dispatchFetch(`http://${HOST_WORKER_NAME}/`, {
+        signal: AbortSignal.any([ended, silent]),
+      })
+      answered = Date.now()
+    } catch {
+      if (ended.aborted) return null
+      if (silent.aborted) return 'wedged'
+    }
+    if (answered - sent > START_LIMIT_SECONDS * 1000 + timeout) return 'not started'
+    wait = Math.min(timeout, CHECK_MS)
   }
 }
 
@@ -262,9 +329,18 @@ export function createLocalRuntime(): LocalRuntime {
       ],
     })
     try {
-      await miniflare.ready
+      await withStartLimit(
+        miniflare.ready,
+        `The local runtime did not start within ${START_LIMIT_SECONDS} seconds`
+      )
     } catch (error) {
-      await miniflare.dispose().catch(() => {})
+      // Miniflare waits for a workerd that is still starting, and that keeps this process alive.
+      // With more than one new workerd, another runtime is starting too, and either could be ours.
+      const started = activeHandles().filter(
+        (handle) => !before.has(handle) && isWorkerd(handle)
+      ) as ChildProcess[]
+      if (started.length === 1) started[0]!.kill('SIGKILL')
+      miniflare.dispose().catch(() => {})
       throw error
     }
     const handles = findHostHandles(before, activeHandles())
@@ -317,7 +393,7 @@ export function createLocalRuntime(): LocalRuntime {
   }
 
   /**
-   * Retire `host` because an evaluation on it hit the Node backstop. Only the
+   * Retire `host` because an evaluation wedged it. Only the
    * host that wedged is torn down: if it has already been replaced (another
    * evaluation got there first, or the caller disposed), the replacement is
    * left alone.
@@ -364,37 +440,40 @@ export function createLocalRuntime(): LocalRuntime {
     }
     inFlight++
     let host: Host | null = null
-    // The backstop clock starts once the host is ready: host startup is not
-    // the script's time, and a cold start must never register as a timeout.
-    let backstop: AbortSignal | null = null
+    const ended = new AbortController()
     try {
       host = await getHost()
       setHandlesActive(host.handles, true)
-      backstop = AbortSignal.timeout(timeout + TIMEOUT_GRACE_MS)
-      const response = await host.miniflare.dispatchFetch(
-        `http://${HOST_WORKER_NAME}${EVALUATE_PATH}`,
-        {
+      const answer = host.miniflare
+        .dispatchFetch(`http://${HOST_WORKER_NAME}${EVALUATE_PATH}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(options),
-          signal: backstop,
-        }
-      )
-      const result = (await response.json()) as EvaluateResult
-      return { ...result, duration: Date.now() - start }
-    } catch (error) {
-      if (host && backstop?.aborted) {
-        // The host did not answer in time: a CPU-bound loop has wedged the
-        // local workerd. Tear it down so the next call gets a fresh host.
+          signal: ended.signal,
+        })
+        .then((response) => response.json() as Promise<EvaluateResult>)
+      const result = await Promise.race([answer, findDelay(host, timeout, ended.signal)])
+      if (result === 'wedged') {
+        // A CPU-bound loop has wedged the local workerd. Tear it down so the
+        // next call gets a fresh host.
         await retire(host)
         return fail(`Timeout: Script execution exceeded ${timeout}ms`)
       }
+      if (result === 'not started' || result === null) {
+        return fail(
+          `The script did not start within ${START_LIMIT_SECONDS} seconds. ` +
+            'The download of a package or of an import may take too long.'
+        )
+      }
+      return { ...result, duration: Date.now() - start }
+    } catch (error) {
       if (host?.teardown) {
         // Killed out from under this evaluation by a retire or a dispose
         return fail(host.teardown)
       }
       return fail(error instanceof Error ? error.message : String(error))
     } finally {
+      ended.abort()
       inFlight--
       // Idle the host that is current now - not `host`, which may since have
       // been retired and replaced while this evaluation was in flight.

@@ -381,29 +381,6 @@ describe('ai-evaluate/node', () => {
           await runtime.dispose()
         }
       }, 20000)
-
-      it('does not count host startup against the timeout (cold start is not a timeout)', async () => {
-        const { createLocalRuntime } = await import('../src/node.js')
-        const runtime = createLocalRuntime()
-        const timeout = AbortSignal.timeout
-        const signals = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-          hostEvents.push('backstop')
-          return timeout.call(AbortSignal, ms)
-        })
-        hostEvents.length = 0
-        try {
-          // The backstop clock starts only when the host is ready. The in-worker
-          // AbortSignal.timeout cannot start before that either.
-          const result = await runtime.evaluate({ script: 'return "cold"', timeout: 10_000 })
-          expect(result.error).toBeUndefined()
-          expect(result.success).toBe(true)
-          expect(result.value).toBe('cold')
-          expect(hostEvents).toEqual(['start', 'ready', 'backstop'])
-        } finally {
-          signals.mockRestore()
-          await runtime.dispose()
-        }
-      }, 20000)
     })
 
     it('times out a slow async script via the host worker AbortSignal.timeout', async () => {

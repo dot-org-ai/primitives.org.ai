@@ -233,8 +233,9 @@ stalls the host's own timers. The Node side is the local contract for that case:
   retried.
 - `dispose()` while evaluations are in flight fails them with
   `DISPOSED_HOST_ERROR`; the runtime is reusable afterwards.
-- Host startup never counts against `timeout`: both clocks start once the host
-  is ready.
+- The time before the script starts never counts against `timeout`. The start
+  of the host has its own limit of 60 seconds, and so has what the host does
+  before each script, such as the download of packages.
 
 The backstop only exists on the Node side. When `evaluate()` from `ai-evaluate`
 is called directly inside a local workerd with a loader binding (e.g. under
