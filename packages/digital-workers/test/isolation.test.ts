@@ -109,7 +109,7 @@ describe('storage', () => {
     const { id } = await a.spawn()
     await restarted('a', async (owner) => {
       const attempt = owner.coordinate('race', [id], { type: 'x', payload: 'x'.repeat(2_300_000) })
-      await expect(attempt).rejects.toThrow('TOOBIG')
+      await expect(attempt).rejects.toThrow('The stored entry "message:')
     })
     await restarted('a', async (_, storage) => {
       expect([...(await storage.list({ prefix: 'task:' })).keys()]).toEqual([])

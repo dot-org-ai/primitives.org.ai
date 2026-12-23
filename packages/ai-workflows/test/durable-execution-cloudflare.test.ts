@@ -408,6 +408,8 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         await ctx.sleep(500)
         await ctx.sleep('1 minute')
         await ctx.sleep('native duration')
+        await ctx.sleep('500ms')
+        await ctx.sleep('1w')
       })
       const { step, sleepCalls } = makeFakeStep()
       await dx.entrypointHandler(
@@ -419,6 +421,9 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         { name: '__sleep__2', duration: 500 },
         { name: '__sleep__3', duration: '1 minute' },
         { name: '__sleep__4', duration: 'native duration' },
+        // Workflows would not wait for these forms
+        { name: '__sleep__5', duration: 500 },
+        { name: '__sleep__6', duration: 604_800_000 },
       ])
     })
 

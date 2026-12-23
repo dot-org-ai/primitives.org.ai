@@ -300,6 +300,29 @@ describe('StepContext', () => {
     })
   })
 
+  describe('short durations', () => {
+    it('waits as long as a short form says', async () => {
+      const instance = await getWorkflowInstance('short-durations-test-1')
+
+      const result = await runWorkflow<Record<string, { outcome: string; ms: number }>>(instance)
+
+      const outcomes = Object.entries(result).map(([name, { outcome }]) => [name, outcome])
+      expect(Object.fromEntries(outcomes)).toEqual({
+        sleep: 'done',
+        sleepLong: 'done',
+        event: 'WaitForEventTimeoutError',
+        noTime: 'WaitForEventTimeoutError',
+        zero: 'WaitForEventTimeoutError',
+        inStep: 'done',
+      })
+      // A timer can go off a few milliseconds early.
+      for (const name of ['sleep', 'event', 'inStep']) {
+        expect(result[name]!.ms, name).toBeGreaterThan(450)
+      }
+      expect(result['sleepLong']!.ms).toBeGreaterThan(950)
+    })
+  })
+
   describe('sleepUntil()', () => {
     it('sleeps until a specified Date via real Workflows', async () => {
       const instance = await getWorkflowInstance('sleep-until-test-1')
