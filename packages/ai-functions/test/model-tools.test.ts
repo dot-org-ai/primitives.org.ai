@@ -18,6 +18,9 @@ describe('toolNamesForModel', () => {
     ['-dash', '_-dash'],
     ['Ünï code', '_n__code'],
     ['', '_'],
+    // As a key, it would set the prototype of the object with the tools
+    ['__proto__', '___proto__'],
+    ['..proto..', '___proto__'],
     ['a'.repeat(80), 'a'.repeat(64)],
   ])('gives %j the name %j', (name, expected) => {
     expect(modelNames([name])).toEqual([expected])
@@ -30,7 +33,7 @@ describe('toolNamesForModel', () => {
     ['several that change', ['a.b', 'a:b', 'a b', 'a/b']],
     ['long ones with the same start', ['x'.repeat(70), `${'x'.repeat(70)}y`]],
     ['one that fits at the full length', ['x'.repeat(64), 'x'.repeat(65)]],
-    ['names of objects', ['__proto__', 'constructor', '..proto..', 'toString']],
+    ['names of objects', ['__proto__', 'constructor', '..proto..', 'toString', '___proto__']],
   ])('keeps apart %s, in any order', (_what, names) => {
     const map = toolNamesForModel(names)
     const reversed = toolNamesForModel([...names].reverse())
