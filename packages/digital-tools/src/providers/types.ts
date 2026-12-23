@@ -1026,7 +1026,8 @@ export interface TaskData {
   dueDate?: Date
   completed: boolean
   labels: string[]
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
   completedAt?: Date
 }
 
@@ -1040,8 +1041,10 @@ export interface CommentData {
   id: string
   taskId: string
   content: string
-  authorId: string
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  authorId?: string
+  /** Missing if the provider does not give it */
+  createdAt?: Date
 }
 
 // =============================================================================
