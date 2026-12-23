@@ -5,7 +5,7 @@
  * - Hydration data collection during server render
  * - Streaming render support with hono/jsx
  * - AI-powered component prop generation
- * - Context-aware rendering with Suspense support
+ * - Context-aware rendering
  *
  * Bead: aip-fxpy (tests), aip-z57t (implementation)
  *
@@ -59,14 +59,8 @@ export interface HydrationContext {
 export interface StreamingOptions {
   /** Include hydration data in stream */
   includeHydration?: boolean
-  /** @deprecated This has no effect: the stream waits for the whole component. */
-  suspense?: {
-    fallback: string
-  }
   /** Error handler */
   onError?: (error: Error) => string
-  /** @deprecated This has no effect: AI props are generated before the component renders. */
-  progressive?: boolean
   /** Custom headers for response */
   headers?: Record<string, string>
   /** Enable streaming mode */
@@ -97,8 +91,6 @@ export interface AIComponentProps<P = Record<string, unknown>> {
   render: (props: P) => string | Promise<string>
   /** Fallback props on error */
   fallback?: Partial<P>
-  /** @deprecated This has no effect: AI props are generated before the component renders. */
-  progressive?: boolean
 }
 
 /**

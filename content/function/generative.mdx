@@ -8,6 +8,8 @@ When `ai.doSomething()` needs to produce content, analysis, or structured data, 
 ## Examples
 
 ```typescript
+import { aiProxy as ai } from 'ai-functions'
+
 // Analyze market trends
 const analysis = await ai.analyzeMarketTrends({
   industry: 'fintech',
@@ -41,7 +43,7 @@ const outline = await ai.createBlogOutline({
 // }
 
 // Extract insights from customer feedback
-const insights = await ai.extractFeedbackInsights(reviews)
+const insights = await ai.extractFeedbackInsights({ reviews })
 // Returns:
 // {
 //   sentiment: 'mostly positive',
@@ -70,7 +72,7 @@ const qualification = await ai.qualifyLead({
 
 // Generate product descriptions
 const descriptions = await ai.writeProductCopy({
-  product: { name: 'CloudSync Pro', features: [...] },
+  product: { name: 'CloudSync Pro', features: ['Real-time sync', 'Encryption'] },
   style: 'benefit-focused',
   length: 'medium',
 })
@@ -89,36 +91,39 @@ const descriptions = await ai.writeProductCopy({
 When you call `ai.analyzeMarketTrends(data)`, here's what happens:
 
 ```typescript
-// 1. define() is called with inferred schema
-const analyzeMarketTrends = define('analyzeMarketTrends', {
+import { define } from 'ai-functions'
+
+// 1. A model looks at the name and the arguments, and chooses the type `generative`,
+//    the prompt and the return type, as if you had written:
+const analyzeMarketTrends = define.generative({
+  name: 'analyzeMarketTrends',
   args: {
-    industry: 'Industry to analyze',
-    region: 'Geographic region',
-    timeframe: 'Time period',
+    industry: 'The industry',
+    region: 'The region',
+    timeframe: 'The timeframe',
   },
-  returns: {
+  output: 'object',
+  returnType: {
     trends: ['Emerging trends'],
     growth: 'Growth rate percentage (number)',
     keyPlayers: ['Major companies'],
     opportunities: ['Market opportunities'],
     risks: ['Risk factors'],
   },
+  promptTemplate: 'Analyze the market trends of {{industry}} in {{region}} for {{timeframe}}',
 })
 
-// 2. The function is classified as a Generative Function because:
-//    - Name contains "analyze" (content generation pattern)
-//    - Returns structured data (not code, not action)
-//    - Output is information, not side effects
-
-// 3. Generation runs with:
-//    - Schema validation
-//    - Type coercion
-//    - Structured output formatting
+// 2. The function asks a model once, and its answer must fit the return type
+const analysis = await analyzeMarketTrends.call({
+  industry: 'fintech',
+  region: 'north-america',
+  timeframe: '2024',
+})
 ```
 
 ## Classification Signals
 
-A function becomes a Generative Function when:
+A model decides the type of the function, by signals such as these:
 
 | Signal | Examples |
 |--------|----------|
@@ -129,13 +134,20 @@ A function becomes a Generative Function when:
 
 ## Options
 
-Generative Functions accept additional options:
+`ai.analyzeCompetitors()` takes only the arguments of the function. To choose the model or the temperature, define the function yourself:
 
 ```typescript
-const result = await ai.analyzeCompetitors(data, {
-  depth: 'comprehensive',     // Analysis depth
-  format: 'structured',       // Output format
+import { define } from 'ai-functions'
+
+const analyzeCompetitors = define.generative({
+  name: 'analyzeCompetitors',
+  args: { company: 'The company' },
+  output: 'object',
+  returnType: { competitors: ['Competitors'], summary: 'Summary' },
+  promptTemplate: 'Analyze the competitors of {{company}} in depth',
   temperature: 0.3,           // Lower = more focused
   model: 'claude-opus-4-5',   // Model selection
 })
+
+const result = await analyzeCompetitors.call({ company: 'Acme Corp' })
 ```

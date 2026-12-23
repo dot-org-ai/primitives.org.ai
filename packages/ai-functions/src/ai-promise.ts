@@ -387,7 +387,8 @@ export class AIPromise<T> implements PromiseLike<T> {
       }
     }
 
-    return inferSchema(this._fields, baseSchema)
+    const isLists = this._options.type === 'lists'
+    return inferSchema(this._fields, baseSchema, isLists ? listOf : inferFromName)
   }
 
   /**
@@ -726,8 +727,18 @@ function itemFields(fields: Fields): Fields | undefined {
   return merged
 }
 
-/** A schema for the fields that were read. The type of each comes from its use and its name. */
-function inferSchema(fields: Fields, baseSchema: SimpleSchema = {}): SimpleSchema {
+const listOf = (prop: string): SimpleSchema => [`List of ${prop}`]
+
+/**
+ * A schema for the fields that were read. The type of each comes from its use and its name.
+ *
+ * @param infer - Gives the schema of a field of which only the name is known
+ */
+function inferSchema(
+  fields: Fields,
+  baseSchema: SimpleSchema = {},
+  infer: (prop: string) => SimpleSchema = inferFromName
+): SimpleSchema {
   const schema: { [key: string]: SimpleSchema } = {}
   for (const [prop, inner] of fields) {
     const base =
@@ -740,7 +751,7 @@ function inferSchema(fields: Fields, baseSchema: SimpleSchema = {}): SimpleSchem
     if (base !== undefined) schema[prop] = base
     else if (item) schema[prop] = [item.size > 0 ? inferSchema(item) : `List of ${prop}`]
     else if ([...inner.keys()].some((name) => name !== 'length')) schema[prop] = inferSchema(inner)
-    else schema[prop] = inferFromName(prop)
+    else schema[prop] = infer(prop)
   }
   return schema
 }
@@ -748,7 +759,7 @@ function inferSchema(fields: Fields, baseSchema: SimpleSchema = {}): SimpleSchem
 function inferFromName(prop: string): SimpleSchema {
   const name = prop.toLowerCase()
   const has = (...parts: string[]) => parts.some((part) => name.includes(part))
-  if (name.endsWith('s') || has('list', 'items', 'array')) return [`List of ${prop}`]
+  if (name.endsWith('s') || has('list', 'items', 'array')) return listOf(prop)
   if (has('is', 'has', 'can', 'should')) return `Whether ${prop} (true/false)`
   if (has('count', 'number', 'total', 'amount')) return `The ${prop} (number)`
   return `The ${prop}`
@@ -980,6 +991,22 @@ export function createPromptPromise<T>(
   }
   return promise
 }
+
+/**
+ * A promise with a field for each name that you read, as in `const { title } = ai\`…\``. The names tell the
+ * model what to write, so TypeScript cannot know the type of a value.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AIPromiseWithFields<T, TField = any> = AIPromise<T> & {
+  readonly [field: string]: AIPromiseWithFields<TField>
+}
+
+/** A template function whose promise has the fields that you read */
+export type FieldsFunction<T, TField> = ((
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => AIPromiseWithFields<T, TField>) &
+  ((prompt: string, options?: FunctionOptions) => AIPromiseWithFields<T, TField>)
 
 /**
  * Create a template function that returns AIPromise

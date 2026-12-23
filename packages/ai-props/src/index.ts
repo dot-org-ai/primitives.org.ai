@@ -90,7 +90,6 @@ export {
   type CompiledMDXFunction,
   type MDXCacheEntry,
   type MDXParseError,
-  type CacheInvalidationStrategy,
   type MDXCacheOptions,
   type MDXCacheStats,
   type ParseMDXOptions,

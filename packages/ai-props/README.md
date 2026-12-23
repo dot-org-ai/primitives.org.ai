@@ -74,11 +74,13 @@ Wrap any component schema to enable intelligent prop generation:
 ```typescript
 import { AI } from 'ai-props'
 
-const UserCard = AI({
+// Name the props, because TypeScript takes them from `defaults`, `required` and `exclude` otherwise
+const UserCard = AI<{ name: string; bio: string; avatar: string; internal?: string }>({
   schema: {
     name: 'Full name of the user',
     bio: 'A short biography',
     avatar: 'URL to avatar image',
+    internal: 'Notes for the team',
   },
   defaults: {
     avatar: '/default-avatar.png',
@@ -107,7 +109,7 @@ const result = await generateProps({
 
 console.log(result.props)     // Generated props
 console.log(result.cached)    // Cache hit?
-console.log(result.metadata)  // Model info, duration
+console.log(result.metadata)  // Model, duration
 ```
 
 ### `createAIComponent()` - Full TypeScript Support
@@ -117,7 +119,8 @@ Get complete type inference for your generated props:
 ```typescript
 import { createAIComponent } from 'ai-props'
 
-interface ProductProps {
+// A type, not an interface: that has no index signature
+type ProductProps = {
   title: string
   price: number
   description: string
@@ -190,7 +193,7 @@ const profile = await FullProfile({
 ```typescript
 import { createPropsEnhancer } from 'ai-props'
 
-const enhancer = createPropsEnhancer({
+const enhancer = createPropsEnhancer<{ title: string; description: string }>({
   schema: {
     title: 'Page title',
     description: 'Page description',
@@ -272,8 +275,9 @@ import {
   createValidator,
 } from 'ai-props'
 
-hasRequiredProps({ name: 'John' }, ['name', 'email'])  // false
-getMissingProps({ name: 'John' }, ['name', 'email'])   // ['email']
+type User = { name: string; email: string }
+hasRequiredProps<User>({ name: 'John' }, ['name', 'email'])  // false
+getMissingProps<User>({ name: 'John' }, ['name', 'email'])   // ['email']
 isComplete({ name: 'John' }, { name: 'Name', age: 'Age' })  // false
 sanitizeProps({ name: 'John', extra: 'x' }, { name: 'Name' })  // { name: 'John' }
 
@@ -297,7 +301,8 @@ configureAIProps({
   cacheTTL: 5 * 60 * 1000,  // 5 minutes
 })
 
-// Or configure cache directly: how long it keeps props, and how many (1000 by default)
+// Or configure the cache directly: how long it keeps props, and how many (1000 by default).
+// This starts an empty cache. For the time, the last of the two calls counts
 configureCache(10 * 60 * 1000, 5000)
 
 // Clear when needed
@@ -307,6 +312,8 @@ clearCache()
 Props are cached by their schema, context, model, system prompt and prompt. `getPropsSync()` looks for the configured model and system prompt, so pass it what else `generateProps()` got:
 
 ```typescript
+import { generateProps, getPropsSync } from 'ai-props'
+
 await generateProps({ schema, context, model: 'gpt-4' })
 const props = getPropsSync(schema, context, { model: 'gpt-4' })
 ```
@@ -359,9 +366,9 @@ configureAIProps({
   cache: true,
   cacheTTL: 300000,
   system: 'Generate realistic, contextual content',
-  generate: async (schema, context) => {
-    // Custom generation logic
-    return { /* props */ }
+  // Instead of a model. TypeScript cannot know the type of the props
+  generate: async (schema, context): Promise<any> => {
+    return { title: `About ${context.topic}` }
   },
 })
 
@@ -389,8 +396,9 @@ interface GeneratePropsOptions {
 interface GeneratePropsResult<T> {
   props: T
   cached: boolean
-  metadata: {
+  metadata?: {
     model: string
+    tokens?: number
     duration?: number
   }
 }
@@ -400,7 +408,7 @@ interface AIComponentOptions<P> {
   defaults?: Partial<P>
   required?: (keyof P)[]
   exclude?: (keyof P)[]
-  config?: AIPropsConfig
+  config?: AIPropsConfig // Only `model` and `system` count here
 }
 
 interface ValidationResult {

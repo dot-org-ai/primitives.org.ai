@@ -65,10 +65,10 @@ const BEDROCK =
 
 /**
  * An ID or ARN of another vendor on Bedrock, such as `us.mistral.pixtral-large-2502-v1:0`, without its
- * region. The prices differ outside of the US.
+ * region. The prices differ outside of the US, and may differ in GovCloud.
  */
 const OTHER_BEDROCK =
-  /^(?:arn:aws:bedrock:us-[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:(?:us|global)\.)?([a-z0-9]+\.[^/]+)$/
+  /^(?:arn:aws:bedrock:us-(?!gov-)[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:(?:us|global)\.)?([a-z0-9]+\.[^/]+)$/
 
 /** The path or URL of a Claude model on Google Cloud, which has the region. Its bare ID has none. */
 const GOOGLE_CLOUD =
@@ -89,8 +89,13 @@ const SOLE_HOSTS = new Set(['openai', 'anthropic'])
 /** Catalog prices by normalized id and by the ID that the provider itself uses, with and without the provider. */
 let catalog: Map<string, ModelPricing> | undefined
 
+/** Prices of Bedrock in the US that the catalog has wrong: https://aws.amazon.com/bedrock/pricing/ */
+const BEDROCK_PRICING: Array<[string, ModelPricing]> = [
+  ['openai.gpt-oss-safeguard-20b', { inputPricePerMillion: 0.07, outputPricePerMillion: 0.2 }],
+]
+
 /** The prices of Bedrock itself, by the ID there without a region */
-const bedrock = new Map<string, ModelPricing>()
+const bedrock = new Map(BEDROCK_PRICING)
 
 /** Normalized: `gpt-5-6` -> `openai/gpt-5-6-sol` */
 const aliases = new Map(Object.entries(ALIASES).map(([name, id]) => [spell(name), normalize(id)]))
@@ -141,7 +146,7 @@ function readCatalog(): Map<string, ModelPricing> {
 
     if (nativeId && provider === 'amazon-bedrock') {
       const [, key] = OTHER_BEDROCK.exec(nativeId.toLowerCase()) ?? []
-      if (key) bedrock.set(key, price)
+      if (key && !bedrock.has(key)) bedrock.set(key, price)
     }
 
     // The models of other vendors have several hosts, so this price may not be that of the vendor
