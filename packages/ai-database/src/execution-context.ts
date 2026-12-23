@@ -2,19 +2,18 @@
  * The settings of withContext(), kept apart for each call.
  *
  * With AsyncLocalStorage they follow a call through its `await`s. Without it (browsers, and Workers
- * without the flag "nodejs_compat"), code after an `await` cannot tell which call it belongs to. So
+ * without the flag "nodejs_compat" or "nodejs_als"), code after an `await` cannot tell which call it belongs to. So
  * this module knows which contexts are running, and throws when more than one could be meant.
  *
  * @packageDocumentation
  */
 
 import { asyncLocal } from './async-local.js'
-import type { ExecutionPriority } from './durable-promise.js'
-import type { MemoryProvider } from './memory-provider.js'
+import type { DurableActionStore, ExecutionPriority } from './durable-promise.js'
 
 export interface ExecutionContext {
   priority: ExecutionPriority
-  provider?: MemoryProvider
+  provider?: DurableActionStore
   concurrencyKey?: string
   actor?: string
   batchWindow?: number
@@ -91,8 +90,14 @@ export function getCurrentContext(): ExecutionContext | undefined {
 /**
  * Run code within an execution context. Calls that overlap each have their own.
  *
- * In a runtime without AsyncLocalStorage this rejects while another context is running, unless it
- * starts before the first `await` inside that one.
+ * In a runtime without AsyncLocalStorage (browsers, and Workers without the flag "nodejs_compat" or
+ * "nodejs_als") this rejects while another context is running, unless it starts before the first
+ * `await` inside that one. Two cases still get the wrong settings there, and no error: while exactly
+ * one withContext() runs, code of another call outside every withContext() gets its store and
+ * settings, and so does code that a call which has ended left running. To be safe there, give
+ * `provider`, `actor` and `priority` to each DurablePromise.
+ *
+ * An async generator runs with the settings of the call that reads it, not of the one that made it.
  */
 export async function withContext<T>(
   context: Partial<ExecutionContext>,

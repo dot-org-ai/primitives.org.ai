@@ -43,7 +43,10 @@ export interface ExecutionQueueOptions {
   /** Maximum batch size before auto-flush */
   maxBatchSize?: number
 
-  /** Auto-flush at process exit */
+  /**
+   * Flush when the process ends (default true). On SIGINT or SIGTERM the process then ends when the
+   * work of the batch has ended. There is no time limit: a second signal ends it at once.
+   */
   flushOnExit?: boolean
 }
 
@@ -73,6 +76,10 @@ export interface BatchSubmission {
 
 /**
  * Provider interface for batch submission
+ *
+ * Not finished: the queue submits the requests without their arguments and does not read the results
+ * back, so the promises of a submitted batch stay pending. Without a provider for their method, or if
+ * it refuses the batch, the queue does the work itself.
  */
 export interface BatchProvider {
   /** Provider name */
@@ -189,6 +196,8 @@ export class ExecutionQueue implements BatchScheduler {
   private readonly options: Required<ExecutionQueueOptions>
 
   private batchTimer: ReturnType<typeof setTimeout> | null = null
+  /** Promises that are not in the batch yet, because their store still saves them */
+  private readonly joining = new Set<Promise<void>>()
   private completedCount = 0
   private failedCount = 0
   private isProcessing = false
@@ -232,15 +241,18 @@ export class ExecutionQueue implements BatchScheduler {
         await this.flush()
       }
 
+      let isEnding = false
+      const signalHandler = async () => {
+        if (!isEnding) {
+          isEnding = true
+          await exitHandler()
+        }
+        process.exit(0)
+      }
+
       process.on('beforeExit', exitHandler)
-      process.on('SIGINT', async () => {
-        await exitHandler()
-        process.exit(0)
-      })
-      process.on('SIGTERM', async () => {
-        await exitHandler()
-        process.exit(0)
-      })
+      process.on('SIGINT', signalHandler)
+      process.on('SIGTERM', signalHandler)
     }
   }
 
@@ -291,12 +303,18 @@ export class ExecutionQueue implements BatchScheduler {
 
       // Check for auto-flush on size
       if (this.queues.batch.length >= this.options.maxBatchSize) {
-        outsideContext(() => this.flush())
+        outsideContext(() => this.runBatch())
       }
     } else {
       // For other priorities, process immediately
       this.processQueue(promise.priority)
     }
+  }
+
+  willEnqueue(joining: Promise<void>): void {
+    this.joining.add(joining)
+    const end = () => this.joining.delete(joining)
+    joining.then(end, end)
   }
 
   private startBatchTimer(): void {
@@ -344,9 +362,19 @@ export class ExecutionQueue implements BatchScheduler {
   // ===========================================================================
 
   /**
-   * Flush all pending batch operations
+   * Do the work of all promises made before, or submit it to their batch provider. Returns when the
+   * work is done or submitted.
+   *
+   * At most `concurrency.standard` of them work at the same time. Work that waits for another batch
+   * promise keeps its place, so if such work takes all places, it can wait forever. Name the other
+   * promise in `dependsOn` instead: that wait takes no place.
    */
   async flush(): Promise<void> {
+    await Promise.allSettled(this.joining)
+    await this.runBatch()
+  }
+
+  private async runBatch(): Promise<void> {
     // Clear the timer
     if (this.batchTimer) {
       clearTimeout(this.batchTimer)
@@ -431,11 +459,15 @@ export class ExecutionQueue implements BatchScheduler {
   }
 
   private async executeFallback(items: QueueItem[]): Promise<void> {
-    // Execute as standard priority
-    for (const item of items) {
-      this.queues.standard.push(item)
-    }
-    await this.processQueue('standard')
+    await Promise.all(
+      items.map(async ({ promise }) => {
+        await promise.run((work) => this.semaphores.standard.run(work))
+        await promise.then(
+          () => this.completedCount++,
+          () => this.failedCount++
+        )
+      })
+    )
   }
 
   private async pollBatchCompletion(submission: BatchSubmission): Promise<void> {

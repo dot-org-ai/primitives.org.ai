@@ -17,20 +17,19 @@
  * ```ts
  * import { RDB } from '@dotdo/rdb'
  * import { RDBProviderAdapter } from 'ai-database'
- * import { DB, setProvider } from 'ai-database'
+ * import { DB } from 'ai-database'
  *
  * // Create RDB instance (Cloudflare D1/DO SQLite)
  * const rdb = new RDB(sqlStorage)
  *
  * // Wrap with adapter for ai-database compatibility
- * const adapter = new RDBProviderAdapter(rdb)
- * setProvider(adapter)
+ * const provider = new RDBProviderAdapter(rdb)
  *
  * // Now use ai-database's schema-first API
  * const { db } = DB({
  *   User: { name: 'string', email: 'string' },
  *   Post: { title: 'string', author: '->User' }
- * })
+ * }, { provider })
  *
  * // search() works with string queries (the adapter matches the text)
  * const results = await db.Post.search('TypeScript')
@@ -314,11 +313,10 @@ export class RDBProviderAdapter implements DBProvider {
  * @example
  * ```ts
  * import { RDB } from '@dotdo/rdb'
- * import { createRDBAdapter, setProvider } from 'ai-database'
+ * import { DB, createRDBAdapter } from 'ai-database'
  *
  * const rdb = new RDB(sqlStorage)
- * const adapter = createRDBAdapter(rdb)
- * setProvider(adapter)
+ * const { db } = DB(schema, { provider: createRDBAdapter(rdb) })
  * ```
  */
 export function createRDBAdapter(rdb: RDBProvider): DBProvider {
