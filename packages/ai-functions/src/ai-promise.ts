@@ -32,6 +32,7 @@
 
 import { generateObject, streamObject, streamText } from './generate.js'
 import { completeText, streamEnd } from './output-limit.js'
+import { LISTS_SCHEMA, listsFrom, partialListsFrom } from './lists.js'
 import { shareStream } from './shared-stream.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
@@ -299,44 +300,30 @@ export class AIPromise<T> implements PromiseLike<T> {
 
   /** Take what the model generated as the answer of this promise */
   private _accept(generated: unknown): T {
-    // Extract the value based on type
-    // Type assertions here are safe because:
-    // 1. Runtime type checking validates the response structure
-    // 2. The type parameter T corresponds to the expected output type for each mode
-    let value = generated as T
-    if (
-      this._options.type === 'text' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'text' in value
-    ) {
-      value = (value as { text: T }).text
-    } else if (
-      this._options.type === 'boolean' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'answer' in value
-    ) {
-      const answer = (value as { answer: string | boolean }).answer
-      // When type === 'boolean', T is constrained to boolean at the call site.
-      // TypeScript can't express this dependent relationship, so we use a simple cast.
-      // Runtime validation: answer is verified to be 'true', 'false', or boolean.
-      const booleanValue = answer === 'true' || answer === true
-      value = booleanValue as T
-    } else if (
-      (this._options.type === 'list' || this._options.type === 'extract') &&
-      typeof value === 'object' &&
-      value !== null &&
-      'items' in value
-    ) {
-      value = (value as { items: T }).items
-    }
+    let value = this._valueOf(generated)
     if (this._options.rules) value = this._options.rules.finish(value, true) as T
 
     this._resolvedValue = value
     this._isResolved = true
 
     return this._resolvedValue
+  }
+
+  /** Whether the model was asked for `LISTS_SCHEMA`. Somebody can read a field after that. */
+  private readonly _asked = { forLists: false }
+
+  /** The value for this type of promise in what the model generated */
+  private _valueOf(generated: unknown): T {
+    // The type parameter T corresponds to the type of the promise, which TypeScript cannot express
+    if (this._asked.forLists) return listsFrom(generated) as T
+    if (typeof generated !== 'object' || generated === null) return generated as T
+    const { type } = this._options
+    if (type === 'text' && 'text' in generated) return generated.text as T
+    if (type === 'boolean' && 'answer' in generated) {
+      return (generated.answer === 'true' || generated.answer === true) as T
+    }
+    if ((type === 'list' || type === 'extract') && 'items' in generated) return generated.items as T
+    return generated as T
   }
 
   /** The prompt with the values of its dependencies. Throws if one is missing. */
@@ -359,6 +346,12 @@ export class AIPromise<T> implements PromiseLike<T> {
    * Build schema from accessed properties and base schema
    */
   private _buildSchema(): SimpleSchema {
+    const schema = this._schemaOfFields()
+    this._asked.forLists = schema === LISTS_SCHEMA
+    return schema
+  }
+
+  private _schemaOfFields(): SimpleSchema {
     if (this._options.rules) return this._options.rules.schema(this._accessedProps)
     const baseSchema = this._options.baseSchema || {}
 
@@ -384,7 +377,7 @@ export class AIPromise<T> implements PromiseLike<T> {
             ],
           }
         case 'lists':
-          return { categories: ['Category names'], data: 'JSON object with categorized lists' }
+          return LISTS_SCHEMA
         case 'boolean':
           return { answer: 'true | false' }
         case 'text':
@@ -1097,39 +1090,8 @@ function createStreamingAIPromise<T>(
   const finish = (value: unknown, done: boolean): unknown =>
     promiseOptions.rules ? promiseOptions.rules.finish(value, done) : value
 
-  // Extract value based on type (same logic as resolve())
-  // Type assertions here are safe because:
-  // 1. Runtime type checking validates the response structure
-  // 2. The type parameter T corresponds to the expected output type for each mode
   const extractFinalValue = (obj: unknown): T => {
-    let value = obj as T
-    if (
-      promiseOptions.type === 'text' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'text' in value
-    ) {
-      value = (value as { text: T }).text
-    } else if (
-      promiseOptions.type === 'boolean' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'answer' in value
-    ) {
-      const answer = (value as { answer: string | boolean }).answer
-      // When type === 'boolean', T is constrained to boolean at the call site.
-      // TypeScript can't express this dependent relationship, so we use a simple cast.
-      // Runtime validation: answer is verified to be 'true', 'false', or boolean.
-      const booleanValue = answer === 'true' || answer === true
-      value = booleanValue as T
-    } else if (
-      (promiseOptions.type === 'list' || promiseOptions.type === 'extract') &&
-      typeof value === 'object' &&
-      value !== null &&
-      'items' in value
-    ) {
-      value = (value as { items: T }).items
-    }
+    const value = root['_valueOf'](obj)
     return getNestedValue(finish(value, true), path) as T
   }
 
@@ -1216,7 +1178,10 @@ function createStreamingAIPromise<T>(
 
       let lastPartial: Partial<T> = {} as Partial<T>
       for await (const partial of result.partialObjectStream) {
-        const part = getNestedValue(finish(partial, false), path) as Partial<T>
+        const value = root['_asked'].forLists
+          ? await partialListsFrom(partial)
+          : finish(partial, false)
+        const part = getNestedValue(value, path) as Partial<T>
         lastPartial = partial as Partial<T>
         if (part === undefined) continue // The field is not there yet
         yield part

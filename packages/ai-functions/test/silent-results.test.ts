@@ -33,7 +33,7 @@ describe('categorized lists', () => {
     expect(await lists('{"pros":["a"],"cons":[]}')).toEqual({ pros: ['a'], cons: [] })
   })
 
-  it.each(['pros: a, b', '{"pros":["a"', '{"pros":"a"}', 'null', '["a"]'])(
+  it.each(['pros: a, b', '{"pros":["a"', '{"pros":"a"}', 'null', '["a"]', '{}'])(
     'fail when the model gave %s',
     async (data) => {
       await expect(lists(data)).rejects.toThrow(`The model gave no lists in JSON, but: ${data}`)
