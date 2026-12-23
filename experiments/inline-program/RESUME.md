@@ -6367,3 +6367,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact P `21ed28c7cd2953442754f7308ae0a2dd97190a79` / R `bb6419b07f5a885e42e579641208e368989ef9f7`, two held files match `c630a425c48e9b7d921cc22fe13fc010fc997309`. Independent immutable scoped Node/Bun **15/15** each over seven files (six root modules and one exact nested native file checked separately); no skips. Broad streaming, no duplicate, no Stage 2.
 - Direct unit compares branded captured object identity: let clones one cursor cell and var retains the same object on advance. Three predecessor serialized plans and six complete raw frames pinned unchanged, let/var/equal across success/throw; frozen raw neutral/socketless includes capture and advance bindings. Equal public outputs cannot justify conflating the shared var target with distinct let captures. Old dedicated graph remains unchanged and separately tested; normalized raw roles are not direct heap pointer identities.
+
+### Legacy iteration terminal and linked two-holder independent hold
+
+- Exact Stage 1 P `21ed28c7cd2953442754f7308ae0a2dd97190a79` / R `bb6419b07f5a885e42e579641208e368989ef9f7` scoped terminal **1452/1453**, sole historical authored-mock provenance failure. No broad duplicate.
+- Exact Stage 2 independent peer `2b1b204d2f946f9283d84769d1e8fd03ddfc22f4`, Node/Bun **2/2** with strict actual TS emit and erased originals, inert YAML held. Public let and var both [4]; on op(2) both Throw17 before second capture, no publish. Independent model distinguishes two retained let cell ordinals with reads0/1 versus shared var cell reading2/2; occupied holders/advance/exit/call order and no later calls after abrupt. Native public result does not attest branded object pointers. No candidate or invalid source run.
