@@ -184,6 +184,7 @@ import {
   dropDraftText,
   dropFields,
   markPlaceholders,
+  type KnownRecords,
 } from './schema/cascade.js'
 import { generateId, recordWrites } from './schema/recorded-writes.js'
 import { withReferenceIds } from './schema/reference-ids.js'
@@ -217,6 +218,7 @@ import {
   createRelationHydrator,
   hydrateEntity,
   isPromptField,
+  knownKey,
   resolveNestedPending,
 } from './schema/resolve.js'
 import { refuseRequiredCycle } from './schema/required-cycle.js'
@@ -1742,6 +1744,7 @@ async function resolveForwardExact(
  * @param depth - Current recursion depth
  * @param progress - Progress tracking object (mutated)
  * @param errors - Collects the failures that `stopOnError: false` steps over (mutated)
+ * @param knownBefore - The records that the prompts of the children may have, if $context names them
  */
 async function cascadeGenerate(
   entity: Record<string, unknown>,
@@ -1752,6 +1755,7 @@ async function cascadeGenerate(
   depth: number,
   progress: CascadeProgress,
   errors: CascadeError[],
+  knownBefore: KnownRecords,
   generation?: AIGenerationConfig
 ): Promise<void> {
   const maxDepth = options.maxDepth ?? 3
@@ -1768,6 +1772,8 @@ async function cascadeGenerate(
   options.onProgress?.({ ...progress, phase: 'generating' })
 
   const entityId = (entity['$id'] || entity['id']) as string
+  // A copy, so that a prompt does not depend on the fields that were generated before
+  const known = new Map(knownBefore).set(knownKey(entityDef.name, entityId), entity)
 
   for (const [fieldName, field] of entityDef.fields) {
     // Only cascade through forward relationships (-> or ~>) that are arrays
@@ -1812,6 +1818,7 @@ async function cascadeGenerate(
               depth + 1,
               progress,
               errors,
+              known,
               generation
             )
           }
@@ -1830,6 +1837,7 @@ async function cascadeGenerate(
             depth + 1,
             progress,
             errors,
+            known,
             generation
           )
         }
@@ -1842,7 +1850,7 @@ async function cascadeGenerate(
         const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId },
+          { parent: entityDef.name, parentData: entity, parentId: entityId, known },
           schema,
           0,
           generation
@@ -1884,6 +1892,7 @@ async function cascadeGenerate(
           depth + 1,
           progress,
           errors,
+          known,
           generation
         )
       } else {
@@ -1891,7 +1900,7 @@ async function cascadeGenerate(
         const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId },
+          { parent: entityDef.name, parentData: entity, parentId: entityId, known },
           schema,
           0,
           generation
@@ -1922,6 +1931,7 @@ async function cascadeGenerate(
           depth + 1,
           progress,
           errors,
+          known,
           generation
         )
       }
@@ -2042,6 +2052,7 @@ function createSchemaOperations(
 
       // Generate AI fields for entities with $context dependencies
       // This handles prompt fields like 'string (compelling title)' that need context
+      const known: KnownRecords = new Map()
       const finalData = await generateAIFields(
         backwardResolvedData,
         typeName,
@@ -2049,7 +2060,7 @@ function createSchemaOperations(
         schema,
         provider,
         generation,
-        { preserveProvided: true }
+        { preserveProvided: true, known }
       )
 
       let result: Record<string, unknown>
@@ -2095,6 +2106,7 @@ function createSchemaOperations(
             0,
             progress,
             errors,
+            known,
             generation
           )
 

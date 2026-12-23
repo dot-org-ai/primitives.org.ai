@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import type { NamedRecord } from './context-text.js'
 import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
@@ -146,94 +147,80 @@ export async function prefetchContextPaths(
   schema: ParsedSchema,
   provider: DBProvider
 ): Promise<Map<string, Record<string, unknown>>> {
-  const contextData = new Map<string, Record<string, unknown>>()
-  const currentEntity = schema.entities.get(typeName)
-  if (!currentEntity) return contextData
+  const { loaded } = await loadContext(contextDeps, entity, typeName, schema, new Map(), provider)
+  return loaded
+}
 
-  // Track already fetched entities to avoid duplicate fetches
-  // Key: "TypeName:entityId", Value: fetched entity data
-  const fetchCache = new Map<string, Record<string, unknown>>()
+/** The key of a record in `known` */
+export const knownKey = (type: string, id: string): string => `${type}:${id}`
 
-  // Deduplicate context deps
-  const uniqueDeps = [...new Set(contextDeps)]
+/**
+ * Follow the paths in $context. `loaded` has each record on the way, and `named` those at the end of
+ * a path, which is what $context names. A path can also end in a field of a record.
+ *
+ * @param known - Records that were read before, by knownKey(). Gets those that are read here.
+ * @param provider - Without one, only the known records are found
+ */
+export async function loadContext(
+  contextDeps: string[],
+  entity: Record<string, unknown>,
+  typeName: string,
+  schema: ParsedSchema,
+  known: Map<string, Record<string, unknown>>,
+  provider?: DBProvider
+): Promise<{ loaded: Map<string, Record<string, unknown>>; named: Map<string, NamedRecord> }> {
+  const loaded = new Map<string, Record<string, unknown>>()
+  const named = new Map<string, NamedRecord>()
 
-  for (const dep of uniqueDeps) {
-    // Parse the path - could be "Startup" or "Startup.icp.industry"
+  for (const dep of new Set(contextDeps)) {
     const pathParts = dep.split('.')
-
-    // Start from the current entity and traverse the path
-    let currentData: Record<string, unknown> = entity
-    let currentEntityDef = currentEntity
+    let current: { type: string; record: Record<string, unknown> } = {
+      type: typeName,
+      record: entity,
+    }
     let currentPath = ''
 
-    for (let i = 0; i < pathParts.length; i++) {
-      const part = pathParts[i]!
-      // Try two approaches:
-      // 1. Convert PascalCase type name to camelCase field name
-      // 2. Find field by related type
+    for (const [index, part] of pathParts.entries()) {
+      const definition = schema.entities.get(current.type)
+      if (!definition) break
+      const isLast = index === pathParts.length - 1
+
+      // The name of a field, or else the type that it refers to
       const camelCaseFieldName = part.charAt(0).toLowerCase() + part.slice(1)
-
-      let fieldInfo: { fieldName: string; field: ParsedField } | undefined
-
-      // First try exact field name match
-      const directField = currentEntityDef.fields.get(camelCaseFieldName)
-      if (directField?.isRelation && directField.relatedType) {
-        fieldInfo = { fieldName: camelCaseFieldName, field: directField }
-      }
-
-      // If no direct match, try to find field by related type (e.g., 'Related' -> find field that points to Related)
-      if (!fieldInfo) {
-        fieldInfo = findFieldByRelatedType(currentEntityDef, part)
-      }
+      const directField = definition.fields.get(camelCaseFieldName)
+      const fieldInfo =
+        directField?.isRelation && directField.relatedType
+          ? { fieldName: camelCaseFieldName, field: directField }
+          : findFieldByRelatedType(definition, part)
 
       if (!fieldInfo) {
-        // Path invalid - no field found
+        // A field of a related record. Those of the record itself are for $instructions.
+        if (isLast && currentPath && definition.fields.get(part)?.isRelation === false) {
+          const before = named.get(currentPath)
+          if (!before) named.set(currentPath, { ...current, fields: new Set([part]) })
+          else before.fields?.add(part)
+        }
         break
       }
 
       const { fieldName, field } = fieldInfo
+      const id = current.record[fieldName]
+      if (typeof id !== 'string') break
+
+      const type = field.relatedType!
+      const key = knownKey(type, id)
+      const record = known.get(key) ?? (await provider?.get(type, id))
+      if (!record) break
+      known.set(key, record)
+
       currentPath = currentPath ? `${currentPath}.${fieldName}` : fieldName
-
-      // Get the entity ID from current data
-      const entityId = currentData[fieldName]
-      if (typeof entityId !== 'string') {
-        // Path invalid - no entity ID
-        break
-      }
-
-      // Check cache first
-      const cacheKey = `${field.relatedType}:${entityId}`
-      let fetched = fetchCache.get(cacheKey)
-
-      if (!fetched) {
-        // Fetch the related entity
-        const fetchedResult = await provider.get(field.relatedType!, entityId)
-        if (fetchedResult) {
-          fetched = fetchedResult
-          fetchCache.set(cacheKey, fetched)
-        }
-      }
-
-      if (!fetched) {
-        // Path invalid - entity not found
-        break
-      }
-
-      // Store the result with the actual field name path
-      contextData.set(currentPath, fetched)
-
-      // Update for next iteration
-      currentData = fetched
-      const nextEntityDef = schema.entities.get(field.relatedType!)
-      if (!nextEntityDef) {
-        // Path invalid - entity type not in schema
-        break
-      }
-      currentEntityDef = nextEntityDef
+      loaded.set(currentPath, record)
+      current = { type, record }
+      if (isLast) named.set(currentPath, current)
     }
   }
 
-  return contextData
+  return { loaded, named }
 }
 
 /**

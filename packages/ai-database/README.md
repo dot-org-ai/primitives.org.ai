@@ -446,7 +446,7 @@ Character: {
 }
 ```
 
-Template variables resolve against the fields of the record and of the records that it references. The model sees no other data of the record:
+Template variables resolve against the fields of the record and of the records that it references. Of the record itself, the model sees no other data:
 
 ```typescript
 Problem: {
@@ -461,15 +461,35 @@ Problem: {
 
 ### `$context`
 
-> Not supported yet: what `$context` names does not reach the model. Reference the record, and name its fields in `$instructions`:
+Related records that the model should see. They are read before generation, and go into the prompt as data, not as instructions:
 
 ```typescript
 Ad: {
   startup: '->Startup',
+  $context: ['Startup', 'Startup.icp'],
   $instructions: 'Generate ad for {startup.name} targeting {startup.icp.as}',
   headline: 'A headline of at most 30 characters',
 }
 ```
+
+Each entry is a path of single references, by the name of the field or by its type. `Startup.icp` sends only the ICP, and `Startup.name` only the name. A list of references, or a record that does not exist, adds nothing.
+
+**These records go to your model provider.** For each one, the model gets the fields of the schema, except:
+
+- Those that start with `$` or `_`, references and embeddings.
+- The login in a URL, such as `user:password@`. A password in any other place is sent, so name single fields of a record that has one.
+- What is over about 8,000 characters of a record. The longest fields are cut, and the prompt says so.
+
+What the model gets of `$context` depends on how a record is made:
+
+| Record | Records in the prompt |
+|--------|-----------------------|
+| `create()` and `generate()`, also of `createEntityOperations()` | Those that its `$context` names |
+| Generated with `cascade: true` | Those of the `$context` of its parent, and of its own. A cascade reads no more records for this, so its own can name the parent and what the parents named. |
+| Generated for a `~>` or a required `->` field, also by `resolve()` | Only its parent, if its own `$context` names it |
+| `generateCascade()`, search and questions in natural language | None. They do not read `$context`. |
+
+A generated related record also gets the text fields of its parent, with or without `$context`.
 
 ---
 
