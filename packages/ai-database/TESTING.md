@@ -41,7 +41,6 @@ The counts below are from 2026-01-15. Run the suite for current ones.
 ## Test Categories
 
 ### Core Unit Tests (353 tests)
-
 - `test/schema.test.ts` - Schema parsing and validation (89 tests)
 - `test/memory-provider.test.ts` - Provider implementation (81 tests)
 - `test/schema-validation.test.ts` - Schema validation (57 tests)
@@ -51,7 +50,6 @@ The counts below are from 2026-01-15. Run the suite for current ones.
 - `test/events.test.ts` - Event system (18 tests)
 
 ### Schema & Type Tests (230 tests)
-
 - `test/regex-bypass.test.ts` - Regex bypass handling (89 tests)
 - `test/verb-derivation.test.ts` - Verb derivation (63 tests)
 - `test/value-generator.test.ts` - Value generation (44 tests)
@@ -59,11 +57,9 @@ The counts below are from 2026-01-15. Run the suite for current ones.
 - `test/wrapEntityOperations-types.test.ts` - Entity operation types (34 tests)
 
 ### Security Tests (64 tests)
-
 - `test/security.test.ts` - Security scenarios (64 tests)
 
 ### AI Generation Tests (154 tests)
-
 - `test/generation-context.test.ts` - Generation context (40 tests)
 - `test/instructions-resolution.test.ts` - Instructions resolution (29 tests)
 - `test/two-phase.test.ts` - Two-phase generation (19 tests)
@@ -75,7 +71,6 @@ The counts below are from 2026-01-15. Run the suite for current ones.
 - `test/backward-fuzzy.test.ts` - Backward fuzzy matching (16 tests)
 
 ### Cascade & Relationship Tests (103 tests)
-
 - `test/cascade.test.ts` - Cascade operations (17 tests)
 - `test/cascade-integration.test.ts` - Cascade integration (11 tests)
 - `test/cascade-errors.test.ts` - Cascade error handling (11 tests)
@@ -85,13 +80,11 @@ The counts below are from 2026-01-15. Run the suite for current ones.
 - `test/blog-cascade-pattern.test.ts` - Blog cascade patterns (5 tests)
 
 ### Union Type Tests (85 tests)
-
 - `test/union-fallback-integration.test.ts` - Union fallback integration (35 tests)
 - `test/schema/union-fallback.test.ts` - Union fallback (32 tests)
 - `test/union-types.test.ts` - Union types (18 tests)
 
 ### Search & Query Tests (132 tests)
-
 - `test/modules/nl-query.test.ts` - NL query module (32 tests)
 - `test/modules/entity-operations.test.ts` - Entity operations (26 tests)
 - `test/semantic-search.test.ts` - Semantic search (19 tests)
@@ -101,7 +94,6 @@ The counts below are from 2026-01-15. Run the suite for current ones.
 - `test/embeddings-integration.test.ts` - Embeddings integration (12 tests)
 
 ### System & Edge Case Tests (131 tests)
-
 - `test/edge-cases.test.ts` - Edge cases (43 tests)
 - `test/digital-objects-integration.test.ts` - Digital objects integration (42 tests)
 - `test/provider-resolution.test.ts` - DATABASE_URL parsing (38 tests)
@@ -111,7 +103,6 @@ The counts below are from 2026-01-15. Run the suite for current ones.
 - `test/context.test.ts` - Context propagation (11 tests)
 
 ### Other Tests (157 tests)
-
 - `test/schema-operators.test.ts` - Schema operators (17 tests)
 - `test/batch-loading.test.ts` - Batch loading (13 tests)
 - `test/forward-fuzzy-integration.test.ts` - Forward fuzzy integration (12 tests)
@@ -329,9 +320,9 @@ it('throws error when entity exists', async () => {
 
   await provider.create('User', 'john', { name: 'John' })
 
-  await expect(provider.create('User', 'john', { name: 'Jane' })).rejects.toThrow(
-    'Entity already exists'
-  )
+  await expect(
+    provider.create('User', 'john', { name: 'Jane' })
+  ).rejects.toThrow('Entity already exists')
 })
 ```
 
@@ -407,7 +398,6 @@ pnpm test:coverage
 ## Continuous Integration
 
 Tests should be run in CI on:
-
 - Pull requests
 - Commits to main
 - Before releases
@@ -484,4 +474,4 @@ The ai-database test suite provides:
 
 All tests follow consistent patterns and best practices, making it easy to add new tests as features are developed.
 
-_Last updated: 2026-01-15_
+*Last updated: 2026-01-15*
