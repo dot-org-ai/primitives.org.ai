@@ -117,6 +117,19 @@ describe('a request', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it.each([
+    [303, 1],
+    [307, 2],
+  ])('follows a redirect with status %i only if it keeps the query', async (status, times) => {
+    answer = (_, count) =>
+      count === 1
+        ? new Response(null, { status, headers: { location: `${base}/graphql.json` } })
+        : { data: { productDelete: { deletedProductId: gid('Product', 1), userErrors: [] } } }
+    if (times === 2) expect(await change()).toBe(true)
+    else await expect(change()).rejects.toThrow(/303.*may have made the change/)
+    expect(sent).toHaveLength(times)
+  })
+
   it('waits until Shopify has room for it', async () => {
     vi.useFakeTimers()
     const throttleStatus = { maximumAvailable: 2000, currentlyAvailable: 100, restoreRate: 100 }
@@ -417,6 +430,150 @@ describe('the stock', () => {
     answer = () => item({ tracked: false })
     await expect(provider.updateInventory!('1', '2', 7)).rejects.toThrow('does not track')
     expect(sent).toHaveLength(3)
+  })
+})
+
+const money = (amount: string) => ({ shopMoney: { amount } })
+const line = (id: number, more: object = {}) => ({
+  ...{ title: `Saw ${id}`, quantity: 2, currentQuantity: 2, unfulfilledQuantity: 2 },
+  ...{ originalUnitPriceSet: money('19.99'), product: { id: gid('Product', id) } },
+  variant: { id: gid('ProductVariant', id) },
+  ...more,
+})
+const address = {
+  ...{ firstName: 'Ann', lastName: null, address1: 'Main St 1', address2: null, city: 'Oslo' },
+  ...{ province: null, zip: '0150', country: 'Norway', phone: '+47 1' },
+}
+const order = (id: number, more: object = {}) => ({
+  ...{ id: gid('Order', id), name: '#1001', cancelledAt: null, closedAt: null },
+  ...{ displayFinancialStatus: 'PARTIALLY_PAID', displayFulfillmentStatus: 'UNFULFILLED' },
+  customer: { id: gid('Customer', 7), defaultEmailAddress: { emailAddress: 'ann@acme.test' } },
+  ...{ email: null, currencyCode: 'NOK', createdAt: at, updatedAt: at, lineItems: page([line(3)]) },
+  ...{ subtotalPriceSet: money('39.98'), totalTaxSet: money('0.0') },
+  ...{ totalShippingPriceSet: money('5.0'), totalPriceSet: money('44.98') },
+  ...{ shippingAddress: address, billingAddress: null, ...more },
+})
+const bought = {
+  ...{ id: '1', orderNumber: '#1001', status: 'open', financialStatus: 'partially_paid' },
+  ...{ fulfillmentStatus: 'unfulfilled', customerId: '7', email: 'ann@acme.test' },
+  lineItems: [{ productId: '3', variantId: '3', title: 'Saw 3', quantity: 2, price: 19.99 }],
+  ...{ subtotal: 39.98, tax: 0, shipping: 5, total: 44.98, currency: 'NOK' },
+  shippingAddress: {
+    ...{ firstName: 'Ann', lastName: '', address1: 'Main St 1', city: 'Oslo' },
+    ...{ postalCode: '0150', country: 'Norway', phone: '+47 1' },
+  },
+  ...{ createdAt: new Date(at), updatedAt: new Date(at) },
+}
+
+describe('an order', () => {
+  it('has numbers as IDs, and the amounts of the shop', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { order: order(1) } })
+    expect(await provider.getOrder('1')).toEqual(bought)
+    expect(sent[0]!.variables).toEqual({ id: gid('Order', 1) })
+    answer = () => ({ data: { order: null } })
+    expect(await provider.getOrder('1')).toBeNull()
+    expect(await provider.getOrder('#1001')).toBeNull()
+  })
+
+  it('of nobody for things that are gone', async () => {
+    const lineItems = page([line(3, { product: null, variant: null })])
+    const more = { customer: null, displayFinancialStatus: null, totalTaxSet: null, lineItems }
+    answer = () => ({ data: { order: order(1, more) } })
+    const found = await (await shop()).getOrder('1')
+    expect(found).toMatchObject({ email: '', financialStatus: 'pending' })
+    expect(found!.lineItems[0]).toEqual({
+      productId: '',
+      title: 'Saw 3',
+      quantity: 2,
+      price: 19.99,
+    })
+    for (const name of ['customerId', 'tax', 'billingAddress'])
+      expect(found).not.toHaveProperty(name)
+  })
+
+  it.each([
+    ['FULFILLED', 0, 'fulfilled'],
+    ['PARTIALLY_FULFILLED', 1, 'partial'],
+    ['RESTOCKED', 2, 'restocked'],
+    ['ON_HOLD', 2, 'unfulfilled'],
+    ['ON_HOLD', 1, 'partial'],
+    ['FULFILLMENT_NOT_REQUIRED', 2, 'unfulfilled'],
+  ])('with the status %s and %i of 2 to send is %s', async (status, unfulfilledQuantity, name) => {
+    const lineItems = page([line(3, { unfulfilledQuantity })])
+    answer = () => ({ data: { order: order(1, { displayFulfillmentStatus: status, lineItems }) } })
+    expect(await (await shop()).getOrder('1')).toMatchObject({ fulfillmentStatus: name })
+  })
+
+  it('is closed or cancelled', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { order: order(1, { closedAt: at }) } })
+    expect(await provider.getOrder('1')).toMatchObject({ status: 'closed' })
+    answer = () => ({ data: { order: order(1, { closedAt: at, cancelledAt: at }) } })
+    expect(await provider.getOrder('1')).toMatchObject({ status: 'cancelled' })
+  })
+
+  it('has all of its lines', async () => {
+    answer = ({ query }) =>
+      query.includes('order(id')
+        ? { data: { order: order(1, { lineItems: page([line(1)], 'l1') }) } }
+        : { data: { node: { lineItems: page([line(2)]) } } }
+    const found = await (await shop()).getOrder('1')
+    expect(found!.lineItems.map(({ productId }) => productId)).toEqual(['1', '2'])
+    expect(sent[1]!.variables).toEqual({ id: gid('Order', 1), after: 'l1' })
+  })
+
+  it('without the approval for personal fields leaves them out, and not a missing right', async () => {
+    const provider = await shop()
+    const message = 'This app is not approved to use the phone field. See the dashboard.'
+    const path = ['order', 'shippingAddress', 'phone']
+    const data = { order: order(1, { shippingAddress: { ...address, phone: null } }) }
+    answer = () => ({ data, errors: [{ message, path }] })
+    expect((await provider.getOrder('1'))!.shippingAddress).not.toHaveProperty('phone')
+    const denied = 'Access denied for customer field. Required access: `read_customers`.'
+    answer = () => ({
+      data: { order: order(1, { customer: null }) },
+      errors: [
+        { message, path },
+        { message: denied, path: ['order', 'customer'] },
+      ],
+    })
+    const error = await errorOf(provider.getOrder('1'))
+    expect(error.message).toBe(`Shopify API error: ${denied}`)
+  })
+
+  it('gets the status as tags', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { orderUpdate: { order: order(1), userErrors: [] } } })
+    expect(await provider.updateOrderStatus!('1', 'packed, urgent')).toEqual(bought)
+    expect(sent[0]!.variables).toEqual({
+      input: { id: gid('Order', 1), tags: ['packed', 'urgent'] },
+    })
+    const userErrors = [{ field: ['id'], message: 'Order does not exist' }]
+    answer = () => ({ data: { orderUpdate: { order: null, userErrors } } })
+    await expect(provider.updateOrderStatus!('1', 'x')).rejects.toThrow('Order does not exist')
+  })
+})
+
+describe('a list of orders', () => {
+  it('has the open ones, newest first, unless it is asked for others', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { orders: page([order(1)]) } })
+    expect(await provider.listOrders()).toEqual({ items: [bought], hasMore: false })
+    expect(sent[0]!.query).toContain('sortKey: PROCESSED_AT, reverse: true')
+    expect(sent[0]!.variables).toEqual({ first: 20, after: null, query: 'status:open' })
+    const any = { status: 'any', financialStatus: 'any', fulfillmentStatus: 'any' }
+    await provider.listOrders(any)
+    await provider.listOrders({ status: 'closed', financialStatus: 'unpaid' })
+    await provider.listOrders({
+      ...{ financialStatus: 'paid,refunded', fulfillmentStatus: 'partial', customerId: '7' },
+      ...{ since: new Date(at), until: new Date('2026-02-01') },
+    })
+    expect(sent.slice(1).map(({ variables }) => variables['query'])).toEqual([
+      null,
+      'status:closed (financial_status:authorized OR financial_status:partially_paid)',
+      "status:open (financial_status:paid OR financial_status:refunded) fulfillment_status:partial customer_id:7 created_at:>='2026-01-02T03:00:00.000Z' created_at:<='2026-02-01T00:00:00.000Z'",
+    ])
   })
 })
 

@@ -196,7 +196,7 @@ describe('an option that was ignored', () => {
     const provider = create('Shopify', shopify)
     await provider.initialize({})
     const base = 'https://x.myshopify.com/admin/api/2024-01'
-    const lists = { orders: 'Orders', customers: 'EcommerceCustomers' }
+    const lists = { customers: 'EcommerceCustomers' }
     for (const [path, name] of Object.entries(lists)) {
       const link = `<${base}/${path}.json?page_info=p0>; rel="previous", <${base}/${path}.json?limit=2&page_info=p2>; rel="next"`
       fetch.mockImplementation(async () => Response.json({ [path]: [] }, { headers: { link } }))

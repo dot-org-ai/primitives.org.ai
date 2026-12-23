@@ -8,6 +8,7 @@
  */
 
 import type {
+  AddressData,
   EcommerceProvider,
   ProviderConfig,
   ProviderHealth,
@@ -124,55 +125,71 @@ const productFields = (nested: number) =>
 /** So many products with 10 variants and 10 images cost less than the 1000 points of a query */
 const PRODUCTS_PER_QUERY = 25
 
-/** Shopify address from API */
-interface ShopifyAddress {
-  first_name?: string
-  last_name?: string
-  address1?: string
-  address2?: string
-  city?: string
-  province?: string
-  zip?: string
-  country?: string
-  phone?: string
+interface Money {
+  shopMoney: { amount: string }
 }
 
-/** Shopify line item from API */
-interface ShopifyLineItem {
-  product_id?: number
-  variant_id?: number
+interface AddressNode {
+  firstName?: string | null
+  lastName?: string | null
+  address1?: string | null
+  address2?: string | null
+  city?: string | null
+  province?: string | null
+  zip?: string | null
+  country?: string | null
+  phone?: string | null
+}
+
+interface LineNode {
   title: string
   quantity: number
-  price: string
+  currentQuantity: number
+  unfulfilledQuantity: number
+  originalUnitPriceSet?: Money | null
+  product?: { id: string } | null
+  variant?: { id: string } | null
 }
 
-/** Shopify customer reference from API */
-interface ShopifyOrderCustomer {
-  id?: number
-  email?: string
+/** An order from GraphQL */
+interface OrderNode {
+  id: string
+  name: string
+  cancelledAt?: string | null
+  closedAt?: string | null
+  displayFinancialStatus?: string | null
+  displayFulfillmentStatus: string
+  customer?: { id: string; defaultEmailAddress?: { emailAddress?: string | null } | null } | null
+  email?: string | null
+  lineItems: Connection<LineNode>
+  subtotalPriceSet?: Money | null
+  totalTaxSet?: Money | null
+  totalShippingPriceSet?: Money | null
+  totalPriceSet?: Money | null
+  currencyCode?: string | null
+  shippingAddress?: AddressNode | null
+  billingAddress?: AddressNode | null
+  createdAt: string
+  updatedAt: string
 }
 
-/** Shopify order from API */
-interface ShopifyOrder {
-  id: number
-  name?: string
-  order_number?: number
-  cancelled_at?: string | null
-  closed_at?: string | null
-  financial_status?: string
-  fulfillment_status?: string | null
-  customer?: ShopifyOrderCustomer
-  email?: string
-  line_items?: ShopifyLineItem[]
-  subtotal_price?: string
-  total_tax?: string
-  total_shipping_price_set?: { shop_money?: { amount?: string } }
-  total_price?: string
-  currency?: string
-  shipping_address?: ShopifyAddress
-  billing_address?: ShopifyAddress
-  created_at: string
-  updated_at: string
+const MONEY = '{ shopMoney { amount } }'
+const ADDRESS = '{ firstName lastName address1 address2 city province zip country phone }'
+const LINE = `title quantity currentQuantity unfulfilledQuantity originalUnitPriceSet ${MONEY} product { id } variant { id }`
+
+/** The fields of an order, with this many of its lines */
+const orderFields = (nested: number) =>
+  `id name cancelledAt closedAt displayFinancialStatus displayFulfillmentStatus email currencyCode createdAt updatedAt customer { id defaultEmailAddress { emailAddress } } subtotalPriceSet ${MONEY} totalTaxSet ${MONEY} totalShippingPriceSet ${MONEY} totalPriceSet ${MONEY} shippingAddress ${ADDRESS} billingAddress ${ADDRESS} lineItems(first: ${nested}) ${page(
+    LINE
+  )}`
+
+/** So many orders with 5 lines cost less than the 1000 points of a query */
+const ORDERS_PER_QUERY = 20
+
+/** A filter for one of several values */
+function eitherOf(name: string, values: string[]): string {
+  const filters = values.map((value) => `${name}:${filterValue(value.trim())}`)
+  return filters.length === 1 ? filters[0]! : `(${filters.join(' OR ')})`
 }
 
 /** Shopify customer from API */
@@ -308,6 +325,11 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     const variants = await client.all(node.id, 'variants', VARIANT, node.variants)
     const images = await client.all(node.id, 'media', IMAGE, node.media, ONLY_IMAGES)
     return mapProductNode(node, variants, images)
+  }
+
+  /** An order with all of its lines */
+  async function readOrder(node: OrderNode): Promise<OrderData> {
+    return mapOrderNode(node, await client.all(node.id, 'lineItems', LINE, node.lineItems))
   }
 
   async function findProduct(id: string): Promise<ProductNode> {
@@ -592,46 +614,56 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
 
     async getOrder(orderId: string): Promise<OrderData | null> {
       return orNull(async () => {
-        const response = await makeRequest<{ order: ShopifyOrder }>(
-          `/orders/${orderId}.json`,
-          'GET'
+        const { order } = await client.graphql<{ order: OrderNode | null }>(
+          `query ($id: ID!) { order(id: $id) { ${orderFields(NESTED_PAGE)} } }`,
+          { id: toGid('Order', orderId) }
         )
-        return mapShopifyOrder(response.order)
+        if (!order) throw new NotFoundError(`Shopify has no order ${orderId}`)
+        return readOrder(order)
       })
     },
 
     async listOrders(options?: OrderListOptions): Promise<PaginatedResult<OrderData>> {
       refuseOptions('shopify.listOrders', options, ['offset'])
-      const params = new URLSearchParams()
-
-      if (options?.status) params.append('status', options.status)
-      if (options?.financialStatus) params.append('financial_status', options.financialStatus)
-      if (options?.fulfillmentStatus) params.append('fulfillment_status', options.fulfillmentStatus)
-      if (options?.customerId) params.append('customer_id', options.customerId)
-      if (options?.since) params.append('created_at_min', options.since.toISOString())
-      if (options?.until) params.append('created_at_max', options.until.toISOString())
-
-      const { data, ...next } = await requestPage<{ orders: ShopifyOrder[] }>(
-        '/orders.json',
-        params,
-        options
+      const { status = 'open', financialStatus = 'any', fulfillmentStatus = 'any' } = options ?? {}
+      const { customerId, since, until } = options ?? {}
+      // `any` and `unpaid` are words of the REST API, which this method took them from
+      const financial = financialStatus === 'unpaid' ? 'authorized,partially_paid' : financialStatus
+      const filters = [
+        ...(status !== 'any' ? [eitherOf('status', status.split(','))] : []),
+        ...(financial !== 'any' ? [eitherOf('financial_status', financial.split(','))] : []),
+        ...(fulfillmentStatus !== 'any'
+          ? [eitherOf('fulfillment_status', fulfillmentStatus.split(','))]
+          : []),
+        ...(customerId ? [`customer_id:${filterValue(customerId)}`] : []),
+        ...(since ? [`created_at:>='${since.toISOString()}'`] : []),
+        ...(until ? [`created_at:<='${until.toISOString()}'`] : []),
+      ]
+      const { items, ...next } = await client.list<OrderNode>(
+        'orders',
+        orderFields(5),
+        filters,
+        options,
+        ORDERS_PER_QUERY,
+        ', sortKey: PROCESSED_AT, reverse: true'
       )
-      return { items: data.orders.map(mapShopifyOrder), ...next }
+      const orders: OrderData[] = []
+      for (const node of items) orders.push(await readOrder(node))
+      return { items: orders, ...next }
     },
 
     async updateOrderStatus(orderId: string, status: string): Promise<OrderData> {
-      const response = await makeRequest<{ order: ShopifyOrder }>(
-        `/orders/${orderId}.json`,
-        'PUT',
-        {
-          order: {
-            id: orderId,
-            tags: status,
-          },
-        }
+      const tags = status.split(',').flatMap((tag) => tag.trim() || [])
+      const { orderUpdate } = await client.graphql<{ orderUpdate: { order: OrderNode } }>(
+        `mutation ($input: OrderInput!) { orderUpdate(input: $input) { order { ${orderFields(
+          NESTED_PAGE
+        )} } userErrors { field message } } }`,
+        { input: { id: toGid('Order', orderId), tags } }
       )
-
-      return mapShopifyOrder(response.order)
+      return readOrder(orderUpdate.order).catch((error: Error) => {
+        const text = `Shopify set the tags of the order ${orderId}, but could not read all of it`
+        throw new Error(`${text}: ${error.message}`, { cause: error })
+      })
     },
 
     async getEcommerceCustomer(customerId: string): Promise<EcommerceCustomerData | null> {
@@ -764,66 +796,56 @@ function mapProductNode(
 }
 
 /**
- * Map Shopify order to our format
+ * The words of the REST API. GraphQL has more of them, such as `ON_HOLD`, which do not say whether a
+ * part is already sent.
  */
-function mapShopifyOrder(order: ShopifyOrder): OrderData {
+function fulfillmentStatusOf(status: string, lines: LineNode[]): string {
+  if (status === 'FULFILLED' || status === 'RESTOCKED') return status.toLowerCase()
+  if (status === 'PARTIALLY_FULFILLED') return 'partial'
+  const isStarted = lines.some((line) => line.unfulfilledQuantity < line.currentQuantity)
+  return isStarted && status !== 'FULFILLMENT_NOT_REQUIRED' ? 'partial' : 'unfulfilled'
+}
+
+function mapAddress(address: AddressNode): AddressData {
   return {
-    id: order.id.toString(),
-    orderNumber: order.name || order.order_number?.toString() || '',
-    status: order.cancelled_at ? 'cancelled' : order.closed_at ? 'closed' : 'open',
-    financialStatus: order.financial_status || 'pending',
-    fulfillmentStatus: order.fulfillment_status || 'unfulfilled',
-    ...(order.customer?.id != null && { customerId: order.customer.id.toString() }),
-    email: order.email || order.customer?.email || '',
-    lineItems:
-      order.line_items?.map((item) => ({
-        productId: item.product_id?.toString() || '',
-        ...(item.variant_id != null && { variantId: item.variant_id.toString() }),
-        title: item.title,
-        quantity: item.quantity,
-        ...amount('price', item.price),
-      })) || [],
-    ...amount('subtotal', order.subtotal_price),
-    ...amount('tax', order.total_tax),
-    ...amount('shipping', order.total_shipping_price_set?.shop_money?.amount),
-    ...amount('total', order.total_price),
-    ...(order.currency && { currency: order.currency }),
-    ...(order.shipping_address && {
-      shippingAddress: {
-        firstName: order.shipping_address.first_name || '',
-        lastName: order.shipping_address.last_name || '',
-        address1: order.shipping_address.address1 || '',
-        ...(order.shipping_address.address2 != null && {
-          address2: order.shipping_address.address2,
-        }),
-        city: order.shipping_address.city || '',
-        ...(order.shipping_address.province != null && {
-          province: order.shipping_address.province,
-        }),
-        postalCode: order.shipping_address.zip || '',
-        country: order.shipping_address.country || '',
-        ...(order.shipping_address.phone != null && { phone: order.shipping_address.phone }),
-      },
-    }),
-    ...(order.billing_address && {
-      billingAddress: {
-        firstName: order.billing_address.first_name || '',
-        lastName: order.billing_address.last_name || '',
-        address1: order.billing_address.address1 || '',
-        ...(order.billing_address.address2 != null && {
-          address2: order.billing_address.address2,
-        }),
-        city: order.billing_address.city || '',
-        ...(order.billing_address.province != null && {
-          province: order.billing_address.province,
-        }),
-        postalCode: order.billing_address.zip || '',
-        country: order.billing_address.country || '',
-        ...(order.billing_address.phone != null && { phone: order.billing_address.phone }),
-      },
-    }),
-    createdAt: new Date(order.created_at),
-    updatedAt: new Date(order.updated_at),
+    firstName: address.firstName || '',
+    lastName: address.lastName || '',
+    address1: address.address1 || '',
+    ...(address.address2 != null && { address2: address.address2 }),
+    city: address.city || '',
+    ...(address.province != null && { province: address.province }),
+    postalCode: address.zip || '',
+    country: address.country || '',
+    ...(address.phone != null && { phone: address.phone }),
+  }
+}
+
+/** An order from GraphQL in our format. The amounts are in the currency of the shop. */
+function mapOrderNode(order: OrderNode, lines: LineNode[]): OrderData {
+  return {
+    id: fromGid(order.id),
+    orderNumber: order.name,
+    status: order.cancelledAt ? 'cancelled' : order.closedAt ? 'closed' : 'open',
+    financialStatus: order.displayFinancialStatus?.toLowerCase() || 'pending',
+    fulfillmentStatus: fulfillmentStatusOf(order.displayFulfillmentStatus, lines),
+    ...(order.customer && { customerId: fromGid(order.customer.id) }),
+    email: order.email || order.customer?.defaultEmailAddress?.emailAddress || '',
+    lineItems: lines.map((line) => ({
+      productId: line.product ? fromGid(line.product.id) : '',
+      ...(line.variant && { variantId: fromGid(line.variant.id) }),
+      title: line.title,
+      quantity: line.quantity,
+      ...amount('price', line.originalUnitPriceSet?.shopMoney.amount),
+    })),
+    ...amount('subtotal', order.subtotalPriceSet?.shopMoney.amount),
+    ...amount('tax', order.totalTaxSet?.shopMoney.amount),
+    ...amount('shipping', order.totalShippingPriceSet?.shopMoney.amount),
+    ...amount('total', order.totalPriceSet?.shopMoney.amount),
+    ...(order.currencyCode && { currency: order.currencyCode }),
+    ...(order.shippingAddress && { shippingAddress: mapAddress(order.shippingAddress) }),
+    ...(order.billingAddress && { billingAddress: mapAddress(order.billingAddress) }),
+    createdAt: new Date(order.createdAt),
+    updatedAt: new Date(order.updatedAt),
   }
 }
 

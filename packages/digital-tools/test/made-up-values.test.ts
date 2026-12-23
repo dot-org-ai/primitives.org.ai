@@ -256,20 +256,6 @@ it('S3 gives a file no date of its own', async () => {
   for (const item of items) expectNoDates(item, 'lastModified')
 })
 
-it('Shopify names no currency for an order without one', async () => {
-  const config = { shopDomain: 'acme.myshopify.com', accessToken: 'test' }
-  const provider = createShopifyProvider(config)
-  await provider.initialize(config)
-  const read = async (order: object) => {
-    fetch.mockImplementation(async () =>
-      Response.json({ order: { id: 1, created_at: start, updated_at: start, ...order } })
-    )
-    return provider.getOrder('1')
-  }
-  expectNoDates(await read({}), 'currency')
-  expect(await read({ currency: 'EUR' })).toMatchObject({ currency: 'EUR' })
-})
-
 it('Google Meet leaves the time zone to the calendar', async () => {
   const provider = createGoogleMeetProvider({})
   await provider.initialize({ accessToken: 'test' })
@@ -281,38 +267,17 @@ it('Google Meet leaves the time zone to the calendar', async () => {
   expect(sent()).not.toHaveProperty('end.timeZone')
 })
 
-it('Shopify gives no price, total or count that it does not have', async () => {
+it('Shopify gives no price that it does not have', async () => {
   const provider = createShopifyProvider({})
   await provider.initialize({ shopDomain: 'a', accessToken: 'test' })
-  const times = { created_at: '2026-01-02', updated_at: '2026-01-02' }
-  const read = async (more: object, variant?: object) => {
-    fetch.mockImplementation(async () =>
-      Response.json({
-        product: { id: 1, title: 'Saw', ...times, variants: variant && [variant] },
-        order: { id: 1, ...times, ...more },
-        customer: { id: 1, ...times, ...more },
-      })
-    )
-    return Object.assign(
-      {},
-      await provider.createProduct({ title: 'Saw', price: 5 }),
-      await provider.getOrder('1'),
-      await provider.getEcommerceCustomer!('1')
-    )
+  const create = (price: string | null) => {
+    const times = { created_at: '2026-01-02', updated_at: '2026-01-02' }
+    const variants = [{ id: 2, title: 'Small', price }]
+    fetch.mockResolvedValue(Response.json({ product: { id: 1, title: 'Saw', ...times, variants } }))
+    return provider.createProduct({ title: 'Saw', price: 5 })
   }
-  const names = ['price', 'subtotal', 'tax', 'shipping', 'total', 'totalSpent', 'ordersCount']
-  const none = await read({ total_price: null }, { id: 2, title: 'Small', price: null })
-  for (const name of names) expect(none).not.toHaveProperty(name)
-  const zero = {
-    subtotal_price: '0.00',
-    total_tax: '0.00',
-    total_shipping_price_set: { shop_money: { amount: '0.00' } },
-    total_price: '0.00',
-    total_spent: '0.00',
-    orders_count: 0,
-  }
-  const free = await read(zero, { id: 2, title: 'Small', price: '0.00' })
-  expect(free).toMatchObject(Object.fromEntries(names.map((name) => [name, 0])))
+  expect(await create(null)).not.toHaveProperty('price')
+  expect(await create('0.00')).toMatchObject({ price: 0 })
 })
 
 it('Teams and Google Meet give no link if the service gives none', async () => {

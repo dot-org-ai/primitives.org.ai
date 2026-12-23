@@ -50,7 +50,6 @@ const reads: [name: string, read: () => Promise<unknown>][] = [
   ['Stripe getInvoice', async () => (await stripe()).getInvoice('1')],
   ['Stripe getPayment', async () => (await stripe()).getPayment('1')],
   ['Stripe getCustomer', async () => (await stripe()).getCustomer!('1')],
-  ['Shopify getOrder', async () => (await shopify()).getOrder('1')],
   ['Shopify getEcommerceCustomer', async () => (await shopify()).getEcommerceCustomer!('1')],
   ['Zendesk getTicket', async () => (await zendesk()).getTicket('1')],
   ['Zendesk getUser', async () => (await zendesk()).getUser!('1')],
@@ -108,16 +107,6 @@ it('Slack: null only if it does not know the record', async () => {
 
 const at = '2026-01-02T03:00:00.000Z'
 const times = { created_at: at, updated_at: at }
-
-it('Shopify gives an order whose product is gone, and no price that is not a number', async () => {
-  const provider = await shopify()
-  const line = { title: 'Saw', quantity: 1, price: '5.00', variant_id: null, product_id: null }
-  answer({ order: { id: 1, ...times, customer: null, line_items: [line, { title: 'Axe' }] } })
-  const order = await provider.getOrder('1')
-  expect(order!.lineItems).toMatchObject([{ title: 'Saw', price: 5 }, { title: 'Axe' }])
-  expect(order!.lineItems[0]).not.toHaveProperty('variantId')
-  expect(order!.lineItems[1]).not.toHaveProperty('price')
-})
 
 it('Zendesk gives a ticket of nobody', async () => {
   const provider = await zendesk()
