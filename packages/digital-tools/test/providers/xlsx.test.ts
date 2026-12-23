@@ -83,6 +83,36 @@ it('two sheets never have the same number, which deleteSheet() takes', async () 
   expect((await cells()).map(([name]) => name)).toEqual(['First', 'Plan', 'Third'])
 })
 
+it.each([-1, 0.5, NaN, Infinity])('addSheet() refuses the index %s', async (index) => {
+  await expect(provider.addSheet(id, 'New', { index })).rejects.toThrow('index')
+  expect(await cells()).toEqual(unchanged)
+})
+
+describe('a range', () => {
+  const values = [
+    [1, 2],
+    [3, 4],
+  ]
+
+  it.each(['B2:A1', 'A2:B1', 'B1:A2', 'a1:b2', '$A$1:$B$2'])('%s is A1:B2', async (range) => {
+    await provider.writeRange(id, `Data!${range}`, values)
+    expect((await provider.getSheet(id, 'Data'))!.data).toEqual(values)
+    expect(await provider.readRange(id, `Data!${range}`)).toEqual(values)
+  })
+
+  it.each(['!A1', "''!A1"])('%s has no name of a sheet', async (range) => {
+    await expect(provider.writeRange(id, range, [['x']])).rejects.toThrow('Invalid range')
+    await expect(provider.readRange(id, range)).rejects.toThrow('Invalid range')
+    expect(await cells()).toEqual(unchanged)
+  })
+
+  it.each(["'it''s'!A1", "it's!A1"])("%s means the sheet it's", async (range) => {
+    await provider.addSheet(id, "it's")
+    await provider.writeRange(id, range, [['x']])
+    expect(await cells()).toEqual([...unchanged, ["it's", 'x']])
+  })
+})
+
 describe('a write', () => {
   it('stays inside a range that has an end', async () => {
     await provider.writeRange(id, 'Data!A1', [['d', 'e'], ['f']])

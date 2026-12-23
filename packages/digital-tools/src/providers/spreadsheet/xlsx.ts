@@ -102,7 +102,10 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
     // The name of a sheet can have a ! too
     const mark = range.lastIndexOf('!')
     if (mark !== -1) {
-      sheetName = range.slice(0, mark).replace(/^'|'$/g, '')
+      sheetName = range.slice(0, mark)
+      // Excel writes 'it''s'!A1 for the sheet it's
+      if (/^'.*'$/.test(sheetName)) sheetName = sheetName.slice(1, -1).replaceAll("''", "'")
+      if (!sheetName) throw new Error(`Invalid range without the name of a sheet: ${range}`)
       cellRange = range.slice(mark + 1)
     }
 
@@ -112,10 +115,11 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
 
     return {
       ...(sheetName !== undefined && { sheet: sheetName }),
-      startRow: startCell.row,
-      startCol: startCell.col,
-      endRow: endCell.row,
-      endCol: endCell.col,
+      // For Excel, B2:A1 is A1:B2
+      startRow: Math.min(startCell.row, endCell.row),
+      startCol: Math.min(startCell.col, endCell.col),
+      endRow: Math.max(startCell.row, endCell.row),
+      endCol: Math.max(startCell.col, endCell.col),
       hasEnd: end !== undefined,
     }
   }
@@ -145,7 +149,7 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
   }
 
   function parseCell(cell: string): { row: number; col: number } {
-    const match = cell.match(/^([A-Z]+)(0*[1-9]\d*)$/)
+    const match = cell.toUpperCase().match(/^\$?([A-Z]+)\$?(0*[1-9]\d*)$/)
     if (!match) {
       throw new Error(`Invalid cell reference: ${cell}`)
     }
@@ -325,6 +329,14 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
       }
 
       checkSheetName(name, workbook.sheets.keys())
+      if (
+        options?.index !== undefined &&
+        !(Number.isInteger(options.index) && options.index >= 0)
+      ) {
+        throw new Error(
+          `The index of a sheet is a whole number from 0, not ${options.index}, so nothing was done.`
+        )
+      }
 
       const sheets = [...workbook.sheets.values()]
       const index = options?.index ?? Math.max(-1, ...sheets.map((other) => other.index)) + 1
