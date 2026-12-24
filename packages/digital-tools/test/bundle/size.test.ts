@@ -42,7 +42,7 @@ it.each(['worker', 'registry'])(
       inputs.filter(
         (input) =>
           /ai-functions|ai-evaluate|miniflare|\.wasm$/.test(input) &&
-          !input.endsWith('/ai-functions/dist/zod3-json-schema.js')
+          !/\/ai-functions\/dist\/(zod3-json-schema|own-field)\.js$/.test(input)
       )
     ).toEqual([])
     expect(gzipSync(outputFiles[0]!.contents).length / 1024).toBeLessThan(MAX_GZIPPED_KB)

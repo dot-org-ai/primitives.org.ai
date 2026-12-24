@@ -877,6 +877,28 @@ describe('a list of products', () => {
     })
   })
 
+  it('refuses a limit that is not a whole number above 0', async () => {
+    const provider = await shop()
+    for (const limit of [-1, 2.5, NaN, Infinity]) {
+      for (const options of [{ limit }, { limit, vendor: 'Acme' }])
+        await expect(provider.listProducts(options)).rejects.toThrow(`limit is ${limit}`)
+      await expect(provider.listEcommerceCustomers!({ limit })).rejects.toThrow(`limit is ${limit}`)
+    }
+    expect(sent).toHaveLength(0)
+    answer = ({ variables: { first } }, count) => {
+      const nodes = Array.from({ length: first }, (_, id) => ({
+        id: `gid://shopify/Customer/${id}`,
+      }))
+      return { data: { customers: page(nodes, `c${count}`) } }
+    }
+    const sizes = []
+    for (const limit of [0, undefined, 250, 1000]) {
+      const options = { limit } as { limit: number }
+      sizes.push((await provider.listEcommerceCustomers!(options)).items.length)
+    }
+    expect(sizes).toEqual([50, 50, 250, 250])
+  })
+
   it('refuses a cursor from before, and ends if Shopify gives no new one', async () => {
     const provider = await shop()
     answer = () => ({ data: { products: page([], 'same') } })

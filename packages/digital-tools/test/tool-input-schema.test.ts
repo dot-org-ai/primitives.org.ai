@@ -53,6 +53,63 @@ it('keeps the default and the examples of a parameter', () => {
   expect(toMCP(withValues({ default: 5 })).inputSchema.properties!['x']!.default).toBe(5)
 })
 
+describe('for MCP only', () => {
+  const both = (schema: object) => [toMCP(tool(schema)), toolInputSchema(tool(schema))] as const
+  const x = (schema: object) => {
+    const [mcp, model] = both(schema)
+    const { description: _, ...forMCP } = mcp.inputSchema.properties!['x']!
+    const { description: __, ...forModel } = model.properties!['x']!
+    return { forMCP, forModel }
+  }
+  const [a, b] = [{ type: 'string' }, { type: 'number' }]
+
+  it('a property that nothing fits is one still, as an object, which MCP needs', () => {
+    expect(x(false as never)).toEqual({ forMCP: { not: {} }, forModel: {} })
+    const service = new ToolServiceCore()
+    expect(service.toMCP(tool(false)).inputSchema).toEqual(toMCP(tool(false)).inputSchema)
+  })
+
+  it('a tuple of Zod is one of JSON Schema 2020-12', () => {
+    const size = { type: 'array', minItems: 2, maxItems: 2 }
+    expect(x(z.tuple([z.string(), z.number()]))).toEqual({
+      forMCP: { ...size, prefixItems: [a, b] },
+      forModel: { ...size, items: [a, b] },
+    })
+    expect(x(z.tuple([z.string()]).rest(z.number())).forMCP).toEqual({
+      type: 'array',
+      minItems: 1,
+      prefixItems: [a],
+      items: b,
+    })
+    expect(x(z.tuple([])).forMCP).toEqual({ type: 'array', minItems: 0, maxItems: 0 })
+    expect(x(z.array(z.object({ t: z.tuple([z.string()]) }))).forMCP).toMatchObject({
+      items: { properties: { t: { prefixItems: [a] } } },
+    })
+  })
+
+  it('changes only lists of schemas, and references to them', () => {
+    const values = { default: { items: [a] }, enum: [{ items: [a] }], const: { items: [a] } }
+    const same = { ...values, properties: { items: a }, items: b }
+    expect(x(same).forMCP).toEqual(same)
+    const draft7 = { $schema: 'http://json-schema.org/draft-07/schema#', items: [a] }
+    expect(x(draft7).forMCP).toEqual(draft7)
+    expect(x({ items: [a, { $ref: '#/properties/x/items/0' }] }).forMCP).toEqual({
+      prefixItems: [a, { $ref: '#/properties/x/prefixItems/0' }],
+    })
+  })
+
+  it('takes a schema that contains itself, is very deep or shares its parts', () => {
+    const loop: Record<string, unknown> = { items: [a] }
+    loop['not'] = loop
+    const copy = x(loop).forMCP as Record<string, any>
+    expect(copy['not'].prefixItems).toEqual([a])
+    expect(copy['not'].not).toBe(copy['not'])
+    let deep: object = a
+    for (let i = 0; i < 20_000; i++) deep = { items: [deep, deep] }
+    expect(x(deep).forMCP).toHaveProperty('prefixItems')
+  })
+})
+
 it('names only required parameters as required', () => {
   expect(toolInputSchema(tool({}, false)).required).toEqual([])
 })
