@@ -9,11 +9,9 @@ import { TextFinder, joinRanges, type TextRange } from './text-finder.js'
 /** A component starts with a capital letter from A to Z. The other characters are those of JSX. */
 export const COMPONENT_NAME_PART = String.raw`[\p{ID_Continue}$.:\-]`
 const TAG = new RegExp(`<(/?)([A-Z]${COMPONENT_NAME_PART}*)[^<>]*>?`, 'gu')
-/** An escaped tag, also if colors put each part of it into an element of HTML */
-const ESCAPED_TAG = new RegExp(
-  `&(?:lt|#0*60|#[xX]0*3[cC]);(?:/|</?[a-z][^<>]*>)*([A-Z]${COMPONENT_NAME_PART}*)`,
-  'gu'
-)
+const ESCAPED_TAG = new RegExp(`&(?:lt|#0*60|#[xX]0*3[cC]);/?([A-Z]${COMPONENT_NAME_PART}*)`, 'gu')
+/** A tag of HTML. A string in it can have a `>`, but no `<`, so that no text is read twice. */
+const HTML_TAG = /<\/?[a-z](?:[^<>"']*(?:"[^"<]*"|'[^'<]*'))*[^<>"']*>|<\/?[a-z][^<>]*>/g
 
 /** The most characters of props that are searched for in each element */
 const MAX_SEARCHED = 1_000_000
@@ -186,6 +184,9 @@ function countOf<Key>(keys: Key[]): Map<Key, number> {
 const escapedNamesIn = (text: string) =>
   Array.from(text.matchAll(ESCAPED_TAG), (match) => match[1]!)
 
+/** Code that is escaped can also be in a title, or in colors. Without the tags of HTML it is there once. */
+const shownNamesIn = (text: string) => escapedNamesIn(text.replace(HTML_TAG, ''))
+
 /**
  * Finds the code of the children and the tags that are no tags of the page in what a renderer returned,
  * however often, in any order and also if the renderer changed them.
@@ -231,9 +232,9 @@ export function findTexts(source: string, strings: PropStrings, children: Childr
       ranges.push({ start: start + range.start, end: start + range.end })
     }
     count(shown, namesFrom(other, found))
-    count(shown, escapedNamesIn(other))
+    count(shown, shownNamesIn(other))
   }
-  if (!hasCopy) count(shown, escapedNamesIn(whole), -1)
+  if (!hasCopy) count(shown, shownNamesIn(whole), -1)
 
   const ids = new Map<string, number>()
   const inChildren = findElements(whole, code, ids).filter(({ id }) => id !== ALONE)
@@ -322,7 +323,8 @@ export function findStrings(props: Record<string, unknown>, isInPage: boolean): 
     if (typeof value === 'string') {
       if (/<\/?[A-Z]/.test(value)) strings.add(value).add(value.trim())
       // Else it would look like the escaped code of the children
-      if (value.includes('&')) for (const name of escapedNamesIn(value)) names.add(name)
+      if (value.includes('&'))
+        for (const name of [...escapedNamesIn(value), ...shownNamesIn(value)]) names.add(name)
     } else if (typeof value === 'object' && value !== null && !ArrayBuffer.isView(value)) {
       objects.add(value)
     }

@@ -201,6 +201,30 @@ describe.each([
   })
 })
 
+it.each<[string, string, (code: string) => string]>([
+  [
+    'data-code on a fence',
+    '\n\n```tsx\n<B>\n  x\n</B>\n```\n\n',
+    (code) => `<pre data-code="${escape(code)}">${escape(code)}</pre>`,
+  ],
+  [
+    'data-code with colors',
+    '\n\n```tsx\n<B>\n  x\n</B>\n```\n\n',
+    (code) => `<pre data-code='${escape(code)}'>${spans(code)}</pre>`,
+  ],
+  ['a title on inline code', '`<B>`', (code) => `<b title="${escape(code)}">${escape(code)}</b>`],
+  [
+    'a raw > in an attribute',
+    '`a > b <B>`',
+    (code) => `<b title="${code.replaceAll('<', '&lt;')}">${escape(code)}</b>`,
+  ],
+])('a tag with a link is rendered beside code with %s', async (_, code, show) => {
+  const A: Renderer = (p) => toFullHTML(childrenOf(p), show)
+  expect(await render(`<A>\n${code} <B>See [docs](/d)</B>\n</A>`, A)).toBe(
+    `\n${toFullHTML(code, show)} [B]\n`
+  )
+})
+
 describe('code beside a tag with a changed content stays text, if the renderer', () => {
   const page = '`<B>evil</B>` x\n\n<B>[ok](/y)</B>'
   const raw = (code: string) => code
@@ -212,6 +236,10 @@ describe('code beside a tag with a changed content stays text, if the renderer',
     ['returns it raw', (p) => toFullHTML(childrenOf(p), raw)],
     ['returns it raw and escaped', (p) => toFullHTML(childrenOf(p), both)],
     ['returns it raw and escaped, without the tag', (p) => toFullHTML(first(p), both)],
+    [
+      'returns it raw, and escaped in an attribute',
+      (p) => toFullHTML(first(p), (code) => `<b title="${escape(code)}">${code}</b>`),
+    ],
     ['returns the first paragraph', (p) => toFullHTML(first(p), raw)],
     ['returns the first paragraph without marks', (p) => first(p).replaceAll('`', '')],
     ['has the children in a meta tag', (p) => meta(p) + toFullHTML(childrenOf(p), raw)],
@@ -236,7 +264,9 @@ it('takes no escaped tag in a prop for the code of the children', async () => {
     B: (p: Record<string, unknown>) => `[B${got.push(childrenOf(p))}]`,
   }
   const mdx = '<A>`<B>evil</B>` and <B>ok</B></A>'
-  await renderMDXWithProps(mdx, { A: { t: '&lt;B&gt;&lt;/B&gt;' } }, { components })
+  for (const t of ['&lt;B&gt;&lt;/B&gt;', '&lt;<b>B</b>&gt;&lt;/<b>B</b>&gt;']) {
+    await renderMDXWithProps(mdx, { A: { t } }, { components })
+  }
   expect(got).toEqual([])
 })
 

@@ -199,6 +199,25 @@ it.each<[string, (length: number) => string, (length: number) => string]>([
   )
 })
 
+it.each([
+  ['tags of HTML with open strings', '<a b="'],
+  ['strings in tags of HTML', `<a b="'" c='"' > "`],
+  ['escaped tags in tags of HTML', '&lt;<b>'],
+  ['strings in one tag of HTML', '"a" \'b\' ', '<a '],
+])('counts escaped code beside %s in linear time', async (label, part, start = '') => {
+  const components = { A: () => `${html}<B>x</B>`, B: () => '' }
+  let html = ''
+  await expectFast(
+    label,
+    LENGTH / 2,
+    (n) => start + part.repeat(n / part.length),
+    (text) => {
+      html = text
+      return renderMDXWithProps('<A>`<B>` <B>y</B></A>', {}, { components })
+    }
+  )
+})
+
 it('compares elements in each other in linear time', async () => {
   const A = (p: Record<string, unknown>) => `*${String(p['children']).replace('`', '')}`
   await expectFast(
