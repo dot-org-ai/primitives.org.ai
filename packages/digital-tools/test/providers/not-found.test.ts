@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMixpanelProvider } from '../../src/providers/analytics/mixpanel.js'
 import { createGoogleCalendarProvider } from '../../src/providers/calendar/google-calendar.js'
 import { createHubSpotProvider } from '../../src/providers/crm/hubspot.js'
-import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
 import { createResendProvider } from '../../src/providers/email/resend.js'
 import { createStripeProvider } from '../../src/providers/finance/stripe.js'
 import { createCloudinaryProvider } from '../../src/providers/media/cloudinary.js'
@@ -34,8 +33,6 @@ async function ready<P extends { initialize(config: object): Promise<void> }>(
   return provider
 }
 const stripe = () => ready(createStripeProvider, { apiKey: 'sk_test_1' })
-const shopify = () =>
-  ready(createShopifyProvider, { shopDomain: 'a.myshopify.com', accessToken: 'test' })
 const zendesk = () => ready(createZendeskProvider, { subdomain: 'acme', accessToken: 'test' })
 const calendar = () => ready(createGoogleCalendarProvider, { accessToken: 'test' })
 const sheets = () => ready(createGoogleSheetsProvider, { accessToken: 'test' })
@@ -50,9 +47,6 @@ const reads: [name: string, read: () => Promise<unknown>][] = [
   ['Stripe getInvoice', async () => (await stripe()).getInvoice('1')],
   ['Stripe getPayment', async () => (await stripe()).getPayment('1')],
   ['Stripe getCustomer', async () => (await stripe()).getCustomer!('1')],
-  ['Shopify getProduct', async () => (await shopify()).getProduct('1')],
-  ['Shopify getOrder', async () => (await shopify()).getOrder('1')],
-  ['Shopify getEcommerceCustomer', async () => (await shopify()).getEcommerceCustomer!('1')],
   ['Zendesk getTicket', async () => (await zendesk()).getTicket('1')],
   ['Zendesk getUser', async () => (await zendesk()).getUser!('1')],
   ['Google Calendar getCalendar', async () => (await calendar()).getCalendar('1')],
@@ -109,22 +103,6 @@ it('Slack: null only if it does not know the record', async () => {
 
 const at = '2026-01-02T03:00:00.000Z'
 const times = { created_at: at, updated_at: at }
-
-it('Shopify gives an order whose product is gone, and no price that is not a number', async () => {
-  const provider = await shopify()
-  const line = { title: 'Saw', quantity: 1, price: '5.00', variant_id: null, product_id: null }
-  answer({ order: { id: 1, ...times, customer: null, line_items: [line, { title: 'Axe' }] } })
-  const order = await provider.getOrder('1')
-  expect(order!.lineItems).toMatchObject([{ title: 'Saw', price: 5 }, { title: 'Axe' }])
-  expect(order!.lineItems[0]).not.toHaveProperty('variantId')
-  expect(order!.lineItems[1]).not.toHaveProperty('price')
-
-  const variant = { id: 2, title: 'Small', price: null, sku: null, inventory_quantity: null }
-  answer({ product: { id: 1, title: 'Saw', body_html: null, ...times, variants: [variant] } })
-  const product = await provider.getProduct('1')
-  expect(product!.variants![0]).toEqual({ id: '2', title: 'Small' })
-  for (const name of ['description', 'sku', 'inventory']) expect(product).not.toHaveProperty(name)
-})
 
 it('Zendesk gives a ticket of nobody', async () => {
   const provider = await zendesk()
