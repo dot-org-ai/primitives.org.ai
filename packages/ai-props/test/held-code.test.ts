@@ -147,6 +147,99 @@ describe.each<[string, (code: string) => string]>([
   })
 })
 
+/** A renderer of Markdown that also changes what stands in a component */
+const toFullHTML = (text: string, show: (code: string) => string) => {
+  const codes: string[] = []
+  const hold = (html: string) => `⟦${codes.push(html) - 1}⟧`
+  return text
+    .replace(/```\w*\n([^]*?)\n```/g, (_, code: string) =>
+      hold(`<pre class="shiki" style="color: #fff"><code>${show(code)}</code></pre>`)
+    )
+    .replace(/`([^`]+)`/g, (_, code: string) => hold(`<code>${show(code)}</code>`))
+    .replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1">')
+    .replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2">$1</a>')
+    .replace(/^## (.*)$/gm, (_, title: string) => `<h2 id="${title.toLowerCase()}">${title}</h2>`)
+    .replace(
+      /^\|(.*)\|$/gm,
+      (_, row: string) => `<tr><td align="left">${row.split('|').join('</td><td>')}</td></tr>`
+    )
+    .replaceAll('---', '—')
+    .replace(/⟦(\d+)⟧/g, (_, index: string) => codes[Number(index)]!)
+}
+const spans = (code: string) =>
+  escape(code).replace(/&lt;\/?|[A-Z]\w*/g, '<span style="color: red">$&</span>')
+
+describe.each([
+  ['a link', 'see [x](/y)'],
+  ['an image', '![x](/y.png)'],
+  ['a heading', '\n\n## Title\n\n'],
+  ['a fence', '\n\n```ts\nconst a = 1\n```\n\n'],
+  ['a table', '\n\n| a | b |\n| c | d |\n\n'],
+  ['a dash', 'a --- b'],
+  ['a link in a component', '<C>[x](/y)</C>'],
+  ['its own code', 'see [x](/y) and `<B>`'],
+])('a tag beside code is rendered with %s in it', (_, content) => {
+  it.each<[string, string, (code: string) => string]>([
+    ['escaped code', '`<B>`', escape],
+    ['escaped code with a content', '`<B>x</B>`', escape],
+    ['a fence with colors', '\n\n```tsx\n<B>\n  x\n</B>\n```\n\n', spans],
+  ])('and %s', async (_, code, show) => {
+    const got: string[] = []
+    const components = {
+      A: (p: Record<string, unknown>) => toFullHTML(childrenOf(p), show),
+      B: (p: Record<string, unknown>) => `[B${got.push(childrenOf(p))}]`,
+      C: (p: Record<string, unknown>) => `[C ${childrenOf(p)}]`,
+    }
+    const rendered = await renderMDXWithProps(
+      `<A>\n${code} <B>${content}</B>\n</A>`,
+      {},
+      { components }
+    )
+    expect(got).toHaveLength(1)
+    expect(rendered).toBe(`\n${toFullHTML(code, show)} [B1]\n`)
+    expect(got[0]!.replace(/\[C (.*)\]/, '<C>$1</C>')).toBe(toFullHTML(content, show))
+  })
+})
+
+describe('code beside a tag with a changed content stays text, if the renderer', () => {
+  const page = '`<B>evil</B>` x\n\n<B>[ok](/y)</B>'
+  const raw = (code: string) => code
+  const both = (code: string) => `${escape(code)}${code}`
+  const first = (p: Record<string, unknown>) => childrenOf(p).trim().split('\n\n')[0]!
+  const meta = (p: Record<string, unknown>) => `<meta content="${escape(childrenOf(p))}">`
+
+  it.each<[string, Renderer]>([
+    ['returns it raw', (p) => toFullHTML(childrenOf(p), raw)],
+    ['returns it raw and escaped', (p) => toFullHTML(childrenOf(p), both)],
+    ['returns it raw and escaped, without the tag', (p) => toFullHTML(first(p), both)],
+    ['returns the first paragraph', (p) => toFullHTML(first(p), raw)],
+    ['returns the first paragraph without marks', (p) => first(p).replaceAll('`', '')],
+    ['has the children in a meta tag', (p) => meta(p) + toFullHTML(childrenOf(p), raw)],
+    ['has the children in a meta tag, without the tag', (p) => meta(p) + toFullHTML(first(p), raw)],
+    [
+      'changes it, with a meta tag',
+      (p) => meta(p) + toFullHTML(first(p), raw).replace('evil', '<i class="a">evil</i>'),
+    ],
+  ])('%s', async (_, A) => {
+    const got: string[] = []
+    const B: Renderer = (p) => `[B${got.push(childrenOf(p))}]`
+    await renderMDXWithProps(`<A>\n${page}\n</A>`, {}, { components: { A, B } })
+    expect(got.filter((text) => text.includes('evil'))).toEqual([])
+  })
+})
+
+it('takes no escaped tag in a prop for the code of the children', async () => {
+  const got: string[] = []
+  const components = {
+    A: (p: Record<string, unknown>) =>
+      `${p['t']}${childrenOf(p).slice(0, 15).replaceAll('`', '').replace('evil', 'an evil')}`,
+    B: (p: Record<string, unknown>) => `[B${got.push(childrenOf(p))}]`,
+  }
+  const mdx = '<A>`<B>evil</B>` and <B>ok</B></A>'
+  await renderMDXWithProps(mdx, { A: { t: '&lt;B&gt;&lt;/B&gt;' } }, { components })
+  expect(got).toEqual([])
+})
+
 it('renders no more tags than the children have, if the code is there both escaped and raw', async () => {
   const both: Renderer = (p) => toHTML(childrenOf(p), (code) => `${escape(code)}|${code}`)
   expect(await render('<A>`<B a/>` <B/></A>', both)).toBe(
@@ -181,7 +274,7 @@ describe('a prop is no tag, if the children have a real one with the same name',
       (p) => `A${`${p['t']}`.slice(1)}${html(p)}`,
     ],
     ['stands before the first paragraph', 'x\n\n<B>ok</B>', evil, (p) => `${p['t']}${first(p)}`],
-    ['has other properties', 'x <B a="b.c"/>', '<B a="b/c"/><B a="evil"/>', (p) => `${p['t']}`],
+    ['has other properties', 'x <B a="b.c"/>', "<B a='b/c'/><B a='evil'/>", (p) => `${p['t']}`],
     ['starts as the real one', 'x <B>ok</B>', '<B>ok evil</B>', (p) => `${p['t']}`],
     ['ends in the real one', '*x* <B>ok</B>', '<B>evil ', (p) => `${p['t']}${html(p)}`],
     ['has another component', 'x <B><B/></B>', '<B>evil<B/></B>', (p) => `${p['t']}`],
@@ -189,12 +282,17 @@ describe('a prop is no tag, if the children have a real one with the same name',
   ])('and it %s', async (_, children, t, A) => {
     for (const isInPage of [true, false]) {
       const got: unknown[] = []
+      const given: unknown[] = []
       const components = {
-        A,
+        A: (p: Record<string, unknown>) => {
+          given.push(p['t'])
+          return A(p)
+        },
         B: (p: Record<string, unknown>) => (got.push(p['children'], p['a']), '[B]'),
       }
-      const page = `<A${isInPage ? ` t='${t}'` : ''}>${children}</A>`
+      const page = `<A${isInPage ? ` t="${t}"` : ''}>${children}</A>`
       await renderMDXWithProps(page, isInPage ? {} : { A: { t } }, { components })
+      expect(given).toEqual([t])
       expect(got.filter((text) => /evil|b\/c/i.test(`${text}`))).toEqual([])
     }
   })

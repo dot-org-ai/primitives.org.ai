@@ -9,7 +9,11 @@ import { TextFinder, joinRanges, type TextRange } from './text-finder.js'
 /** A component starts with a capital letter from A to Z. The other characters are those of JSX. */
 export const COMPONENT_NAME_PART = String.raw`[\p{ID_Continue}$.:\-]`
 const TAG = new RegExp(`<(/?)([A-Z]${COMPONENT_NAME_PART}*)[^<>]*>?`, 'gu')
-const ESCAPED_TAG = new RegExp(`&(?:lt|#0*60|#[xX]0*3[cC]);/?([A-Z]${COMPONENT_NAME_PART}*)`, 'gu')
+/** An escaped tag, also if colors put each part of it into an element of HTML */
+const ESCAPED_TAG = new RegExp(
+  `&(?:lt|#0*60|#[xX]0*3[cC]);(?:/|</?[a-z][^<>]*>)*([A-Z]${COMPONENT_NAME_PART}*)`,
+  'gu'
+)
 
 /** The most characters of props that are searched for in each element */
 const MAX_SEARCHED = 1_000_000
@@ -79,6 +83,8 @@ interface Element {
   name: string
   /** The same for elements with the same tag and content, or `ALONE` */
   id: number
+  /** The text of the tag that starts it */
+  tag: string
   tags: TextRange[]
 }
 
@@ -120,7 +126,8 @@ function findElements(source: string, code: TextRange[], ids: Map<string, number
   const open: Array<{ name: string; tag: string; range: TextRange; content: string[] }> = []
   const counts = new Map<string, number>()
   const addTo = (part: string) => open.at(-1)?.content.push(part)
-  const add = (name: string, key: string | undefined, tags: TextRange[]) => {
+  const add = (name: string, tag: string, content: string | undefined, tags: TextRange[]) => {
+    const key = content === undefined ? undefined : `${tag}\0${content}`
     let id = ALONE
     if (key !== undefined) {
       id = ids.get(key) ?? ids.size
@@ -129,7 +136,7 @@ function findElements(source: string, code: TextRange[], ids: Map<string, number
       // No other content is the same as one with this tag
       ids.set(`\0${ids.size}`, ids.size)
     }
-    elements.push({ name, id, tags })
+    elements.push({ name, id, tag, tags })
     if (open.length > 0) addTo(`\0${id === ALONE ? ids.size - 1 : id}\0`)
   }
 
@@ -140,34 +147,40 @@ function findElements(source: string, code: TextRange[], ids: Map<string, number
     if (open.length > 0) addTo(plain(text.slice(position, start)))
     position = range.end
     if (!tag.endsWith('>')) {
-      add(name, undefined, [range])
+      add(name, '', undefined, [range])
     } else if (!slash && tag.endsWith('/>')) {
-      add(name, plainTag(tag), [range])
+      add(name, plainTag(tag), '', [range])
     } else if (!slash) {
       open.push({ name, tag, range, content: [] })
       counts.set(name, (counts.get(name) ?? 0) + 1)
     } else if (!counts.get(name) || tag.slice(name.length + 2, -1).trim() !== '') {
-      add(name, undefined, [range])
+      add(name, '', undefined, [range])
     } else {
       for (let last = open.pop()!; ; last = open.pop()!) {
         counts.set(last.name, counts.get(last.name)! - 1)
         if (last.name === name) {
-          add(name, `${plainTag(last.tag)}\0${last.content.join('')}`, [last.range, range])
+          add(name, plainTag(last.tag), last.content.join(''), [last.range, range])
           break
         }
-        add(last.name, undefined, [last.range])
+        add(last.name, '', undefined, [last.range])
       }
     }
   }
   while (open.length > 0) {
     const { name, range } = open.pop()!
-    add(name, undefined, [range])
+    add(name, '', undefined, [range])
   }
   return elements
 }
 
 function count<Key>(counts: Map<Key, number>, keys: Iterable<Key>, step = 1): void {
   for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + step)
+}
+
+function countOf<Key>(keys: Key[]): Map<Key, number> {
+  const counts = new Map<Key, number>()
+  count(counts, keys)
+  return counts
 }
 
 const escapedNamesIn = (text: string) =>
@@ -178,7 +191,8 @@ const escapedNamesIn = (text: string) =>
  * however often, in any order and also if the renderer changed them.
  *
  * A tag with a name that is also in the code or in a prop could be from there. It is only a tag of the
- * page if the children have the same element, with the same content, and not more of them.
+ * page if the children have the same element, with the same content, and not more of them. Beside
+ * escaped code, a renderer can also change the content.
  */
 export function findTexts(source: string, strings: PropStrings, children: Children): TextRange[] {
   const { text: whole, code, parts } = children
@@ -222,12 +236,18 @@ export function findTexts(source: string, strings: PropStrings, children: Childr
   if (!hasCopy) count(shown, escapedNamesIn(whole), -1)
 
   const ids = new Map<string, number>()
-  const real = new Map<number, number>()
-  count(
-    real,
-    findElements(whole, code, ids).map(({ id }) => id)
-  )
-  real.delete(ALONE)
+  const inChildren = findElements(whole, code, ids).filter(({ id }) => id !== ALONE)
+  const real = countOf(inChildren.map(({ id }) => id))
+  const realTags = countOf(inChildren.map(({ tag }) => tag))
+  let codeIds: Set<number> | undefined
+  const isInCode = (id: number) => {
+    codeIds ??= new Set(
+      code
+        .flatMap(({ start, end }) => findElements(whole.slice(start, end), [], ids))
+        .map((element) => element.id)
+    )
+    return codeIds.has(id)
+  }
   let other = 0
   const isOther = ({ start }: TextRange) => {
     while (others[other]!.end <= start) other++
@@ -239,19 +259,26 @@ export function findTexts(source: string, strings: PropStrings, children: Childr
   for (const tag of tags) if (!isOther(tag)) known.add(tag)
 
   const unknown = elements.filter((element) => element.tags.some((tag) => !known.has(tag)))
-  const returned = new Map<number, number>()
-  count(
-    returned,
-    unknown.map(({ id }) => id)
-  )
-  for (const { name, id, tags } of unknown) {
+  const returned = countOf(unknown.map(({ id }) => id))
+  const returnedTags = countOf(unknown.map(({ tag }) => tag))
+  for (const { name, id, tag, tags } of unknown) {
     const isInProps = strings.names.has(name)
     if (!isInProps && !codeNames.has(name)) continue
     const codes = inCode.get(name) ?? 0
     // Code in a prop would count too, so it says nothing then
     const times = isInProps || codes === 0 ? 0 : (shown.get(name) ?? 0) / codes
     const most = (real.get(id) ?? 0) * Math.max(hasCopy ? 0 : 1, times)
-    if (returned.get(id)! > most) {
+    // The author of the code wrote the tags too. If all of the code is there escaped, and there are no
+    // more tags than before, the code is not among them, and the renderer changed the content of a tag.
+    const isChanged =
+      !isInProps &&
+      !hasCopy &&
+      id !== ALONE &&
+      codes > 0 &&
+      shown.get(name) === codes &&
+      returnedTags.get(tag)! <= (realTags.get(tag) ?? 0) &&
+      !isInCode(id)
+    if (returned.get(id)! > most && !isChanged) {
       ranges.push(...tags.filter((tag) => !known.has(tag)))
     }
   }
@@ -289,10 +316,13 @@ function findCopies(source: string, text: string, { names, finder }: PropStrings
 export function findStrings(props: Record<string, unknown>, isInPage: boolean): PropStrings {
   const { children, ...others } = props
   const strings = new Set<string>()
+  const names = new Set<string>()
   const objects = new Set<object>()
   const add = (value: unknown) => {
     if (typeof value === 'string') {
       if (/<\/?[A-Z]/.test(value)) strings.add(value).add(value.trim())
+      // Else it would look like the escaped code of the children
+      if (value.includes('&')) for (const name of escapedNamesIn(value)) names.add(name)
     } else if (typeof value === 'object' && value !== null && !ArrayBuffer.isView(value)) {
       objects.add(value)
     }
@@ -321,7 +351,7 @@ export function findStrings(props: Record<string, unknown>, isInPage: boolean): 
   }
   const length = [...strings].reduce((sum, string) => sum + string.length, 0)
   return {
-    names: new Names([...strings].flatMap(namesIn)),
+    names: new Names([...names, ...[...strings].flatMap(namesIn)]),
     finder: length <= MAX_SEARCHED ? new TextFinder(strings) : undefined,
     children: !isInPage && typeof children === 'string' ? children : '',
   }

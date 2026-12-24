@@ -387,10 +387,10 @@ A tag in the code of a component's children stays text in what its renderer retu
 A tag that could be code or the text of a prop stays text. This matters only for a component that is named in the code of the children, or in a prop, such as in `` `<Icon />` ``:
 
 - An `<Icon />` that the renderer adds itself stays text. Return the output of the component there, not its tag.
-- An `<Icon>` in the children is rendered if the renderer returns it with the same properties and content. It can turn Markdown into HTML, but a tag whose attributes the renderer changes can stay text, and so can one whose content it changes in another way.
+- An `<Icon>` in the children is rendered, also if the renderer turns Markdown into HTML with escaped code. A tag whose attributes the renderer changes can stay text. If a prop has `<Icon` or `&lt;Icon` in its text, so can one whose content it changes in more than simple Markdown, such as a link.
 - If a prop has the same tag as the children, and the renderer returns both and changes the children, that tag is text in both.
 
-Rare mixes of empty list items or single backticks directly below a line of text are not read as in MDX. Put a blank line before a list with code, so that its code is read as such.
+Rare mixes of empty list items or single backticks directly below a line of text are not read as in MDX, and neither is a list item directly followed by a quote with a later number (`- b`, `> a`, then `` > 2. ``` ``). Put a blank line before a list with code, also in a quote, so that its code is read as such.
 
 In `<Link title="{title}">` the value is filled in, with `&quot;` for each `"` in it, or `&#39;` for each `'` in a string in single quotes. Write `title="{title}"`, not `title={title}`: without a renderer for the component, that becomes `title=Hello`, which is no valid MDX.
 
