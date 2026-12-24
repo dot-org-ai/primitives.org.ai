@@ -278,6 +278,18 @@ const mcpServer = MCP({
 })
 ```
 
+`MCP()` only defines the server. A tool keeps its input as you wrote it, and the protocol needs a JSON Schema there. So convert the short form when you answer `tools/list`:
+
+```typescript
+import { convertArgsToJSONSchema } from 'ai-functions'
+
+const tools = mcpServer.tools?.map(({ name, description, inputSchema }) => ({
+  name,
+  description,
+  inputSchema: convertArgsToJSONSchema(inputSchema),
+}))
+```
+
 ### Define an SDK
 
 ```typescript
