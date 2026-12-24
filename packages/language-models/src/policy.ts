@@ -121,7 +121,7 @@ const FRONTIER_FALLBACK: readonly string[] = [
   'anthropic/claude-sonnet-4.5',
   'anthropic/claude-opus-4.5',
   'openai/gpt-4o',
-  'google/gemini-2.5-pro',
+  ALIASES['gemini-pro']!,
 ]
 
 /** Default retry policy — matches `ai-functions` `RetryPolicy` defaults. */

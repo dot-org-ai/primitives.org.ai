@@ -262,7 +262,7 @@ Use simple names instead of full model IDs:
 | `sonnet` | Claude Sonnet 4.5 (default) |
 | `opus` | Claude Opus 4.5 |
 | `gpt-4o` | GPT-4o |
-| `gemini` | Gemini 2.5 Flash |
+| `gemini` | Gemini 3.5 Flash-Lite |
 
 ```typescript
 import { configure, list, write } from 'ai-functions'

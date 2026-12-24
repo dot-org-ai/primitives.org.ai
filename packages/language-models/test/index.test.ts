@@ -250,7 +250,7 @@ describe('end-to-end workflows', () => {
       expect(llama70b).toBe('meta-llama/llama-3.3-70b-instruct')
 
       const mistral = resolve('mistral')
-      expect(mistral).toBe('mistralai/mistral-large-2411')
+      expect(mistral).toBe('mistralai/mistral-large-4-0')
     })
 
     it('works with README API examples', () => {

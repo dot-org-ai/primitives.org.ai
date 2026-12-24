@@ -2,7 +2,29 @@
  * Model aliases - map simple names to full model IDs
  */
 
+/**
+ * Aliases whose first model is gone from OpenRouter, with the model that they mean now. To choose
+ * another one, change its line here. The last seed of the fallback chains is that of `gemini-pro`.
+ */
+const REPLACED = {
+  o1: 'openai/gpt-6.2-sol', // was openai/o1
+  o3: 'openai/gpt-6.2-sol', // was openai/o3
+  'o3-mini': 'openai/gpt-6.1-terra', // was openai/o3-mini
+  'o4-mini': 'openai/gpt-6.1-terra', // was openai/o4-mini
+  gemini: 'google/gemini-3.5-flash-lite', // was google/gemini-2.5-flash
+  flash: 'google/gemini-3.5-flash-lite', // was google/gemini-2.5-flash
+  'gemini-flash': 'google/gemini-3.5-flash-lite', // was google/gemini-2.5-flash
+  'gemini-pro': 'google/gemini-4-carbon', // was google/gemini-2.5-pro
+  r1: 'deepseek/deepseek-v4-pro-0813', // was deepseek/deepseek-r1
+  mistral: 'mistralai/mistral-large-4-0', // was mistralai/mistral-large-2411
+  codestral: 'mistralai/mistral-large-4-0', // was mistralai/codestral-2501
+  qwen: 'qwen/qwen3-235b-a22b-2507', // was qwen/qwen3-235b-a22b
+  grok: 'x-ai/grok-4.7', // was x-ai/grok-3
+}
+
 export const ALIASES: Record<string, string> = {
+  ...REPLACED,
+
   // Claude (Anthropic)
   opus: 'anthropic/claude-opus-4.5',
   sonnet: 'anthropic/claude-sonnet-4.5',
@@ -14,17 +36,7 @@ export const ALIASES: Record<string, string> = {
   'gpt-4o': 'openai/gpt-4o',
   'gpt-4o-mini': 'openai/gpt-4o-mini',
   '4o': 'openai/gpt-4o',
-  o1: 'openai/o1',
-  o3: 'openai/o3',
-  'o3-mini': 'openai/o3-mini',
-  'o4-mini': 'openai/o4-mini',
   'gpt-5.6': 'openai/gpt-5.6-sol', // https://developers.openai.com/api/docs/models/gpt-5.6-sol
-
-  // Gemini (Google)
-  gemini: 'google/gemini-2.5-flash',
-  flash: 'google/gemini-2.5-flash',
-  'gemini-flash': 'google/gemini-2.5-flash',
-  'gemini-pro': 'google/gemini-2.5-pro',
 
   // Llama (Meta)
   llama: 'meta-llama/llama-4-maverick',
@@ -33,21 +45,14 @@ export const ALIASES: Record<string, string> = {
 
   // DeepSeek
   deepseek: 'deepseek/deepseek-chat',
-  r1: 'deepseek/deepseek-r1',
   'deepseek-flash': 'deepseek/deepseek-v4.1-flash-1214', // https://api-docs.deepseek.com/quick_start/pricing
 
   // Mistral
-  mistral: 'mistralai/mistral-large-2411',
-  codestral: 'mistralai/codestral-2501',
   // https://docs.mistral.ai/getting-started/models/models_overview/
   'mistral-medium-latest': 'mistralai/mistral-medium-3-5',
   'codestral-latest': 'mistralai/codestral-2508',
 
-  // Qwen
-  qwen: 'qwen/qwen3-235b-a22b',
-
   // Grok
-  grok: 'x-ai/grok-3',
   // https://docs.grok.com/docs/models
   'grok-4.7-latest': 'x-ai/grok-4.7',
   'grok-4.6-latest': 'x-ai/grok-4.6',

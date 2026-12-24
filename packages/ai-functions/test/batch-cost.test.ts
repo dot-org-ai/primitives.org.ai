@@ -158,7 +158,7 @@ describe('OpenAI', () => {
   it.each([
     ['gpt-4.1', 11_000 * 1 + 100 * 4],
     ['gpt-4o-mini', 11_000 * 0.075 + 100 * 0.3],
-    ['o3', 11_000 * 1 + 100 * 4],
+    ['o3-2025-04-16', 11_000 * 1 + 100 * 4],
   ])(
     'has no price for the cache in a batch of %s, so the input price counts',
     async (model, cost) => {

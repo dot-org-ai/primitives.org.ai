@@ -4,6 +4,8 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
+  ALIASES,
+  get,
   policyFor,
   derivePolicy,
   defaultPolicy,
@@ -161,6 +163,23 @@ describe('fallback chain of the catalog', () => {
     ['gpt', ['openai/gpt-5.1', 'openai/gpt-5.1-chat']],
   ])('keeps the siblings of %s', (alias, siblings) => {
     expect(policyFor(alias).fallbackChain.slice(0, 2)).toEqual(siblings)
+  })
+
+  it.each(['opus', 'sonnet', 'llama'])(
+    'tries only models that the list still has after %s',
+    (alias) => {
+      const { fallbackChain } = policyFor(alias)
+      expect(fallbackChain).toHaveLength(4)
+      for (const id of fallbackChain) {
+        expect(get(id), id).toBeDefined()
+        expect(get(id)!.delisted, id).toBeUndefined()
+      }
+    }
+  )
+
+  it('ends the chain of Claude with the model of gemini-pro', () => {
+    expect(policyFor('sonnet').fallbackChain.at(-1)).toBe(ALIASES['gemini-pro'])
+    expect(policyFor('sonnet').fallbackChain.at(-1)).toBe('google/gemini-4-carbon')
   })
 
   it('gives a newer model siblings that the list still has, no variant and none that costs more', () => {

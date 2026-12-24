@@ -355,6 +355,7 @@ Version 2.6.0 has the changes without a mark (`ai-evaluate` 3.1.0, `digital-obje
 | `cacheMiddleware(`, `embeddingCacheMiddleware(`, `GenerationCache`, `EmbeddingCache` | **Next:** The keys are new, so what a store has is not found again. The stores in memory of the two middlewares keep at most 1000 entries each. Set `maxEntries` for another limit.                                                                                                                                                      |
 | `asTool(`, `convertArgsToJSONSchema(`                                                | **Next:** A Zod schema in `args` is converted, and a JSON Schema without a `type`, such as `{ anyOf: [...] }`, stays the same. Remove code that repaired the result. `{ type: 'The type', id: 'The ID' }` has the fields `type` and `id`.                                                                                                |
 | lists of several texts in a schema or `args`: `['Price (number)', 'Tax (number)']`   | **Next:** It is a list of texts, no longer an object with the keys `0` and `1`. For values of their own, give them names: `{ price: 'Price (number)', tax: 'Tax (number)' }`.                                                                                                                                                            |
+| the models `o1`, `o3`, `gemini-pro`, `r1` and 9 other short names                    | **Next:** They run and cost another model. See the [table](#types-and-model-data).                                                                                                                                                                                                                                                       |
 
 ### ai-evaluate
 
@@ -595,6 +596,23 @@ This is for you if you use version 0.1.0.
 
 - **`@org.ai/types`:** a `switch` over `WorkerType` needs the new cases `code` and `generative`. If you import from `org.ai`, import from `@org.ai/types`, and remove `org.ai` from your `overrides`.
 - **`language-models`:** `data/models.json` is gone. Use `list()`.
+
+OpenRouter dropped the models of 13 aliases, so these names run another model. For one certain model, use its full ID. The prices are for a million tokens of input and output. `mistral`, `codestral` and `grok` now think before they answer, and those tokens count as output.
+
+| Search for                        | Now                                                                                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `o1`                              | **Next:** `openai/gpt-6.2-sol` for $2 and $10, was `openai/o1` for $15 and $60.                                                               |
+| `o3`                              | **Next:** `openai/gpt-6.2-sol` for $2 and $10, was `openai/o3` for $2 and $8.                                                                 |
+| `o3-mini`, `o4-mini`              | **Next:** `openai/gpt-6.1-terra` for $1 and $5, was `openai/o3-mini` and `openai/o4-mini` for $1.10 and $4.40.                                |
+| `gemini`, `flash`, `gemini-flash` | **Next:** `google/gemini-3.5-flash-lite`, was `google/gemini-2.5-flash`, both for $0.30 and $2.50.                                            |
+| `gemini-pro`                      | **Next:** `google/gemini-4-carbon` for $4 and $20, was `google/gemini-2.5-pro` for $1.25 and $10.                                             |
+| `r1`                              | **Next:** `deepseek/deepseek-v4-pro-0813` for $0.66 and $1.98, twice that at peak hours, was `deepseek/deepseek-r1` for $0.30 and $1.20.      |
+| `mistral`                         | **Next:** `mistralai/mistral-large-4-0` for $0.70 and $2.10, was `mistralai/mistral-large-2411` for $2 and $6.                                |
+| `codestral`                       | **Next:** `mistralai/mistral-large-4-0` for $0.70 and $2.10, was `mistralai/codestral-2501` for $0.30 and $0.90.                              |
+| `qwen`                            | **Next:** `qwen/qwen3-235b-a22b-2507` for $0.14 and $0.80, was `qwen/qwen3-235b-a22b` for $0.18 and $0.54. It answers without thinking first. |
+| `grok`                            | **Next:** `x-ai/grok-4.7` for $2 and $6, was `x-ai/grok-3` for $3 and $15.                                                                    |
+
+The last model of the fallback chains of `policyFor()` changes too, from `google/gemini-2.5-pro` to `google/gemini-4-carbon`.
 
 ## If you built version 2.5.0 from the repository
 

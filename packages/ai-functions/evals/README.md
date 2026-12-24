@@ -164,14 +164,14 @@ Uses model IDs from `language-models` package, routed via `ai-providers`:
 
 | Tier | Description | Models |
 |------|-------------|--------|
-| `best` | Highest capability | opus, o3, gpt-5.1, gemini-pro, deepseek-v3.2, mistral-large-3, qwen3-coder, grok-4 |
+| `best` | Highest capability | opus, gpt-6.2-sol, gpt-5.1, gemini-pro, deepseek-v3.2, mistral-large-3, qwen3-coder, grok-4 |
 | `fast` | Good balance | sonnet, gpt-5-mini, flash, llama-3.3-70b, mistral-medium-3.1, qwen3-30b, grok-4.1-fast |
 | `cheap` | Cost-optimized | haiku, gpt-5-nano, ministral-14b |
 
 ### Full Model List (December 2025)
 
 - **Anthropic**: `opus`, `sonnet`, `haiku`
-- **OpenAI**: `openai/gpt-5.1`, `openai/gpt-5-mini`, `openai/gpt-5-nano`, `openai/o3`
+- **OpenAI**: `openai/gpt-5.1`, `openai/gpt-5-mini`, `openai/gpt-5-nano`, `openai/gpt-6.2-sol`
 - **OpenAI OSS**: `openai/gpt-oss-120b`, `openai/gpt-oss-20b` (open source models)
 - **Google**: `gemini-pro`, `flash`
 - **Meta**: `meta-llama/llama-4-maverick`, `meta-llama/llama-3.3-70b-instruct`

@@ -596,7 +596,7 @@ export async function configureRegistry(config: ProviderConfig): Promise<void> {
  *
  * // Full IDs also work
  * const claude = await model('anthropic/claude-sonnet-4.5')
- * const mistral = await model('mistralai/mistral-large-2411')
+ * const mistral = await model('mistralai/mistral-large-4-0')
  * ```
  */
 export async function model(id: string): Promise<LanguageModel> {

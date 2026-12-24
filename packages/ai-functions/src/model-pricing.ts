@@ -22,10 +22,8 @@ export const OTHER_PRICING: Record<string, ModelPricing> = {
   'gpt-4': { inputPricePerMillion: 30, outputPricePerMillion: 60 },
   'gpt-4-0613': { inputPricePerMillion: 30, outputPricePerMillion: 60 },
   'gpt-3.5-turbo': { inputPricePerMillion: 0.5, outputPricePerMillion: 1.5 },
-  o1: { inputPricePerMillion: 15, outputPricePerMillion: 60 },
   'o1-mini': { inputPricePerMillion: 3, outputPricePerMillion: 12 },
   'o1-preview': { inputPricePerMillion: 15, outputPricePerMillion: 60 },
-  'o3-mini': { inputPricePerMillion: 1.1, outputPricePerMillion: 4.4 },
 
   // Anthropic models
   'claude-opus-4-20250514': { inputPricePerMillion: 15, outputPricePerMillion: 75 },

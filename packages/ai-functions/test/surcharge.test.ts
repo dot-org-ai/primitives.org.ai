@@ -67,7 +67,11 @@ describe('recordUsage()', () => {
     ['gpt-5.2', 1, 1000 * 1.75 + 100 * 14],
     ['gpt-5-2025-08-07', 1, 1000 * 1.25 + 100 * 10],
     ['gpt-4o', 1, 1000 * 2.5 + 100 * 10],
-    ['o3', 1, 1000 * 2 + 100 * 8],
+    ['openai/o3', 1, 1000 * 2 + 100 * 8],
+    ['o3-2025-04-16', 1, 1000 * 2 + 100 * 8],
+    ['gpt', 1, 1000 * 2.5 + 100 * 10],
+    // An alias of gpt-6.2-sol
+    ['o3', 1.1, 1000 * 2 + 100 * 10],
   ])('counts %s in a region at %s times the price', (model, factor, cost) => {
     expect(costWith(model, { isRegional: true })).toBeCloseTo(cost * factor, 6)
   })

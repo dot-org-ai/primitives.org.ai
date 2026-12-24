@@ -7,6 +7,8 @@
  * @packageDocumentation
  */
 
+import { ALIASES } from 'language-models'
+
 /** How an answer was made, if that costs more than the list price */
 export interface Surcharged {
   /** The faster tier, by the name that the provider gives it: `fast`, `priority` or `ultrafast` */
@@ -43,9 +45,9 @@ function tierFactor(model: string, tier: string | undefined): number {
  * ```
  */
 export function surcharge(model: string, { serviceTier, isRegional }: Surcharged): number {
-  const name = model
-    .trim()
-    .toLowerCase()
+  const given = model.trim().toLowerCase()
+  // `o3` is an alias of a newer model, and has its price
+  const name = (Object.hasOwn(ALIASES, given) ? ALIASES[given]! : given)
     .replace(/\./g, '-')
     .replace(/^openai[/:]/, '')
   return tierFactor(name, serviceTier) * (isRegional && !BEFORE_REGIONS.test(name) ? 1.1 : 1)
