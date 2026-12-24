@@ -34,6 +34,20 @@ it.each([
   expect(toMCP(tool(schema)).inputSchema).toEqual(input)
 })
 
+it('keeps the default and the examples of a parameter', () => {
+  const [parameter] = tool({ type: 'number' }).parameters
+  const withValues = (schema: object) =>
+    ({
+      ...tool({}),
+      parameters: [{ ...parameter, schema, default: 0, examples: [1, 2] }],
+    } as AnyTool)
+  const x = { type: 'number', description: 'X', default: 0, examples: [1, 2] }
+  expect(toMCP(withValues({ type: 'number' })).inputSchema.properties).toEqual({ x })
+  expect(toolInputSchema(withValues({ type: 'number' })).properties).toEqual({ x })
+  // What the schema itself says comes first
+  expect(toMCP(withValues({ default: 5 })).inputSchema.properties!['x']!.default).toBe(5)
+})
+
 it('names only required parameters as required', () => {
   expect(toolInputSchema(tool({}, false)).required).toEqual([])
 })
@@ -153,6 +167,22 @@ describe('what a schema says beside its properties', () => {
   it('adds nothing for a Zod object', () => {
     const { inputSchema } = toMCP(define(z.object({ x: z.number() })))
     expect(Object.keys(inputSchema)).toEqual(['type', 'properties', 'required'])
+  })
+
+  it('keeps the description and default of a Zod object, and its rule for other fields', () => {
+    const object = z.object({ x: z.number() })
+    const rules = (input: unknown) => {
+      const { type: _, properties, required, ...others } = toMCP(define(input)).inputSchema
+      expect([Object.keys(properties!), required]).toEqual([['x'], ['x']])
+      return others
+    }
+    expect(rules(object.describe('A point'))).toEqual({ description: 'A point' })
+    expect(rules(object.default({ x: 1 }))).toEqual({ default: { x: 1 } })
+    expect(rules(object.strict())).toEqual({ additionalProperties: false })
+    expect(rules(object.strict().refine(() => true))).toEqual({ additionalProperties: false })
+    expect(rules(object.catchall(z.string()))).toEqual({ additionalProperties: { type: 'string' } })
+    // The same as without a rule
+    expect(rules(object.passthrough())).toEqual({})
   })
 
   it('has no rule for a model that could require a field that is no parameter', () => {

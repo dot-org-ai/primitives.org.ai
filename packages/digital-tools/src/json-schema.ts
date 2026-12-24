@@ -16,7 +16,11 @@ const isZodSchema = (value: object): value is ZodTypeAny => '_def' in value && '
  * Convert a schema to JSON Schema format. A Zod schema gives what the caller must send,
  * before defaults and transforms.
  */
-export function toJSONSchema(schema: Schema, toolId: string): JSONSchema {
+export function toJSONSchema(
+  schema: Schema,
+  toolId: string,
+  options: { removeAdditionalStrategy?: 'strict' } = {}
+): JSONSchema {
   if (isZodSchema(schema)) {
     if ('_zod' in schema) {
       throw new Error(
@@ -28,6 +32,7 @@ export function toJSONSchema(schema: Schema, toolId: string): JSONSchema {
     const { properties } = zodToJsonSchema(z.object({ value: schema }), {
       $refStrategy: 'none',
       pipeStrategy: 'input',
+      ...options,
     }) as JSONSchema
     return properties?.['value'] ?? {}
   }
@@ -35,12 +40,18 @@ export function toJSONSchema(schema: Schema, toolId: string): JSONSchema {
 }
 
 /** What a parameter declares. A schema of Zod 4 cannot be converted here, so only its text is left. */
-function parameterSchema({ schema, description }: ToolParameter, toolId: string): JSONSchema {
+function parameterSchema(parameter: ToolParameter, toolId: string): JSONSchema {
+  const { schema, description, default: value, examples } = parameter
   const declared =
     typeof schema !== 'object' || schema === null || '_zod' in schema
       ? {}
       : toJSONSchema(schema, toolId)
-  return { ...declared, description }
+  return {
+    ...(value !== undefined && { default: value }),
+    ...(examples && { examples }),
+    ...declared,
+    description,
+  }
 }
 
 /** The fields of an object, and those of them that it always needs */
@@ -401,8 +412,8 @@ export function wrappedSchema(schema: JSONSchema, toolId: string): JSONSchema {
 
 /**
  * What a schema of an object says beside its properties and those of them that it requires. Of any
- * other schema, only the definitions that it refers to. Nothing for a Zod object: Zod drops unknown
- * properties, but its JSON Schema refuses them.
+ * other schema, only the definitions that it refers to. A Zod object refuses unknown properties only
+ * if it is strict. Otherwise Zod drops them, but its JSON Schema refuses them.
  *
  * @param fields - What `objectFields()` gives for the schema, before it became the parameter `input`
  */
@@ -413,7 +424,13 @@ export function inputRules(
 ): JSONSchema | undefined {
   const whole = toJSONSchema(schema, toolId)
   const { type: _type, properties, required: _required, ...others } = whole
-  if (isZodSchema(schema) && properties) return undefined
+  if (isZodSchema(schema) && properties) {
+    const { additionalProperties } = toJSONSchema(schema, toolId, {
+      removeAdditionalStrategy: 'strict',
+    })
+    if (additionalProperties === true) delete others['additionalProperties']
+    else others['additionalProperties'] = additionalProperties
+  }
   // Any other schema becomes the parameter `input`. Its references start at the top of the whole.
   // With an address of its own they start at the schema itself, so its definitions stay in it.
   if (!fields) return hasOwnAddress(whole) ? undefined : definitionsOf(whole)

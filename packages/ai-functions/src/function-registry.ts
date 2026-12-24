@@ -5,7 +5,11 @@
  * including the global registry and factory for creating isolated registries.
  */
 
+import { zodSchema } from 'ai'
+import { z, type ZodTypeAny } from 'zod'
+import { toJSONSchema, type ZodType as Zod4Type } from 'zod/v4'
 import { generateObject } from './generate.js'
+import { isZodSchema } from './type-guards.js'
 import type {
   AIFunctionDefinition,
   JSONSchema,
@@ -36,14 +40,75 @@ import { readFetchConfig, runInSandbox, type SandboxEnv } from './sandbox.js'
 // JSON Schema Conversion
 // ============================================================================
 
+type Fields = Record<string, unknown>
+
+const isObject = (value: unknown): value is Fields =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const TYPES = ['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']
+const isTypeName = (value: unknown) => typeof value === 'string' && TYPES.includes(value)
+
+/** What can stand beside an `enum` or a `const` and says nothing of the value */
+const NOTES = ['title', 'description', 'default', 'examples', 'nullable', 'deprecated']
+
 /**
- * Convert args schema to JSON Schema
+ * Whether this is a JSON Schema, and no short form with a field such as `type` or `enum`. The short
+ * form has only texts, objects, Zod schemas and lists of one of these.
+ */
+function isJSONSchema(value: unknown): value is JSONSchema {
+  if (!isObject(value) || isZodSchema(value)) return false
+  const { type, properties, required } = value
+  if (isTypeName(type) || (Array.isArray(type) && type.length > 0 && type.every(isTypeName))) {
+    return true
+  }
+  if (typeof value['$ref'] === 'string') return true
+  const isChoice = (key: string) => {
+    const parts = value[key]
+    return Array.isArray(parts) && parts.length > 0 && parts.every(isObject)
+  }
+  if (['anyOf', 'oneOf', 'allOf'].some(isChoice)) return true
+  for (const key of ['enum', 'const']) {
+    if (!Object.hasOwn(value, key)) continue
+    if (key === 'enum' && !Array.isArray(value[key])) continue
+    if (Object.keys(value).every((other) => other === key || NOTES.includes(other))) return true
+  }
+  if (!isObject(properties)) return false
+  const fields = Object.values(properties)
+  return Array.isArray(required) || (fields.length > 0 && fields.every(isJSONSchema))
+}
+
+/** A Zod schema as the JSON Schema of what the caller must send, and whether it can be left out */
+function convertZod(schema: ZodTypeAny): { schema: JSONSchema; isOptional: boolean } {
+  if ('_zod' in schema) {
+    // The AI SDK would refuse all other fields of an object, also those that the schema allows
+    const { $schema: _, ...converted } = toJSONSchema(schema as unknown as Zod4Type, {
+      io: 'input',
+      unrepresentable: 'any',
+    }) as JSONSchema
+    return { schema: converted, isOptional: schema.isOptional() }
+  }
+  // On its own, an optional schema of Zod 3 would become a choice between it and `not: {}`
+  const { properties, required } = zodSchema(z.object({ value: schema })).jsonSchema as JSONSchema
+  return { schema: properties?.['value'] ?? {}, isOptional: !required?.includes('value') }
+}
+
+/** What is left of a Zod schema that was stored as JSON. It does not say what the schema allowed. */
+const isStoredZod = (value: Fields) => '~standard' in value || '_def' in value
+
+/**
+ * The arguments of a function as the input of a tool, which is always an object
+ */
+export function argsToToolParameters(args: unknown): JSONSchema {
+  return { type: 'object', ...convertArgsToJSONSchema(args) }
+}
+
+/**
+ * Convert args schema to JSON Schema. A Zod schema is converted, and a JSON Schema stays the same.
  */
 export function convertArgsToJSONSchema(args: unknown): JSONSchema {
-  // If it's already a JSON schema-like object
-  if (typeof args === 'object' && args !== null && 'type' in args) {
-    return args as JSONSchema
-  }
+  if (isZodSchema(args)) return convertZod(args).schema
+  if (isJSONSchema(args)) return args
+  if (isObject(args) && isStoredZod(args)) return {}
 
   // Convert SimpleSchema to JSON Schema
   const properties: Record<string, JSONSchema> = {}
@@ -51,6 +116,12 @@ export function convertArgsToJSONSchema(args: unknown): JSONSchema {
 
   if (typeof args === 'object' && args !== null) {
     for (const [key, value] of Object.entries(args as Record<string, unknown>)) {
+      if (isZodSchema(value)) {
+        const { schema, isOptional } = convertZod(value)
+        properties[key] = schema
+        if (!isOptional) required.push(key)
+        continue
+      }
       required.push(key) // All properties required for cross-provider compatibility
       properties[key] = convertValueToJSONSchema(value)
     }
@@ -779,7 +850,7 @@ export function createDefinedFunction<TOutput, TInput>(
     return {
       name: definition.name,
       description: definition.description || `Execute ${definition.name}`,
-      parameters: convertArgsToJSONSchema(definition.args),
+      parameters: argsToToolParameters(definition.args),
       handler: call,
     }
   }
