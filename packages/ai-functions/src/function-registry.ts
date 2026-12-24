@@ -8,6 +8,7 @@
 import type { ZodTypeAny } from 'zod'
 import { toJSONSchema, type ZodType as Zod4Type } from 'zod/v4'
 import { generateObject } from './generate.js'
+import { restoreProtoField } from './own-field.js'
 import { isZodSchema } from './type-guards.js'
 import { zod3ToJSONSchema } from './zod3-json-schema.js'
 import type {
@@ -109,6 +110,7 @@ const completePart: NonNullable<NonNullable<Parameters<typeof toJSONSchema>[1]>[
   // It looks for descriptions only in its own copy of Zod, but an app can have another
   const { description } = part as { description?: string }
   if (description !== undefined) jsonSchema.description = description
+  if (jsonSchema.properties) restoreProtoField(jsonSchema.properties)
   if (jsonSchema.examples) jsonSchema.examples = jsonSchema.examples.filter(hasJSON)
   // Zod itself is wrong for some fields with `z.preprocess()`
   const { shape } = part._zod.def as { shape?: Record<string, unknown> }
@@ -173,6 +175,7 @@ export function convertArgsToJSONSchema(args: unknown): JSONSchema {
     }
   }
 
+  restoreProtoField(properties)
   return {
     type: 'object',
     properties,
@@ -221,6 +224,11 @@ function convertValueToJSONSchema(value: unknown): JSONSchema {
       return { type: 'array', items: { type: 'number' } }
     }
     return { type: 'array', items: convertValueToJSONSchema(desc) }
+  }
+
+  // A list of texts too, with several texts that say what is in it
+  if (Array.isArray(value) && value.length > 1 && value.every((item) => typeof item === 'string')) {
+    return { type: 'array', items: { type: 'string' }, description: value.join(', ') }
   }
 
   if (typeof value === 'object' && value !== null) {

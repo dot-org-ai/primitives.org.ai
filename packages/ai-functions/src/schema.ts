@@ -109,6 +109,12 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
     return z.array(convertToZod(desc as SimpleSchema))
   }
 
+  // Several texts → also one z.array(z.string()), not an object with the keys 0 and 1
+  const list: unknown = input
+  if (Array.isArray(list) && list.length > 1 && list.every((item) => typeof item === 'string')) {
+    return z.array(z.string()).describe(list.join(', '))
+  }
+
   // Object → z.object() with recursive conversion
   if (typeof input === 'object' && input !== null) {
     const shape: Record<string, ZodTypeAny> = {}

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { z as z4 } from 'zod/v4'
 import { createDigitalObjectsRegistry } from '../src/digital-objects-registry.js'
 import { convertArgsToJSONSchema, defineFunction } from '../src/function-registry.js'
+import { schema } from '../src/schema.js'
 
 // Another copy of Zod 4 than the one in `ai-functions`, as an app has it: the package `zod@4`, which
 // `ai-providers` gets with the AI SDK
@@ -83,6 +84,17 @@ it('has the fields enum and const, because all arguments together are always an 
     expect(Object.keys(parameters(args).properties!)).toEqual(Object.keys(args))
 })
 
+it('takes several texts in a list for a list of texts, as one text', () => {
+  const list = { type: 'array', items: text, description: 'a, b' }
+  expect(parameters({ enum: ['a', 'b'] }).properties).toEqual({ enum: list })
+  expect(parameters({ order: { tags: ['a', 'b'] } }).properties!['order']!.properties).toEqual({
+    tags: list,
+  })
+  expect(convertArgsToJSONSchema(schema({ tags: ['a', 'b'] } as never))).toMatchObject({
+    properties: { tags: list },
+  })
+})
+
 it('is a JSON Schema with a def', () => {
   const args = { type: 'object', properties: { id: text }, def: { type: 'object' } }
   expect(parameters(args)).toEqual(args)
@@ -131,6 +143,15 @@ describe.each([
       list: { type: 'array', description: 'List', items: { type: 'string', description: 'Item' } },
       late: { type: 'string', description: 'Late' },
     })
+  })
+
+  it('keep a field with the name __proto__', () => {
+    const fields = Object.fromEntries([['__proto__', zod.string().describe('A')]])
+    for (const args of [fields, zod.object(fields), { a: zod.object(fields) }, { a: fields }]) {
+      const { a, ...own } = parameters(args).properties!
+      const properties = a?.properties ?? own
+      expect(Object.entries(properties)).toEqual([['__proto__', { ...text, description: 'A' }]])
+    }
   })
 
   it('keep a choice between objects', () => {
