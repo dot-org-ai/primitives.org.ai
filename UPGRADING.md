@@ -614,7 +614,7 @@ OpenRouter dropped the models of 13 aliases, so these names run another model. F
 
 The last model of the fallback chains of `policyFor()` changes too, from `google/gemini-2.5-pro` to `google/gemini-4-carbon`.
 
-For `recordUsage()` and `findModelPricing()`, `o1` has the price of the new model, and `openai/o1` that of the old one. For a model object of another library, use `catalogName(model.modelId, model.provider)`.
+For `recordUsage()` and `findModelPricing()`, `o1` has the price of the new model, and `openai/o1` that of the old one. For a model object that you call with another library, give `recordUsage()` its `provider` next to the `model`, and `findModelPricing()` the name from `catalogName(model.modelId, model.provider)`.
 
 ## If you built version 2.5.0 from the repository
 

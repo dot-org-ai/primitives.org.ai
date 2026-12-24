@@ -45,7 +45,7 @@ export interface TokenUsage extends Surcharged {
   model?: string
   /**
    * The provider of a model object that was called itself, such as `openai.responses`. Then `o1` has the price of
-   * `openai/o1`, and not that of the model that the alias gives. See `catalogName()`.
+   * `openai/o1`, and not that of the model that the alias gives.
    */
   provider?: string | undefined
   /**

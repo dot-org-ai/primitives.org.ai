@@ -253,12 +253,13 @@ const LIKE_OPENAI = /^azure|\.(chat|responses|completion)$/
 /**
  * The name of a model object for its price: `openai/o1` for `{ modelId: 'o1', provider: 'openai.responses' }`. The
  * alias `o1` gives a newer model, but such an object asks for `o1` itself. A model that the catalog does not have
- * under its vendor keeps its name.
+ * under its vendor keeps its name. For `recordUsage()`, give the `provider` next to the `model` instead: a name from
+ * here would miss a price in `customPricing` for `o1`.
  *
  * @example
  * ```ts
  * const model = openai('o1')
- * tracker.recordUsage({ inputTokens, outputTokens, model: catalogName(model.modelId, model.provider) })
+ * const price = findModelPricing(catalogName(model.modelId, model.provider))
  * ```
  */
 export function catalogName(modelId: string, provider?: string): string {
