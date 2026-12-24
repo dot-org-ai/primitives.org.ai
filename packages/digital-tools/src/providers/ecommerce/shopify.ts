@@ -31,6 +31,7 @@ import {
   API_VERSION,
   createShopifyClient,
   fromGid,
+  isRefusal,
   filterValue,
   NESTED_PAGE,
   page,
@@ -146,9 +147,9 @@ function movesFor(from: string[], to: string[]): { id: string; newPosition: stri
 }
 
 /** Shopify can also find a part of the name of a vendor. REST gave only the vendor itself. */
-function keepVendor(query: string): (node: ProductNode) => boolean {
+function keepVendor(query: string): ((node: ProductNode) => boolean) | undefined {
   const vendor = /(?:^|\s)vendor:("(?:[^"\\]|\\.)*")/.exec(query)?.[1]
-  if (!vendor) return () => true
+  if (!vendor) return undefined
   const name = (JSON.parse(vendor) as string).toLowerCase()
   return (node) => node.vendor?.toLowerCase() === name
 }
@@ -338,8 +339,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           ? JSON.stringify(errorData.errors)
           : response.statusText
       const message = `Shopify API error: ${response.status} - ${errorMessage}`
-      const isRefused = response.status >= 400 && response.status < 500
-      throw isRefused ? new RefusedError(message) : new Error(message)
+      throw isRefusal(response.status) ? new RefusedError(message) : new Error(message)
     }
 
     return response
