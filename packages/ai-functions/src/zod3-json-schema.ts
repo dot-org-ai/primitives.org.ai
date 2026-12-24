@@ -7,6 +7,7 @@
 
 import { z, type ZodTypeAny, type ZodTypeDef } from 'zod'
 import { ignoreOverride, parseDef, zodToJsonSchema, type Options } from 'zod-to-json-schema'
+import { restoreProtoField } from './own-field.js'
 import type { JSONSchema } from './types.js'
 
 /** What this reads of a schema of Zod 3 */
@@ -63,7 +64,9 @@ function withoutCalls(): NonNullable<Options['override']> {
       copy = { ...def, shape: () => Object.fromEntries(fields) } as ZodTypeDef
       copies.set(def, copy).set(copy, copy)
     }
-    return parseDef(copy, refs)
+    const converted = parseDef(copy, refs)
+    if (converted && 'properties' in converted) restoreProtoField(converted.properties)
+    return converted
   }
 }
 
