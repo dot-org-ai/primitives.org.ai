@@ -49,6 +49,13 @@ export interface Connection<T> {
   pageInfo: { hasNextPage: boolean; endCursor?: string | null }
 }
 
+/** A page of a list with only one of `nodes` and `edges` */
+interface ListPage<T> {
+  nodes?: T[]
+  edges?: { cursor: string; node: T }[]
+  pageInfo: Connection<T>['pageInfo']
+}
+
 /** The part of a query that asks for a page */
 export const page = (selection: string) =>
   `{ nodes { ${selection} } pageInfo { hasNextPage endCursor } }`
@@ -101,6 +108,12 @@ function waitFor({ extensions }: Answer): number {
   if (cost === undefined || available === undefined || !rate) return 1000
   return Math.max(0, Math.ceil(((cost - available) / rate) * 1000))
 }
+
+/**
+ * Whether Shopify made no change, by the status. It may have made it before a timeout (408), and a
+ * redirect can also be the answer to a change that was made.
+ */
+export const isRefusal = (status: number) => status >= 400 && status < 500 && status !== 408
 
 /** For a change of which nobody knows whether Shopify made it */
 const perhapsDone = (text: string, cause?: unknown) =>
@@ -163,8 +176,7 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
       })
       if (!response.ok) {
         const message = await messageOf(response)
-        // A redirect can also be the answer to a change that was made
-        throw response.status >= 500 || response.status < 400 ? failed(message) : new Error(message)
+        throw isRefusal(response.status) ? new Error(message) : failed(message)
       }
       const answer = (await response.json().catch(() => null)) as Answer | null
       if (typeof answer !== 'object' || !answer) {
@@ -261,7 +273,8 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
    *
    * @param chunk - How many records one query may ask for
    * @param args - More arguments of the list, such as its order
-   * @param keep - Makes a check for records that a filter should not have found
+   * @param keep - Makes a check for records that a filter should not have found, if it is needed.
+   *   Then a page can end within an answer of Shopify, so each record needs its cursor.
    */
   async function list<T>(
     field: string,
@@ -270,7 +283,7 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
     options: PaginationOptions = {},
     chunk: number = MAX_PAGE,
     args = '',
-    keep: (query: string) => (node: T) => boolean = () => () => true
+    keep: (query: string) => ((node: T) => boolean) | undefined = () => undefined
   ): Promise<PaginatedResult<T>> {
     let after: string | null = null
     let query = filters.join(' ')
@@ -285,17 +298,26 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
     const items: T[] = []
     const limit = Math.min(options.limit || DEFAULT_PAGE, MAX_PAGE)
     const isKept = keep(query)
+    const fields = isKept
+      ? `{ edges { cursor node { ${selection} } } pageInfo { hasNextPage endCursor } }`
+      : page(selection)
     const seen = new Set([after])
     for (;;) {
-      const first = Math.min(limit - items.length, chunk)
-      const data: Record<string, Connection<T>> = await graphql(
-        `query ($first: Int!, $after: String, $query: String) { ${field}(first: $first, after: $after, query: $query${args}) ${page(
-          selection
-        )} }`,
+      // Few records of an answer may count, so asking for the missing ones could take a request for each
+      const first = isKept ? chunk : Math.min(limit - items.length, chunk)
+      const data: Record<string, ListPage<T>> = await graphql(
+        `query ($first: Int!, $after: String, $query: String) { ${field}(first: $first, after: $after, query: $query${args}) ${fields} }`,
         { first, after, query: query || null }
       )
-      const { nodes, pageInfo } = data[field]!
-      items.push(...nodes.filter(isKept))
+      const { nodes = [], edges = [], pageInfo } = data[field]!
+      items.push(...nodes)
+      const kept = isKept ? edges.filter(({ node }) => isKept(node)) : []
+      const taken = kept.slice(0, limit - items.length)
+      items.push(...taken.map(({ node }) => node))
+      if (taken.length > 0 && items.length === limit) {
+        if (kept.length === taken.length && !pageInfo.hasNextPage) return { items, hasMore: false }
+        return { items, hasMore: true, nextCursor: `${taken.at(-1)!.cursor}:${query}` }
+      }
       if (!pageInfo.hasNextPage) return { items, hasMore: false }
       if (!pageInfo.endCursor || seen.has(pageInfo.endCursor)) {
         throw new Error('Shopify API error: no new cursor')
