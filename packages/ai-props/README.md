@@ -379,6 +379,19 @@ As in MDX, a tag or a `{name}` in code is only text. It stays as it is written, 
 
 A `\<` or `\{` starts no tag or place either.
 
+A tag in the code of a component's children stays text in what its renderer returns too, also if it returns them twice, cut, in another order or without the backticks. So does a tag in a prop, and in the lists and objects in it. That holds for the props in the page, for those that you pass and for those that a model generated. Two things are not covered:
+
+- the prop `children`, whether you pass it or a model generated it. It is content, and its tags are rendered. Do not pass the text of a stranger there, and give a model no schema with `children`.
+- a renderer that builds or decodes a tag itself, such as from `&lt;Icon />`
+
+A tag that could be code or the text of a prop stays text. This matters only for a component that is named in the code of the children, or in a prop, such as in `` `<Icon />` ``:
+
+- An `<Icon />` that the renderer adds itself stays text. Return the output of the component there, not its tag.
+- An `<Icon>` in the children is rendered, also if the renderer turns Markdown into HTML with escaped code, and puts the code into an attribute too, such as `data-code`. A tag whose attributes the renderer changes can stay text. If a prop has `<Icon` or `&lt;Icon` in its text, so can one whose content it changes in more than simple Markdown, such as a link.
+- If a prop has the same tag as the children, and the renderer returns both and changes the children, that tag is text in both.
+
+Rare mixes of empty list items or single backticks directly below a line of text are not read as in MDX, and neither is a list item directly followed by a quote with a later number (`- b`, `> a`, then `` > 2. ``` ``). Put a blank line before a list with code, also in a quote, so that its code is read as such.
+
 In `<Link title="{title}">` the value is filled in, with `&quot;` for each `"` in it, or `&#39;` for each `'` in a string in single quotes. Write `title="{title}"`, not `title={title}`: without a renderer for the component, that becomes `title=Hello`, which is no valid MDX.
 
 ---
