@@ -109,6 +109,8 @@ it.each<[string, (length: number) => string]>([
   ['open braces', (n) => '{'.repeat(n)],
   ['open braces on lines', (n) => '{\n'.repeat(n / 2)],
   ['closed braces on lines', (n) => `a\n${'{\n'.repeat(n / 4)}${'}\n'.repeat(n / 4)}`],
+  ['marks below a text', (n) => `a\n${'- 2. '.repeat(n / 5)}`],
+  ['numbers below texts', (n) => 'a\n- 2. b\n\n'.repeat(n / 10)],
   ['open templates', (n) => '{`'.repeat(n / 2)],
   ['open substitutions', (n) => '{`${'.repeat(n / 4)],
   ['strings without an end', (n) => `{${`="\\`.repeat(n / 3)}`],
@@ -141,6 +143,88 @@ it('renders code in many children in linear time', async () => {
     LENGTH,
     (n) => `<A>${'`<A>` '.repeat(n / 6)}</A>`,
     (mdx) => renderMDXWithProps(mdx, {}, { components: { A: () => '`<A'.repeat(mdx.length / 3) } })
+  )
+})
+
+it.each<[string, (length: number) => string, (props: Record<string, unknown>) => string]>([
+  [
+    'code twice',
+    (n) => `<A>${parts(n, (i) => `\`<B/>${i}\` `)}</A>`,
+    ({ children }) => `${children}${children}`,
+  ],
+  [
+    'code without its marks',
+    (n) => `<A>${parts(n, (i) => `\`<B/>${i}\` <B/>`)}</A>`,
+    ({ children }) => String(children).replaceAll('`', ''),
+  ],
+  [
+    'many props with tags',
+    (n) => `<A ${parts(n, (i) => `p${i}="<B/>${i}" `)}/>`,
+    (props) => Object.values(props).join(' '),
+  ],
+  [
+    'many props with tags in many elements',
+    (n) => `<A ${parts(n / 2, (i) => `p${i}="<B/>${i}" `)}/>${'<A />'.repeat(n / 10)}`,
+    () => '<B/>',
+  ],
+  [
+    'props and children with the same tags',
+    (n) => `<A x="${'<B/> '.repeat(n / 10)}" />${parts(n / 2, (i) => `<A><B/> ${i}</A>`)}`,
+    ({ children }) => `${children}!`,
+  ],
+  [
+    'a long prop with starts of itself',
+    (n) => `<A x="${'<B '.repeat(n / 6)}" />`,
+    () => `${'<B '.repeat(30_000)}/>`,
+  ],
+])('holds %s in linear time', async (label, fill, A) => {
+  const components = { A, B: () => '' }
+  await expectFast(label, LENGTH / 2, fill, (mdx) => renderMDXWithProps(mdx, {}, { components }))
+})
+
+it.each<[string, (length: number) => string, (length: number) => string]>([
+  ['the caller', (n) => '<A><B/> x</A>'.repeat(n / 13), (n) => '<B/> '.repeat(n / 5)],
+  [
+    'the page',
+    (n) => `<A t="${'<B/> '.repeat(n / 5)}" />${'<A><B/> x</A>'.repeat(n / 13)}`,
+    () => '',
+  ],
+])('looks for props of %s in many children in linear time', async (label, fill, fillProp) => {
+  const components = { A: (p: Record<string, unknown>) => `${p['children']}!`, B: () => '' }
+  await expectFast(
+    label,
+    LENGTH / 4,
+    (n) => ({ mdx: fill(n), t: fillProp(n) }),
+    ({ mdx, t }) => renderMDXWithProps(mdx, { A: { t } }, { components })
+  )
+})
+
+it.each([
+  ['tags of HTML with open strings', '<a b="'],
+  ['strings in tags of HTML', `<a b="'" c='"' > "`],
+  ['escaped tags in tags of HTML', '&lt;<b>'],
+  ['strings in one tag of HTML', '"a" \'b\' ', '<a '],
+])('counts escaped code beside %s in linear time', async (label, part, start = '') => {
+  const components = { A: () => `${html}<B>x</B>`, B: () => '' }
+  let html = ''
+  await expectFast(
+    label,
+    LENGTH / 2,
+    (n) => start + part.repeat(n / part.length),
+    (text) => {
+      html = text
+      return renderMDXWithProps('<A>`<B>` <B>y</B></A>', {}, { components })
+    }
+  )
+})
+
+it('compares elements in each other in linear time', async () => {
+  const A = (p: Record<string, unknown>) => `*${String(p['children']).replace('`', '')}`
+  await expectFast(
+    'elements',
+    LENGTH / 4,
+    (n) => `<A>\`<B>\`${'<B>'.repeat(n / 8)}${'</B>'.repeat(n / 8)}</A>`,
+    (mdx) => renderMDXWithProps(mdx, {}, { components: { A, B: () => '' } })
   )
 })
 

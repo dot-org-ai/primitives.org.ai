@@ -9,6 +9,7 @@
 import { stableText } from 'ai-functions/stable-text'
 import { DEFAULT_MODEL } from './cache.js'
 import { HeldPage, maskCode } from './mdx-code.js'
+import { COMPONENT_NAME_PART } from './real-tags.js'
 import { MAX_YAML_DEPTH, plainValue, readFlow, readQuoted } from './yaml-flow.js'
 import type { MDXParseError } from './mdx-types.js'
 
@@ -45,7 +46,6 @@ export function createParseError(
 }
 
 /** What can follow the first letter in the name of a component, such as `Card.Title` or `Card-2` */
-const COMPONENT_NAME_PART = String.raw`[\p{ID_Continue}$.:\-]`
 
 /** The whole name of a component, for a pattern with the flag `u` */
 export const COMPONENT_NAME = `[A-Z]${COMPONENT_NAME_PART}*(?!${COMPONENT_NAME_PART})`
@@ -66,7 +66,7 @@ export function fillFrontmatter(body: string, frontmatter: Record<string, unknow
     let filled = text
     for (const [name, value] of Object.entries(frontmatter)) {
       // By a function, because `$&` in a value is no reference to the place
-      filled = filled.replaceAll(`{${name}}`, () => asText(pageText(value)))
+      filled = filled.replaceAll(`{${asText(name)}}`, () => asText(pageText(value)))
     }
     return filled
   }
