@@ -484,15 +484,19 @@ function withPrefixItems(schema: JSONSchema): JSONSchema {
   const result = copyOf(schema) as JSONSchema
   // Grows while it runs
   for (const [value, isWhole, copy] of found) {
-    const isTuple = !isWhole && Array.isArray(value['items'])
+    const list = !isWhole && value['items']
+    const isTuple = Array.isArray(list)
+    // An empty list is not allowed in `prefixItems` and says nothing, and one that is there stays
+    const isLeftOut = isTuple && (list.length === 0 || 'prefixItems' in value)
     for (const [key, each] of Object.entries(value)) {
-      // An empty list is not allowed there, and says nothing
-      if (isTuple && key === 'items' && (each as unknown[]).length === 0) continue
+      if (isLeftOut && key === 'items') continue
       const name = !isTuple ? key : { items: 'prefixItems', additionalItems: 'items' }[key] ?? key
       let part = each
       if (isWhole || HOLDS_SCHEMAS.has(key)) part = copyOf(each)
       else if (HOLDS_NAMED_SCHEMAS.has(key)) part = copyOf(each, true)
-      else if (key === '$ref') part = String(each).replace(/\/items(?=\/\d)/g, '/prefixItems')
+      else if (key === '$ref' && String(each).startsWith('#')) {
+        part = String(each).replace(/\/items(?=\/\d)/g, '/prefixItems')
+      }
       setOwn(copy, name, part)
     }
   }

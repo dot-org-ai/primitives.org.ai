@@ -98,6 +98,16 @@ describe('for MCP only', () => {
     })
   })
 
+  it('keeps a reference to another address, and prefixItems of its own', () => {
+    const other = { anyOf: [{ $ref: 'https://schemas.example/items/1' }, { items: [a] }] }
+    expect(x(other).forMCP).toEqual({ anyOf: [other.anyOf[0], { prefixItems: [a] }] })
+    for (const both of [
+      { prefixItems: [b], items: [a], additionalItems: a },
+      { items: [a], additionalItems: a, prefixItems: [b] },
+    ])
+      expect(x(both).forMCP).toEqual({ prefixItems: [b], items: a })
+  })
+
   it('takes a schema that contains itself, is very deep or shares its parts', () => {
     const loop: Record<string, unknown> = { items: [a] }
     loop['not'] = loop
