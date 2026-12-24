@@ -124,7 +124,7 @@ Find models matching a search query across IDs and names.
 | `grok`                            | `x-ai/grok-4.7`                     |
 | `sonar`                           | `perplexity/sonar-pro`              |
 
-OpenRouter no longer has the models that `o1`, `o3`, `r1`, `codestral` and others were named after, so these names now give a newer model of the same company. For one certain model, use its full ID.
+OpenRouter no longer has the models that `o1`, `o3`, `r1`, `codestral` and others were named after, so these names now give a newer model of the same company. For one certain model, use its full ID. In `ai-providers` and `ai-functions`, a name with the provider, such as `openai:o1`, and the `model` of a batch are no aliases: they ask the provider for the model of that name.
 
 ## Direct Provider Routing
 

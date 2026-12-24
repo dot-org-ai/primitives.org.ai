@@ -99,11 +99,13 @@ export const isVariant = ({ id }: ModelInfo): boolean => id.includes(':') || id.
 /** Models that only approved organizations may use */
 const RESTRICTED = /\b(cyber|mythos)\b/
 
+/** Whether it can give something other than text, such as images */
+export const givesMedia = (model: ModelInfo): boolean =>
+  (model.architecture?.output_modalities ?? []).some((kind) => kind !== 'text')
+
 /** A model that nobody means by a part of its name: a variant, a restricted one, or one for images or audio */
 const isSpecial = (model: ModelInfo): boolean =>
-  isVariant(model) ||
-  RESTRICTED.test(model.id) ||
-  (model.architecture?.output_modalities ?? []).some((kind) => kind !== 'text')
+  isVariant(model) || RESTRICTED.test(model.id) || givesMedia(model)
 
 /** Whether a word in the id or name of the model starts with this: `gpt-6` or `sol`, but not `ol` */
 const startsWord = (text: string, { id, name }: ModelInfo): boolean =>

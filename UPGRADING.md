@@ -597,7 +597,7 @@ This is for you if you use version 0.1.0.
 - **`@org.ai/types`:** a `switch` over `WorkerType` needs the new cases `code` and `generative`. If you import from `org.ai`, import from `@org.ai/types`, and remove `org.ai` from your `overrides`.
 - **`language-models`:** `data/models.json` is gone. Use `list()`.
 
-OpenRouter dropped the models of 13 aliases, so these names run another model. For one certain model, use its full ID. The prices are for a million tokens of input and output. `mistral`, `codestral` and `grok` now think before they answer, and those tokens count as output.
+OpenRouter dropped the models of 13 aliases, so these names run another model. For one certain model, use its full ID. A name with the provider (`openai:o1`), a model object (`openai('o1')`) and the `model` of a batch do not change: they still ask for the old model, which OpenAI has shut down, so give them a newer one. The prices are for a million tokens of input and output. `mistral`, `codestral` and `grok` now think before they answer, and those tokens count as output.
 
 | Search for                        | Now                                                                                                                                           |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -613,6 +613,8 @@ OpenRouter dropped the models of 13 aliases, so these names run another model. F
 | `grok`                            | **Next:** `x-ai/grok-4.7` for $2 and $6, was `x-ai/grok-3` for $3 and $15.                                                                    |
 
 The last model of the fallback chains of `policyFor()` changes too, from `google/gemini-2.5-pro` to `google/gemini-4-carbon`.
+
+For `recordUsage()` and `findModelPricing()`, `o1` has the price of the new model, and `openai/o1` that of the old one. For a model object of another library, use `catalogName(model.modelId, model.provider)`.
 
 ## If you built version 2.5.0 from the repository
 

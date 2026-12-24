@@ -106,7 +106,8 @@ function record(
   usage: LanguageModelV3Usage | undefined,
   providerMetadata: unknown,
   around: BudgetCall | undefined,
-  request: AskedRequest
+  request: AskedRequest,
+  provider: string | undefined
 ): void {
   const { inputTokens, outputTokens } = coerceUsage(usage)
   const charged = reportedCost(providerMetadata)
@@ -116,6 +117,7 @@ function record(
     ...cacheTokens({ usage, providerMetadata }, request),
     outputTokens,
     model: modelId,
+    provider,
     reportedCost: charged,
     pricing: priceIn(pricing, modelId),
   }
@@ -162,15 +164,22 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
       } catch (error) {
         const usage = unreadUsage(error)
         if (usage) {
-          const recorded = { ...usage, model: modelId, pricing: priceIn(pricing, modelId) }
+          const provider = modelIdOverride ? undefined : model?.provider
+          const recorded = {
+            ...usage,
+            model: modelId,
+            provider,
+            pricing: priceIn(pricing, modelId),
+          }
           recordAnswer({ around, answer: error }, () => tracker.recordUsage(recorded))
         }
         throw error
       }
-      record(tracker, pricing, modelId, result.usage, result.providerMetadata, around, {
-        provider: model?.provider,
-        providerOptions: params?.providerOptions,
-      })
+      const request = { provider: model?.provider, providerOptions: params?.providerOptions }
+      // An override can be an alias
+      const provider = modelIdOverride ? undefined : model?.provider
+      const { usage, providerMetadata } = result
+      record(tracker, pricing, modelId, usage, providerMetadata, around, request, provider)
       return result
     },
     async wrapStream({ doStream, model, params }) {
@@ -189,10 +198,9 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
             controller.enqueue(chunk)
           },
           flush() {
-            record(tracker, pricing, modelId, finalUsage, finalMetadata, around, {
-              provider: model?.provider,
-              providerOptions: params?.providerOptions,
-            })
+            const request = { provider: model?.provider, providerOptions: params?.providerOptions }
+            const provider = modelIdOverride ? undefined : model?.provider
+            record(tracker, pricing, modelId, finalUsage, finalMetadata, around, request, provider)
           },
         })
       )

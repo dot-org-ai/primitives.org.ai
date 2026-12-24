@@ -70,6 +70,8 @@ describe('recordUsage()', () => {
     ['openai/o3', 1, 1000 * 2 + 100 * 8],
     ['o3-2025-04-16', 1, 1000 * 2 + 100 * 8],
     ['gpt', 1, 1000 * 2.5 + 100 * 10],
+    ['openai:gpt', 1, 1000 * 2.5 + 100 * 10],
+    ['openai:o3', 1, 1000 * 2 + 100 * 8],
     // An alias of gpt-6.2-sol
     ['o3', 1.1, 1000 * 2 + 100 * 10],
   ])('counts %s in a region at %s times the price', (model, factor, cost) => {

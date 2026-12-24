@@ -44,7 +44,7 @@
  * @packageDocumentation
  */
 
-import { generateObject, type LanguageModelV3 } from 'ai-functions'
+import { catalogName, generateObject, type LanguageModelV3 } from 'ai-functions'
 import {
   ask as workerAsk,
   readApprovalDecision,
@@ -56,6 +56,10 @@ import {
 import { z } from 'zod'
 
 import { estimateCostFromUsage, isEstimated } from './invoke/cost-estimate.js'
+
+/** The name that has the price of a model: the alias, or for a model object that of the model itself */
+const costNameOf = (model: string | LanguageModelV3): string =>
+  typeof model === 'string' ? model : catalogName(model.modelId ?? 'sonnet', model.provider)
 
 // ============================================================================
 // Persona shape
@@ -502,8 +506,7 @@ async function runPersonaCall(
   const resolvedModel: string | LanguageModelV3 = personaHint ?? panelModel ?? 'sonnet'
   // For cost estimation we need a model identifier string. When a wrapped
   // V3 model is supplied, use its `modelId`; otherwise use the string alias.
-  const costModelId =
-    typeof resolvedModel === 'string' ? resolvedModel : resolvedModel.modelId ?? 'sonnet'
+  const costModelId = costNameOf(resolvedModel)
 
   // Cost is tracked via closure because WorkerAskOutput has no cost slot.
   // External workers (Person, custom Agent) leave this at 0; the synthesized
@@ -588,8 +591,7 @@ async function runAggregateCall(
   // `modelHint` is intentionally NOT honoured here (you can't ask one model
   // to roleplay another model's pricing). `define` requires an explicit
   // panel-level choice instead.
-  const costModelId =
-    typeof resolvedModel === 'string' ? resolvedModel : resolvedModel.modelId ?? 'sonnet'
+  const costModelId = costNameOf(resolvedModel)
   const result = await generateObject({
     model: resolvedModel,
     schema: aggregateSchema,

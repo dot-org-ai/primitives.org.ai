@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { ALIASES } from 'language-models'
+import { ALIASES, get } from 'language-models'
 
 /** How an answer was made, if that costs more than the list price */
 export interface Surcharged {
@@ -46,10 +46,10 @@ function tierFactor(model: string, tier: string | undefined): number {
  */
 export function surcharge(model: string, { serviceTier, isRegional }: Surcharged): number {
   const given = model.trim().toLowerCase()
-  // `o3` is an alias of a newer model, and has its price
-  const name = (Object.hasOwn(ALIASES, given) ? ALIASES[given]! : given)
-    .replace(/\./g, '-')
-    .replace(/^openai[/:]/, '')
+  const bare = given.replace(/^openai[/:]/, '')
+  // `o3` is an alias of a newer model, and has its price. `openai:o3` is the old model itself.
+  const isAlias = Object.hasOwn(ALIASES, bare) && (bare === given || !get(`openai/${bare}`))
+  const name = (isAlias ? ALIASES[bare]! : bare).replace(/\./g, '-').replace(/^openai[/:]/, '')
   return tierFactor(name, serviceTier) * (isRegional && !BEFORE_REGIONS.test(name) ? 1.1 : 1)
 }
 

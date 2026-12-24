@@ -20,7 +20,7 @@
  * @packageDocumentation
  */
 
-import { resolve, get, isVariant, list, type ModelInfo } from './models.js'
+import { resolve, get, givesMedia, isVariant, list, type ModelInfo } from './models.js'
 import { ALIASES } from './aliases.js'
 
 // ============================================================================
@@ -197,9 +197,10 @@ function familyKey(id: string): string {
  * 1. Prefer same-family siblings (e.g. sonnet → opus → haiku within Claude)
  *    ordered by `created` (newer first), then by price descending (more
  *    expensive within a family is usually more capable).
+ *    Models that are gone are left out, and those that give images or sound, unless the model does too.
  *    A model without `added` keeps to siblings without it, so its chain does not change when the list
- *    gets newer models. The others skip variants, models that are gone and
- *    those that cost more, such as `gpt-6.2-cyber` at 20 times the price of `gpt-6.2-sol`.
+ *    gets newer models. The others skip variants and those that cost more, such as
+ *    `gpt-6.2-cyber` at 20 times the price of `gpt-6.2-sol`.
  * 2. Then fall back to frontier-lab seeds, skipping the model itself and
  *    anything from the same family already included.
  * 3. Cap at 4 entries to keep latency bounded.
@@ -214,7 +215,8 @@ function deriveFallbackChain(model: ModelInfo, allModels: ModelInfo[]): string[]
   // Step 1: same-family siblings, sorted newest-first then by price desc.
   const siblings = allModels
     .filter((m) => m.id !== model.id && familyKey(m.id) === fam)
-    .filter((m) => (model.added ? !isVariant(m) && !m.delisted && !costsMore(m) : !m.added))
+    .filter((m) => !m.delisted && (givesMedia(model) || !givesMedia(m)))
+    .filter((m) => (model.added ? !isVariant(m) && !costsMore(m) : !m.added))
     .map((m) => ({
       m,
       created: (m as ModelInfo & { created?: number }).created ?? 0,

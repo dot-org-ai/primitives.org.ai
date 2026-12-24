@@ -247,6 +247,26 @@ export function findModelPricing(model: string): ModelPricing | undefined {
   return price && wholeTimesFactor(price, regionFactor(region, id))
 }
 
+/** The packages of the AI SDK for OpenAI and Azure. `createOpenAI({ name: 'x' })` makes `x.chat` and `x.responses`. */
+const LIKE_OPENAI = /^azure|\.(chat|responses|completion)$/
+
+/**
+ * The name of a model object for its price: `openai/o1` for `{ modelId: 'o1', provider: 'openai.responses' }`. The
+ * alias `o1` gives a newer model, but such an object asks for `o1` itself. A model that the catalog does not have
+ * under its vendor keeps its name.
+ *
+ * @example
+ * ```ts
+ * const model = openai('o1')
+ * tracker.recordUsage({ inputTokens, outputTokens, model: catalogName(model.modelId, model.provider) })
+ * ```
+ */
+export function catalogName(modelId: string, provider?: string): string {
+  if (!provider || modelId.includes('/')) return modelId
+  const vendors = [provider.split('.')[0], ...(LIKE_OPENAI.test(provider) ? ['openai'] : [])]
+  return vendors.map((vendor) => `${vendor}/${modelId}`).find((id) => get(id)) ?? modelId
+}
+
 /** With the prices for long prompts */
 export const wholeTimesFactor = (price: ModelPricing, factor: number): ModelPricing => ({
   ...timesFactor(price, factor),
@@ -275,7 +295,9 @@ export function batchPricing(
 ): ModelPricing | undefined {
   // The catalog has the price of a batch under such a name
   if (/:batch$/i.test(model.trim())) return undefined
-  const price = OWN_MODELS[vendor].test(model.trim()) ? findModelPricing(model) : undefined
+  // A batch asks for `o1` itself, not for the model of the alias
+  const name = catalogName(model.trim(), vendor)
+  const price = OWN_MODELS[vendor].test(name) ? findModelPricing(name) : undefined
   // The price of another model says nothing about this one
   if (!price || price.assumedModel) return undefined
   const half = wholeTimesFactor(price, 0.5)

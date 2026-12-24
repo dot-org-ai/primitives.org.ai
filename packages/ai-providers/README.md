@@ -132,6 +132,8 @@ Simple names that just work:
 | `qwen` | Qwen3 235B Instruct 2507 |
 | `grok` | Grok 4.7 |
 
+Aliases are bare names. `openai:o1` asks OpenAI for o1 itself.
+
 Or use full model IDs:
 
 ```typescript
