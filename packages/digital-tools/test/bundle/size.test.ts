@@ -8,7 +8,7 @@ import { expect, it } from 'vitest'
 const MAX_GZIPPED_KB = 30
 
 it.each(['worker', 'registry'])(
-  'digital-tools/%s stays small and without ai-functions',
+  'digital-tools/%s stays small and without the providers of ai-functions',
   async (name) => {
     const { metafile, outputFiles } = await build({
       entryPoints: [fileURLToPath(new URL(`../../src/${name}.ts`, import.meta.url))],
@@ -25,10 +25,10 @@ it.each(['worker', 'registry'])(
         {
           name: 'ai-functions',
           setup: ({ onLoad, onResolve }) => {
-            onResolve({ filter: /^ai-functions(\/|$)/ }, ({ path }) => ({
-              path,
-              namespace: 'found',
-            }))
+            onResolve({ filter: /^ai-functions(\/|$)/ }, ({ path }) =>
+              // Only this part of it needs nothing but Zod
+              path === 'ai-functions/zod3-json-schema' ? undefined : { path, namespace: 'found' }
+            )
             onLoad({ filter: /.*/, namespace: 'found' }, () => ({ contents: '', loader: 'js' }))
           },
         },
@@ -39,7 +39,11 @@ it.each(['worker', 'registry'])(
     })
     const inputs = Object.keys(metafile.inputs)
     expect(
-      inputs.filter((input) => /ai-functions|ai-evaluate|miniflare|\.wasm$/.test(input))
+      inputs.filter(
+        (input) =>
+          /ai-functions|ai-evaluate|miniflare|\.wasm$/.test(input) &&
+          !input.endsWith('/ai-functions/dist/zod3-json-schema.js')
+      )
     ).toEqual([])
     expect(gzipSync(outputFiles[0]!.contents).length / 1024).toBeLessThan(MAX_GZIPPED_KB)
   }

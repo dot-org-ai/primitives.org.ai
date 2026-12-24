@@ -22,6 +22,7 @@
 import type { DigitalObjectsProvider, Thing, Action } from 'digital-objects'
 
 import { readFetchConfig } from './sandbox.js'
+import { argsToToolParameters } from './function-registry.js'
 import type {
   FunctionRegistry,
   DefinedFunction,
@@ -534,7 +535,7 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
       asTool: () => ({
         name: definition.name,
         description: definition.description ?? `Execute ${definition.name}`,
-        parameters: { type: 'object', properties: {}, required: [] },
+        parameters: argsToToolParameters(definition.args),
         handler: async () => {
           throw new Error('Function loaded from storage is not callable')
         },

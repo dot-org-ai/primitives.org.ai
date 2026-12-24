@@ -101,6 +101,7 @@ describe('a request', () => {
   it.each<[string, () => unknown, boolean]>([
     ['the network fails', () => Promise.reject(new Error('No network')), true],
     ['status 502', () => new Response('', { status: 502 }), true],
+    ['status 408', () => new Response('', { status: 408 }), true],
     ['no JSON', () => new Response('<html>'), true],
     ['an internal error', () => failure('Oops', 'INTERNAL_SERVER_ERROR'), true],
     [
@@ -439,6 +440,7 @@ describe('a new product', () => {
       true,
     ],
     ['status 503', () => new Response('', { status: 503 }), true],
+    ['status 408', () => new Response('', { status: 408 }), true],
     ['no JSON', () => new Response('<html>'), true],
     ['another answer', () => Response.json({ products: [] }), true],
     [
@@ -808,30 +810,71 @@ describe('a list of products', () => {
     expect(sent[0]!.variables).toEqual({ first: 5, after: 'c60', query: 'status:"draft"' })
   })
 
-  it('has only the products of the vendor, and full pages', async () => {
-    const provider = await shop()
-    const vendors = ['Acme', 'Acme Pro', 'ACME', 'Pro Acme', 'Acme', 'Acme']
-    const all = vendors.map((vendor, index) => product(index, { vendor }))
-    answer = ({ variables: { first, after } }) => {
-      const start = Number(after ?? 0)
-      const end = start + first
-      return {
-        data: { products: page(all.slice(start, end), end < all.length ? `${end}` : undefined) },
+  describe('of a vendor', () => {
+    /** A shop with products of these vendors, whose cursors are the positions */
+    const has = (vendors: string[]) => {
+      const all = vendors.map((vendor, index) => product(index, { vendor }))
+      answer = ({ query, variables: { first, after } }) => {
+        expect(query).toContain('edges { cursor node {')
+        const start = after === null ? 0 : Number(after) + 1
+        const edges = all
+          .slice(start, start + first)
+          .map((node, index) => ({ cursor: `${start + index}`, node }))
+        const hasNextPage = start + first < all.length
+        const pageInfo = { hasNextPage, endCursor: edges.at(-1)?.cursor ?? null }
+        return { data: { products: { edges, pageInfo } } }
       }
     }
-    const first = await provider.listProducts({ vendor: 'Acme', limit: 3 })
-    expect(first.items.map(({ id }) => id)).toEqual(['0', '2', '4'])
-    expect(sent.map(({ variables }) => variables['first'])).toEqual([3, 1, 1])
-    const last = await provider.listProducts({ limit: 3, cursor: first.nextCursor! })
-    expect(last.items.map(({ id }) => id)).toEqual(['5'])
-    expect(last.hasMore).toBe(false)
-  })
+    const ids = (list: { items: { id: string }[] }) => list.items.map(({ id }) => Number(id))
 
-  it('ends if the cursors go in turn', async () => {
-    answer = (_, count) => ({ data: { products: page([], count % 2 ? 'a' : 'b') } })
-    const list = (await shop()).listProducts({ vendor: 'x' })
-    await expect(list).rejects.toThrow('no new cursor')
-    expect(sent).toHaveLength(3)
+    it('has full pages from few requests, and each product once', async () => {
+      const vendors = Array.from(
+        { length: 130 },
+        (_, id) => ['Acme Pro', 'Acme', 'ACME', 'X'][id % 4]!
+      )
+      has(vendors)
+      const provider = await shop()
+      const found: number[] = []
+      const sizes: number[] = []
+      let cursor: string | undefined
+      do {
+        const list = await provider.listProducts(
+          cursor ? { limit: 20, cursor } : { limit: 20, vendor: 'Acme' }
+        )
+        found.push(...ids(list))
+        sizes.push(list.items.length)
+        cursor = list.nextCursor
+      } while (cursor)
+      expect(found).toEqual(vendors.flatMap((vendor, id) => (/^acme$/i.test(vendor) ? [id] : [])))
+      expect(sizes).toEqual([20, 20, 20, 5])
+      expect(new Set(sent.map(({ variables }) => variables['first']))).toEqual(new Set([25]))
+      expect(sent).toHaveLength(7)
+    })
+
+    it('has no next page if only others are left', async () => {
+      has(['Acme', 'Acme', 'Acme Pro'])
+      const list = await (await shop()).listProducts({ vendor: 'Acme', limit: 2 })
+      expect(ids(list)).toEqual([0, 1])
+      expect(list).toMatchObject({ hasMore: false })
+      expect(list).not.toHaveProperty('nextCursor')
+    })
+
+    it('goes on from a cursor that was stored before', async () => {
+      has(['Acme', 'Acme Pro', 'Acme', 'Acme'])
+      const cursor = '0:(status:"active") vendor:"Acme"'
+      expect(ids(await (await shop()).listProducts({ cursor }))).toEqual([2, 3])
+      expect(sent[0]!.variables).toEqual({ first: 25, after: '0', query: cursor.slice(2) })
+    })
+
+    it('ends if the cursors go in turn', async () => {
+      answer = (_, count) => {
+        const pageInfo = { hasNextPage: true, endCursor: count % 2 ? 'a' : 'b' }
+        return { data: { products: { edges: [], pageInfo } } }
+      }
+      const list = (await shop()).listProducts({ vendor: 'x' })
+      await expect(list).rejects.toThrow('no new cursor')
+      expect(sent).toHaveLength(3)
+    })
   })
 
   it('refuses a cursor from before, and ends if Shopify gives no new one', async () => {
