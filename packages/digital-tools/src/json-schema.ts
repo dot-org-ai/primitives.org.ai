@@ -332,6 +332,10 @@ const HOLDS_NAMED_SCHEMAS = new Set(
   'properties patternProperties dependentSchemas dependencies $defs definitions'.split(' ')
 )
 
+/** Sets a field, also `__proto__`, which an assignment would lose */
+const setOwn = (copy: object, key: string, value: unknown) =>
+  Object.defineProperty(copy, key, { value, enumerable: true, configurable: true, writable: true })
+
 /** Whether references such as `#` in the schema start at the schema itself, wherever it is */
 const hasOwnAddress = (schema: JSONSchema) => {
   const { $id } = schema as Record<string, unknown>
@@ -391,24 +395,16 @@ export function wrappedSchema(schema: JSONSchema, toolId: string): JSONSchema {
     copies.set(value, Array.isArray(value) ? [...value] : Object.fromEntries(Object.entries(value)))
     changed.push(...(holders.get(value) ?? []))
   }
-  const set = (copy: object, key: string, value: unknown) =>
-    // Not by assignment, which would lose a field with the name `__proto__`
-    Object.defineProperty(copy, key, {
-      value,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    })
   const named = new Map(found)
   for (const [value, copy] of copies) {
     const isWhole = named.get(value) || Array.isArray(value)
     for (const [key, each] of Object.entries(value)) {
       const moved = typeof each === 'object' && each !== null && copies.get(each)
       if (moved && (isWhole || HOLDS_SCHEMAS.has(key) || HOLDS_NAMED_SCHEMAS.has(key))) {
-        set(copy, key, moved)
+        setOwn(copy, key, moved)
       }
     }
-    for (const [key, reference] of references.get(value) ?? []) set(copy, key, reference)
+    for (const [key, reference] of references.get(value) ?? []) setOwn(copy, key, reference)
   }
   return (copies.get(schema) ?? schema) as JSONSchema
 }
@@ -463,13 +459,64 @@ function withoutDefinitionsOf(whole: JSONSchema | undefined, schema: JSONSchema)
 /** Some model providers refuse a tool with one of these at the top of its input */
 const REFUSED_AT_TOP = ['anyOf', 'oneOf', 'allOf', 'not', 'enum', 'const', 'if', 'then', 'else']
 
+/** Whether a schema names a draft before 2020-12, where a tuple has its schemas in `items` */
+const isOlder = ({ $schema }: Record<string, unknown>) =>
+  typeof $schema === 'string' && !$schema.includes('2020-12')
+
 /**
- * The input of a tool as the JSON Schema of an object, with all that the tool declares, for MCP.
- * `toolInputSchema()` gives the one for a model.
+ * The schema with its tuples as in JSON Schema 2020-12: `items: [a, b]` with `additionalItems: c`,
+ * which it refuses, becomes `prefixItems: [a, b]` with `items: c`.
  */
-export function fullInputSchema(
-  tool: Pick<AnyTool, 'id' | 'parameters' | 'inputRules'>
-): JSONSchema {
+function withPrefixItems(schema: JSONSchema): JSONSchema {
+  type Held = Record<string, unknown>
+  // Not by recursion, because a schema can be very deep, share its parts or contain itself
+  const copies = new Map<object, object>()
+  const found: Array<[value: Held, isWhole: boolean, copy: object]> = []
+  const copyOf = (value: unknown, isNamed = false): unknown => {
+    if (typeof value !== 'object' || value === null || isOlder(value as Held)) return value
+    if (!copies.has(value)) {
+      const copy = Array.isArray(value) ? [] : {}
+      copies.set(value, copy)
+      found.push([value as Held, isNamed || Array.isArray(value), copy])
+    }
+    return copies.get(value)
+  }
+  const result = copyOf(schema) as JSONSchema
+  // Grows while it runs
+  for (const [value, isWhole, copy] of found) {
+    const list = !isWhole && value['items']
+    const isTuple = Array.isArray(list)
+    // An empty list is not allowed in `prefixItems` and says nothing, and one that is there stays
+    const isLeftOut = isTuple && (list.length === 0 || 'prefixItems' in value)
+    for (const [key, each] of Object.entries(value)) {
+      if (isLeftOut && key === 'items') continue
+      const name = !isTuple ? key : { items: 'prefixItems', additionalItems: 'items' }[key] ?? key
+      let part = each
+      if (isWhole || HOLDS_SCHEMAS.has(key)) part = copyOf(each)
+      else if (HOLDS_NAMED_SCHEMAS.has(key)) part = copyOf(each, true)
+      else if (key === '$ref' && String(each).startsWith('#')) {
+        part = String(each).replace(/\/items(?=\/\d)/g, '/prefixItems')
+      }
+      setOwn(copy, name, part)
+    }
+  }
+  return result
+}
+
+/** The input of a tool for MCP, whose clients read a schema as JSON Schema 2020-12 */
+export function mcpInputSchema(tool: Parameters<typeof fullInputSchema>[0]): JSONSchema {
+  // MCP takes only objects as properties, so not `false`
+  const parameters = tool.parameters.map((parameter) =>
+    (parameter.schema as unknown) === false ? { ...parameter, schema: { not: {} } } : parameter
+  )
+  return withPrefixItems(fullInputSchema({ ...tool, parameters }))
+}
+
+/**
+ * The input of a tool as the JSON Schema of an object, with all that the tool declares.
+ * `mcpInputSchema()` gives the one for MCP, and `toolInputSchema()` the one for a model.
+ */
+function fullInputSchema(tool: Pick<AnyTool, 'id' | 'parameters' | 'inputRules'>): JSONSchema {
   return {
     ...tool.inputRules,
     type: 'object',

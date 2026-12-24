@@ -285,6 +285,9 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
     args = '',
     keep: (query: string) => ((node: T) => boolean) | undefined = () => undefined
   ): Promise<PaginatedResult<T>> {
+    if ((options.limit ?? 0) !== 0 && !(Number.isInteger(options.limit) && options.limit! > 0)) {
+      throw new Error(`The limit is ${options.limit}, but must be a whole number above 0.`)
+    }
     let after: string | null = null
     let query = filters.join(' ')
     if (options.cursor) {

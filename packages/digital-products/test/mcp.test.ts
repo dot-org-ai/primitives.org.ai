@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
+import { convertArgsToJSONSchema } from 'ai-functions'
 import { MCP, Tool, Resource, Prompt, MCPConfig, registry } from '../src/index.js'
 
 describe('MCP', () => {
@@ -226,5 +227,21 @@ describe('MCP', () => {
 
       expect(config.auth?.type).toBe('bearer')
     })
+  })
+})
+
+it('has tools whose input becomes a JSON Schema as the README says', () => {
+  const { inputSchema } = Tool('readFile', 'Read a file', {
+    path: 'File path',
+    lines: 'How many (number)',
+  })
+  expect(convertArgsToJSONSchema(inputSchema)).toEqual({
+    type: 'object',
+    properties: {
+      path: { type: 'string', description: 'File path' },
+      lines: { type: 'number', description: 'How many' },
+    },
+    required: ['path', 'lines'],
+    additionalProperties: false,
   })
 })
