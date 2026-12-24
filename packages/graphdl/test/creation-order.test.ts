@@ -58,6 +58,12 @@ describe('the order in which records can be created', () => {
     expect(getParallelGroups(graph, 'A')).toEqual([group])
   })
 
+  it('has a type that could not come before another one, but can before the record', () => {
+    const graph = graphOf({ A: { d: '->D' }, B: { d: '->D' }, D: { a: '->A|F' }, F: named })
+    expect(topologicalSort(graph, 'B')).toEqual(['F', 'D', 'A', 'B'])
+    expect(getParallelGroups(graph, 'B')).toEqual([['F'], ['D'], ['A'], ['B']])
+  })
+
   it('leaves out a type that can not be created', () => {
     const graph = graphOf({
       Deal: { owner: '->Person|X', notes: ['->X'] },

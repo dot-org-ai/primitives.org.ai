@@ -7,6 +7,9 @@
  * @packageDocumentation
  */
 
+import { findTexts, type Children, type PropStrings } from './real-tags.js'
+import type { TextRange } from './text-finder.js'
+
 export interface CodePart {
   start: number
   end: number
@@ -33,8 +36,12 @@ const FENCE = /(`{3,})(?=[^`\n]*(?:\n|$))|~{3,}/y
 const HEADING = /#{1,6}(?=[ \t\r\n]|$)/y
 /** A line across the page, which can look like the marks of lists */
 const BREAK = /[ \t]*(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})\r?(?=\n|$)/y
+const BLANK = /[ \t]*\r?(?=\n|$)/y
 /** A blank line, or one below a heading */
 const PARAGRAPH_END = /(?:=+|-+)?[ \t]*\r?(?=\n|$)/y
+
+/** A number that starts no list directly below a paragraph: any but 1 */
+const LATER_NUMBER = /(?<!\d)(?!1[.)])\d+[.)]/
 
 /** What can start code, a tag or braces in a text */
 const SPECIAL = /[\\`<{]/g
@@ -50,6 +57,8 @@ interface Line {
   content: number
   /** The column where the marks start */
   column: number
+  /** Whether a quote of the line is in a list item that starts in it */
+  isInItem: boolean
 }
 
 /** The column behind `text`, which starts in the column `from`. A tab goes to the next multiple of 4. */
@@ -85,9 +94,15 @@ class CodeFinder {
     }
   }
 
+  /** Whether the quotes around the line can be in a list item */
+  private isQuoteInItem = false
+
+  /** In how many quotes the last paragraph is, or -1 below other lines */
+  private textQuotes = -1
+
   find(): CodePart[] {
     for (let start = this.from; start < this.text.length; ) {
-      const line = this.line(start)
+      const line = this.line(start, true)
       const isBlank = this.isBlank(line.content)
       const fence = this.match(FENCE, line.content)
       const isInNewQuote = line.quotes > 0 && line.quotes !== this.quotes
@@ -96,7 +111,9 @@ class CodeFinder {
         const end = this.fenceEnd(this.lineEnd(start) + 1, fence, line.quotes)
         this.parts.push({ start: line.content, end, kind: 'code' })
         start = this.text[end] === '\n' ? end + 1 : end
+        this.textQuotes = -1
       } else {
+        this.textQuotes = -1
         start = isBlank ? this.lineEnd(start) + 1 : this.inline(line)
       }
     }
@@ -136,20 +153,42 @@ class CodeFinder {
     return /^\r?(?:\n|$)/.test(this.text.slice(at, at + 2))
   }
 
-  private line(start: number): Line {
-    const containers = this.match(CONTAINERS, start)!
+  private line(start: number, isNext = false): Line {
+    let containers = this.match(CONTAINERS, start)!
+    const number = isNext && this.isInText(containers) ? containers.search(LATER_NUMBER) : -1
+    if (number >= 0) {
+      containers = containers.slice(0, number)
+    }
     const last = containers.lastIndexOf('>')
     let quotes = 0
     for (const char of containers) if (char === '>') quotes++
     const isBreak = this.match(BREAK, start + last + 1) !== undefined
     const length = isBreak ? last + 1 : containers.length
     const column = columnAfter(containers.slice(0, last + 1), 0)
-    return { quotes, marks: containers.slice(last + 1, length), content: start + length, column }
+    const isInItem = /[^ \t>]/.test(containers.slice(0, last + 1))
+    const marks = containers.slice(last + 1, length)
+    return { quotes, marks, content: start + length, column, isInItem }
+  }
+
+  /** Whether a line with these marks is in the quotes and the list item of the paragraph above it */
+  private isInText(marks: string): boolean {
+    const [quotes] = /^(?:[ \t]*>)*/.exec(marks)!
+    const parts = quotes.split('>')
+    // A quote in a list item is not told from another quote with as many `>`
+    if (this.isQuoteInItem || this.textQuotes < 0 || parts.length <= this.textQuotes) return false
+    const start = parts.slice(0, this.textQuotes).join('>').length + (this.textQuotes > 0 ? 1 : 0)
+    const column = columnAfter(marks.slice(0, start), 0)
+    const [blanks] = /^[ \t]*/.exec(marks.slice(start))!
+    return columnAfter(blanks, column) - column >= (this.lists.at(-1) ?? 0)
   }
 
   /** Leaves the lists that ended before this line, and enters those that start in it */
-  private enterLists({ quotes, marks, column }: Line, isEmpty: boolean): void {
-    if (quotes !== this.quotes) this.lists = []
+  private enterLists({ quotes, marks, column, isInItem }: Line, isEmpty: boolean): void {
+    if (quotes !== this.quotes) {
+      this.isQuoteInItem = quotes > this.quotes && (this.isQuoteInItem || this.lists.length > 0)
+      this.lists = []
+    }
+    this.isQuoteInItem ||= isInItem
     this.quotes = quotes
     const blanks = marks.slice(0, marks.length - marks.trimStart().length)
     let at = columnAfter(blanks, column)
@@ -187,11 +226,15 @@ class CodeFinder {
   }
 
   /** Reads the text that starts in this line. Returns the start of the line after it. */
-  private inline({ content }: Line): number {
-    const isHeading = this.match(HEADING, content) !== undefined
+  private inline({ content, quotes }: Line): number {
     // A tag or braces at the start of a line can go on after a blank line
     let at = this.flow(content, true)
-    let end = isHeading ? this.lineEnd(content) : this.paragraphEnd(at)
+    const isMarkup = at > content && this.match(BLANK, at) !== undefined
+    const isText =
+      !isMarkup &&
+      ![HEADING, BREAK, PARAGRAPH_END].some((line) => this.match(line, content) !== undefined)
+    if (isText) this.textQuotes = quotes
+    let end = isText ? this.paragraphEnd(at) : this.lineEnd(at)
     for (;;) {
       const place = this.nextSpecial(at)
       if (place >= end) return end + 1
@@ -241,18 +284,19 @@ class CodeFinder {
   private paragraphEnd(at: number): number {
     let end = this.lineEnd(at)
     while (end < this.text.length) {
-      const { quotes, marks, content } = this.line(end + 1)
+      const { quotes, marks, content, isInItem } = this.line(end + 1)
       const isItem = /[^ \t]/.test(marks)
       // Outside of a list, only an item with a text can interrupt a paragraph, and only from 1 on
       const isText =
-        this.lists.length === 0 &&
+        this.isInText(this.text.slice(end + 1, content)) &&
         (/^[ \t]*(?!1[.)])\d/.test(marks) || (/[+*\d]/.test(marks) && this.isBlank(content)))
-      if (isItem && isText && quotes <= this.quotes) {
+      if (isItem && isText && quotes === this.textQuotes) {
         end = this.lineEnd(content)
         continue
       }
       if (
         quotes > this.quotes ||
+        isInItem ||
         isItem ||
         this.match(PARAGRAPH_END, content) !== undefined ||
         this.match(BREAK, content) !== undefined ||
@@ -269,7 +313,7 @@ class CodeFinder {
 
   private isMarkupLine(content: number): boolean {
     const end = this.flow(content, false)
-    return end > content && this.match(/[ \t]*\r?(?=\n|$)/y, end) !== undefined
+    return end > content && this.match(BLANK, end) !== undefined
   }
 
   /** The end of the tag or the braces at `start`, if they have one before `limit` */
@@ -413,7 +457,8 @@ const MARKS = /\uE000(\d+);/g
 /** A page in which marks stand for the code and strings, so that only the rest is rendered */
 export class HeldPage {
   readonly text: string
-  private readonly held: string[] = []
+  /** The first one makes the mark of this character the same everywhere */
+  private readonly held: string[] = [MARK]
 
   /**
    * @param fill - Puts the values in the places of a text, each as `asText` returns it
@@ -448,7 +493,7 @@ export class HeldPage {
 
   /** A text from elsewhere, in which nothing looks like a mark */
   private withoutMarks(text: string): string {
-    return text.includes(MARK) ? text.replaceAll(MARK, this.hold(MARK)) : text
+    return text.includes(MARK) ? text.replaceAll(MARK, `${MARK}0;`) : text
   }
 
   /** Puts the held texts back in the places of their marks */
@@ -460,27 +505,39 @@ export class HeldPage {
    * Holds the code and strings in what a renderer returned, so that no component is read from them
    *
    * @param result - What the renderer returned
-   * @param strings - The props that the page has for the component
-   * @param children - The children of the component, with the marks for their code
+   * @param strings - Those in the props of the component, from `findStrings()`
+   * @param held - The children of the component, with the marks for their code
    */
-  holdResult(result: unknown, strings: unknown[], children = ''): string {
+  holdResult(result: unknown, strings: PropStrings, held?: string): string {
     const source = String(result)
+    const children = this.readChildren(held ?? this.withoutMarks(strings.children))
     let text = ''
     let position = 0
-    for (const [mark, index] of children.matchAll(MARKS)) {
-      const part = this.held[Number(index)]!
-      if (part.length < 3 || !/[<>]/.test(part)) continue
-      const start = source.indexOf(part, position)
-      if (start < 0) break
-      text += this.withoutMarks(source.slice(position, start)) + mark
-      position = start + part.length
+    for (const { start, end } of findTexts(source, strings, children)) {
+      text += this.withoutMarks(source.slice(position, start)) + this.hold(source.slice(start, end))
+      position = end
     }
-    text += this.withoutMarks(source.slice(position))
+    return text + this.withoutMarks(source.slice(position))
+  }
 
-    for (const string of strings) {
-      if (typeof string !== 'string' || !/<\/?[A-Z]/.test(string) || !string.includes('>')) continue
-      if (text.includes(string)) text = text.replaceAll(string, this.hold(string))
+  /** Puts the code back in the children, and finds where it is */
+  private readChildren(held: string): Children {
+    let text = ''
+    let position = 0
+    const code: TextRange[] = []
+    const parts = new Set<string>()
+    for (const match of held.matchAll(MARKS)) {
+      const part = this.held[Number(match[1])]!
+      text += held.slice(position, match.index)
+      if (/[<>]/.test(part)) {
+        code.push({ start: text.length, end: text.length + part.length })
+        // The value of a prop can look like a tag of the page. With the `=` before it, it does not.
+        const before = /^[`~"'\\/]/.test(part) ? '' : /\S?\s*$/.exec(text.slice(-20))![0]
+        parts.add(before + part)
+      }
+      text += part
+      position = match.index + match[0].length
     }
-    return text
+    return { text: text + held.slice(position), code, parts }
   }
 }

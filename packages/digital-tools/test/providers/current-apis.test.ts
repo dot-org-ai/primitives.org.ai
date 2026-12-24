@@ -40,7 +40,7 @@ it('Shopify is asked for a version that it still serves', async () => {
   await provider.initialize(config)
   await provider.healthCheck()
   expect(String(fetch.mock.calls[0]![0])).toBe(
-    'https://acme.myshopify.com/admin/api/2026-10/shop.json'
+    'https://acme.myshopify.com/admin/api/2026-10/graphql.json'
   )
 })
 
