@@ -39,16 +39,26 @@ export function toJSONSchema(
   return schema as JSONSchema
 }
 
+/** Whether a value has a form in JSON. A BigInt has none. */
+function hasJSON(value: unknown): boolean {
+  try {
+    return JSON.stringify(value) !== undefined
+  } catch {
+    return false
+  }
+}
+
 /** What a parameter declares. A schema of Zod 4 cannot be converted here, so only its text is left. */
 function parameterSchema(parameter: ToolParameter, toolId: string): JSONSchema {
-  const { schema, description, default: value, examples } = parameter
+  const { schema, description, default: value } = parameter
+  const examples = parameter.examples?.filter(hasJSON) ?? []
   const declared =
     typeof schema !== 'object' || schema === null || '_zod' in schema
       ? {}
       : toJSONSchema(schema, toolId)
   return {
-    ...(value !== undefined && { default: value }),
-    ...(examples && { examples }),
+    ...(hasJSON(value) && { default: value }),
+    ...(examples.length > 0 && { examples }),
     ...declared,
     description,
   }

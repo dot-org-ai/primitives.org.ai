@@ -51,8 +51,13 @@ const isTypeName = (value: unknown) => typeof value === 'string' && TYPES.includ
 /** What can stand beside an `enum` or a `const` and says nothing of the value */
 const NOTES = ['title', 'description', 'default', 'examples', 'nullable', 'deprecated']
 
+/** Whether this is a JSON Schema with only an `enum` or a `const`, which can be a field */
+const isConstant = (value: Fields) =>
+  (Array.isArray(value['enum']) || Object.hasOwn(value, 'const')) &&
+  Object.keys(value).every((key) => ['enum', 'const', ...NOTES].includes(key))
+
 /**
- * Whether this is a JSON Schema, and no short form with a field such as `type` or `enum`. The short
+ * Whether this is a JSON Schema, and no short form with a field such as `type` or `$ref`. The short
  * form has only texts, objects, Zod schemas and lists of one of these.
  */
 function isJSONSchema(value: unknown): value is JSONSchema {
@@ -61,20 +66,51 @@ function isJSONSchema(value: unknown): value is JSONSchema {
   if (isTypeName(type) || (Array.isArray(type) && type.length > 0 && type.every(isTypeName))) {
     return true
   }
-  if (typeof value['$ref'] === 'string') return true
+  if (typeof value['$ref'] === 'string' && /^\S+$/.test(value['$ref'])) return true
   const isChoice = (key: string) => {
     const parts = value[key]
     return Array.isArray(parts) && parts.length > 0 && parts.every(isObject)
   }
   if (['anyOf', 'oneOf', 'allOf'].some(isChoice)) return true
-  for (const key of ['enum', 'const']) {
-    if (!Object.hasOwn(value, key)) continue
-    if (key === 'enum' && !Array.isArray(value[key])) continue
-    if (Object.keys(value).every((other) => other === key || NOTES.includes(other))) return true
-  }
   if (!isObject(properties)) return false
   const fields = Object.values(properties)
-  return Array.isArray(required) || (fields.length > 0 && fields.every(isJSONSchema))
+  if (!fields.every(isObject)) return false
+  if (Array.isArray(required)) return true
+  return fields.length > 0 && fields.every((field) => isJSONSchema(field) || isConstant(field))
+}
+
+/** Zod tries it with `undefined`. If a function in the schema fails then, a value is needed. */
+function isOptional(schema: Pick<ZodTypeAny, 'isOptional'>): boolean {
+  try {
+    return schema.isOptional()
+  } catch {
+    return false
+  }
+}
+
+function hasJSON(value: unknown): boolean {
+  try {
+    return JSON.stringify(value) !== undefined
+  } catch {
+    return false // Such as a BigInt
+  }
+}
+
+/** Adds what `toJSONSchema()` does not say of a part of a Zod 4 schema */
+const completePart: NonNullable<NonNullable<Parameters<typeof toJSONSchema>[1]>['override']> = ({
+  zodSchema: part,
+  jsonSchema,
+}) => {
+  // It looks for descriptions only in its own copy of Zod, but an app can have another
+  const { description } = part as { description?: string }
+  if (description !== undefined) jsonSchema.description = description
+  if (jsonSchema.examples) jsonSchema.examples = jsonSchema.examples.filter(hasJSON)
+  // Since 4.4, Zod does not name a field with `z.preprocess()` here, even if it needs a value
+  const { shape } = part._zod.def as { shape?: Record<string, ZodTypeAny> }
+  if (!shape) return
+  const needed = Object.keys(shape).filter((name) => !isOptional(shape[name]!))
+  const required = new Set([...(jsonSchema.required ?? []), ...needed])
+  if (required.size > 0) jsonSchema.required = [...required]
 }
 
 /** A Zod schema as the JSON Schema of what the caller must send, and whether it can be left out */
@@ -84,8 +120,9 @@ function convertZod(schema: ZodTypeAny): { schema: JSONSchema; isOptional: boole
     const { $schema: _, ...converted } = toJSONSchema(schema as unknown as Zod4Type, {
       io: 'input',
       unrepresentable: 'any',
+      override: completePart,
     }) as JSONSchema
-    return { schema: converted, isOptional: schema.isOptional() }
+    return { schema: converted, isOptional: isOptional(schema) }
   }
   // On its own, an optional schema of Zod 3 would become a choice between it and `not: {}`
   const { properties, required } = zodSchema(z.object({ value: schema })).jsonSchema as JSONSchema
@@ -93,7 +130,13 @@ function convertZod(schema: ZodTypeAny): { schema: JSONSchema; isOptional: boole
 }
 
 /** What is left of a Zod schema that was stored as JSON. It does not say what the schema allowed. */
-const isStoredZod = (value: Fields) => '~standard' in value || '_def' in value
+function isStoredZod(value: Fields): boolean {
+  if ('~standard' in value || '_def' in value) return true
+  // Since 4.4, Zod leaves only its `def`, with the name of the type once more
+  const { type, def } = value
+  const isName = typeof type === 'string' && /^[a-z_]+$/.test(type)
+  return isName && isObject(def) && def['type'] === type && !('properties' in value)
+}
 
 /**
  * The arguments of a function as the input of a tool, which is always an object
@@ -107,8 +150,8 @@ export function argsToToolParameters(args: unknown): JSONSchema {
  */
 export function convertArgsToJSONSchema(args: unknown): JSONSchema {
   if (isZodSchema(args)) return convertZod(args).schema
-  if (isJSONSchema(args)) return args
   if (isObject(args) && isStoredZod(args)) return {}
+  if (isJSONSchema(args)) return args
 
   // Convert SimpleSchema to JSON Schema
   const properties: Record<string, JSONSchema> = {}
@@ -178,6 +221,8 @@ function convertValueToJSONSchema(value: unknown): JSONSchema {
   }
 
   if (typeof value === 'object' && value !== null) {
+    // Not for all arguments together, which are always an object
+    if (isConstant(value as Fields)) return value as JSONSchema
     return convertArgsToJSONSchema(value)
   }
 

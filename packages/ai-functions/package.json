@@ -100,7 +100,7 @@
     "digital-objects": "workspace:^",
     "language-models": "workspace:*",
     "yaml": "^2.8.0",
-    "zod": "^3.23.0",
+    "zod": "^3.25.76",
     "zod-to-json-schema": "^3.25.1"
   },
   "peerDependencies": {

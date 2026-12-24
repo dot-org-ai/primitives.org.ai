@@ -44,6 +44,11 @@ it('keeps the default and the examples of a parameter', () => {
   const x = { type: 'number', description: 'X', default: 0, examples: [1, 2] }
   expect(toMCP(withValues({ type: 'number' })).inputSchema.properties).toEqual({ x })
   expect(toolInputSchema(withValues({ type: 'number' })).properties).toEqual({ x })
+  // A BigInt has no form in JSON
+  const [big] = withValues({ type: 'number' }).parameters
+  const parameters = [{ ...big!, default: 1n, examples: [1n, 2] }]
+  const { properties } = toMCP({ ...tool({}), parameters } as AnyTool).inputSchema
+  expect(properties).toEqual({ x: { type: 'number', description: 'X', examples: [2] } })
   // What the schema itself says comes first
   expect(toMCP(withValues({ default: 5 })).inputSchema.properties!['x']!.default).toBe(5)
 })

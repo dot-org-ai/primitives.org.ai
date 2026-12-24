@@ -1,10 +1,21 @@
 /** The arguments of a function, as the JSON Schema of a tool. */
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import { createMemoryProvider } from 'digital-objects'
 import { z } from 'zod'
 import { z as z4 } from 'zod/v4'
 import { createDigitalObjectsRegistry } from '../src/digital-objects-registry.js'
 import { convertArgsToJSONSchema, defineFunction } from '../src/function-registry.js'
+
+// Another copy of Zod 4 than the one in `ai-functions`, as an app has it: the package `zod@4`, which
+// `ai-providers` gets with the AI SDK
+const providers = createRequire(new URL('../../ai-providers/package.json', import.meta.url))
+const { z: otherZ4 } = createRequire(providers.resolve('ai'))('zod') as { z: typeof z4 }
+
+it('has another copy of Zod 4 to test with', () => {
+  expect(otherZ4.string()._zod.version).toMatchObject({ major: 4 })
+  expect(otherZ4.string()._zod.version).not.toEqual(z4.string()._zod.version)
+})
 
 const define = (args: unknown) =>
   defineFunction({ type: 'code', name: 'f', args, handler: () => 1 } as never)
@@ -22,6 +33,7 @@ describe('arguments that are a JSON Schema', () => {
     ['parts', { allOf: [order, { required: ['name'] }] }],
     ['a reference', { $ref: '#/$defs/order', $defs: { order } }],
     ['properties and what is required', { properties: { id: text }, required: ['id'] }],
+    ['no properties', { properties: {}, required: [] }],
     ['properties only', { properties: { id: text, price: { anyOf: [text, number] } } }],
   ])('stay the same with %s, as an object', (_what, args) => {
     expect(parameters(args)).toEqual({ type: 'object', ...args })
@@ -32,7 +44,7 @@ describe('arguments that are a JSON Schema', () => {
     ['oneOf', { oneOf: [text, number] }],
     ['allOf', { allOf: [text, { minLength: 2 }] }],
     ['enum', { enum: ['a', 1, null] }],
-    ['an enum of one', { enum: ['a'], description: 'Only this' }],
+    ['notes only beside it', { enum: ['a'], description: 'Only this' }],
     ['const', { const: 'a' }],
     ['const with a default', { const: 1, default: 1 }],
     ['null', { type: ['string', 'null'], default: null }],
@@ -54,6 +66,9 @@ describe('fields with the name of a keyword', () => {
     ['enum', { enum: ['The members'], name: 'The name' }],
     ['const', { const: 'The value', name: 'The name' }],
     ['anyOf', { anyOf: ['The choices'] }],
+    ['$ref', { $ref: 'The reference', id: 'The ID' }],
+    ['properties and required', { properties: { rooms: 'How many' }, required: ['What'] }],
+    ['def and type', { type: 'The type', def: { type: 'The type' } }],
   ])('stay fields: %s', (_what, args) => {
     for (const schema of [parameters(args), parameters({ args }).properties!['args']!]) {
       expect(schema.type).toBe('object')
@@ -63,9 +78,20 @@ describe('fields with the name of a keyword', () => {
   })
 })
 
+it('has the fields enum and const, because all arguments together are always an object', () => {
+  for (const args of [{ const: 'The value', title: 'The title' }, { enum: ['The members'] }])
+    expect(Object.keys(parameters(args).properties!)).toEqual(Object.keys(args))
+})
+
+it('is a JSON Schema with a def', () => {
+  const args = { type: 'object', properties: { id: text }, def: { type: 'object' } }
+  expect(parameters(args)).toEqual(args)
+})
+
 describe.each([
   ['3', z],
   ['4', z4 as unknown as typeof z],
+  ['4 from another copy', otherZ4 as unknown as typeof z],
 ])('arguments of Zod %s', (_version, zod) => {
   const fields = {
     id: zod.union([zod.string(), zod.number()]).describe('An ID'),
@@ -95,6 +121,18 @@ describe.each([
     if (args !== fields) expect(schema.description).toBe('A search')
   })
 
+  it('keep each description', () => {
+    const item = zod.string().describe('Item')
+    const args = zod.object({
+      list: zod.array(item).describe('List').optional(),
+      late: zod.string().optional().describe('Late'),
+    })
+    expect(parameters(args).properties).toEqual({
+      list: { type: 'array', description: 'List', items: { type: 'string', description: 'Item' } },
+      late: { type: 'string', description: 'Late' },
+    })
+  })
+
   it('keep a choice between objects', () => {
     const args = zod.union([zod.object({ a: zod.string() }), zod.object({ b: zod.number() })])
     expect(parameters(args)).toMatchObject({
@@ -112,9 +150,23 @@ describe.each([
     })
   })
 
+  it('say whether a value that is changed first can be left out', () => {
+    const fields = {
+      count: zod.preprocess(Number, zod.number()),
+      code: zod.preprocess((value) => (value as string).trim(), zod.string()),
+    }
+    if (zod !== z) expect(parameters(zod.object(fields)).required).toEqual(['count', 'code'])
+    if (zod !== z) expect(parameters(fields).required).toEqual(['count', 'code'])
+  })
+
   it('take a date, which has no form in Zod 4', () => {
     expect(parameters({ on: zod.date() }).required).toEqual(['on'])
   })
+})
+
+it('leaves out examples that have no form in JSON', () => {
+  const args = z4.object({ id: z4.number().meta({ examples: [1n, 2] }) })
+  expect(parameters(args).properties).toEqual({ id: { type: 'number', examples: [2] } })
 })
 
 describe('a function from storage', () => {
@@ -131,7 +183,11 @@ describe('a function from storage', () => {
   })
 
   it('allows any arguments if only the JSON of a Zod schema is left', async () => {
-    for (const schema of [z.object({ a: z.string() }), z4.object({ a: z4.string() })]) {
+    const schemas = [z, z4, otherZ4].flatMap((zod) => {
+      const each = zod as typeof z
+      return [each.object({ a: each.string() }), each.string(), each.enum(['a', 'b'])]
+    })
+    for (const schema of schemas) {
       const args = JSON.parse(JSON.stringify(schema))
       expect(await load(args)).toEqual({ type: 'object' })
       expect((await load({ args })).properties).toEqual({ args: {} })
