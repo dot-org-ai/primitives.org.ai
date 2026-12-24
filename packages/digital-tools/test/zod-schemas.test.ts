@@ -1,5 +1,5 @@
 /** A tool with a Zod schema describes its input to agents and catalogues. */
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { z as z4 } from 'zod/v4'
 import { defineTool, toMCP } from '../src/index.js'
@@ -59,6 +59,15 @@ it('describes the input of a schema that transforms or refines it', () => {
   expect(tool(text).parameters).toMatchObject([
     { name: 'input', description: 'An ID', schema: { type: 'string' } },
   ])
+})
+
+it('calls no function of the schema', () => {
+  const trim = vi.fn(async (value: string | undefined) => value!.trim())
+  const slug = z.string().optional().transform(trim)
+  const { inputSchema } = toMCP(tool(z.object({ slug, nested: z.object({ slug }) })))
+  expect(inputSchema.required).toEqual(['nested'])
+  expect(inputSchema.properties!['nested']).not.toHaveProperty('required')
+  expect(trim).not.toHaveBeenCalled()
 })
 
 it('repeats a schema that is used twice, instead of pointing to it', () => {
