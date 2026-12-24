@@ -1,5 +1,103 @@
 # autonomous-startups
 
+## 0.3.1
+
+### Patch Changes
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- Updated dependencies [16dfbff]
+- Updated dependencies [4f6bba4]
+- Updated dependencies [563c489]
+- Updated dependencies [a5687ba]
+- Updated dependencies [32d94e3]
+- Updated dependencies [a17de3d]
+- Updated dependencies [b4d8f2b]
+- Updated dependencies [000c16f]
+- Updated dependencies [3f63ac0]
+- Updated dependencies [e7d1b4e]
+- Updated dependencies [abcf6e9]
+- Updated dependencies [5a6cfb0]
+- Updated dependencies [1d5c219]
+- Updated dependencies [16bb338]
+- Updated dependencies [227c7ae]
+- Updated dependencies [e78c1c4]
+- Updated dependencies [9ee97e4]
+- Updated dependencies [d7fff45]
+- Updated dependencies [570eaf2]
+- Updated dependencies [9439d48]
+- Updated dependencies [b546f03]
+- Updated dependencies [b32e79f]
+- Updated dependencies [b32e79f]
+- Updated dependencies [efe6816]
+- Updated dependencies [2725163]
+- Updated dependencies [4b5fad5]
+- Updated dependencies [f4ce9bc]
+- Updated dependencies [2bf251b]
+- Updated dependencies [db365a1]
+- Updated dependencies [8156d9e]
+- Updated dependencies [db0417d]
+- Updated dependencies [3fbf013]
+- Updated dependencies [6d8fe04]
+- Updated dependencies [76ed8c6]
+- Updated dependencies [7c5db78]
+- Updated dependencies [5e169b0]
+- Updated dependencies [5061ac3]
+- Updated dependencies [ffe2dd0]
+- Updated dependencies [b48c1b9]
+- Updated dependencies [c856c84]
+- Updated dependencies [73cab10]
+- Updated dependencies [c803ffd]
+- Updated dependencies [5e47ba6]
+- Updated dependencies [9e74328]
+- Updated dependencies [1ee2a05]
+- Updated dependencies [9626891]
+- Updated dependencies [1f33c19]
+- Updated dependencies [35f4eaa]
+- Updated dependencies [c0667d9]
+- Updated dependencies [c08769b]
+- Updated dependencies [edd4a59]
+- Updated dependencies [883c48d]
+- Updated dependencies [5da7e13]
+- Updated dependencies [36eb589]
+- Updated dependencies [eb89863]
+- Updated dependencies [980da09]
+- Updated dependencies [efe8c41]
+- Updated dependencies [01efaf6]
+- Updated dependencies [9ccf0e9]
+- Updated dependencies [9e5531c]
+- Updated dependencies [e138fc3]
+- Updated dependencies [1cd0743]
+- Updated dependencies [df65609]
+- Updated dependencies [f0cfec1]
+- Updated dependencies [681afa5]
+- Updated dependencies [93a12e2]
+- Updated dependencies [9e22231]
+- Updated dependencies [da1ac88]
+- Updated dependencies [565d2c2]
+- Updated dependencies [2b81e90]
+- Updated dependencies [6b0c160]
+- Updated dependencies [28f2bc6]
+- Updated dependencies [8661545]
+- Updated dependencies [f2a9d3d]
+- Updated dependencies [0461e02]
+- Updated dependencies [7fed990]
+- Updated dependencies [fed0cca]
+- Updated dependencies [a0e3cbd]
+- Updated dependencies [eb479ad]
+- Updated dependencies [e8d2db4]
+- Updated dependencies [b3cfd42]
+- Updated dependencies [ea92d94]
+  - services-as-software@2.7.0
+  - digital-objects@1.3.0
+  - digital-tools@2.7.0
+  - @org.ai/types@2.7.0
+  - digital-workers@2.7.0
+  - business-as-code@2.7.0
+  - digital-products@2.7.0
+
 ## 0.3.0
 
 ### Minor Changes
@@ -10,6 +108,7 @@
 - 1db5b80: Let a worker be `code` or `generative` as well as `agent` or `human`. `WorkerType` in `digital-workers` and `digital-tasks` now derives from `FunctionKind` through the new `WorkerKind` in `@org.ai/types`, which also exports `WorkerKinds` and `isWorkerKind`.
 
   An exhaustive `switch` over `WorkerType` needs two more cases. `Team.aiMembers` now includes generative workers, `Team.codeMembers` is new, and startup validation accepts all four types.
+
 - Not in the notes of an earlier version, for users of 0.1.0: `canTransition` takes the kind of the change first, as in `canTransition('advance', 'idea', 'named')`, and an `AutonomousStartup` has the new required field `lineage`, which `pivot` fills.
 
 ### Patch Changes

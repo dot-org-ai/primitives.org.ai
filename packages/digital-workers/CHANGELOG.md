@@ -1,5 +1,216 @@
 # digital-workers
 
+## 2.7.0
+
+### Minor Changes
+
+- 000c16f: **Breaking:** `fanOut()`, `pipeline()`, `race()` and `consensus()` of the workers service throw for a task that nobody can complete. They returned a task with the status `running`. When they throw, no worker gets a message.
+
+  - A terminated worker gets no task. `pipeline()`, `race()` and `consensus()` gave it one.
+  - `consensus()` throws if fewer workers can be reached than must agree: the `quorum`, or all of them without one.
+  - `pipeline()` throws if any of its workers is missing or terminated, not only the first.
+  - All four throw for a payload that cannot be written as JSON, such as one with a circular reference or a `bigint`. Only `fanOut()` did.
+
+  The error names at most five of the workers that were not reached, and the number of the others.
+
+- 5a6cfb0: `do()` with `maxRetries` does not try again when the error has `retryable: false`, such as the `BlockedAnswerError` of `ai-functions`. A new try cost again and most likely failed again.
+- 1d5c219: The email transport answers in a thread. A `threadId` that is the Message-ID of an email, such as `<abc@mail.example.com>`, is sent in the headers `In-Reply-To` and `References`. `sendNotification()` and `sendApprovalRequest()` take it as `inReplyTo`, and give the same result for any other text.
+
+  **Breaking:** with any other `threadId`, the email is not sent, and the result has the reason in `error`. The transport ignored it. The ID that `ask()` and `approve()` give is no thread, and starts a new one, as before.
+
+- 227c7ae: The console loggers of `ai-database`, `ai-workflows` and `digital-workers` print only the name, message, stack, code, status, cause and inner errors of an error, as the one of `ai-functions` does. They printed every field, and an HTTP client puts the headers of the request there. The same applies to the errors that `ai-database` prints without a logger. A logger that you pass still gets the whole error.
+
+  A thrown value that is not an `Error` is logged as an `Error` with that value as its `cause`.
+
+- e78c1c4: The default console loggers also print an error inside the data of a log, such as `{ error }`, without its other fields. An HTTP client puts the headers of the request there, and such an error was printed whole. Data that has such an error, or is more than 10 levels deep or 10,000 values large, is cut: at most 99 items of a list with more than 100, 1,000 fields of each object, 10 levels and 10,000 values are printed. The upper levels come first, so an error beside a long list is always there. A logger that you pass still gets everything.
+
+  These loggers no longer throw for a value that cannot be read, such as a proxy that throws.
+
+- b32e79f: These options now work. They were accepted and had no effect:
+
+  - `timeout` of `fanIn()`.
+  - `maxTokens` and `temperature` of `generate()`, and `language` for the type `code`, unless the target has a `generate` of its own.
+  - `primaryColor` of the email templates, in the default styles. A color with `<`, `>`, `{`, `}`, `;` or `\` throws, because it could add HTML to the email, and so does one with `url(` or an image function, which could load an image from outside.
+  - `threadId` of a message with the Slack transport, for the `ts` of the message to answer to. `sendApprovalRequest()` has `threadTs` too.
+  - `attachments` of an email with the Resend provider.
+
+  **Breaking:** the Slack transport sends nothing and gives a failed result for a `threadId` that is not the `ts` of a Slack message. It ignored it and sent the message. The ID of the request, which `ask()` and `approve()` use, is still fine. A `ts` belongs to one channel, so with several recipients it gives a failed result too.
+
+  **Breaking:** `footerText` of the email templates is text: HTML in it is shown and not interpreted. `styles` still goes into the email as it is, so it must come from someone you trust.
+
+  **Breaking:** `EmailTransport` throws if `provider` is `sendgrid`, `ses`, `smtp` or `custom` and there is no `customProvider`. It sent the email with Resend. The types no longer have options which did nothing: `correlationId` of `requestFromAgent()`, which finds the response by the ID of the request, `timeout` of `spawn()`, `logoUrl` of the email templates, and `appId` and `defaultChannel` of the Slack transport.
+
+- efe6816: **Security, Breaking:** `image()` sends `OPENAI_API_KEY` only to OpenAI. It went with every image request, so your gateway also got it on the paths for Stability, Flux, Midjourney and upscaling, and could pass it on.
+
+  What you must do:
+
+  - **Replace the OpenAI key** if it was set while you made images with other models or used `image.upscale()`, and you do not trust each host behind your gateway.
+  - **Let the gateway supply the key** of each other provider. These requests now have only `AI_GATEWAY_TOKEN`, so they fail if your gateway relied on the OpenAI key.
+  - **Write `openai/gpt-image-1`**, not `gpt-image-1`. Only `dall-e…` and `openai/…` models take the OpenAI path of a gateway. If the gateway is `api.openai.com` itself, each model still gets the key.
+  - **`AI_GATEWAY_TOKEN` goes only to the host of `AI_GATEWAY_URL`** if that is set. A `gatewayUrl` option on another host no longer gets it.
+  - **Set the final address of your gateway.** `image()` follows no redirect of it, because the other host would get the token.
+
+  `notify()` prints a notification that it could not send for lack of a transport. The line no longer has the `secret` of a webhook contact or the `botToken` of a Slack contact, only the address, and of a web address only the host. If you keep such logs, replace those secrets.
+
+- 2725163: `image()`, `image.variations()` and `image.edit()` work with OpenAI itself as the gateway, also at the host of a region such as `https://eu.api.openai.com/v1`.
+
+  - Such a host gets `OPENAI_API_KEY` for each model, and not `AI_GATEWAY_TOKEN`. The path has no `/openai`, and the prefix `openai/` is not part of the name of the model that is sent.
+  - **Breaking:** a `gatewayUrl`, `AI_GATEWAY_URL` or `IMAGE_GATEWAY_URL` that does not start with `https://` or `http://` gives an error that names the setting. It said only `Invalid URL`.
+
+  `notify()` prints only the host of a web address when it cannot send for lack of a transport. The address of a webhook can be a secret itself. If you keep such logs, replace those webhooks.
+
+- db365a1: Security: long texts of an unusual form no longer keep the processor busy for seconds or minutes. The time now grows with the length of the text. This is about web pages read by the web tools, MDX, scripts for `evaluate()`, code for a REPL session, file lists of S3, mermaid labels, field definitions, Markdown tasks, objectives, templates, answers of a model, records that `$context` names, and texts in which `ContextSanitizer` hides email addresses. The results do not change, except that `list()` of the S3 provider now also has a file with a line break in its name.
+
+  One case is left: `renderMDXWithProps()`, `streamMDXWithProps()` and the function that `compileMDX()` gives read the text once for each different component name and each frontmatter field in it. A text of 200,000 characters with thousands of different names still takes seconds, so limit the length of MDX that you do not trust.
+
+- edd4a59: **Breaking:** the workers service counts a worker that is named more than once as one worker.
+
+  - `consensus()` refuses a `quorum` above the number of different workers. `consensus([b, b], …, { quorum: 2 })` started a task that one worker could decide alone.
+  - `fanOut()`, `race()` and `consensus()` send such a worker the task once, and `workers` of the task lists it once.
+  - `pipeline()` is as before: it may visit a worker twice.
+
+  Errors of the service show only the first 60 characters of a longer worker id.
+
+- 36eb589: `createResendProvider()` sends a `User-Agent`. Resend answers 403 without one, and `fetch` in Cloudflare Workers sends none, so no email went out from there.
+- f0cfec1: `lookupUserByEmail()` of the Slack transport finds the user. It sent the address as JSON, which Slack ignores for this method, so it always returned `null`.
+- 93a12e2: The Slack transport sends a message to every recipient in `to`, as the email transport does. It sent to the first only and reported a success. Each recipient gets a message of its own. An approval or a question has the same `requestId` for all of them. For several recipients the result is a success only if every message was sent, `metadata.deliveries` has the result for each, and there is no `messageId` for all together.
+- 9e22231: The Slack transport waits as long as Slack says in `Retry-After` when it gets too many requests, and then sends again. The message to one recipient waits 30 seconds at most in all, so several recipients can take longer. If Slack asks for more, the delivery fails and the error says how long. It also fails if the message would go out after the `timeout` of the request, or after the deadline of `approve.withDeadline()`, so nobody is asked then. A wait below one second is one second. Before, it failed at once.
+
+  A channel that is in `to` with and without the `#` gets the message once.
+
+- da1ac88: The Workers of `digital-workers` and `autonomous-agents` are much smaller, because they no longer reach the code sandbox of `ai-functions`, which has a large WebAssembly file. The compressed upload of `wrangler deploy --minify` with `nodejs_compat`:
+
+  - `digital-workers/worker`: 24 KB instead of 5,417 KB
+  - `autonomous-agents/worker`, only the service and the Durable Object: 9 KB instead of 5,416 KB
+  - `autonomous-agents/worker` with everything, also as the `main` of a Worker: 408 KB instead of 5,419 KB. `agentAsWorker()` needs the model providers.
+  - `agentAsWorker()` with `Agent` from `autonomous-agents`: 439 KB instead of 5,462 KB
+
+  All of them now also build without `nodejs_compat`. Calls to a model through the model providers, such as those of `agentAsWorker()`, still need that flag.
+
+  New: `ai-functions/schema` with `schema()` and `SimpleSchema`, for code that needs only those.
+
+  **Breaking:** a test that mocks `ai-functions` to replace the model of `digital-workers` or `autonomous-agents` must mock `ai-functions/generate` now. Change this before you run such a test: the old mock has no effect any more, so if the key of a provider is set, the test calls a real model, which costs money.
+
+- 8661545: **Breaking:** `fanOut()`, `pipeline()`, `race()` and `consensus()` of the workers service throw if the task reaches no worker, for example because none of them exists. They returned a task with the status `running`. If `fanOut()`, `race()` or `consensus()` reaches only some of the workers, the `errors` of the task name the others.
+- e8d2db4: The services on Workers AI write a warning when `WORKERS_AI_CONTEXT_WINDOW` is not a number of tokens.
+
+  - A long prompt gets a longer answer, because the services count about 3 bytes of ordinary text for each token instead of 2. Long runs without a space, such as hex and base64, still count 2.
+  - The error of a failed request says whether the model is the default or was chosen with `WORKERS_AI_MODEL`.
+
+### Patch Changes
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- Updated dependencies [69e731d]
+- Updated dependencies [bd67d2e]
+- Updated dependencies [3aec7e4]
+- Updated dependencies [03aae53]
+- Updated dependencies [5b7f504]
+- Updated dependencies [1a55b0f]
+- Updated dependencies [afc05cc]
+- Updated dependencies [fa4a4ea]
+- Updated dependencies [8d4a8de]
+- Updated dependencies [fba01b7]
+- Updated dependencies [3ad8bcd]
+- Updated dependencies [c7b9367]
+- Updated dependencies [536d4fd]
+- Updated dependencies [1289fbe]
+- Updated dependencies [00ba322]
+- Updated dependencies [71f91d0]
+- Updated dependencies [4f6bba4]
+- Updated dependencies [4a10c75]
+- Updated dependencies [40f577f]
+- Updated dependencies [04594b4]
+- Updated dependencies [d5f0e5b]
+- Updated dependencies [542c096]
+- Updated dependencies [8c80209]
+- Updated dependencies [05a7f45]
+- Updated dependencies [563c489]
+- Updated dependencies [2b4e98c]
+- Updated dependencies [a5687ba]
+- Updated dependencies [32d94e3]
+- Updated dependencies [b4d8f2b]
+- Updated dependencies [8833024]
+- Updated dependencies [5c25cb8]
+- Updated dependencies [dcc6135]
+- Updated dependencies [abcf6e9]
+- Updated dependencies [b8b8a00]
+- Updated dependencies [6f42f42]
+- Updated dependencies [16bb338]
+- Updated dependencies [227c7ae]
+- Updated dependencies [e78c1c4]
+- Updated dependencies [570eaf2]
+- Updated dependencies [fd965fb]
+- Updated dependencies [073d428]
+- Updated dependencies [3ff3c7d]
+- Updated dependencies [f2f0ba4]
+- Updated dependencies [b32e79f]
+- Updated dependencies [68097d1]
+- Updated dependencies [bdc75a4]
+- Updated dependencies [f4ce9bc]
+- Updated dependencies [073d428]
+- Updated dependencies [0e02932]
+- Updated dependencies [7c7d718]
+- Updated dependencies [2bf251b]
+- Updated dependencies [db365a1]
+- Updated dependencies [18c496e]
+- Updated dependencies [1e3aecf]
+- Updated dependencies [85aa6ea]
+- Updated dependencies [54adeb5]
+- Updated dependencies [0793b08]
+- Updated dependencies [5e169b0]
+- Updated dependencies [7b8be8e]
+- Updated dependencies [ffe2dd0]
+- Updated dependencies [540708d]
+- Updated dependencies [16fd3fb]
+- Updated dependencies [c803ffd]
+- Updated dependencies [9e74328]
+- Updated dependencies [d827924]
+- Updated dependencies [1ee2a05]
+- Updated dependencies [9626891]
+- Updated dependencies [17a53ae]
+- Updated dependencies [1f33c19]
+- Updated dependencies [a1d9639]
+- Updated dependencies [c0667d9]
+- Updated dependencies [de4cb0e]
+- Updated dependencies [613fe96]
+- Updated dependencies [c08769b]
+- Updated dependencies [883c48d]
+- Updated dependencies [5da7e13]
+- Updated dependencies [7056f42]
+- Updated dependencies [f3d54c1]
+- Updated dependencies [2f41a24]
+- Updated dependencies [efe8c41]
+- Updated dependencies [87f9c73]
+- Updated dependencies [42ec601]
+- Updated dependencies [df65609]
+- Updated dependencies [ac33182]
+- Updated dependencies [da1ac88]
+- Updated dependencies [d4eb768]
+- Updated dependencies [021755c]
+- Updated dependencies [141a6bb]
+- Updated dependencies [6bc734c]
+- Updated dependencies [516ac01]
+- Updated dependencies [f2a9d3d]
+- Updated dependencies [e6ca9d8]
+- Updated dependencies [fcd2b11]
+- Updated dependencies [a0e3cbd]
+- Updated dependencies [eaa5212]
+- Updated dependencies [ab74d38]
+- Updated dependencies [56d805d]
+- Updated dependencies [20d5378]
+- Updated dependencies [eb479ad]
+- Updated dependencies [a5dc17a]
+- Updated dependencies [983d8e3]
+- Updated dependencies [19128e2]
+- Updated dependencies [e8d2db4]
+  - ai-functions@2.7.0
+  - digital-objects@1.3.0
+  - @org.ai/types@2.7.0
+  - ai-workflows@2.7.0
+
 ## 2.6.0
 
 ### Minor Changes

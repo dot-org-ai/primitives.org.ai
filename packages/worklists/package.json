@@ -1,6 +1,6 @@
 {
   "name": "worklists",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Project assigned and claimable tasks for a worker from a snapshot of work.",
   "type": "module",
   "main": "./dist/index.js",

@@ -1,5 +1,316 @@
 # services-as-software
 
+## 2.7.0
+
+### Minor Changes
+
+- 16dfbff: A v3 service delivers exactly the output that a person approved. Until now, whoever read the `clarification-needed` event, or the step itself, could still change that output before or after the approval, and the service delivered the change. The `output` in the request is now a copy, one for each reader. To correct an output, refuse it.
+
+  After an approval, each reader of the `delivered` event and `handle.result` have a payload of their own. They shared one object, so a reader could change what the others got. The previews of such a service are copies too, one for all readers. This does not apply to a payload that is not plain data, which only a step after the approval can return, and to a service without an approval.
+
+  **Breaking:** an output that a person has to approve must be plain data: objects, arrays, primitive values, `Date`, `Map`, `Set`, `ArrayBuffer` and typed arrays. With a function, an instance of a class (also of a subclass of `Array`), a symbol as a key or an array or typed array with other fields in it, or more than 1,000 levels deep, the invocation fails before it asks. So it does for a field that is not enumerable. Return data from the step, such as `{ total: invoice.total }` in place of `invoice`.
+
+- 563c489: A model that you create yourself with version 2 of `@ai-sdk/anthropic` or version 3 of `@ai-sdk/amazon-bedrock` leaves the tokens of the cache out of its `inputTokens`. `withBudget()`, `budgetMiddleware()` and the costs of `services-as-software` now count them. A budget with such a model and a cache stopped too late, and can now stop earlier.
+
+  This also holds for a cache that is larger than the whole `inputTokens`, which shows that they are without it.
+
+  For such a model, `cacheTokens()` also returns `inputTokens`, the whole prompt. Put it after your own `inputTokens` in `recordUsage()`, as in its example: `{ inputTokens, outputTokens, model, ...cacheTokens(step) }`.
+
+- a5687ba: Tokens that Anthropic keeps in its cache for an hour now count at their own price, which is twice that of the input. They counted at the price for 5 minutes, which is 37.5% lower, so a budget could stop too late. This holds for `withBudget()`, `budgetMiddleware()`, batches and the costs of `services-as-software`. On Bedrock, the package of the AI SDK does not report which tokens these are, so they still count at the lower price.
+
+  `cacheTokens()` and the `usage` of a batch have the new `cacheWrite1hInputTokens`, a part of `cacheWriteInputTokens`, and `recordUsage()` takes it. A price of your own can have `cacheWrite1hInputPricePerMillion`.
+
+- 32d94e3: **Breaking:** With Anthropic and Bedrock, `usage.inputTokens` of a model from `ai-providers` is now the whole prompt, as with the other providers. It left out the tokens that the provider read from its cache or wrote to it. So with a cache, the budgets of `withBudget()` and `budgetMiddleware()` and the `cost-incurred` events of `services-as-software` were far too low there. They are now higher, and a budget that was enough can now stop a run. If you add `cachedInputTokens` or `cacheCreationInputTokens` to `inputTokens` yourself, remove that. A model that you create yourself with version 2 of `@ai-sdk/anthropic` or version 3 of `@ai-sdk/amazon-bedrock` still leaves them out of its usage.
+
+  Tokens from a cache and tokens written to it now have their own prices, if the price list has them and the usage tells them apart from the others. Else they have the price of the input. For OpenAI and Google, this makes the costs with a cache lower. The price for writing is that for the shortest time, except the hour of Anthropic. A price for writing that is below that of the input, as the list has for Gemini, does not count.
+
+  The batches of Anthropic, Bedrock and Claude on Cloudflare count the cache in the same way: `usage.promptTokens` is the whole prompt, with the parts `cachedInputTokens` and `cacheWriteInputTokens` if there are any. The batches of OpenAI and Google have these parts too, so their costs with a cache are lower. An answer that ends in an error because the package of the provider cannot read it counts its cache too.
+
+  `budgetMiddleware()` counted nothing if `wrapLanguageModel()` got a model of AI SDK 5 directly, such as one from `ai-providers`. Now it counts it.
+
+  In `ai-functions`, `recordUsage()` takes these tokens as `cachedInputTokens` and `cacheWriteInputTokens`, which are parts of `inputTokens`. The new `cacheTokens()` reads them from the result or the step of a call. A price has the optional `cachedInputPricePerMillion` and `cacheWriteInputPricePerMillion`, and `findModelPricing()` gives them from the catalog. For your own prices without them, all input tokens have the same price.
+
+  In `language-models`, the type of `pricing` has `input_cache_read` and `input_cache_write`.
+
+- 3f63ac0: A `cost-incurred` event has the new field `costUsd`: what the step cost in US dollars, not rounded. It can be an estimate: from the price list if the provider does not report the cost, or a guess, marked `estimated`, if it reports no usage either. Use it to add up costs and to compare them with a limit. The error of `invoke()` for `budget` now says so.
+
+  `cost` is as before, and its docs now say that its amount is not in the smallest unit of the currency, as that of every other `Money`. It is in millionths of a cent, so `100_000_000n` is 1 US dollar. If you read it as cents, a call of $0.018 looks like $18,000, and a limit of $1 is reached at once. Code that makes such events itself, for example in a test, must add `costUsd`: without it, the typecheck fails.
+
+- abcf6e9: A generative step of a service sends its `cost-incurred` event also when its answer was cut off or does not fit the schema, before it fails. Such an answer is paid for, but no event said so. Sums over these events can therefore be higher.
+
+  An error of `generateObject()` about an answer now has its `providerMetadata`, which is of the last step only. If the answer does not fit the schema, it also has the `usage` of all steps of the call.
+
+- d7fff45: A `cost-incurred` event has `estimated: true` when the provider reported neither the tokens nor the cost of a model call of the step. The amount is then a guess: a call without any usage counts as $0.001, as before. Until now nothing told such an amount from a real one.
+- 570eaf2: Budgets and the costs of `services-as-software` now count what a provider charges above the list price for a faster tier or a region. They counted the list price, so a budget could stop too late.
+
+  - **Fast mode of Claude** counts at twice the price, and that of OpenAI (`fast`, `priority`, `ultrafast`) at the price in its list. The answer tells it, or else the request, such as for a stream that breaks off.
+  - **`inference_geo: 'us'`** of Claude counts at 1.1 times the price, also in a batch.
+  - **The regional addresses of OpenAI**, such as `eu.api.openai.com` in the settings of `ai-providers`, count at 1.1 times the price for models from March 5, 2026 on.
+
+  A price in `customPricing` counts as it is. `cacheTokens()` also returns `serviceTier` and `isRegional` if they raise the price, and `recordUsage()` takes them. The README lists the cases we know that a budget still cannot see. `surcharge()` gives the factor for a cost that you calculate yourself.
+
+- b546f03: **Breaking:** a human step of a v3 service that is answered with `choice: 'reject'` ends the invocation with the reason `'evaluator-blocked'`, whatever its `rationale` is. Until now the service delivered the text "reject". A text in `payload` is the reason in the error.
+
+  **Breaking:** a human step with the `rationale` `'approval'` or `'regulatory'` goes on only with `choice: 'approve'`. Its request has the choices `'approve'` and `'reject'`, and in `output` what the person approves. The next step gets that output, and not the answer. An answer with another choice, only a `payload`, or nothing fails the invocation. If the person gives you data or a text of their own, use the `rationale` `'physical'`, `'trust'` or `'premium'`, and send it as the `payload`.
+
+  With these three, `choice: 'approve'` without a `payload` passes on what the step got, and not the text "approve".
+
+- ffe2dd0: Results that nobody produced are no longer reported.
+
+  **Breaking:** in `services-as-software`, an agentic step with `mode: 'supervised'` emits no `evaluator-signoff` event with the verdict `advisory`, because no reviewer gave one. It asks a person for an approval instead. The verdict of an `EvaluatorPanel` has `estimated: true` if a model call reported neither its cost nor its tokens.
+
+  **Breaking:** `DO()` of `digital-objects` throws where it returned a stand-in or did only log:
+
+  - `call()` rejects for a generative function. It returned an object with `_generate: true`. Read the definition from `functions[name]` and give it to a model yourself.
+  - `$.cascade()` and `$.search()` reject, and `$.emit()` throws. An event handler runs after the record is stored. If it stops at one of these, `create()`, `put()` and `delete()` still succeed, and the console gets a warning. The rest of the handler does not run. The same holds for any other error of an async event handler, which was an unhandled rejection. A promise that a handler returns is now followed, so a lazy one starts. Any other error of a handler that is not async still reaches the caller, although the record is stored.
+  - A function that `DO.parse()` read from text throws when it is called. It returned an object with `_execute: true`. `bind()` throws for a parsed migration and does not record its version. If an earlier version bound a parsed definition, its migrations are recorded but never ran. Run them once yourself. A parsed event handler is skipped with a warning in the console.
+
+  `toJSON()` of a parsed definition gives the text of its functions again, and not the source of a wrapper.
+
+  **Breaking:** in the memory provider of `ai-database`, vectors from a word table no longer replace the embeddings of an `embeddingProvider`, or of ai-functions with `useAiFunctions`, when these fail. A semantic or hybrid search throws, and so does `create()` when it must search for a `~>` or `<~` field. A record is stored without an embedding, and the logger gets a warning. A semantic search does not find that record until you update it while the provider works. A hybrid search finds it only by its words.
+
+  **Breaking:** `db.generate()` of `ai-database` asks a model for the described fields and required relations that `data` leaves out, as `db.Post.create()` does, and throws if the model fails. Before, it stored only `data`. A field with only a type, such as `'string'`, stays empty. With a `count` above 1 it creates the records one after another and returns an array. If one fails, the earlier ones stay, and it throws a `PartialGenerationError` with them in `created`. It throws for a type that is not in the schema.
+
+  `language-models` has the list price of Gemini 3 Flash on Vertex: $0.50 and $3 for a million tokens, and half of that in a batch. It had the price of Gemini 3.1 Flash-Lite, which is half as much.
+
+- b48c1b9: `verify()` with `emitToCascadeEventLog: true` no longer writes an output to the action log that a person refused, or that still waited for an approval. A `clarification-needed` event is there without the `output` of its request, and a `preview-available` event has its `payload` only if the invocation delivered. If you ran `verify()` with an earlier version, look for such outputs in the `verify-step` actions, and delete those that must not be there.
+- 5e47ba6: - `onRequest` of `human-in-the-loop` always gets a copy of the request. It got the object of the store itself if the store returns instances of a class, and it was not called for a request with a very deep input.
+  - If `clarificationTimeout` of `services-as-software` is longer than about 25 days, it is cut to that, as before. The error now says how long it waited, and not the time that you set.
+- 35f4eaa: A question of a v3 service stays open until it is answered. Whoever starts to read `handle.events` later, or again after a lost connection, gets the open `clarification-needed` event first. Until now that reader never saw it. If two readers answer, the first answer counts.
+
+  **Breaking:** the invocation fails if nobody reads `handle.events` within five seconds after a question, whatever `clarificationTimeout` is. An iterator counts only after its first `next()`. A human step waited for the whole `clarificationTimeout` before, and with `0` for ever. Start to read the events right after `invoke()`. Once somebody has the question, only `clarificationTimeout` limits the wait: with `0`, call `handle.cancel()` to end it.
+
+- 5da7e13: Budgets and cost events count what OpenRouter charged for a call, not its list price. The list price is often that of the cheapest host, so a call could cost several times as much, and `maxCost` stopped too late.
+
+  - **`ai-providers`** keeps the amount of each OpenRouter answer in `providerMetadata.openrouter.usage`, for texts, objects, streams and each step of a call with tools.
+  - **`ai-functions`:** `budgetMiddleware()` counts it. New are `reportedCost(providerMetadata)` and the field `reportedCost` of `recordUsage()` and `recordRequest()`. It counts before `customPricing`. `generateObject()` now returns `providerMetadata` too.
+  - **`services-as-software`:** the `cost-incurred` events of generative and agentic steps and the `costUsd` of a review panel use it.
+
+  With your own provider key at OpenRouter, the amount is its fee plus the price of the provider, with its fee per request if it has one. Without a usable amount, or with 0, the price list counts as before.
+
+- eb89863: The question of a human step with the `rationale` `'physical'`, `'trust'` or `'premium'` has `refuseWith: 'reject'` in its request. Offer that choice to the person: any other answer, such as `'no'` or a `payload` with the text "reject", is taken as their work and delivered.
+
+  **Breaking:** a refusal may differ in case and in spaces around it, such as `'Reject '`. In these three steps, that text was delivered. An approval still has to be exactly `'approve'`.
+
+- 01efaf6: When an action could not be logged, the warning no longer prints the fields of the error, which can hold the keys of a request. It goes to the logger of `configureLogger()` from `ai-functions`, which gets the whole error.
+- 9ccf0e9: **Breaking:** `invoke()` of a v3 service throws for `idempotencyKey`, `budget` and `priority`, and `run()` of an `EvaluatorPanel` for `killThreshold`. They are no longer in the types. Nothing read them, so there was no limit on the cost and no protection against a second run. An option that is `undefined` or `null` is still fine.
+
+  - In place of `idempotencyKey`, keep the first handle and use it again.
+  - In place of `budget`, add up the `cost-incurred` events, and call `handle.cancel()` when it costs too much.
+  - Leave out `priority`: each invocation starts at once.
+
+- 565d2c2: **Breaking:** a step of a v3 service that needs the sign-off of a person now asks for it, and nothing is delivered without the approval. Until now such a step was delivered without any review. This concerns:
+
+  - an agentic step with `mode: 'manual'` or `mode: 'supervised'`, whatever its `signOff` is, and one with `signOff: 'human'`
+  - any agentic, code or generative step with `oversight: { mode: 'manual' }` or `'supervised'`
+
+  After the work of the step, `handle.events` has a `clarification-needed` event. Its `request` has the `output` and the choices `'approve'` and `'reject'`. Answer it with `handle.clarify({ requestId, choice: 'approve' })`. Later steps and previews get the output only after that. The invocation fails:
+
+  - with the reason `'evaluator-blocked'` after `'reject'`. A text in `payload` is the reason in the error.
+  - with the reason `'timeout'` without an answer in time. **That is only 30 seconds by default**, so set `clarificationTimeout`.
+  - if nobody reads `handle.events` within five seconds after the question.
+  - if the answer is neither of the two choices.
+
+  The model and the tools of the step have run by then: a refusal does not undo what a tool did, and `cost-incurred` still reports the cost. If no person has to approve a step, set `mode: 'autonomous'`, also in its `oversight`, and leave out `signOff: 'human'`.
+
+  **Breaking:** `verify()` fails for a service with such a step, or with a human step, unless you pass the new option `onClarification`, which answers the request. A human step failed there after 30 seconds before.
+
+  The `delivered` event has `notReviewed: true` if an agentic step has the `signOff` `'self'`, `'peer'` or `'panel'`, because nothing does these reviews yet.
+
+### Patch Changes
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- Updated dependencies [69e731d]
+- Updated dependencies [bd67d2e]
+- Updated dependencies [3aec7e4]
+- Updated dependencies [03aae53]
+- Updated dependencies [5b7f504]
+- Updated dependencies [1a55b0f]
+- Updated dependencies [afc05cc]
+- Updated dependencies [fa4a4ea]
+- Updated dependencies [c1e64cd]
+- Updated dependencies [8d4a8de]
+- Updated dependencies [fba01b7]
+- Updated dependencies [3ad8bcd]
+- Updated dependencies [c7b9367]
+- Updated dependencies [536d4fd]
+- Updated dependencies [1289fbe]
+- Updated dependencies [00ba322]
+- Updated dependencies [71f91d0]
+- Updated dependencies [4f6bba4]
+- Updated dependencies [4a10c75]
+- Updated dependencies [40f577f]
+- Updated dependencies [04594b4]
+- Updated dependencies [d5f0e5b]
+- Updated dependencies [542c096]
+- Updated dependencies [8c80209]
+- Updated dependencies [05a7f45]
+- Updated dependencies [563c489]
+- Updated dependencies [2b4e98c]
+- Updated dependencies [a5687ba]
+- Updated dependencies [32d94e3]
+- Updated dependencies [a17de3d]
+- Updated dependencies [b022c6e]
+- Updated dependencies [e77c6bb]
+- Updated dependencies [8bb1c60]
+- Updated dependencies [b4d8f2b]
+- Updated dependencies [8833024]
+- Updated dependencies [f17743c]
+- Updated dependencies [5c25cb8]
+- Updated dependencies [9d7131e]
+- Updated dependencies [bc17102]
+- Updated dependencies [000c16f]
+- Updated dependencies [dcc6135]
+- Updated dependencies [9b5141c]
+- Updated dependencies [e7d1b4e]
+- Updated dependencies [abcf6e9]
+- Updated dependencies [83ccdd8]
+- Updated dependencies [301e07f]
+- Updated dependencies [74b937a]
+- Updated dependencies [fa5116a]
+- Updated dependencies [52a49f2]
+- Updated dependencies [dae4bd5]
+- Updated dependencies [60eea1f]
+- Updated dependencies [7072592]
+- Updated dependencies
+- Updated dependencies [1b77478]
+- Updated dependencies [7da42f1]
+- Updated dependencies [56d5bf4]
+- Updated dependencies [b8b8a00]
+- Updated dependencies [dc62038]
+- Updated dependencies [5a6cfb0]
+- Updated dependencies [0cad164]
+- Updated dependencies [1d5c219]
+- Updated dependencies [05c8505]
+- Updated dependencies [72fd2de]
+- Updated dependencies [77bd56d]
+- Updated dependencies [c393505]
+- Updated dependencies [8cb97aa]
+- Updated dependencies [16bb338]
+- Updated dependencies [227c7ae]
+- Updated dependencies [e78c1c4]
+- Updated dependencies [9ee97e4]
+- Updated dependencies [570eaf2]
+- Updated dependencies [fd965fb]
+- Updated dependencies [073d428]
+- Updated dependencies [5d5fb72]
+- Updated dependencies [3ff3c7d]
+- Updated dependencies [9439d48]
+- Updated dependencies [f2f0ba4]
+- Updated dependencies [b32e79f]
+- Updated dependencies [b32e79f]
+- Updated dependencies [b32e79f]
+- Updated dependencies [68097d1]
+- Updated dependencies [efe6816]
+- Updated dependencies [2725163]
+- Updated dependencies [4b5fad5]
+- Updated dependencies [bdc75a4]
+- Updated dependencies [f4ce9bc]
+- Updated dependencies [073d428]
+- Updated dependencies [0e02932]
+- Updated dependencies [7c7d718]
+- Updated dependencies [2bf251b]
+- Updated dependencies [db365a1]
+- Updated dependencies [18c496e]
+- Updated dependencies [1e3aecf]
+- Updated dependencies [8156d9e]
+- Updated dependencies [85aa6ea]
+- Updated dependencies [54adeb5]
+- Updated dependencies [5428dc7]
+- Updated dependencies [db0417d]
+- Updated dependencies [3fbf013]
+- Updated dependencies [6d8fe04]
+- Updated dependencies [76ed8c6]
+- Updated dependencies [7c5db78]
+- Updated dependencies [0793b08]
+- Updated dependencies [5e169b0]
+- Updated dependencies [7b8be8e]
+- Updated dependencies [5061ac3]
+- Updated dependencies [ffe2dd0]
+- Updated dependencies [540708d]
+- Updated dependencies [16fd3fb]
+- Updated dependencies [c856c84]
+- Updated dependencies [73cab10]
+- Updated dependencies [c803ffd]
+- Updated dependencies [9e74328]
+- Updated dependencies [d827924]
+- Updated dependencies [1ee2a05]
+- Updated dependencies [9626891]
+- Updated dependencies [17a53ae]
+- Updated dependencies [1f33c19]
+- Updated dependencies [8ae76e0]
+- Updated dependencies [bbc78c4]
+- Updated dependencies [a1d9639]
+- Updated dependencies [c0667d9]
+- Updated dependencies [de4cb0e]
+- Updated dependencies [613fe96]
+- Updated dependencies [c08769b]
+- Updated dependencies [9014757]
+- Updated dependencies [edd4a59]
+- Updated dependencies [883c48d]
+- Updated dependencies [5da7e13]
+- Updated dependencies [1ed9f71]
+- Updated dependencies [36eb589]
+- Updated dependencies [7056f42]
+- Updated dependencies [e2f0fc3]
+- Updated dependencies [2f41a24]
+- Updated dependencies [980da09]
+- Updated dependencies [efe8c41]
+- Updated dependencies [87f9c73]
+- Updated dependencies [9e5531c]
+- Updated dependencies [42ec601]
+- Updated dependencies [e138fc3]
+- Updated dependencies [1cd0743]
+- Updated dependencies [df65609]
+- Updated dependencies [f0cfec1]
+- Updated dependencies [681afa5]
+- Updated dependencies [93a12e2]
+- Updated dependencies [9e22231]
+- Updated dependencies [ac33182]
+- Updated dependencies [da1ac88]
+- Updated dependencies [d4eb768]
+- Updated dependencies [021755c]
+- Updated dependencies [141a6bb]
+- Updated dependencies [2b81e90]
+- Updated dependencies [6b0c160]
+- Updated dependencies [28f2bc6]
+- Updated dependencies [8661545]
+- Updated dependencies [516ac01]
+- Updated dependencies [f2a9d3d]
+- Updated dependencies [0461e02]
+- Updated dependencies [7fed990]
+- Updated dependencies [fed0cca]
+- Updated dependencies [e6ca9d8]
+- Updated dependencies [fcd2b11]
+- Updated dependencies [a0e3cbd]
+- Updated dependencies [ab74d38]
+- Updated dependencies [56d805d]
+- Updated dependencies [8a7e1f6]
+- Updated dependencies [177c6df]
+- Updated dependencies [6d1b4d3]
+- Updated dependencies [b9291b8]
+- Updated dependencies [2b2f098]
+- Updated dependencies [9061b02]
+- Updated dependencies [0cbc01e]
+- Updated dependencies [c91b49c]
+- Updated dependencies [eb479ad]
+- Updated dependencies [a5dc17a]
+- Updated dependencies [983d8e3]
+- Updated dependencies [19128e2]
+- Updated dependencies [e8d2db4]
+- Updated dependencies [b3cfd42]
+- Updated dependencies [ea92d94]
+  - ai-functions@2.7.0
+  - ai-database@2.7.0
+  - digital-objects@1.3.0
+  - digital-tools@2.7.0
+  - @org.ai/types@2.7.0
+  - digital-workers@2.7.0
+  - business-as-code@2.7.0
+
 ## 2.6.0
 
 ### Minor Changes

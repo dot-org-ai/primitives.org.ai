@@ -1,5 +1,172 @@
 # autonomous-agents
 
+## 2.7.0
+
+### Minor Changes
+
+- 8fe70d0: **Breaking:** two options that had no effect are no longer in the types. Remove them.
+
+  - `team` in the config of an agent (`autonomous-agents`). Put what the agent has to know about its team into `system`.
+  - `overridesOnly` of `getComplianceReport()` (`human-in-the-loop`). The list in the report never had other decisions than overrides.
+
+- f5679db: The agent service ends a run whose Worker stopped during a model call. Before, the agent stayed `acting`, its step `in_progress` and its plan `executing`. Now the agent becomes `idle`, and the step and the plan become `failed`, about 90 s after the last sign of life of that Worker, or later if the object itself was away. The `result` of the step gives the reason. Nothing is repeated, and a run that goes on has no limit of time.
+
+  - `AgentStateDO` now uses its alarm. **Breaking:** a subclass with an `alarm()` of its own must also call `super.alarm()`. The object has only one alarm, and a run sets it to an earlier time. So `alarm()` of a subclass can run before its time, and must set its own alarm again if it still needs one.
+  - An agent that two calls use at the same time stays `acting` until both have ended.
+  - Agents that were already stuck stay so until their next `execute()`.
+
+- db365a1: Security: long texts of an unusual form no longer keep the processor busy for seconds or minutes. The time now grows with the length of the text. This is about web pages read by the web tools, MDX, scripts for `evaluate()`, code for a REPL session, file lists of S3, mermaid labels, field definitions, Markdown tasks, objectives, templates, answers of a model, records that `$context` names, and texts in which `ContextSanitizer` hides email addresses. The results do not change, except that `list()` of the S3 provider now also has a file with a line break in its name.
+
+  One case is left: `renderMDXWithProps()`, `streamMDXWithProps()` and the function that `compileMDX()` gives read the text once for each different component name and each frontmatter field in it. A text of 200,000 characters with thousands of different names still takes seconds, so limit the length of MDX that you do not trust.
+
+- 17a53ae: **Breaking, types only:** options that never had an effect are gone from the types:
+
+  - `mode` of `generateObject()`, `streamObject()` and `AI()`: the provider chooses how it makes an object.
+  - `mode` of the options of the functions, of `configure()` and of `withContext()`: `mode: 'background'` ran the call as always.
+  - `stop` and `functions` of `AIGenerateOptions`.
+  - `config` of `AIPropsProvider`, which is deprecated: it only gives its children. Use `configureAIProps()`.
+  - `accountId` of `createAIGatewayConfig()`, which was required but never read.
+
+  `maxTokens` of `AIGenerateOptions` now reaches the model in `ask`, `do`, `decide` and `generate` of autonomous-agents. It was ignored.
+
+- da1ac88: The Workers of `digital-workers` and `autonomous-agents` are much smaller, because they no longer reach the code sandbox of `ai-functions`, which has a large WebAssembly file. The compressed upload of `wrangler deploy --minify` with `nodejs_compat`:
+
+  - `digital-workers/worker`: 24 KB instead of 5,417 KB
+  - `autonomous-agents/worker`, only the service and the Durable Object: 9 KB instead of 5,416 KB
+  - `autonomous-agents/worker` with everything, also as the `main` of a Worker: 408 KB instead of 5,419 KB. `agentAsWorker()` needs the model providers.
+  - `agentAsWorker()` with `Agent` from `autonomous-agents`: 439 KB instead of 5,462 KB
+
+  All of them now also build without `nodejs_compat`. Calls to a model through the model providers, such as those of `agentAsWorker()`, still need that flag.
+
+  New: `ai-functions/schema` with `schema()` and `SimpleSchema`, for code that needs only those.
+
+  **Breaking:** a test that mocks `ai-functions` to replace the model of `digital-workers` or `autonomous-agents` must mock `ai-functions/generate` now. Change this before you run such a test: the old mock has no effect any more, so if the key of a provider is set, the test calls a real model, which costs money.
+
+- e8d2db4: The services on Workers AI write a warning when `WORKERS_AI_CONTEXT_WINDOW` is not a number of tokens.
+
+  - A long prompt gets a longer answer, because the services count about 3 bytes of ordinary text for each token instead of 2. Long runs without a space, such as hex and base64, still count 2.
+  - The error of a failed request says whether the model is the default or was chosen with `WORKERS_AI_MODEL`.
+
+### Patch Changes
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- Updated dependencies [69e731d]
+- Updated dependencies [bd67d2e]
+- Updated dependencies [3aec7e4]
+- Updated dependencies [03aae53]
+- Updated dependencies [5b7f504]
+- Updated dependencies [1a55b0f]
+- Updated dependencies [afc05cc]
+- Updated dependencies [fa4a4ea]
+- Updated dependencies [8d4a8de]
+- Updated dependencies [fba01b7]
+- Updated dependencies [3ad8bcd]
+- Updated dependencies [c7b9367]
+- Updated dependencies [536d4fd]
+- Updated dependencies [1289fbe]
+- Updated dependencies [00ba322]
+- Updated dependencies [71f91d0]
+- Updated dependencies [4f6bba4]
+- Updated dependencies [4a10c75]
+- Updated dependencies [40f577f]
+- Updated dependencies [04594b4]
+- Updated dependencies [d5f0e5b]
+- Updated dependencies [542c096]
+- Updated dependencies [8c80209]
+- Updated dependencies [05a7f45]
+- Updated dependencies [563c489]
+- Updated dependencies [2b4e98c]
+- Updated dependencies [a5687ba]
+- Updated dependencies [32d94e3]
+- Updated dependencies [b4d8f2b]
+- Updated dependencies [8833024]
+- Updated dependencies [5c25cb8]
+- Updated dependencies [000c16f]
+- Updated dependencies [dcc6135]
+- Updated dependencies [abcf6e9]
+- Updated dependencies [b8b8a00]
+- Updated dependencies [5a6cfb0]
+- Updated dependencies [1d5c219]
+- Updated dependencies [16bb338]
+- Updated dependencies [227c7ae]
+- Updated dependencies [e78c1c4]
+- Updated dependencies [570eaf2]
+- Updated dependencies [fd965fb]
+- Updated dependencies [073d428]
+- Updated dependencies [3ff3c7d]
+- Updated dependencies [f2f0ba4]
+- Updated dependencies [b32e79f]
+- Updated dependencies [68097d1]
+- Updated dependencies [efe6816]
+- Updated dependencies [2725163]
+- Updated dependencies [bdc75a4]
+- Updated dependencies [f4ce9bc]
+- Updated dependencies [073d428]
+- Updated dependencies [0e02932]
+- Updated dependencies [7c7d718]
+- Updated dependencies [2bf251b]
+- Updated dependencies [db365a1]
+- Updated dependencies [18c496e]
+- Updated dependencies [1e3aecf]
+- Updated dependencies [85aa6ea]
+- Updated dependencies [54adeb5]
+- Updated dependencies [0793b08]
+- Updated dependencies [5e169b0]
+- Updated dependencies [7b8be8e]
+- Updated dependencies [ffe2dd0]
+- Updated dependencies [540708d]
+- Updated dependencies [16fd3fb]
+- Updated dependencies [c803ffd]
+- Updated dependencies [9e74328]
+- Updated dependencies [d827924]
+- Updated dependencies [1ee2a05]
+- Updated dependencies [9626891]
+- Updated dependencies [17a53ae]
+- Updated dependencies [1f33c19]
+- Updated dependencies [a1d9639]
+- Updated dependencies [c0667d9]
+- Updated dependencies [de4cb0e]
+- Updated dependencies [613fe96]
+- Updated dependencies [c08769b]
+- Updated dependencies [edd4a59]
+- Updated dependencies [883c48d]
+- Updated dependencies [5da7e13]
+- Updated dependencies [36eb589]
+- Updated dependencies [7056f42]
+- Updated dependencies [2f41a24]
+- Updated dependencies [efe8c41]
+- Updated dependencies [87f9c73]
+- Updated dependencies [42ec601]
+- Updated dependencies [df65609]
+- Updated dependencies [f0cfec1]
+- Updated dependencies [93a12e2]
+- Updated dependencies [9e22231]
+- Updated dependencies [ac33182]
+- Updated dependencies [da1ac88]
+- Updated dependencies [d4eb768]
+- Updated dependencies [021755c]
+- Updated dependencies [141a6bb]
+- Updated dependencies [8661545]
+- Updated dependencies [516ac01]
+- Updated dependencies [f2a9d3d]
+- Updated dependencies [e6ca9d8]
+- Updated dependencies [fcd2b11]
+- Updated dependencies [a0e3cbd]
+- Updated dependencies [ab74d38]
+- Updated dependencies [56d805d]
+- Updated dependencies [eb479ad]
+- Updated dependencies [a5dc17a]
+- Updated dependencies [983d8e3]
+- Updated dependencies [19128e2]
+- Updated dependencies [e8d2db4]
+  - ai-functions@2.7.0
+  - digital-objects@1.3.0
+  - @org.ai/types@2.7.0
+  - digital-workers@2.7.0
+
 ## 2.6.0
 
 ### Minor Changes

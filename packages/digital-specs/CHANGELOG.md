@@ -1,5 +1,17 @@
 # digital-specs
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [db365a1]
+- Updated dependencies [1f33c19]
+- Updated dependencies [1ed9f71]
+- Updated dependencies [8a7e1f6]
+- Updated dependencies [2b2f098]
+- Updated dependencies [0cbc01e]
+  - @graphdl/core@0.6.0
+
 ## 0.1.1
 
 ### Patch Changes
