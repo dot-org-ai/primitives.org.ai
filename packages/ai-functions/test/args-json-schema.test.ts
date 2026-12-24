@@ -156,11 +156,20 @@ describe.each([
 })
 
 describe.each([
-  ['its own copy', z4],
-  ['another copy', otherZ4],
-])('whether a value of Zod 4 of %s can be left out', (_copy, zod) => {
+  ['Zod 3', z as unknown as typeof z4],
+  ['its own copy of Zod 4', z4],
+  ['another copy of Zod 4', otherZ4],
+])('whether a value of %s can be left out', (_version, zod) => {
+  const isZod3 = zod === (z as unknown)
   const text = zod.string()
   const number = zod.number()
+  // Zod 3 allows an object without these
+  const inZod3 = {
+    any: zod.any(),
+    unknown: zod.unknown(),
+    custom: zod.custom(() => true),
+    both: zod.intersection(text.optional(), text.optional()),
+  }
   // It would throw for `undefined`
   const trim = async (value: unknown) => (value as string).trim()
 
@@ -172,7 +181,6 @@ describe.each([
         optional: text.optional(),
         nullish: text.nullish(),
         default: number.default(1),
-        prefault: text.prefault('a'),
         catch: text.optional().catch('a'),
         refined: text.optional().refine(async () => true),
         transformed: text.optional().transform(trim),
@@ -183,6 +191,9 @@ describe.each([
         coerced: zod.coerce.number().optional(),
         before: zod.preprocess(trim, text.optional()),
         beforeDefault: zod.preprocess(trim, number.default(1)),
+        checked: text.optional().refine((value) => value !== undefined),
+        branded: text.optional().brand(),
+        ...(isZod3 ? inZod3 : { prefault: text.prefault('a') }),
       },
     ],
     [
@@ -191,12 +202,13 @@ describe.each([
       {
         text,
         nullable: text.nullable(),
-        any: zod.any(),
-        unknown: zod.unknown(),
+        ...(isZod3 ? {} : { ...inZod3, nonoptional: text.optional().nonoptional() }),
         coerced: zod.coerce.string(),
         transformed: text.transform(trim),
         lazy: zod.lazy(() => text),
-        nonoptional: text.optional().nonoptional(),
+        list: zod.array(text.optional()),
+        branded: text.brand(),
+        half: zod.intersection(text, text.optional()),
         before: zod.preprocess(trim, text),
         beforeTwice: zod.preprocess(trim, zod.preprocess(trim, text)),
       },
@@ -217,13 +229,48 @@ describe.each([
       transform: text.optional().transform(call),
       preprocess: zod.preprocess(call, text),
       custom: zod.custom(call),
-      overwrite: text.overwrite(call as never),
+      ...(!isZod3 && { overwrite: text.overwrite(call as never) }),
     }
     for (const args of [fields, zod.object(fields), { nested: zod.array(zod.object(fields)) }])
       parameters(args)
     parameters(zod.object(fields).refine(call).transform(call))
     expect(call).not.toHaveBeenCalled()
   })
+})
+
+it.each([
+  ['3', z],
+  ['4', otherZ4 as unknown as typeof z],
+])('leaves no rejected promise of an async function in Zod %s', async (_version, zod) => {
+  const rejected = vi.fn()
+  process.on('unhandledRejection', rejected)
+  try {
+    const slug = zod
+      .string()
+      .optional()
+      .transform(async (value) => value!.trim())
+    expect(parameters(zod.object({ slug })).required ?? []).toEqual([])
+    // Node reports a rejection after the promises that are ready
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(rejected).not.toHaveBeenCalled()
+  } finally {
+    process.off('unhandledRejection', rejected)
+  }
+})
+
+it('describes what the caller sends, not what a pipe of Zod 3 makes of it', () => {
+  const count = z.string().transform(Number).pipe(z.number())
+  expect(parameters({ count }).properties).toEqual({ count: text })
+})
+
+it('finds a schema of Zod 3 that contains itself, and keeps one that is used twice', () => {
+  const warn = vi.spyOn(console, 'warn').mockReturnValue()
+  type Node = { name: string; next?: Node | undefined }
+  const node: z.ZodType<Node> = z.object({ name: z.string(), next: z.lazy(() => node).optional() })
+  const schema = { type: 'object', properties: { name: text, next: {} }, required: ['name'] }
+  expect(parameters({ a: node, b: node }).properties).toMatchObject({ a: schema, b: schema })
+  expect(warn).toHaveBeenCalledTimes(2)
+  warn.mockRestore()
 })
 
 it('leaves out examples that have no form in JSON', () => {

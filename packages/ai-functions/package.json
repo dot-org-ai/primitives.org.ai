@@ -18,6 +18,10 @@
       "import": "./dist/schema.js",
       "types": "./dist/schema.d.ts"
     },
+    "./zod3-json-schema": {
+      "import": "./dist/zod3-json-schema.js",
+      "types": "./dist/zod3-json-schema.d.ts"
+    },
     "./stable-text": {
       "import": "./dist/stable-text.js",
       "types": "./dist/stable-text.d.ts"

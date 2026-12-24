@@ -60,8 +60,7 @@
     "digital-objects": "workspace:*",
     "id.org.ai": "^0.3.0",
     "rpc.do": "^0.1.0",
-    "zod": "^3.23.0",
-    "zod-to-json-schema": "^3.25.1"
+    "zod": "^3.23.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.8.0",

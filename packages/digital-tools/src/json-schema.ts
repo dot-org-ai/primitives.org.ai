@@ -5,8 +5,8 @@
  */
 
 import type { JSONSchema } from 'ai-functions'
-import { z, type ZodTypeAny } from 'zod'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { zod3ToJSONSchema } from 'ai-functions/zod3-json-schema'
+import type { ZodTypeAny } from 'zod'
 import type { AnyTool, Schema, ToolParameter } from './types.js'
 
 // As in ai-functions, which would bring every model provider into a Worker that imports this
@@ -27,14 +27,7 @@ export function toJSONSchema(
         `The input of the tool "${toolId}" is a schema of Zod 4, which cannot be converted here. Pass z.toJSONSchema(schema, { io: 'input' }) instead.`
       )
     }
-    // JSON Schema says only of a property that it is optional. On its own, an optional schema would
-    // become a choice between it and `not: {}`, which some providers refuse.
-    const { properties } = zodToJsonSchema(z.object({ value: schema }), {
-      $refStrategy: 'none',
-      pipeStrategy: 'input',
-      ...options,
-    }) as JSONSchema
-    return properties?.['value'] ?? {}
+    return zod3ToJSONSchema(schema, options).schema
   }
   return schema as JSONSchema
 }

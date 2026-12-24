@@ -5,11 +5,11 @@
  * including the global registry and factory for creating isolated registries.
  */
 
-import { zodSchema } from 'ai'
-import { z, type ZodTypeAny } from 'zod'
+import type { ZodTypeAny } from 'zod'
 import { toJSONSchema, type ZodType as Zod4Type } from 'zod/v4'
 import { generateObject } from './generate.js'
 import { isZodSchema } from './type-guards.js'
+import { zod3ToJSONSchema } from './zod3-json-schema.js'
 import type {
   AIFunctionDefinition,
   JSONSchema,
@@ -129,9 +129,7 @@ function convertZod(schema: ZodTypeAny): { schema: JSONSchema; isOptional: boole
     }) as JSONSchema
     return { schema: converted, isOptional: isOptional(schema) }
   }
-  // On its own, an optional schema of Zod 3 would become a choice between it and `not: {}`
-  const { properties, required } = zodSchema(z.object({ value: schema })).jsonSchema as JSONSchema
-  return { schema: properties?.['value'] ?? {}, isOptional: !required?.includes('value') }
+  return zod3ToJSONSchema(schema)
 }
 
 /** What is left of a Zod schema that was stored as JSON. It does not say what the schema allowed. */
