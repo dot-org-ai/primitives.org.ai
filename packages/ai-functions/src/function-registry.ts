@@ -79,13 +79,18 @@ function isJSONSchema(value: unknown): value is JSONSchema {
   return fields.length > 0 && fields.every((field) => isJSONSchema(field) || isConstant(field))
 }
 
-/** Zod tries it with `undefined`. If a function in the schema fails then, a value is needed. */
-function isOptional(schema: Pick<ZodTypeAny, 'isOptional'>): boolean {
-  try {
-    return schema.isOptional()
-  } catch {
-    return false
-  }
+/** What this reads of a schema of Zod 4 */
+type Part = { _zod: { optin?: string; def: { type: string; in?: Part; out?: Part } } }
+
+/**
+ * Whether the caller can leave the value out. The schema says so itself. Its own `isOptional()` would
+ * try it with `undefined`, and so call the functions in it.
+ */
+function isOptional(schema: unknown): boolean {
+  const { optin, def } = (schema as Part)._zod
+  // Since 4.4, every `z.preprocess()` says that it is optional. What comes after it knows.
+  if (def.type === 'pipe' && def.in?._zod.def.type === 'transform') return isOptional(def.out)
+  return optin !== undefined
 }
 
 function hasJSON(value: unknown): boolean {
@@ -105,12 +110,12 @@ const completePart: NonNullable<NonNullable<Parameters<typeof toJSONSchema>[1]>[
   const { description } = part as { description?: string }
   if (description !== undefined) jsonSchema.description = description
   if (jsonSchema.examples) jsonSchema.examples = jsonSchema.examples.filter(hasJSON)
-  // Since 4.4, Zod does not name a field with `z.preprocess()` here, even if it needs a value
-  const { shape } = part._zod.def as { shape?: Record<string, ZodTypeAny> }
+  // Zod itself is wrong for some fields with `z.preprocess()`
+  const { shape } = part._zod.def as { shape?: Record<string, unknown> }
   if (!shape) return
-  const needed = Object.keys(shape).filter((name) => !isOptional(shape[name]!))
-  const required = new Set([...(jsonSchema.required ?? []), ...needed])
-  if (required.size > 0) jsonSchema.required = [...required]
+  const required = Object.keys(shape).filter((name) => !isOptional(shape[name]))
+  if (required.length > 0) jsonSchema.required = required
+  else delete jsonSchema.required
 }
 
 /** A Zod schema as the JSON Schema of what the caller must send, and whether it can be left out */

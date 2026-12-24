@@ -1,6 +1,6 @@
 /** The arguments of a function, as the JSON Schema of a tool. */
 import { createRequire } from 'node:module'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMemoryProvider } from 'digital-objects'
 import { z } from 'zod'
 import { z as z4 } from 'zod/v4'
@@ -150,17 +150,79 @@ describe.each([
     })
   })
 
-  it('say whether a value that is changed first can be left out', () => {
-    const fields = {
-      count: zod.preprocess(Number, zod.number()),
-      code: zod.preprocess((value) => (value as string).trim(), zod.string()),
-    }
-    if (zod !== z) expect(parameters(zod.object(fields)).required).toEqual(['count', 'code'])
-    if (zod !== z) expect(parameters(fields).required).toEqual(['count', 'code'])
-  })
-
   it('take a date, which has no form in Zod 4', () => {
     expect(parameters({ on: zod.date() }).required).toEqual(['on'])
+  })
+})
+
+describe.each([
+  ['its own copy', z4],
+  ['another copy', otherZ4],
+])('whether a value of Zod 4 of %s can be left out', (_copy, zod) => {
+  const text = zod.string()
+  const number = zod.number()
+  // It would throw for `undefined`
+  const trim = async (value: unknown) => (value as string).trim()
+
+  it.each<[string, boolean, Record<string, z4.ZodType>]>([
+    [
+      'can',
+      true,
+      {
+        optional: text.optional(),
+        nullish: text.nullish(),
+        default: number.default(1),
+        prefault: text.prefault('a'),
+        catch: text.optional().catch('a'),
+        refined: text.optional().refine(async () => true),
+        transformed: text.optional().transform(trim),
+        piped: text.optional().transform(trim).pipe(zod.any()),
+        lazy: zod.lazy(() => text.optional()),
+        readonly: text.optional().readonly(),
+        union: zod.union([text, number.optional()]),
+        coerced: zod.coerce.number().optional(),
+        before: zod.preprocess(trim, text.optional()),
+        beforeDefault: zod.preprocess(trim, number.default(1)),
+      },
+    ],
+    [
+      'cannot',
+      false,
+      {
+        text,
+        nullable: text.nullable(),
+        any: zod.any(),
+        unknown: zod.unknown(),
+        coerced: zod.coerce.string(),
+        transformed: text.transform(trim),
+        lazy: zod.lazy(() => text),
+        nonoptional: text.optional().nonoptional(),
+        before: zod.preprocess(trim, text),
+        beforeTwice: zod.preprocess(trim, zod.preprocess(trim, text)),
+      },
+    ],
+  ])('%s, as a field and in an object', (_what, isOptional, fields) => {
+    const required = isOptional ? [] : Object.keys(fields)
+    expect(parameters(fields).required).toEqual(required)
+    expect(parameters(zod.object(fields)).required ?? []).toEqual(required)
+    const nested = parameters({ nested: zod.array(zod.object(fields)) }).properties!['nested']!
+    expect(nested.items!.required ?? []).toEqual(required)
+  })
+
+  it('is known without a call of a function of the schema', () => {
+    const call = vi.fn(trim)
+    const fields = {
+      refine: text.optional().refine(call),
+      superRefine: text.optional().superRefine(call),
+      transform: text.optional().transform(call),
+      preprocess: zod.preprocess(call, text),
+      custom: zod.custom(call),
+      overwrite: text.overwrite(call as never),
+    }
+    for (const args of [fields, zod.object(fields), { nested: zod.array(zod.object(fields)) }])
+      parameters(args)
+    parameters(zod.object(fields).refine(call).transform(call))
+    expect(call).not.toHaveBeenCalled()
   })
 })
 
