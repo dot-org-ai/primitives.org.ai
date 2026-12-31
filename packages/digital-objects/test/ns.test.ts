@@ -382,8 +382,8 @@ describe('NS Durable Object', () => {
 
       expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_things_noun')
       expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_verb')
-      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_subject')
-      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_object')
+      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_subject_verb')
+      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_object_verb')
     })
 
     it('should only initialize once (memoization)', async () => {
@@ -779,6 +779,14 @@ describe('NS Durable Object', () => {
 
         // Bob has: write (out), like (out)
         expect(edges.length).toBeGreaterThanOrEqual(2)
+      })
+
+      it('should filter edges by verb for direction both (SQL precedence regression)', async () => {
+        const edges = await ns.edges('bob', 'like', 'both')
+
+        expect(edges).toHaveLength(1)
+        expect(edges[0].verb).toBe('like')
+        expect(edges[0].subject === 'bob' || edges[0].object === 'bob').toBe(true)
       })
 
       it('should filter edges by verb', async () => {

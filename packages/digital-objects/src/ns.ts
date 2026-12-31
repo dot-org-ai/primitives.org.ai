@@ -420,8 +420,8 @@ export class NS implements DigitalObjectsProvider {
         completed_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_actions_verb ON actions(verb);
-      CREATE INDEX IF NOT EXISTS idx_actions_subject ON actions(subject);
-      CREATE INDEX IF NOT EXISTS idx_actions_object ON actions(object);
+      CREATE INDEX IF NOT EXISTS idx_actions_subject_verb ON actions(subject, verb);
+      CREATE INDEX IF NOT EXISTS idx_actions_object_verb ON actions(object, verb);
       CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);
     `)
 
@@ -1380,31 +1380,72 @@ export class NS implements DigitalObjectsProvider {
       )
     }
 
+    if (updates.length === 0) return []
     await this.ensureInitialized()
 
     const results: Thing<T>[] = []
+    const SELECT_CHUNK = 90
+    const UPDATE_CHUNK = 18 // 5 bind params per row (2 in data CASE, 2 in updated_at CASE, 1 in IN)
 
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
+      const uniqueIds = [...new Set(updates.map((u) => u.id))]
+      const existingById = new Map<string, Thing<T>>()
+      for (let i = 0; i < uniqueIds.length; i += SELECT_CHUNK) {
+        const chunk = uniqueIds.slice(i, i + SELECT_CHUNK)
+        const placeholders = chunk.map(() => '?').join(', ')
+        for (const row of this.sql.exec(
+          `SELECT * FROM things WHERE id IN (${placeholders})`,
+          ...chunk
+        )) {
+          const thing = thingFromRow<T>(row)
+          existingById.set(thing.id, thing)
+        }
+      }
+
+      const finalById = new Map<string, { encoded: string; updatedAt: number }>()
       for (const { id, data } of updates) {
-        const existing = this.readThing<T>(id)
+        const existing = existingById.get(id)
         if (!existing) throw new NotFoundError('Thing', id)
         const now = updateTime(existing)
-
         const updated = { ...existing.data, ...data } as T
-        const record = `thing "${id}"`
-        this.store(
-          record,
-          `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
-          this.encode(record, updated),
-          now,
-          id
-        )
-        results.push({
+        const encoded = this.encode(`thing "${id}"`, updated)
+        const next: Thing<T> = {
           ...existing,
           data: updated,
           updatedAt: new Date(now),
-        })
+        }
+        existingById.set(id, next)
+        finalById.set(id, { encoded, updatedAt: now })
+        results.push(next)
+      }
+
+      const entries = [...finalById.entries()]
+      for (let i = 0; i < entries.length; i += UPDATE_CHUNK) {
+        const chunk = entries.slice(i, i + UPDATE_CHUNK)
+        if (chunk.length === 1) {
+          const [id, { encoded, updatedAt }] = chunk[0]!
+          this.store(
+            `thing "${id}"`,
+            `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
+            encoded,
+            updatedAt,
+            id
+          )
+          continue
+        }
+        const dataCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
+        const updatedCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
+        const inPlaceholders = chunk.map(() => '?').join(', ')
+        const params: unknown[] = []
+        for (const [id, { encoded }] of chunk) params.push(id, encoded)
+        for (const [id, { updatedAt }] of chunk) params.push(id, updatedAt)
+        for (const [id] of chunk) params.push(id)
+        this.store(
+          `batch update (${chunk.length} things)`,
+          `UPDATE things SET data = CASE id ${dataCases} END, updated_at = CASE id ${updatedCases} END WHERE id IN (${inPlaceholders})`,
+          ...params
+        )
       }
     })
 
@@ -1418,14 +1459,45 @@ export class NS implements DigitalObjectsProvider {
       ])
     }
 
+    if (ids.length === 0) return []
     await this.ensureInitialized()
 
     const results: boolean[] = []
+    const CHUNK = 90
 
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
+      const uniqueIds = [...new Set(ids)]
+      const existingCreatedAt = new Map<string, number>()
+      for (let i = 0; i < uniqueIds.length; i += CHUNK) {
+        const chunk = uniqueIds.slice(i, i + CHUNK)
+        const placeholders = chunk.map(() => '?').join(', ')
+        for (const row of this.sql.exec(
+          `SELECT id, created_at FROM things WHERE id IN (${placeholders})`,
+          ...chunk
+        )) {
+          existingCreatedAt.set(row['id'] as string, row['created_at'] as number)
+        }
+      }
+
+      const toDelete: string[] = []
+      const seen = new Set<string>()
       for (const id of ids) {
-        results.push(this.removeThing(id))
+        const createdAt = existingCreatedAt.get(id)
+        if (createdAt !== undefined && !seen.has(id)) {
+          seen.add(id)
+          this.creationTimes.deleted(id, new Date(createdAt))
+          toDelete.push(id)
+          results.push(true)
+        } else {
+          results.push(false)
+        }
+      }
+
+      for (let i = 0; i < toDelete.length; i += CHUNK) {
+        const chunk = toDelete.slice(i, i + CHUNK)
+        const placeholders = chunk.map(() => '?').join(', ')
+        this.sql.exec(`DELETE FROM things WHERE id IN (${placeholders})`, ...chunk)
       }
     })
 
