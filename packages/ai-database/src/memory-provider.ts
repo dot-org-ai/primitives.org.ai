@@ -795,7 +795,7 @@ export class MemoryProvider implements DBProvider {
     }
     const [provider, source] = this.embeddingProvider
       ? [this.embeddingProvider, 'custom-provider']
-      : [await import('ai-functions'), 'ai-functions']
+      : [await import('ai-functions/embeddings'), 'ai-functions']
     const [embedding] = (await provider.embedTexts([withoutLogins(text)])).embeddings
     if (!embedding) throw new Error(`The embedding provider (${source}) returned no embedding`)
     return { embedding, source }
@@ -1027,7 +1027,7 @@ export class MemoryProvider implements DBProvider {
       similarityFn = this.embeddingProvider.cosineSimilarity
     } else if (this.useAiFunctions) {
       try {
-        const { cosineSimilarity: aiCosineSimilarity } = await import('ai-functions')
+        const { cosineSimilarity: aiCosineSimilarity } = await import('ai-functions/embeddings')
         similarityFn = aiCosineSimilarity
       } catch (err) {
         logWarn(
@@ -1078,7 +1078,7 @@ export class MemoryProvider implements DBProvider {
     // If using ai-functions and we have entities, try to use findSimilar
     if (this.useAiFunctions && entities.length > 0) {
       try {
-        const { findSimilar } = await import('ai-functions')
+        const { findSimilar } = await import('ai-functions/embeddings')
         const results = findSimilar(queryEmbedding, embeddings, entities, { topK: limit, minScore })
         return results.map(({ item, score }) => ({
           ...item.entity,

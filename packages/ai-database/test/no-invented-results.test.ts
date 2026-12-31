@@ -13,6 +13,10 @@ vi.mock('ai-functions', async (original) => ({
   embedTexts: asked.embed,
   generateObject: asked.object,
 }))
+vi.mock('ai-functions/embeddings', async (original) => ({
+  ...(await original<object>()),
+  embedTexts: asked.embed,
+}))
 
 const working = { embedTexts: async (texts: string[]) => ({ embeddings: texts.map(() => [1, 0]) }) }
 const broken = { embedTexts: () => Promise.reject(new Error('quota exceeded')) }
