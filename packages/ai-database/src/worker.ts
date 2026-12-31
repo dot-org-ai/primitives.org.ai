@@ -2753,9 +2753,12 @@ export class DatabaseDO extends DurableObjectBase {
       ...(type === undefined ? [] : [`type = ${bind(type)}`]),
       ...whereSql(where, bind),
     ]
-    if (searchQuery !== undefined) {
+    const sort = orderSql(option('orderBy'), option('order'), bind)
+    const page = pageSql(option('limit'), option('offset'))
+    if (searchQuery !== undefined && params.length + page.params.length < 100) {
       // Exact ASCII-safe SQLite pre-filter: SQLite LOWER() only folds ASCII and raw JSON escapes
       // special chars with '\', so pass any row containing '\' or multi-byte UTF-8 chars through.
+      // Only attach when the DO SQLite 100-parameter budget has room.
       const lowerQuery = searchQuery.toLowerCase()
       // eslint-disable-next-line no-control-regex
       if (lowerQuery.length > 0 && /^[\x20-\x7e]*$/.test(lowerQuery) && !/["\\]/.test(lowerQuery)) {
@@ -2765,8 +2768,6 @@ export class DatabaseDO extends DurableObjectBase {
       }
     }
     const filter = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
-    const sort = orderSql(option('orderBy'), option('order'), bind)
-    const page = pageSql(option('limit'), option('offset'))
     params.push(...page.params)
     checkParameters(params)
     try {

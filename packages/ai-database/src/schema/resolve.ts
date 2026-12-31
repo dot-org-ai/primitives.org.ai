@@ -454,51 +454,39 @@ function whenAwaited<T>(load: () => Promise<T>): Promise<T> {
   return markLoader(promise)
 }
 
-interface RefMeta {
-  id: string
-  type: string
-  load: () => Promise<Row | null>
-}
-
-const refMeta = new WeakMap<object, RefMeta>()
-
-// Shared prototype for lazy references — avoids allocating a Proxy and handler object per field
-// on every hydrated row. Own enumerable keys remain empty so spreading copies nothing.
-const REF_PROTO = {
-  then(this: object, resolve: (row: Row | null) => void, reject: (error: unknown) => void) {
-    return refMeta.get(this)!.load().then(resolve, reject)
-  },
-  get $id(): string {
-    return refMeta.get(this)!.id
-  },
-  get $type(): string {
-    return refMeta.get(this)!.type
-  },
-  match(this: object, pattern: RegExp) {
-    return refMeta.get(this)!.id.match(pattern)
-  },
-  valueOf(this: object) {
-    return refMeta.get(this)!.id
-  },
-  toString(this: object) {
-    return refMeta.get(this)!.id
-  },
-  [Symbol.toPrimitive](this: object) {
-    return refMeta.get(this)!.id
-  },
-}
-
 // References behave like IDs until awaited. Keep their implementation details
-// off own keys so spreading an entity does not start a read.
+// non-enumerable so spreading an entity does not start a read.
 function reference(
   id: string,
   type: string,
   stored: string | undefined,
   load: () => Promise<Row | null>
 ) {
-  const ref = Object.create(REF_PROTO) as object
-  refMeta.set(ref, { id, type, load })
-  return markReference(ref, id, stored)
+  const proxy = new Proxy(
+    {},
+    {
+      get(_, key) {
+        switch (key) {
+          case 'then':
+            return (resolve: (row: Row | null) => void, reject: (error: unknown) => void) =>
+              load().then(resolve, reject)
+          case '$id':
+            return id
+          case '$type':
+            return type
+          case 'match':
+            return (pattern: RegExp) => id.match(pattern)
+          case 'valueOf':
+          case 'toString':
+          case Symbol.toPrimitive:
+            return () => id
+          default:
+            return undefined
+        }
+      },
+    }
+  )
+  return markReference(proxy, id, stored)
 }
 
 interface ReverseRelatedCapable {
