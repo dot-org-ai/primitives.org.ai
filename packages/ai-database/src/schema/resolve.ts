@@ -542,15 +542,9 @@ export function hydrateEntity(
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
-      let cached: object | undefined
-      Object.defineProperty(hydrated, name, {
-        enumerable: true,
-        configurable: true,
-        get: () =>
-          (cached ??= reference(stored, member() ?? related.name, member(), async () =>
-            lookup(await resolveProvider(), stored)
-          )),
-      })
+      hydrated[name] = reference(stored, member() ?? related.name, member(), async () =>
+        lookup(await resolveProvider(), stored)
+      )
       continue
     }
 

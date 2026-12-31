@@ -1318,8 +1318,13 @@ export class DatabaseDO extends DurableObjectBase {
         }
       }
       if (ready) {
-        this.initialized = true
-        return
+        const hasSource = this.sql
+          .exec(`SELECT name FROM pragma_table_info('_embeddings') WHERE name = 'source'`)
+          .toArray()
+        if (hasSource.length > 0) {
+          this.initialized = true
+          return
+        }
       }
     } catch {
       // _meta does not exist yet — run full initialization below.
