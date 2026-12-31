@@ -1847,9 +1847,12 @@ export class DatabaseDO extends DurableObjectBase {
         }
       }
 
+      const hasSchema = things.length > 0 && Object.keys(this.schemas.get()).length > 0
       for (const thing of things) {
         if (existingIds.has(thing.id)) continue
-        const record = this.schemas.prepareInsert(thing.type, thing.data ?? {})
+        const record = hasSchema
+          ? this.schemas.prepareInsert(thing.type, thing.data ?? {})
+          : (thing.data ?? {})
         const now = new Date(this.creationTimes.next(thing.id)).toISOString()
         this.sql.exec(
           'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
