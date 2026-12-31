@@ -44,12 +44,12 @@ describe('NS', () => {
       }
 
       const queries: [ThingSearchOptions, string][] = [
-        [{ limit: 5 }, 'ORDER BY rowid LIMIT 5'],
-        [{ limit: 5, offset: 20 }, 'ORDER BY rowid LIMIT 5 OFFSET 20'],
-        [{ noun: 'Text', limit: 5 }, "AND noun = 'Text' ORDER BY rowid LIMIT 5"],
-        [{ orderBy: 'n', limit: 5 }, "ORDER BY json_extract(data, '$.n'), rowid LIMIT 5"],
-        [{}, 'ORDER BY rowid LIMIT 100'],
-        [{ limit: 1000 }, 'ORDER BY rowid LIMIT 1000'],
+        [{ limit: 5 }, 'ORDER BY seq LIMIT 5'],
+        [{ limit: 5, offset: 20 }, 'ORDER BY seq LIMIT 5 OFFSET 20'],
+        [{ noun: 'Text', limit: 5 }, "AND noun = 'Text' ORDER BY seq LIMIT 5"],
+        [{ orderBy: 'n', limit: 5 }, "ORDER BY json_extract(data, '$.n'), seq LIMIT 5"],
+        [{}, 'ORDER BY seq LIMIT 100'],
+        [{ limit: 1000 }, 'ORDER BY seq LIMIT 1000'],
       ]
       for (const [options, rest] of queries) {
         const rows = await read(() => ns.search('match', options))
@@ -57,7 +57,7 @@ describe('NS', () => {
         expect(rows, rest).toBeLessThanOrEqual(like(rest))
       }
       const rows = await read(() => ns.exportPage('things', 0, { query: 'match' }))
-      expect(rows).toBeLessThanOrEqual(like('AND rowid > 0 ORDER BY rowid LIMIT 1000'))
+      expect(rows).toBeLessThanOrEqual(like('AND seq > 0 ORDER BY seq LIMIT 1000'))
     }))
 })
 

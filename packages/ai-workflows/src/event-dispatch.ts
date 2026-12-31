@@ -4,10 +4,19 @@ import type { EventRegistration, ParsedEvent, WorkflowContext } from './types.js
 
 export type EventBinding = Pick<EventRegistration, 'noun' | 'event' | 'handler'>
 
+const EMPTY_BINDINGS: readonly EventBinding[] = []
+
 export function parseEvent(event: string): ParsedEvent | null {
-  const parts = event.split('.')
-  const [noun, name] = parts
-  return parts.length === 2 && noun && name ? { noun, event: name } : null
+  const dot = event.indexOf('.')
+  if (dot <= 0 || dot === event.length - 1 || event.indexOf('.', dot + 1) !== -1) {
+    return null
+  }
+  return { noun: event.slice(0, dot), event: event.slice(dot + 1) }
+}
+
+function isValidEventKey(event: string): boolean {
+  const dot = event.indexOf('.')
+  return dot > 0 && dot < event.length - 1 && event.indexOf('.', dot + 1) === -1
 }
 
 /** Broadcast to all listeners, or invoke the first one for a result. */
@@ -17,10 +26,53 @@ export function createEventDispatcher(
   source: string,
   onFailure?: (event: string, error: unknown, retry: () => Promise<void>) => void
 ) {
-  function matching(event: string) {
-    const parsed = parseEvent(event)
-    if (!parsed) return null
-    return registry.filter((h) => h.noun === parsed.noun && h.event === parsed.event)
+  const byEvent = new Map<string, EventBinding[]>()
+  let indexedLength = 0
+  let indexedFirst: EventBinding | undefined
+
+  function syncIndex(): void {
+    const len = registry.length
+    if (len === indexedLength && (len === 0 || registry[0] === indexedFirst)) {
+      return
+    }
+    if (len < indexedLength || (indexedLength > 0 && registry[0] !== indexedFirst)) {
+      byEvent.clear()
+      indexedLength = 0
+    }
+    for (let i = indexedLength; i < len; i++) {
+      const binding = registry[i]!
+      const key = `${binding.noun}.${binding.event}`
+      let list = byEvent.get(key)
+      if (!list) {
+        list = []
+        byEvent.set(key, list)
+      }
+      list.push(binding)
+    }
+    indexedLength = len
+    indexedFirst = registry[0]
+  }
+
+  function matching(event: string): readonly EventBinding[] | null {
+    if (!isValidEventKey(event)) return null
+    syncIndex()
+    return byEvent.get(event) ?? EMPTY_BINDINGS
+  }
+
+  async function invokeListener(
+    event: string,
+    { handler }: EventBinding,
+    data: unknown,
+    $: WorkflowContext
+  ): Promise<void> {
+    try {
+      await handler(data, $)
+    } catch (error) {
+      getLogger().error(`Error in handler for ${event}:`, thrownError(error, 'The handler'))
+      onFailure?.(event, error, async () => {
+        await handler(data, $)
+      })
+    }
   }
 
   async function dispatch(event: string, data: unknown): Promise<void> {
@@ -29,19 +81,13 @@ export function createEventDispatcher(
       getLogger().warn(`Invalid event format: ${event}. Expected Noun.event`)
       return
     }
+    if (listeners.length === 0) return
     const $ = context()
-    await Promise.all(
-      listeners.map(async ({ handler }) => {
-        try {
-          await handler(data, $)
-        } catch (error) {
-          getLogger().error(`Error in handler for ${event}:`, thrownError(error, 'The handler'))
-          onFailure?.(event, error, async () => {
-            await handler(data, $)
-          })
-        }
-      })
-    )
+    if (listeners.length === 1) {
+      await invokeListener(event, listeners[0]!, data, $)
+      return
+    }
+    await Promise.all(listeners.map((binding) => invokeListener(event, binding, data, $)))
   }
 
   async function execute<TResult = unknown>(

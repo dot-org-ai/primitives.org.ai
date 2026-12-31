@@ -79,6 +79,68 @@ class MockDO {
     const method = req.method
 
     try {
+      // /data/batch — POST batched getMany
+      if (path === '/data/batch' && method === 'POST') {
+        const body = (await req.json()) as { ids: string[]; type?: string }
+        const out: MockEntity[] = []
+        for (const id of new Set(body.ids)) {
+          const entity = this.entities.get(id)
+          if (entity && (!body.type || entity.type === body.type)) out.push(entity)
+        }
+        return jsonResponse(out)
+      }
+
+      // /batch/commit — POST bulk commit
+      if (path === '/batch/commit' && method === 'POST') {
+        const body = (await req.json()) as {
+          things?: Array<{ id: string; type: string; data?: Record<string, unknown> }>
+          actions?: Array<{
+            id?: string
+            verb: string
+            subject?: string
+            object?: string
+            roles?: Record<string, string>
+            data?: Record<string, unknown>
+            status?: string
+          }>
+        }
+        let thingsInserted = 0
+        let actionsInserted = 0
+        for (const thing of body.things ?? []) {
+          if (this.entities.has(thing.id)) continue
+          const now = new Date(this.creationTimes.next(thing.id)).toISOString()
+          this.entities.set(thing.id, {
+            id: thing.id,
+            type: thing.type,
+            data: thing.data ?? {},
+            created_at: now,
+            updated_at: now,
+          })
+          thingsInserted++
+        }
+        for (const action of body.actions ?? []) {
+          const id = action.id ?? crypto.randomUUID()
+          if (this.entities.has(id)) continue
+          const now = new Date(this.creationTimes.next(id)).toISOString()
+          this.entities.set(id, {
+            id,
+            type: '__svo_action',
+            data: {
+              verb: action.verb,
+              status: action.status ?? 'completed',
+              ...(action.subject !== undefined && { subject: action.subject }),
+              ...(action.object !== undefined && { object: action.object }),
+              ...(action.roles !== undefined && { roles: action.roles }),
+              ...(action.data !== undefined && { data: action.data }),
+            },
+            created_at: now,
+            updated_at: now,
+          })
+          actionsInserted++
+        }
+        return jsonResponse({ thingsInserted, actionsInserted, relsInserted: 0 })
+      }
+
       // /data — POST insert
       if (path === '/data' && method === 'POST') {
         const body = (await req.json()) as {
@@ -152,10 +214,30 @@ class MockDO {
         if (body.where) {
           for (const [key, value] of Object.entries(body.where)) {
             results = results.filter((e) => {
-              if (key === 'id' || key === 'type' || key === 'created_at' || key === 'updated_at') {
-                return (e as unknown as Record<string, unknown>)[key] === value
+              let actual: unknown
+              if (key === 'id' || key === '$id') actual = e.id
+              else if (key === 'type' || key === '$type') actual = e.type
+              else if (key === 'created_at' || key === '$createdAt') actual = e.created_at
+              else if (key === 'updated_at' || key === '$updatedAt') actual = e.updated_at
+              else {
+                actual = e.data
+                for (const part of key.split('.')) {
+                  actual =
+                    actual && typeof actual === 'object'
+                      ? (actual as Record<string, unknown>)[part]
+                      : undefined
+                }
               }
-              return e.data[key] === value
+              if (value && typeof value === 'object' && !Array.isArray(value)) {
+                const ops = value as Record<string, unknown>
+                if ('$in' in ops && Array.isArray(ops['$in'])) {
+                  if (!ops['$in'].includes(actual)) return false
+                }
+                if ('$gte' in ops && !((actual as string) >= (ops['$gte'] as string))) return false
+                if ('$lte' in ops && !((actual as string) <= (ops['$lte'] as string))) return false
+                return true
+              }
+              return actual === value
             })
           }
         }

@@ -22,7 +22,7 @@
  */
 
 export { NS, fetchNamespace, default } from './ns.js'
-export type { Env } from './ns.js'
+export type { Env, NSOptions, NSStorageMode, ActionGcMode, ActionColumn, ActionScanOptions } from './ns.js'
 export type { NamespaceGrant } from './scope.js'
 export { createNSClient } from './ns-client.js'
 export type { NSClientOptions } from './ns-client.js'

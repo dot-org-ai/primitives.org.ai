@@ -8,6 +8,7 @@ import {
 } from './durable-contract.js'
 
 export type OwnerOperation = 'read' | 'write' | 'ack' | 'deliver'
+export type OwnerLogGcMode = 'table' | 'epoch-drop'
 
 export type { OwnerReceipt, ReceiptPage } from './durable-contract.js'
 
@@ -46,6 +47,38 @@ type StateRow = {
 }
 
 type Progress = 'delivered' | 'audited' | 'published'
+
+type BatchEntry = {
+  pos: string
+  digest: string
+  act: string
+  step: number
+  idem: string
+  version: Version
+  receipt: OwnerReceipt
+}
+
+type BatchFrame = {
+  entries: BatchEntry[]
+}
+
+type LogEpochMeta = {
+  epoch: number
+  firstPos: string
+  lastPos: string
+  rowCount: number
+  lastDigest: string
+  sealed: boolean
+  dropped: boolean
+}
+
+type ReceiptIndexEntry = {
+  pos: string
+  receipt: OwnerReceipt
+  session?: string
+}
+
+const EPOCH_TABLE_RE = /^owner_log_e\d+$/
 
 const orderSchema = `(
   type TEXT NOT NULL, id TEXT NOT NULL, order_id TEXT NOT NULL, PRIMARY KEY(type,id,order_id)
@@ -109,6 +142,10 @@ export class MeteredSql {
 export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   #sql: MeteredSql
   #claimsReady = false
+  #modeTablesReady = false
+  #idemLoaded = false
+  #idemAct = new Map<string, ReceiptIndexEntry>()
+  #idemIdem = new Map<string, ReceiptIndexEntry>()
   #usage = {
     sample: 0, grants: 0, attempts: 0, failures: 0, commits: 0, replays: 0, peakPending: 0,
     intentBytes: 0, versionBytes: 0, receiptBytes: 0, linkChanges: 0,
@@ -151,6 +188,396 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   protected get maxBatchSize(): number { return 0 }
   protected get alarmDelayMs(): number { return 1000 }
   protected get deliveryBatchSize(): number { return 100 }
+  /**
+   * Opt-in: pack each mutation/batch commit into 1 `owner_batches` row without secondary
+   * `UNIQUE(act, step)` / `UNIQUE(idem, step)` indexes (preserves idempotency via lazy index).
+   */
+  protected get batchFrameMode(): boolean { return false }
+  /**
+   * Opt-in log GC mode:
+   * - `'table'` (default): keep all journal rows in `owner_versions` / `owner_batches`.
+   * - `'epoch-drop'`: partition writes into `owner_log_e<N>` and retire archive-confirmed epochs
+   *   with `DROP TABLE` (0 billed GC rows). Never drops unconfirmed rows.
+   */
+  protected get logGcMode(): OwnerLogGcMode { return 'table' }
+  /** Target command rows per log epoch when `logGcMode === 'epoch-drop'`. */
+  protected get logEpochRows(): number { return 1024 }
+
+  get #useModes(): boolean {
+    return this.batchFrameMode || this.logGcMode === 'epoch-drop'
+  }
+
+  #ensureModeTables(): void {
+    if (this.#modeTablesReady || !this.#useModes) return
+    if (this.logGcMode === 'epoch-drop') {
+      this.#sql.exec(`
+        CREATE TABLE IF NOT EXISTS owner_log_meta (
+          singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+          active_epoch INTEGER NOT NULL,
+          dropped_through TEXT NOT NULL,
+          epochs_json TEXT NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS owner_snapshots (
+          type TEXT NOT NULL, id TEXT NOT NULL, pos TEXT NOT NULL, version TEXT NOT NULL,
+          PRIMARY KEY(type, id)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS owner_idem_epochs (
+          epoch INTEGER PRIMARY KEY,
+          payload TEXT NOT NULL
+        ) WITHOUT ROWID;
+      `)
+    } else if (this.batchFrameMode) {
+      this.#sql.exec(`
+        CREATE TABLE IF NOT EXISTS owner_batches (
+          first_pos TEXT PRIMARY KEY,
+          last_pos TEXT NOT NULL,
+          row_count INTEGER NOT NULL,
+          last_digest TEXT NOT NULL,
+          payload TEXT NOT NULL
+        ) WITHOUT ROWID;
+      `)
+    }
+    this.#modeTablesReady = true
+  }
+
+  #epochTable(epoch: number): string {
+    return `owner_log_e${epoch}`
+  }
+
+  #createEpochTable(epoch: number): string {
+    const table = this.#epochTable(epoch)
+    if (this.batchFrameMode) {
+      this.#sql.exec(`CREATE TABLE IF NOT EXISTS ${table} (
+        first_pos TEXT PRIMARY KEY,
+        last_pos TEXT NOT NULL,
+        row_count INTEGER NOT NULL,
+        last_digest TEXT NOT NULL,
+        payload TEXT NOT NULL
+      ) WITHOUT ROWID`)
+    } else {
+      this.#sql.exec(`CREATE TABLE IF NOT EXISTS ${table} (
+        pos TEXT PRIMARY KEY,
+        digest TEXT NOT NULL,
+        version TEXT NOT NULL,
+        act TEXT NOT NULL,
+        step INTEGER NOT NULL,
+        idem TEXT NOT NULL,
+        receipt TEXT NOT NULL
+      ) WITHOUT ROWID`)
+    }
+    return table
+  }
+
+  #logMeta(): { activeEpoch: number; droppedThrough: string; epochs: LogEpochMeta[] } {
+    this.#ensureModeTables()
+    const row = this.#sql.exec<{ active_epoch: number; dropped_through: string; epochs_json: string }>(
+      'SELECT active_epoch, dropped_through, epochs_json FROM owner_log_meta WHERE singleton=1'
+    ).toArray()[0]
+    if (!row) {
+      return { activeEpoch: 0, droppedThrough: position('0'), epochs: [] }
+    }
+    return {
+      activeEpoch: row.active_epoch,
+      droppedThrough: row.dropped_through,
+      epochs: JSON.parse(row.epochs_json) as LogEpochMeta[],
+    }
+  }
+
+  #saveLogMeta(meta: { activeEpoch: number; droppedThrough: string; epochs: LogEpochMeta[] }): void {
+    this.#sql.exec(
+      `INSERT INTO owner_log_meta(singleton, active_epoch, dropped_through, epochs_json)
+       VALUES(1, ?, ?, ?)
+       ON CONFLICT(singleton) DO UPDATE SET
+         active_epoch=excluded.active_epoch,
+         dropped_through=excluded.dropped_through,
+         epochs_json=excluded.epochs_json`,
+      meta.activeEpoch,
+      meta.droppedThrough,
+      JSON.stringify(meta.epochs)
+    )
+  }
+
+  #readEntriesFromTable(table: string, afterPos: string, stopPos?: string): BatchEntry[] {
+    if (this.batchFrameMode) {
+      const sql = stopPos === undefined
+        ? `SELECT payload FROM ${table} WHERE last_pos > ? ORDER BY first_pos`
+        : `SELECT payload FROM ${table} WHERE last_pos > ? AND first_pos <= ? ORDER BY first_pos`
+      const rows = stopPos === undefined
+        ? this.#sql.exec<{ payload: string }>(sql, afterPos).toArray()
+        : this.#sql.exec<{ payload: string }>(sql, afterPos, stopPos).toArray()
+      const out: BatchEntry[] = []
+      for (const r of rows) {
+        const frame = JSON.parse(r.payload) as BatchFrame
+        for (const e of frame.entries) {
+          if (e.pos <= afterPos) continue
+          if (stopPos !== undefined && e.pos > stopPos) break
+          out.push(e)
+        }
+      }
+      return out
+    }
+    const sql = stopPos === undefined
+      ? `SELECT pos, digest, version, act, step, idem, receipt FROM ${table} WHERE pos > ? ORDER BY pos`
+      : `SELECT pos, digest, version, act, step, idem, receipt FROM ${table} WHERE pos > ? AND pos <= ? ORDER BY pos`
+    const rows = stopPos === undefined
+      ? this.#sql.exec<{ pos: string; digest: string; version: string; act: string; step: number; idem: string; receipt: string }>(sql, afterPos).toArray()
+      : this.#sql.exec<{ pos: string; digest: string; version: string; act: string; step: number; idem: string; receipt: string }>(sql, afterPos, stopPos).toArray()
+    return rows.map(r => ({
+      pos: r.pos,
+      digest: r.digest,
+      act: r.act,
+      step: r.step,
+      idem: r.idem,
+      version: JSON.parse(r.version) as Version,
+      receipt: JSON.parse(r.receipt) as OwnerReceipt,
+    }))
+  }
+
+  #readEntryAtFromTable(table: string, pos: string): BatchEntry | undefined {
+    if (this.batchFrameMode) {
+      const row = this.#sql.exec<{ last_pos: string; payload: string }>(
+        `SELECT last_pos, payload FROM ${table} WHERE first_pos <= ? ORDER BY first_pos DESC LIMIT 1`,
+        pos
+      ).toArray()[0]
+      if (!row || row.last_pos < pos) return undefined
+      const frame = JSON.parse(row.payload) as BatchFrame
+      return frame.entries.find(e => e.pos === pos)
+    }
+    const r = this.#sql.exec<{ pos: string; digest: string; version: string; act: string; step: number; idem: string; receipt: string }>(
+      `SELECT pos, digest, version, act, step, idem, receipt FROM ${table} WHERE pos = ?`,
+      pos
+    ).toArray()[0]
+    if (!r) return undefined
+    return {
+      pos: r.pos,
+      digest: r.digest,
+      act: r.act,
+      step: r.step,
+      idem: r.idem,
+      version: JSON.parse(r.version) as Version,
+      receipt: JSON.parse(r.receipt) as OwnerReceipt,
+    }
+  }
+
+  #loadIdempotencyIndex(): void {
+    if (this.#idemLoaded) return
+    this.#ensureModeTables()
+    // 1. Packed idempotency records from dropped epochs
+    if (this.logGcMode === 'epoch-drop') {
+      for (const row of this.#sql.exec<{ payload: string }>('SELECT payload FROM owner_idem_epochs ORDER BY epoch').toArray()) {
+        const items = JSON.parse(row.payload) as Array<[string, number, string, string, OwnerReceipt, string?]>
+        for (const [act, step, idem, pos, receipt, session] of items) {
+          const entry: ReceiptIndexEntry = { pos, receipt, ...(session !== undefined ? { session } : {}) }
+          this.#idemAct.set(`${act}\0${step}`, entry)
+          this.#idemIdem.set(`${idem}\0${step}`, entry)
+        }
+      }
+      // 2. Live epoch tables
+      const meta = this.#logMeta()
+      for (const ep of meta.epochs) {
+        if (ep.dropped) continue
+        const entries = this.#readEntriesFromTable(this.#epochTable(ep.epoch), position('0'))
+        for (const e of entries) {
+          const entry: ReceiptIndexEntry = { pos: e.pos, receipt: e.receipt, session: e.version.session }
+          this.#idemAct.set(`${e.act}\0${e.step}`, entry)
+          this.#idemIdem.set(`${e.idem}\0${e.step}`, entry)
+        }
+      }
+    } else if (this.batchFrameMode) {
+      for (const e of this.#readEntriesFromTable('owner_batches', position('0'))) {
+        const entry: ReceiptIndexEntry = { pos: e.pos, receipt: e.receipt, session: e.version.session }
+        this.#idemAct.set(`${e.act}\0${e.step}`, entry)
+        this.#idemIdem.set(`${e.idem}\0${e.step}`, entry)
+      }
+    }
+    // 3. Legacy owner_versions rows (upgrade safety)
+    for (const r of this.#sql.exec<{ pos: string; act: string; step: number; idem: string; receipt: string; version: string }>(
+      'SELECT pos, act, step, idem, receipt, version FROM owner_versions ORDER BY pos'
+    ).toArray()) {
+      const receipt = JSON.parse(r.receipt) as OwnerReceipt
+      const version = JSON.parse(r.version) as Version
+      const entry: ReceiptIndexEntry = { pos: r.pos, receipt, session: version.session }
+      this.#idemAct.set(`${r.act}\0${r.step}`, entry)
+      this.#idemIdem.set(`${r.idem}\0${r.step}`, entry)
+    }
+    this.#idemLoaded = true
+  }
+
+  #findEntryAt(pos: string): BatchEntry | undefined {
+    this.#ensureModeTables()
+    if (this.logGcMode === 'epoch-drop') {
+      const meta = this.#logMeta()
+      for (const ep of meta.epochs) {
+        if (ep.dropped) continue
+        if (ep.rowCount > 0 && pos >= ep.firstPos && pos <= ep.lastPos) {
+          const found = this.#readEntryAtFromTable(this.#epochTable(ep.epoch), pos)
+          if (found) return found
+        }
+      }
+    } else if (this.batchFrameMode) {
+      const found = this.#readEntryAtFromTable('owner_batches', pos)
+      if (found) return found
+    }
+    const r = this.#sql.exec<{ pos: string; digest: string; version: string; act: string; step: number; idem: string; receipt: string }>(
+      'SELECT pos, digest, version, act, step, idem, receipt FROM owner_versions WHERE pos = ?', pos
+    ).toArray()[0]
+    if (!r) return undefined
+    return {
+      pos: r.pos,
+      digest: r.digest,
+      act: r.act,
+      step: r.step,
+      idem: r.idem,
+      version: JSON.parse(r.version) as Version,
+      receipt: JSON.parse(r.receipt) as OwnerReceipt,
+    }
+  }
+
+  #readRangeEntries(afterPos: string, stopPos?: string): BatchEntry[] {
+    this.#ensureModeTables()
+    const out: BatchEntry[] = []
+    if (this.logGcMode === 'epoch-drop') {
+      const meta = this.#logMeta()
+      for (const ep of meta.epochs) {
+        if (ep.rowCount === 0 || ep.lastPos <= afterPos) continue
+        if (stopPos !== undefined && ep.firstPos > stopPos) break
+        if (ep.dropped) throw Error('journal_history_pruned')
+        out.push(...this.#readEntriesFromTable(this.#epochTable(ep.epoch), afterPos, stopPos))
+      }
+    } else if (this.batchFrameMode) {
+      out.push(...this.#readEntriesFromTable('owner_batches', afterPos, stopPos))
+    }
+    // Include any legacy owner_versions rows not already covered
+    const legacyRows = stopPos === undefined
+      ? this.#sql.exec<{ pos: string; digest: string; version: string; act: string; step: number; idem: string; receipt: string }>(
+          'SELECT pos, digest, version, act, step, idem, receipt FROM owner_versions WHERE pos > ? ORDER BY pos',
+          afterPos
+        ).toArray()
+      : this.#sql.exec<{ pos: string; digest: string; version: string; act: string; step: number; idem: string; receipt: string }>(
+          'SELECT pos, digest, version, act, step, idem, receipt FROM owner_versions WHERE pos > ? AND pos <= ? ORDER BY pos',
+          afterPos, stopPos
+        ).toArray()
+    if (legacyRows.length > 0) {
+      const seen = new Set(out.map(e => e.pos))
+      for (const r of legacyRows) {
+        if (seen.has(r.pos)) continue
+        out.push({
+          pos: r.pos,
+          digest: r.digest,
+          act: r.act,
+          step: r.step,
+          idem: r.idem,
+          version: JSON.parse(r.version) as Version,
+          receipt: JSON.parse(r.receipt) as OwnerReceipt,
+        })
+      }
+      out.sort((a, b) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : 0))
+    }
+    return out
+  }
+
+  /**
+   * Drop all sealed, archive-confirmed log epochs (`lastPos <= min(audited, published)`)
+   * using `DROP TABLE` (0 billed GC rows).
+   * Preserves:
+   * - live document reads via `owner_snapshots`
+   * - `(act, step)` and `(idem, step)` idempotency via compact `owner_idem_epochs`
+   * - epoch-end anchor digests for `checkCommittedFloor`
+   *
+   * NEVER drops unconfirmed rows.
+   */
+  async gc(
+    route: Route,
+    options?: { rotate?: boolean }
+  ): Promise<{
+    droppedEpochs: number
+    droppedRows: number
+    billedDrops: 0
+    snapshotRowsWritten: number
+    idemRowsWritten: number
+  }> {
+    await this.#grant(route, 'ack')
+    if (this.logGcMode !== 'epoch-drop') {
+      return { droppedEpochs: 0, droppedRows: 0, billedDrops: 0, snapshotRowsWritten: 0, idemRowsWritten: 0 }
+    }
+    return this.ctx.storage.transactionSync(() => {
+      const state = this.#check(route)
+      if (!state) {
+        return { droppedEpochs: 0, droppedRows: 0, billedDrops: 0, snapshotRowsWritten: 0, idemRowsWritten: 0 }
+      }
+      const released = state.audited < state.published ? state.audited : state.published
+      const meta = this.#logMeta()
+      if (options?.rotate) {
+        const active = meta.epochs.find(e => e.epoch === meta.activeEpoch && !e.sealed)
+        if (active && active.rowCount > 0 && active.lastPos <= released) {
+          active.sealed = true
+          meta.activeEpoch = active.epoch + 1
+        }
+      }
+      let droppedEpochs = 0
+      let droppedRows = 0
+      let snapshotRowsWritten = 0
+      let idemRowsWritten = 0
+      for (const ep of meta.epochs) {
+        if (ep.dropped || !ep.sealed) continue
+        // Safety invariant: NEVER drop an epoch containing unconfirmed rows!
+        if (ep.lastPos > released) continue
+        const table = this.#epochTable(ep.epoch)
+        if (!EPOCH_TABLE_RE.test(table)) throw Error('invalid_epoch_table')
+        const entries = ep.rowCount > 0 ? this.#readEntriesFromTable(table, position('0')) : []
+
+        // 1. Preserve any live doc still pointing into this epoch
+        if (entries.length > 0) {
+          const entryByPos = new Map(entries.map(e => [e.pos, e.version]))
+          const liveDocs = this.#sql.exec<{ type: string; id: string; pos: string }>(
+            'SELECT type, id, pos FROM owner_docs WHERE pos >= ? AND pos <= ?',
+            ep.firstPos,
+            ep.lastPos
+          ).toArray()
+          for (const doc of liveDocs) {
+            const ver = entryByPos.get(doc.pos)
+            if (ver) {
+              this.#sql.exec(
+                `INSERT OR REPLACE INTO owner_snapshots(type, id, pos, version) VALUES(?, ?, ?, ?)`,
+                doc.type,
+                doc.id,
+                doc.pos,
+                JSON.stringify(ver)
+              )
+              snapshotRowsWritten++
+            }
+          }
+
+          // 2. Pack compact idempotency receipts (1 billed write per epoch vs 1-3 writes/row DELETE)
+          const packedIdem = entries.map(e => [
+            e.act,
+            e.step,
+            e.idem,
+            e.pos,
+            e.receipt,
+            e.version.session,
+          ])
+          this.#sql.exec(
+            'INSERT OR REPLACE INTO owner_idem_epochs(epoch, payload) VALUES(?, ?)',
+            ep.epoch,
+            JSON.stringify(packedIdem)
+          )
+          idemRowsWritten++
+        }
+
+        // 3. DROP TABLE = 0 billed GC row writes!
+        this.#sql.exec(`DROP TABLE IF EXISTS ${table}`)
+        ep.dropped = true
+        if (ep.lastPos > meta.droppedThrough) meta.droppedThrough = ep.lastPos
+        droppedEpochs++
+        droppedRows += ep.rowCount
+      }
+      if (droppedEpochs > 0 || options?.rotate) {
+        this.#saveLogMeta(meta)
+      }
+      return { droppedEpochs, droppedRows, billedDrops: 0 as const, snapshotRowsWritten, idemRowsWritten }
+    })
+  }
 
   /** Resolve an external route and policy. An old local SQLite image alone cannot grant authority. */
   protected async authorize(_route: Route, _op: OwnerOperation): Promise<void> {
@@ -211,6 +638,33 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   }
 
   #head(route: Route): Head {
+    if (this.#useModes) {
+      this.#ensureModeTables()
+      let bestPos = position('0')
+      let bestDigest = ZERO
+      const consider = (pos: string, digest: string) => {
+        if (pos > bestPos) {
+          bestPos = pos
+          bestDigest = digest
+        }
+      }
+      if (this.logGcMode === 'epoch-drop') {
+        const meta = this.#logMeta()
+        for (const ep of meta.epochs) {
+          if (ep.rowCount > 0) consider(ep.lastPos, ep.lastDigest)
+        }
+      } else if (this.batchFrameMode) {
+        const b = this.#sql.exec<{ last_pos: string; last_digest: string }>(
+          'SELECT last_pos, last_digest FROM owner_batches ORDER BY first_pos DESC LIMIT 1'
+        ).toArray()[0]
+        if (b) consider(b.last_pos, b.last_digest)
+      }
+      const v = this.#sql.exec<{ pos: string; digest: string }>(
+        'SELECT pos,digest FROM owner_versions ORDER BY pos DESC LIMIT 1'
+      ).toArray()[0]
+      if (v) consider(v.pos, v.digest)
+      return bestPos === position('0') ? headAt(route, '0', ZERO) : headAt(route, seqOf(bestPos), bestDigest)
+    }
     const row = this.#sql.exec<{ pos: string, digest: string }>(
       'SELECT pos,digest FROM owner_versions ORDER BY pos DESC LIMIT 1'
     ).toArray()[0]
@@ -219,6 +673,17 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   #position(route: Route, pos = position('0')): Head {
     if (pos === position('0')) return headAt(route, '0', ZERO)
+    if (this.#useModes) {
+      const found = this.#findEntryAt(pos)
+      if (found) return headAt(route, seqOf(found.pos), found.digest)
+      if (this.logGcMode === 'epoch-drop') {
+        const meta = this.#logMeta()
+        const anchor = meta.epochs.find(e => e.dropped && e.lastPos === pos)
+        if (anchor) return headAt(route, seqOf(anchor.lastPos), anchor.lastDigest)
+        if (pos <= meta.droppedThrough) throw Error('journal_history_pruned')
+      }
+      throw Error('invalid_head')
+    }
     const row = this.#sql.exec<{ digest: string }>(
       'SELECT digest FROM owner_versions WHERE pos=?', pos
     ).toArray()[0]
@@ -234,6 +699,21 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   #get(type: string, id: string): Version | null {
     if (!validKey(type) || !validKey(id)) throw Error('invalid_command')
+    if (this.#useModes) {
+      const docRef = this.#sql.exec<{ pos: string }>(
+        'SELECT pos FROM owner_docs WHERE type=? AND id=?', type, id
+      ).toArray()[0]
+      if (!docRef) return null
+      const entry = this.#findEntryAt(docRef.pos)
+      if (entry) return readVersion(entry.version)
+      if (this.logGcMode === 'epoch-drop') {
+        const snap = this.#sql.exec<{ version: string }>(
+          'SELECT version FROM owner_snapshots WHERE type=? AND id=? AND pos=?', type, id, docRef.pos
+        ).toArray()[0]
+        if (snap) return readVersion(JSON.parse(snap.version))
+      }
+      return null
+    }
     const doc = this.#sql.exec<{ version: string }>(
       'SELECT version FROM owner_docs JOIN owner_versions USING(pos) WHERE type=? AND id=?', type, id
     ).toArray()[0]
@@ -289,6 +769,37 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   #history(route: Route, after: string, limit: number): Version[] {
     const start = position(after)
+    if (this.#useModes) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
+      const all = this.#readRangeEntries(start)
+      const selected: BatchEntry[] = []
+      let cursor = start
+      let bytes = 2
+      for (const e of all) {
+        if (selected.length >= limit) break
+        if (BigInt(e.pos) !== BigInt(cursor) + 1n) throw Error('journal_history_gap')
+        const vBytes = Buffer.byteLength(JSON.stringify(e.version))
+        bytes += vBytes + (selected.length ? 1 : 0)
+        if (bytes > 2 << 20) {
+          if (!selected.length) throw Error('journal_page_budget')
+          break
+        }
+        selected.push(e)
+        cursor = e.pos
+      }
+      this.#usage.historyReads++
+      this.#usage.historyRows += selected.length
+      if (!selected.length) return []
+      let previous = this.#position(route, start)
+      const expectedRoute = routeKey(route)
+      return selected.map(e => {
+        const row = readVersion(e.version)
+        if (row.seq !== seqOf(e.pos) || row.digest !== e.digest || row.prev !== previous.digest ||
+            routeKey(row) !== expectedRoute) throw Error('broken_chain')
+        previous = row
+        return row
+      })
+    }
     const cursor = this.#pageEnd(start, limit)
     const rows = cursor !== start ? this.#sql.exec<{ pos: string, digest: string, version: string }>(
       'SELECT pos,digest,version FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos', start, cursor
@@ -372,6 +883,45 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     const target = this.#position(route, stop)
     if (target.digest !== pin.digest) throw Error('invalid_head')
     const previous = this.#position(route, start)
+    if (this.#useModes) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
+      const entries = this.#readRangeEntries(start, stop)
+      let cursor = start
+      let bytes = 2
+      const selected: BatchEntry[] = []
+      for (const e of entries) {
+        if (selected.length >= limit) break
+        if (BigInt(e.pos) !== BigInt(cursor) + 1n) throw Error('invalid_receipt_evidence')
+        const rowBytes =
+          Buffer.byteLength(JSON.stringify(e.version)) +
+          Buffer.byteLength(JSON.stringify(e.receipt)) +
+          Buffer.byteLength(e.act) + Buffer.byteLength(e.idem) + Buffer.byteLength(e.digest)
+        bytes += rowBytes + 1
+        if (bytes > 2 << 20) {
+          if (!selected.length) throw Error('receipt_page_budget')
+          break
+        }
+        selected.push(e)
+        cursor = e.pos
+      }
+      if (selected.length < limit && cursor !== stop) throw Error('invalid_receipt_evidence')
+      const receipts: OwnerReceipt[] = []
+      const versions: Version[] = []
+      try {
+        for (const e of selected) {
+          if (e.receipt.digest !== e.digest || e.receipt.act !== e.act || e.receipt.step !== e.step ||
+              e.receipt.key !== e.idem) throw Error('invalid_receipt_evidence')
+          receipts.push(e.receipt)
+          versions.push(e.version)
+        }
+        const payload = { pin: target, after, next: cursor === stop ? null : seqOf(cursor), receipts }
+        const page = { ...payload, evidenceHash: sha256(canonical(payload)) }
+        verifyReceiptPage(page, target, previous, versions)
+        return page
+      } catch {
+        throw Error('invalid_receipt_evidence')
+      }
+    }
     const cursor = this.#pageEnd(start, limit, stop)
     const rows = cursor !== start ? this.#sql.exec<{
       digest: string, version: string, receipt: string, act: string, step: number, idem: string
@@ -407,12 +957,25 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   #inspect(route: Route, state?: StateRow) {
     const committed = this.#head(route)
+    let receipts = 0
+    if (this.#useModes) {
+      this.#ensureModeTables()
+      if (this.logGcMode === 'epoch-drop') {
+        const meta = this.#logMeta()
+        receipts += meta.epochs.reduce((sum, ep) => sum + (ep.dropped ? 0 : ep.rowCount), 0)
+      } else if (this.batchFrameMode) {
+        receipts += this.#sql.exec<{ n: number }>('SELECT COALESCE(SUM(row_count), 0) AS n FROM owner_batches').one().n
+      }
+      receipts += this.#sql.exec<{ n: number }>('SELECT count(*) AS n FROM owner_versions').one().n
+    } else {
+      receipts = this.#sql.exec<{ n: number }>('SELECT count(*) AS n FROM owner_versions').one().n
+    }
     return {
       committed,
       delivered: this.#position(route, state?.delivered),
       audited: this.#position(route, state?.audited),
       published: this.#position(route, state?.published),
-      receipts: this.#sql.exec<{ n: number }>('SELECT count(*) AS n FROM owner_versions').one().n,
+      receipts,
       pending: this.#pending(committed, state),
     }
   }
@@ -426,9 +989,13 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     // Sequence order identifies the oldest unreleased change. A successful
     // send without both contiguous proofs must not reset its age.
     const first = BigInt(committed.seq) - BigInt(pending) + 1n
-    const oldestPendingAt = pending ? this.#sql.exec<{ ts: number }>(
-      "SELECT json_extract(version,'$.ts') AS ts FROM owner_versions WHERE pos=?", position(first.toString())
-    ).one().ts : null
+    const oldestPendingAt = pending
+      ? (this.#useModes
+          ? this.#findEntryAt(position(first.toString()))?.version.ts ?? null
+          : this.#sql.exec<{ ts: number }>(
+              "SELECT json_extract(version,'$.ts') AS ts FROM owner_versions WHERE pos=?", position(first.toString())
+            ).one().ts)
+      : null
     const seen = Date.now()
     this.#usage.sample++
     this.#usage.peakPending = Math.max(this.#usage.peakPending, pending)
@@ -653,12 +1220,18 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       return { cmd, intent, inputHash: sha256(encoded) }
     })
     if (!this.#claimsReady) this.#migrateClaims()
+    if (this.#useModes) {
+      this.#ensureModeTables()
+      this.#loadIdempotencyIndex()
+    }
     // Arm before the write. A rollback may cause an idle wakeup. A committed
     // row cannot be stranded between the SQLite commit and alarm registration.
     if (this.deliver && await this.ctx.storage.getAlarm() === null) {
       await this.ctx.storage.setAlarm(Date.now() + this.alarmDelayMs)
     }
     const changes: Version[] = []
+    const stagedBatchEntries: BatchEntry[] = []
+    const stagedIdem: Array<{ actKey: string; idemKey: string; entry: ReceiptIndexEntry }> = []
     let versionBytes = 0, receiptBytes = 0, links = 0, pending = 0
     const result = this.ctx.storage.transactionSync(() => {
       const state = this.#check(route)
@@ -666,23 +1239,40 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       let head: Head | undefined
       const receipts = prepared.map(({ cmd, intent, inputHash }) => {
         const { act, step, key, type, id, event, actor, session } = cmd
-        const prior = this.#sql.exec<{ receipt: string, pos: string }>(
-          'SELECT receipt,pos FROM owner_versions WHERE (act=? AND step=?) OR (idem=? AND step=?)',
-          act, step, key, step
-        ).toArray()[0]
-        if (prior) {
-          const receipt: OwnerReceipt = JSON.parse(prior.receipt)
-          // Only old preview hashes need to load the original session. A
-          // matching receipt avoids loading an arbitrarily large document.
-          if (receipt.inputHash !== inputHash) {
-            const { version } = this.#sql.exec<{ version: string }>(
-              'SELECT version FROM owner_versions WHERE pos=?', prior.pos
-            ).one()
-            if (receipt.inputHash !== sha256(canonical({ ...intent, session: readVersion(JSON.parse(version)).session }))) {
-              throw Error('idempotency_conflict')
+        if (this.#useModes) {
+          const prior =
+            stagedIdem.find(s => s.actKey === `${act}\0${step}` || s.idemKey === `${key}\0${step}`)?.entry ??
+            this.#idemAct.get(`${act}\0${step}`) ??
+            this.#idemIdem.get(`${key}\0${step}`)
+          if (prior) {
+            const { receipt } = prior
+            if (receipt.inputHash !== inputHash) {
+              const origSession = prior.session ?? this.#findEntryAt(prior.pos)?.version.session
+              if (origSession === undefined || receipt.inputHash !== sha256(canonical({ ...intent, session: origSession }))) {
+                throw Error('idempotency_conflict')
+              }
             }
+            return receipt
           }
-          return receipt
+        } else {
+          const prior = this.#sql.exec<{ receipt: string, pos: string }>(
+            'SELECT receipt,pos FROM owner_versions WHERE (act=? AND step=?) OR (idem=? AND step=?)',
+            act, step, key, step
+          ).toArray()[0]
+          if (prior) {
+            const receipt: OwnerReceipt = JSON.parse(prior.receipt)
+            // Only old preview hashes need to load the original session. A
+            // matching receipt avoids loading an arbitrarily large document.
+            if (receipt.inputHash !== inputHash) {
+              const { version } = this.#sql.exec<{ version: string }>(
+                'SELECT version FROM owner_versions WHERE pos=?', prior.pos
+              ).one()
+              if (receipt.inputHash !== sha256(canonical({ ...intent, session: readVersion(JSON.parse(version)).session }))) {
+                throw Error('idempotency_conflict')
+              }
+            }
+            return receipt
+          }
         }
         if (!head) {
           head = this.#head(route)
@@ -723,13 +1313,25 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         // A small patch can inherit a large value or tombstone many links.
         if (bounded && versionBytes + receiptBytes > 1 << 20) throw Error('batch_too_large')
         if (!state && !changes.length) this.#init(versionRoute)
-        try {
-          this.#sql.exec(
-            'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
-            position(seq), row.digest, versionText, act, step, key, receiptText
-          )
-        } catch (error) {
-          throw isTooLarge(error) ? Error('version_too_large') : error
+        const pos = position(seq)
+        if (this.#useModes) {
+          stagedBatchEntries.push({
+            pos, digest: row.digest, act, step, idem: key, version: row, receipt,
+          })
+          stagedIdem.push({
+            actKey: `${act}\0${step}`,
+            idemKey: `${key}\0${step}`,
+            entry: { pos, receipt, session },
+          })
+        } else {
+          try {
+            this.#sql.exec(
+              'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
+              pos, row.digest, versionText, act, step, key, receiptText
+            )
+          } catch (error) {
+            throw isTooLarge(error) ? Error('version_too_large') : error
+          }
         }
         let claims = sale ? 1 : 0
         for (const link of rels) {
@@ -758,6 +1360,72 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         latest.set(record, row)
         return receipt
       })
+
+      // Flush packed batch frame (1 billed write for all commands in this batch, 0 secondary indexes!)
+      if (this.#useModes && stagedBatchEntries.length > 0) {
+        const firstPos = stagedBatchEntries[0]!.pos
+        const lastEntry = stagedBatchEntries[stagedBatchEntries.length - 1]!
+        if (this.logGcMode === 'epoch-drop') {
+          const meta = this.#logMeta()
+          let active = meta.epochs.find(e => e.epoch === meta.activeEpoch && !e.sealed)
+          if (active && active.rowCount > 0 && active.rowCount + stagedBatchEntries.length > this.logEpochRows) {
+            active.sealed = true
+            meta.activeEpoch = active.epoch + 1
+            active = undefined
+          }
+          if (!active) {
+            this.#createEpochTable(meta.activeEpoch)
+            active = {
+              epoch: meta.activeEpoch,
+              firstPos,
+              lastPos: lastEntry.pos,
+              rowCount: 0,
+              lastDigest: lastEntry.digest,
+              sealed: false,
+              dropped: false,
+            }
+            meta.epochs.push(active)
+          }
+          const table = this.#epochTable(active.epoch)
+          if (this.batchFrameMode) {
+            try {
+              this.#sql.exec(
+                `INSERT INTO ${table}(first_pos, last_pos, row_count, last_digest, payload) VALUES(?,?,?,?,?)`,
+                firstPos, lastEntry.pos, stagedBatchEntries.length, lastEntry.digest,
+                JSON.stringify({ entries: stagedBatchEntries })
+              )
+            } catch (error) {
+              throw isTooLarge(error) ? Error('version_too_large') : error
+            }
+          } else {
+            for (const e of stagedBatchEntries) {
+              try {
+                this.#sql.exec(
+                  `INSERT INTO ${table}(pos, digest, version, act, step, idem, receipt) VALUES(?,?,?,?,?,?,?)`,
+                  e.pos, e.digest, JSON.stringify(e.version), e.act, e.step, e.idem, JSON.stringify(e.receipt)
+                )
+              } catch (error) {
+                throw isTooLarge(error) ? Error('version_too_large') : error
+              }
+            }
+          }
+          active.lastPos = lastEntry.pos
+          active.lastDigest = lastEntry.digest
+          active.rowCount += stagedBatchEntries.length
+          this.#saveLogMeta(meta)
+        } else {
+          try {
+            this.#sql.exec(
+              'INSERT INTO owner_batches(first_pos, last_pos, row_count, last_digest, payload) VALUES(?,?,?,?,?)',
+              firstPos, lastEntry.pos, stagedBatchEntries.length, lastEntry.digest,
+              JSON.stringify({ entries: stagedBatchEntries })
+            )
+          } catch (error) {
+            throw isTooLarge(error) ? Error('version_too_large') : error
+          }
+        }
+      }
+
       // Every journal position and receipt is durable. Only the final pointer
       // per document is visible at commit, so coalesce that secondary index.
       const docs = [...latest.values()]
@@ -772,6 +1440,11 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       for (const row of changes) this.beforeCommit(row)
       return receipts
     })
+    // Commit succeeded: now update in-memory idempotency cache safely
+    for (const s of stagedIdem) {
+      this.#idemAct.set(s.actKey, s.entry)
+      this.#idemIdem.set(s.idemKey, s.entry)
+    }
     this.#usage.commits += changes.length
     this.#usage.replays += commands.length - changes.length
     this.#usage.versionBytes += versionBytes

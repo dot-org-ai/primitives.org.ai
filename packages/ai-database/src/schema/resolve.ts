@@ -489,6 +489,15 @@ function reference(
   return markReference(proxy, id, stored)
 }
 
+interface ReverseRelatedCapable {
+  reverseRelated?(
+    toType: string,
+    toId: string,
+    relation: string,
+    fromType?: string
+  ): Promise<Row[]>
+}
+
 /** Hydrate stored references lazily. DB arrays support awaiting individual
  * entries, while standalone entity operations expose the raw IDs until the
  * whole array is awaited. Both use the same provider and typed lookup. */
@@ -600,7 +609,24 @@ export function hydrateEntity(
         } else {
           for (const [link, forward] of inverse) {
             const targets = forward.unionTypes ?? [entity.name]
-            // Providers cannot look up a link from its target, so try each record
+            // Fast path 1: scalar forward field can be looked up directly via where filter.
+            if (!forward.isArray) {
+              const rows = await inverseRows(provider, target, link, entity.name, id)
+              if (rows.length > 0) return hydrateRelated(rows[0]!, target.name, !!union)
+              continue
+            }
+            // Fast path 2: provider supports direct reverse relation lookup (O(1) index query).
+            const rev = (provider as ReverseRelatedCapable).reverseRelated
+            if (typeof rev === 'function') {
+              const candidates = await rev.call(provider, entity.name, id, link, type)
+              for (const candidate of candidates) {
+                const holds = listHolds(candidate, link, forward.unionTypes, entity.name, id)
+                if (holds !== false) {
+                  return hydrateRelated(candidate, target.name, !!union)
+                }
+              }
+            }
+            // Fallback: providers without reverse lookup (or un-indexed array fields).
             for await (const candidate of eachRecord(provider, type)) {
               // The stored ids count. Relations of an earlier version can be out of date.
               let matches = listHolds(candidate, link, forward.unionTypes, entity.name, id)

@@ -389,13 +389,14 @@ export class DurableWorkflow {
   private publish(event: string, data: unknown) {
     const eventId = crypto.randomUUID()
     const original = structuredClone(data)
-    const payload = { ...(original as object), _eventId: eventId }
+    const dispatchData = structuredClone(original)
+    const payload = { ...(dispatchData as object), _eventId: eventId }
     // A failed send can be retried with a fresh ID. Do not invoke handlers
     // until both records exist, or the retry could repeat their effects.
     const delivery = this.db
       .recordEvent(event, payload, eventId)
-      .then(() => this.addHistory('event', event, original))
-      .then(() => this.events.dispatch(event, structuredClone(payload)))
+      .then(() => this.addHistory('event', event, original, true))
+      .then(() => this.events.dispatch(event, payload))
     return { eventId, delivery }
   }
 
@@ -475,9 +476,10 @@ export class DurableWorkflow {
   private async addHistory(
     type: WorkflowHistoryEntry['type'],
     name: string,
-    data?: unknown
+    data?: unknown,
+    preCloned = false
   ): Promise<void> {
-    const entry = { type, name, data: structuredClone(data) }
+    const entry = { type, name, data: preCloned ? data : structuredClone(data) }
     const { createdAt } = await this.provider.perform(type, this.instanceId, undefined, entry)
     this.state.history.push(historyEntry(entry, createdAt))
   }

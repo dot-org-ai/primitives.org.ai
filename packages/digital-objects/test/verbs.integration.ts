@@ -147,7 +147,9 @@ describe('a backup', () => {
     expect((await restored.listVerbs()).map(without)).toEqual(expected)
     const replayed = target()
     await replayWAL(replayed, env.BACKUPS, `${ns}/wal`)
-    expect(without((await replayed.getVerb('send'))!)).toEqual(expected[0])
+    expect(without((await replayed.getVerb('send'))!)).toEqual(
+      expected.find((v) => v.name === 'send')
+    )
   })
 
   it.each(targets)(

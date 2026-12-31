@@ -91,6 +91,22 @@ const createMockSqlStorage = (): MockSqlStorage => {
       return { rowsWritten: 1, [Symbol.iterator]: () => [][Symbol.iterator]() }
     }
 
+    // Handle COALESCE(MAX(seq), 0)
+    if (sql.includes('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM things')) {
+      const maxSeq = tables.get('things')!.reduce((m, r) => Math.max(m, Number(r.seq ?? 0)), 0)
+      return { rowsWritten: 0, [Symbol.iterator]: () => [{ max_seq: maxSeq }][Symbol.iterator]() }
+    }
+    if (sql.includes('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM actions')) {
+      const maxSeq = tables.get('actions')!.reduce((m, r) => Math.max(m, Number(r.seq ?? 0)), 0)
+      return { rowsWritten: 0, [Symbol.iterator]: () => [{ max_seq: maxSeq }][Symbol.iterator]() }
+    }
+
+    // Handle SELECT id, noun FROM things (lazy cold index)
+    if (sql === 'SELECT id, noun FROM things') {
+      const results = tables.get('things')!.map((t) => ({ id: t.id, noun: t.noun }))
+      return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
+    }
+
     // Handle INSERT INTO things
     if (sql.includes('INSERT INTO things')) {
       const row: Row = {
@@ -99,8 +115,21 @@ const createMockSqlStorage = (): MockSqlStorage => {
         data: params[2],
         created_at: params[3],
         updated_at: params[4],
+        seq: params[5] ?? tables.get('things')!.length + 1,
       }
-      tables.get('things')!.push(row)
+      const existingIdx = tables.get('things')!.findIndex(
+        (t) => t.noun === row.noun && t.id === row.id
+      )
+      if (sql.includes('ON CONFLICT') && existingIdx >= 0) {
+        tables.get('things')![existingIdx] = {
+          ...tables.get('things')![existingIdx],
+          data: row.data,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        }
+      } else {
+        tables.get('things')!.push(row)
+      }
       return { rowsWritten: 1, [Symbol.iterator]: () => [][Symbol.iterator]() }
     }
 
@@ -115,6 +144,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
         status: params[5],
         created_at: params[6],
         completed_at: params[7],
+        seq: params[8] ?? tables.get('actions')!.length + 1,
       }
       tables.get('actions')!.push(row)
       return { rowsWritten: 1, [Symbol.iterator]: () => [][Symbol.iterator]() }
@@ -144,6 +174,14 @@ const createMockSqlStorage = (): MockSqlStorage => {
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
+    // Handle SELECT * FROM things WHERE noun = ? AND id = ?
+    if (sql.includes('SELECT * FROM things WHERE noun = ? AND id = ?')) {
+      const results = tables
+        .get('things')!
+        .filter((t) => t.noun === params[0] && t.id === params[1])
+      return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
+    }
+
     // Handle SELECT * FROM things WHERE id = ?
     if (sql.includes('SELECT * FROM things WHERE id = ?')) {
       const results = tables.get('things')!.filter((t) => t.id === params[0])
@@ -153,7 +191,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
     // Handle the join of related(): one or two sets of edges, then the limit and the offset
     if (sql.includes('SELECT things.* FROM (')) {
       const ends = [
-        ...sql.matchAll(/SELECT (\w+) AS id, rowid AS edge FROM actions WHERE (\w+) = \?/g),
+        ...sql.matchAll(/SELECT (\w+) AS id, (?:rowid|seq) AS edge FROM actions WHERE (\w+) = \?/g),
       ]
       const [limit, offset] = params.slice(-2) as [number, number]
       const size = (params.length - 2) / ends.length
@@ -171,9 +209,9 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle SELECT * FROM things WHERE noun = ? (with potential json_extract, ORDER BY, LIMIT, OFFSET)
-    const paged = sql.includes(
-      'SELECT rowid AS position, * FROM things WHERE rowid > ? AND noun = ?'
-    )
+    const paged =
+      sql.includes('SELECT rowid AS position, * FROM things WHERE rowid > ? AND noun = ?') ||
+      sql.includes('SELECT seq AS position, * FROM things WHERE seq > ? AND noun = ?')
     if (paged || sql.includes('SELECT * FROM things WHERE noun = ?')) {
       let paramIndex = 0
       const after = paged ? Number(params[paramIndex++]) : 0
@@ -213,7 +251,9 @@ const createMockSqlStorage = (): MockSqlStorage => {
     // Handle UPDATE things
     if (sql.includes('UPDATE things SET data = ?')) {
       const things = tables.get('things')!
-      const idx = things.findIndex((t) => t.id === params[2])
+      const idx = sql.includes('WHERE noun = ? AND id = ?')
+        ? things.findIndex((t) => t.noun === params[2] && t.id === params[3])
+        : things.findIndex((t) => t.id === params[2])
       if (idx >= 0) {
         things[idx].data = params[0]
         things[idx].updated_at = params[1]
@@ -222,6 +262,15 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle DELETE FROM things
+    if (sql.includes('DELETE FROM things WHERE noun = ? AND id = ?')) {
+      const things = tables.get('things')!
+      const idx = things.findIndex((t) => t.noun === params[0] && t.id === params[1])
+      if (idx >= 0) {
+        things.splice(idx, 1)
+        return { rowsWritten: 1, [Symbol.iterator]: () => [][Symbol.iterator]() }
+      }
+      return { rowsWritten: 0, [Symbol.iterator]: () => [][Symbol.iterator]() }
+    }
     if (sql.includes('DELETE FROM things WHERE id = ?')) {
       const things = tables.get('things')!
       const idx = things.findIndex((t) => t.id === params[0])
@@ -368,7 +417,7 @@ describe('NS Durable Object', () => {
       expect(sql).toContain('CREATE TABLE IF NOT EXISTS actions')
     })
 
-    it('should create indexes on things and actions tables', async () => {
+    it('should create lean WITHOUT ROWID tables and essential action indexes', async () => {
       await ns.listNouns()
 
       const calls = mockSql.exec.mock.calls
@@ -380,10 +429,13 @@ describe('NS Durable Object', () => {
       expect(createTableCall).toBeDefined()
       const sql = createTableCall![0] as string
 
-      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_things_noun')
+      expect(sql).toContain('WITHOUT ROWID')
+      expect(sql).toContain('PRIMARY KEY (noun, id)')
+      expect(sql).not.toContain('idx_things_noun')
+      expect(sql).not.toContain('idx_actions_status')
       expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_verb')
-      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_subject')
-      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_object')
+      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_subject_verb')
+      expect(sql).toContain('CREATE INDEX IF NOT EXISTS idx_actions_object_verb')
     })
 
     it('should only initialize once (memoization)', async () => {
@@ -779,6 +831,14 @@ describe('NS Durable Object', () => {
 
         // Bob has: write (out), like (out)
         expect(edges.length).toBeGreaterThanOrEqual(2)
+      })
+
+      it('should filter edges by verb for direction both (SQL precedence regression)', async () => {
+        const edges = await ns.edges('bob', 'like', 'both')
+
+        expect(edges).toHaveLength(1)
+        expect(edges[0].verb).toBe('like')
+        expect(edges[0].subject === 'bob' || edges[0].object === 'bob').toBe(true)
       })
 
       it('should filter edges by verb', async () => {
