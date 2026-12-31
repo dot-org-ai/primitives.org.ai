@@ -30,6 +30,26 @@
       "types": "./dist/durable.d.ts",
       "import": "./dist/durable.js"
     },
+    "./postgres": {
+      "types": "./dist/pg-adapter.d.ts",
+      "import": "./dist/pg-adapter.js"
+    },
+    "./clickhouse": {
+      "types": "./dist/ch-adapter.d.ts",
+      "import": "./dist/ch-adapter.js"
+    },
+    "./do-sqlite": {
+      "types": "./dist/do-sqlite-adapter.d.ts",
+      "import": "./dist/do-sqlite-adapter.js"
+    },
+    "./semantic": {
+      "types": "./dist/semantic.d.ts",
+      "import": "./dist/semantic.js"
+    },
+    "./memory": {
+      "types": "./dist/memory-provider.d.ts",
+      "import": "./dist/memory-provider.js"
+    },
     "./tests": {
       "types": "./dist/tests.d.ts",
       "import": "./dist/tests.js"
