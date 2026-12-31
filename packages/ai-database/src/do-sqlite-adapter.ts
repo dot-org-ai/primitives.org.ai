@@ -56,6 +56,7 @@ import {
   actionStatusOf,
   isTerminalActionStatus,
   normalizeActionStatus,
+  storedActionStatuses,
 } from 'digital-objects/action-status'
 import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
@@ -369,6 +370,7 @@ interface DOErrorBody {
 
 const ACTION_TYPE = '__svo_action'
 const VERB_TYPE = '__svo_verb'
+const STUB_CACHE_MAX = 1024
 
 // =============================================================================
 // Adapter
@@ -422,6 +424,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   private readonly vectorize: VectorizeIndexLike | undefined
   private readonly vectorizeDimensions: number
   private readonly vectorizeNamespace: string | undefined
+  private readonly stubCache: Map<string, DurableObjectStubLike> = new Map()
 
   /**
    * The per-DO SQLite hard cap from Cloudflare. Declared as `getter` so
@@ -567,6 +570,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       vectorize: this.vectorize,
       vectorizeDimensions: this.vectorizeDimensions,
       vectorizeNamespace: this.vectorizeNamespace,
+      stubCache: this.stubCache,
     })
     return clone
   }
@@ -578,8 +582,16 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   private resolveStub(ctx: ShardContext): DurableObjectStubLike {
     const merged = { ...this.baseContext, ...ctx }
     const idName = this.strategy(merged)
+    const cached = this.stubCache.get(idName)
+    if (cached) return cached
     const id = this.namespace.idFromName(idName)
-    return this.namespace.get(id)
+    const stub = this.namespace.get(id)
+    if (this.stubCache.size >= STUB_CACHE_MAX) {
+      const oldest = this.stubCache.keys().next().value
+      if (oldest !== undefined) this.stubCache.delete(oldest)
+    }
+    this.stubCache.set(idName, stub)
+    return stub
   }
 
   private async doFetch<T>(ctx: ShardContext, path: string, init?: RequestInit): Promise<T> {
@@ -746,6 +758,43 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     return result.deleted === true
   }
 
+  async commitBatch(input: {
+    things?: ReadonlyArray<{ id: string; type: string; data: Record<string, unknown> }>
+    actions?: ReadonlyArray<{
+      id?: string
+      verb: string
+      subject?: string | undefined
+      object?: string | undefined
+      roles?: Record<string, string> | undefined
+      data?: Record<string, unknown> | undefined
+      status?: SVOAction['status'] | undefined
+    }>
+  }): Promise<{ thingsInserted: number; actionsInserted: number }> {
+    const things = input.things ?? []
+    const actions = input.actions ?? []
+    if (things.length === 0 && actions.length === 0) {
+      return { thingsInserted: 0, actionsInserted: 0 }
+    }
+    for (const thing of things) rejectPrototypeKeys(thing.data)
+    for (const action of actions) rejectPrototypeKeys([action.roles, action.data], 'action')
+
+    const ctx: ShardContext = {
+      type: things[0]?.type ?? ACTION_TYPE,
+    }
+    const res = await this.doFetch<{ thingsInserted: number; actionsInserted: number }>(
+      ctx,
+      '/batch/commit',
+      DOSqliteAdapter.jsonInit('POST', {
+        ...(things.length > 0 && { things }),
+        ...(actions.length > 0 && { actions }),
+      })
+    )
+    return {
+      thingsInserted: res.thingsInserted,
+      actionsInserted: res.actionsInserted,
+    }
+  }
+
   async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
     await this.doFetch(
       { type },
@@ -882,21 +931,52 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   async queryActions<T extends Record<string, unknown> = Record<string, unknown>>(
     query?: ActionQuery
   ): Promise<SVOAction<T>[]> {
-    // List all action records on the resolved shard. Filtering is applied
-    // client-side for simplicity (per-DO SVO records remain small relative
-    // to entity volume).
     validatePaging(query ?? {})
     const statuses =
       query?.status === undefined ? undefined : new Set([query.status].flat().map(actionStatusOf))
+
+    // Forward equality/range/status filters to DatabaseDO so non-matching rows never cross HTTP.
+    const where: Record<string, unknown> = {}
+    if (query?.verb !== undefined) where['verb'] = query.verb
+    if (query?.subject !== undefined) where['subject'] = query.subject
+    if (query?.object !== undefined) where['object'] = query.object
+    if (query?.role) {
+      for (const [key, value] of Object.entries(query.role)) {
+        if (typeof value !== 'string') return []
+        if (key === 'subject') {
+          if (where['subject'] !== undefined && where['subject'] !== value) return []
+          where['subject'] = value
+        } else if (key === 'object') {
+          if (where['object'] !== undefined && where['object'] !== value) return []
+          where['object'] = value
+        } else {
+          where[`roles.${key}`] = value
+        }
+      }
+    }
+    if (statuses) {
+      const words = [...new Set([...statuses].flatMap(storedActionStatuses))]
+      if (words.length === 0) return []
+      where['status'] = { $in: words }
+    }
+    if (query?.since !== undefined || query?.until !== undefined) {
+      where['$createdAt'] = {
+        ...(query.since !== undefined && { $gte: query.since.toISOString() }),
+        ...(query.until !== undefined && { $lte: query.until.toISOString() }),
+      }
+    }
 
     const ctx = this.actionRouteContext({
       ...(query?.subject !== undefined && { subject: query.subject }),
       ...(query?.object !== undefined && { object: query.object }),
     })
+    const body: Record<string, unknown> = { type: ACTION_TYPE }
+    if (Object.keys(where).length > 0) body['where'] = where
+
     const rows = await this.doFetch<DOEntityRow[]>(
       ctx,
       '/query/list',
-      DOSqliteAdapter.jsonInit('POST', { type: ACTION_TYPE })
+      DOSqliteAdapter.jsonInit('POST', body)
     )
 
     let actions = rows.map((row) => {
@@ -1100,11 +1180,39 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     const result = await this.vectorize.query(queryEmbedding, queryOptions)
     const matches = result?.matches ?? []
 
+    // Collect IDs lacking metadata so we hydrate them in one /data/batch round trip.
+    const missingIds: string[] = []
+    for (const m of matches) {
+      const meta = (m.metadata ?? {}) as Record<string, unknown>
+      const metaType = typeof meta['type'] === 'string' ? (meta['type'] as string) : undefined
+      const metaData =
+        typeof meta['data'] === 'object' && meta['data'] !== null
+          ? (meta['data'] as Record<string, unknown>)
+          : undefined
+      if (metaType === undefined && metaData === undefined) {
+        missingIds.push(m.id)
+      }
+    }
+
+    const fetchedById = new Map<string, Record<string, unknown>>()
+    if (missingIds.length > 0) {
+      const rows = await this.doFetch<DOEntityRow[]>(
+        { type },
+        '/data/batch',
+        DOSqliteAdapter.jsonInit('POST', { ids: [...new Set(missingIds)], type })
+      )
+      for (const row of rows) {
+        if (row.type === type) {
+          fetchedById.set(row.id, DOSqliteAdapter.normalizeEntity(row))
+        }
+      }
+    }
+
     let hits: VectorSearchHit<T>[] = []
     for (const m of matches) {
       const meta = (m.metadata ?? {}) as Record<string, unknown>
       // Prefer entity payload from index metadata when callers stored it;
-      // otherwise fall back to fetching the row from the resolved shard.
+      // otherwise use the batched /data/batch result from the resolved shard.
       let entity: (T & { $id: string; $type: string }) | null = null
       const metaType = typeof meta['type'] === 'string' ? (meta['type'] as string) : undefined
       const metaData =
@@ -1114,8 +1222,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       if (metaType === type && metaData) {
         entity = { ...metaData, $id: m.id, $type: type } as T & { $id: string; $type: string }
       } else if (metaType === undefined && metaData === undefined) {
-        // Index didn't store metadata — read-back from the DO shard.
-        const fetched = (await this.get(type, m.id)) as Record<string, unknown> | null
+        const fetched = fetchedById.get(m.id)
         if (fetched) {
           entity = fetched as T & { $id: string; $type: string }
         }
