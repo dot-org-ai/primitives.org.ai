@@ -436,13 +436,13 @@ function parseField(name: string, definition: string | [string], noun?: NounCont
     type = TYPE_ALIASES[type]!
   }
 
-  // Check for backref syntax (Type.field)
-  if (type.includes('.') && !type.startsWith('http')) {
+  // As in parseOperator, only the first dot separates the type from the backref.
+  const dot = type.indexOf('.')
+  if (dot !== -1 && !type.startsWith('http')) {
     isRelation = true
-    const [entityName, backrefName] = type.split('.')
-    relatedType = entityName
-    backref = backrefName
-    type = entityName ?? type
+    backref = type.slice(dot + 1)
+    type = type.slice(0, dot)
+    relatedType = type
   } else if (
     type[0] === type[0]?.toUpperCase() &&
     !isPrimitiveType(type) &&
