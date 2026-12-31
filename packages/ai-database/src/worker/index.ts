@@ -49,6 +49,24 @@ export {
 
 // Re-export worker-specific types
 export type {
+  StorageMode,
+  EventsGcMode,
+  StorageModeOptions,
+  ResolvedStorageConfig,
+} from './storage-modes.js'
+export {
+  DEFAULT_PAGE_SIZE_BYTES,
+  MAX_OLTP_PAGE_SIZE_BYTES,
+  DEFAULT_BLOCK_ROWS,
+  DEFAULT_EVENTS_RING_CAPACITY,
+  DEFAULT_EVENTS_MAX_EPOCHS,
+  DEFAULT_EMBEDDING_CHUNK_SIZE,
+  STORAGE_HEADERS,
+  resolveStorageConfig,
+  storageConfigToHeaders,
+} from './storage-modes.js'
+
+export type {
   // Environment types
   Env,
   // The authority that a host supplies to DatabaseServiceCore

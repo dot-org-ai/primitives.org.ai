@@ -513,15 +513,38 @@ describe('many records', () => {
   const posts = (count: number, title: string) =>
     inside((_, { storage }) => {
       const now = new Date().toISOString()
+      const hasSeq =
+        storage.sql
+          .exec(`SELECT name FROM pragma_table_info('_data') WHERE name = 'seq'`)
+          .toArray().length > 0
+      let nextSeq = hasSeq
+        ? ((
+            storage.sql.exec(`SELECT COALESCE(MAX(seq), 0) AS m FROM _data`).toArray()[0] as
+              | { m: number }
+              | undefined
+          )?.m ?? 0)
+        : 0
       for (let i = 0; i < count; i++) {
-        storage.sql.exec(
-          'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-          `${title}-${i}`,
-          'Post',
-          JSON.stringify({ title: `${title} ${i}` }),
-          now,
-          now
-        )
+        if (hasSeq) {
+          storage.sql.exec(
+            'INSERT INTO _data (id, type, data, created_at, updated_at, seq) VALUES (?, ?, ?, ?, ?, ?)',
+            `${title}-${i}`,
+            'Post',
+            JSON.stringify({ title: `${title} ${i}` }),
+            now,
+            now,
+            ++nextSeq
+          )
+        } else {
+          storage.sql.exec(
+            'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+            `${title}-${i}`,
+            'Post',
+            JSON.stringify({ title: `${title} ${i}` }),
+            now,
+            now
+          )
+        }
       }
     })
   const callsOf = async (action: () => Promise<unknown>) => {
