@@ -11,6 +11,7 @@ import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import type { LanguageModel, EmbeddingModel, ProviderRegistryProvider } from 'ai'
 import {
   createRegistry,
+  ensureRegistryProvider,
   DIRECT_PROVIDERS,
   type ProviderId,
   type ProviderConfig,
@@ -132,13 +133,18 @@ export class ProviderServiceCore extends RpcTarget {
 
     const registry = await this.getRegistry()
 
+    const loadAndGet = async (providerId: ProviderId, modelSpec: `${string}:${string}`) => {
+      await ensureRegistryProvider(registry, providerId)
+      return registry.languageModel(modelSpec)
+    }
+
     // Check for direct provider:model format (e.g., anthropic:claude-sonnet-4-20250514)
     const colonIndex = id.indexOf(':')
     if (colonIndex > 0) {
       const provider = id.substring(0, colonIndex)
       // Known providers that support direct routing
       if (['bedrock', 'openai', 'anthropic', 'google', 'openrouter'].includes(provider)) {
-        return registry.languageModel(id as `${string}:${string}`)
+        return loadAndGet(provider as ProviderId, id as `${string}:${string}`)
       }
     }
 
@@ -166,14 +172,14 @@ export class ProviderServiceCore extends RpcTarget {
       ) {
         // Route directly to provider SDK with native model ID
         const modelSpec = `${expectedProvider}:${resolved.providerModelId}` as `${string}:${string}`
-        return registry.languageModel(modelSpec)
+        return loadAndGet(expectedProvider as ProviderId, modelSpec)
       }
 
       // Fall back to OpenRouter for all other models
-      return registry.languageModel(`openrouter:${resolved.id}`)
+      return loadAndGet('openrouter', `openrouter:${resolved.id}`)
     } catch {
       // language-models not available, route through OpenRouter as-is
-      return registry.languageModel(`openrouter:${id}`)
+      return loadAndGet('openrouter', `openrouter:${id}`)
     }
   }
 
@@ -212,6 +218,10 @@ export class ProviderServiceCore extends RpcTarget {
           },
           this.env.AI
         )
+      }
+
+      if (AVAILABLE_PROVIDERS.includes(provider as ProviderId)) {
+        await ensureRegistryProvider(registry, provider as ProviderId)
       }
     }
 

@@ -522,8 +522,80 @@ function withCheckedNames(provider: object): object {
   return checked
 }
 
+const ALL_PROVIDERS: readonly ProviderId[] = [
+  'openai',
+  'anthropic',
+  'google',
+  'openrouter',
+  'cloudflare',
+  'bedrock',
+]
+
+type RegistryModelKind =
+  | 'languageModel'
+  | 'textEmbeddingModel'
+  | 'imageModel'
+  | 'transcriptionModel'
+  | 'speechModel'
+
+const MODEL_KIND_METHODS: Record<RegistryModelKind, readonly string[]> = {
+  languageModel: ['doGenerate', 'doStream'],
+  textEmbeddingModel: ['doEmbed'],
+  imageModel: ['doGenerate'],
+  transcriptionModel: ['doGenerate'],
+  speechModel: ['doGenerate'],
+}
+
+/** Per-registry lazy provider loader (kept off the public object surface) */
+const registryProviderLoaders = new WeakMap<
+  ProviderRegistryProvider,
+  (id: ProviderId) => Promise<void>
+>()
+
+function isProviderId(id: string): id is ProviderId {
+  return id in providerFactories
+}
+
+/** Ensure a single provider is initialized on a lazy registry */
+export async function ensureRegistryProvider(
+  registry: ProviderRegistryProvider,
+  id: ProviderId
+): Promise<void> {
+  const loader = registryProviderLoaders.get(registry)
+  if (loader) {
+    await loader(id)
+  }
+}
+
+function createLazyModelProxy(
+  kind: RegistryModelKind,
+  providerId: ProviderId,
+  modelId: string,
+  fullId: string,
+  load: () => Promise<ProviderRegistryProvider>
+): unknown {
+  const proxy: Record<string, unknown> = {
+    specificationVersion: 'v2',
+    provider: providerId,
+    modelId,
+  }
+  for (const method of MODEL_KIND_METHODS[kind]) {
+    proxy[method] = async (...args: unknown[]) => {
+      const backing = await load()
+      const resolved = await (backing[kind] as (id: string) => unknown)(fullId)
+      return (resolved as Record<string, (...a: unknown[]) => unknown>)[method]!(...args)
+    }
+  }
+  return proxy
+}
+
 /**
  * Create a unified provider registry with all configured providers
+ *
+ * When `options.providers` is omitted, each provider SDK is initialized lazily
+ * on first use so resolving a single model only imports that provider's SDK.
+ * When `options.providers` is specified explicitly, those providers are loaded
+ * eagerly.
  *
  * @example
  * ```ts
@@ -562,28 +634,82 @@ export async function createRegistry(
     const name = KEY_SETTINGS[id]
     mergedConfig[name] = keyFor(id, config[name], env[name], mergedConfig)
   }
-  const providerIds =
-    options.providers ||
-    (['openai', 'anthropic', 'google', 'openrouter', 'cloudflare', 'bedrock'] as ProviderId[])
 
   const providers: Record<string, unknown> = {}
 
-  // Load providers in parallel
-  await Promise.all(
-    providerIds.map(async (id) => {
-      try {
-        const provider = (await providerFactories[id](mergedConfig)) as object
-        providers[id] = NAME_IN_ADDRESS.includes(id) ? withCheckedNames(provider) : provider
-      } catch (error) {
-        // Provider SDK not installed - skip silently
-        if (process.env['DEBUG']) {
-          console.warn(`Provider ${id} not available: ${errorText(error)}`)
-        }
+  const loadProvider = async (id: ProviderId): Promise<void> => {
+    try {
+      const provider = (await providerFactories[id](mergedConfig)) as object
+      providers[id] = NAME_IN_ADDRESS.includes(id) ? withCheckedNames(provider) : provider
+    } catch (error) {
+      // Provider SDK not installed - skip silently
+      if (process.env['DEBUG']) {
+        console.warn(`Provider ${id} not available: ${errorText(error)}`)
       }
-    })
-  )
+    }
+  }
 
-  return createProviderRegistry(providers as Record<string, any>)
+  // Explicit provider list: load only those requested providers eagerly
+  if (options.providers) {
+    await Promise.all(options.providers.map((id) => loadProvider(id)))
+    return createProviderRegistry(providers as Record<string, any>)
+  }
+
+  // Default: lazy per-provider initialization so resolving one model imports only its SDK
+  const allowed = new Set<ProviderId>(ALL_PROVIDERS)
+  const attempted = new Set<ProviderId>()
+  const inflight = new Map<ProviderId, Promise<void>>()
+  let backing: ProviderRegistryProvider = createProviderRegistry(providers as Record<string, any>)
+
+  const ensureProvider = async (id: ProviderId): Promise<void> => {
+    if (!allowed.has(id) || attempted.has(id)) return
+    let pending = inflight.get(id)
+    if (!pending) {
+      pending = loadProvider(id).then(() => {
+        attempted.add(id)
+        inflight.delete(id)
+        if (id in providers) {
+          backing = createProviderRegistry(providers as Record<string, any>)
+        }
+      })
+      inflight.set(id, pending)
+    }
+    await pending
+  }
+
+  const makeAccessor = (kind: RegistryModelKind) => {
+    return (fullId: `${string}:${string}`): any => {
+      const colonIndex = fullId.indexOf(':')
+      if (colonIndex <= 0) {
+        return (backing[kind] as (id: string) => unknown)(fullId)
+      }
+      const providerId = fullId.substring(0, colonIndex)
+      const modelId = fullId.substring(colonIndex + 1)
+      if (!isProviderId(providerId) || !allowed.has(providerId)) {
+        return (backing[kind] as (id: string) => unknown)(fullId)
+      }
+      if (attempted.has(providerId)) {
+        return (backing[kind] as (id: string) => unknown)(fullId)
+      }
+      if (NAME_IN_ADDRESS.includes(providerId)) {
+        checkModelName(modelId)
+      }
+      return createLazyModelProxy(kind, providerId, modelId, fullId, async () => {
+        await ensureProvider(providerId)
+        return backing
+      })
+    }
+  }
+
+  const registry: ProviderRegistryProvider = {
+    languageModel: makeAccessor('languageModel'),
+    textEmbeddingModel: makeAccessor('textEmbeddingModel'),
+    imageModel: makeAccessor('imageModel'),
+    transcriptionModel: makeAccessor('transcriptionModel'),
+    speechModel: makeAccessor('speechModel'),
+  }
+  registryProviderLoaders.set(registry, ensureProvider)
+  return registry
 }
 
 // Default registry management
@@ -652,6 +778,11 @@ export async function model(id: string): Promise<LanguageModel> {
 
   const registry = await getRegistry()
 
+  const loadAndGet = async (providerId: ProviderId, modelSpec: `${string}:${string}`) => {
+    await ensureRegistryProvider(registry, providerId)
+    return registry.languageModel(modelSpec)
+  }
+
   // Check for direct provider:model format (e.g., bedrock:us.anthropic.claude-*)
   // This bypasses language-models resolution and routes directly to the provider
   const colonIndex = id.indexOf(':')
@@ -660,7 +791,7 @@ export async function model(id: string): Promise<LanguageModel> {
     const modelId = id.substring(colonIndex + 1)
     // Known providers that support direct routing
     if (['bedrock', 'openai', 'anthropic', 'google', 'openrouter'].includes(provider)) {
-      return registry.languageModel(id as `${string}:${string}`)
+      return loadAndGet(provider as ProviderId, id as `${string}:${string}`)
     }
     // Cloudflare needs async resolution
     if (provider === 'cloudflare') {
@@ -694,14 +825,14 @@ export async function model(id: string): Promise<LanguageModel> {
     ) {
       // Route directly to provider SDK with native model ID
       const modelSpec = `${expectedProvider}:${resolved.providerModelId}` as `${string}:${string}`
-      return registry.languageModel(modelSpec)
+      return loadAndGet(expectedProvider as ProviderId, modelSpec)
     }
 
     // Fall back to OpenRouter for all other models
-    return registry.languageModel(`openrouter:${resolved.id}`)
+    return loadAndGet('openrouter', `openrouter:${resolved.id}`)
   } catch {
     // language-models not available, route through OpenRouter as-is
-    return registry.languageModel(`openrouter:${id}`)
+    return loadAndGet('openrouter', `openrouter:${id}`)
   }
 }
 
@@ -718,8 +849,14 @@ export async function model(id: string): Promise<LanguageModel> {
  */
 export async function embeddingModel(id: string): Promise<EmbeddingModel<string>> {
   const onWorkersAI = workersAIName(id)
+  const targetId = (onWorkersAI ? `cloudflare:${onWorkersAI}` : id) as `${string}:${string}`
   const registry = await getRegistry()
-  return registry.textEmbeddingModel(
-    (onWorkersAI ? `cloudflare:${onWorkersAI}` : id) as `${string}:${string}`
-  )
+  const colonIndex = targetId.indexOf(':')
+  if (colonIndex > 0) {
+    const provider = targetId.substring(0, colonIndex)
+    if (isProviderId(provider)) {
+      await ensureRegistryProvider(registry, provider)
+    }
+  }
+  return registry.textEmbeddingModel(targetId)
 }
