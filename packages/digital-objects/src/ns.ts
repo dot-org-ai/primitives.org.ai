@@ -57,6 +57,39 @@ import {
   BatchPerformActionsSchema,
 } from './http-schemas.js'
 import { decodeUpdate } from './removed-fields.js'
+import {
+  type NSOptions,
+  type NSStorageMode,
+  type ActionGcMode,
+  type ActionColumn,
+  type ActionScanOptions,
+  type PackedThingEntry,
+  type ActionColumnarBlock,
+  type ActionZoneMap,
+  type ThingColumnarBlock,
+  type ThingZoneMap,
+  ACTION_COLUMNS,
+  DEFAULT_ACTION_EPOCH_ROWS,
+  DEFAULT_ACTION_RING_CAPACITY,
+  clampPageSize,
+  clampBlockRows,
+  compareBinaryText,
+  findPageIndex,
+  findEntryIndex,
+  lowerBoundEntry,
+  splitPackedEntries,
+  computeActionZoneMap,
+  actionZoneMapMatches,
+  encodeActionBlock,
+  decodeActionColumns,
+  emptyActionBlock,
+  computeThingZoneMap,
+  encodeThingBlock,
+  decodeThingColumns,
+  emptyThingBlock,
+} from './ns-storage.js'
+
+export type { NSOptions, NSStorageMode, ActionGcMode, ActionColumn, ActionScanOptions }
 
 /**
  * Convert a ZodError to a ValidationError
@@ -350,6 +383,39 @@ export interface Env {
   NS_NAMESPACE?: string
 }
 
+interface ActionEpochMeta {
+  epoch: number
+  firstSeq: number
+  lastSeq: number
+  rowCount: number
+  tableName: string
+  sealed: number
+}
+
+const DEFAULT_ACTIONS_TABLE = 'actions'
+const PARAM_CHUNK = 90
+
+/** Compare two strings using standard JS/UTF-8 order; helper for sorting actions/things. */
+function actionMatchesWhere(data: unknown, fields: [string, unknown][]): boolean {
+  return fields.every((field) => hasValue(data, field))
+}
+
+function actionRowFromColumns(
+  cols: Partial<ActionColumnarBlock>,
+  i: number
+): Action<unknown> {
+  return {
+    id: cols.id![i]!,
+    verb: cols.verb![i]!,
+    subject: cols.subject![i] ?? undefined,
+    object: cols.object![i] ?? undefined,
+    data: cols.data![i] == null ? undefined : JSON.parse(cols.data![i]!),
+    ...normalizeActionStatus(cols.status![i]),
+    createdAt: new Date(cols.createdAt![i]!),
+    completedAt: cols.completedAt![i] == null ? undefined : new Date(cols.completedAt![i]!),
+  }
+}
+
 /**
  * NS - Namespace Durable Object
  */
@@ -359,21 +425,108 @@ export class NS implements DigitalObjectsProvider {
   private initialized = false
   private creationTimes = new CreationTimes()
 
+  // Storage layout configuration
+  readonly storageMode: NSStorageMode
+  readonly pageSizeBytes: number
+  readonly blockRows: number
+  readonly actionGcMode: ActionGcMode
+  readonly actionRingCapacity: number
+  readonly actionEpochRows: number
+  readonly columnarThings: boolean
+
+  // Runtime capability & legacy-schema detection
+  private hasJsonb = false
+  private legacyThingsTable = false
+  private legacyActionsTable = false
+  private thingSeqCol: 'seq' | 'rowid' = 'seq'
+  private actionSeqCol: 'seq' | 'rowid' = 'seq'
+
   // Caches for noun and verb definitions to reduce database lookups
   private nounCache = new Map<string, Noun>()
   private verbCache = new Map<string, Verb>()
 
-  constructor(ctx: DurableObjectState, _env: Env) {
+  // Lazy indexes/counters for WITHOUT ROWID, packed, and columnar modes
+  private thingNounById = new Map<string, string>()
+  private thingNounIndexLoaded = false
+  private nextThingSeq = 0
+  private thingSeqLoaded = false
+  private pageDirCache = new Map<string, string[]>()
+  private thingBlockDirCache = new Map<string, number[]>()
+  private nextThingBlockId = 0
+  private thingBlockSeqLoaded = false
+  private thingBlockById = new Map<string, { noun: string; blockId: number }>()
+
+  private nextActionSeq = 0
+  private actionSeqLoaded = false
+  private actionBlockSeq = 0
+  private actionBlockSeqLoaded = false
+  private actionBlockById = new Map<string, { table: string; blockId: number }>()
+  private actionEpochs: ActionEpochMeta[] = []
+  private actionEpochsLoaded = false
+
+  constructor(ctx: DurableObjectState, _env: Env, options?: NSOptions) {
     this.storage = ctx.storage
     this.sql = ctx.storage.sql
+    const merged: NSOptions = { ...this.storageOptions, ...options }
+    this.storageMode = merged.storageMode ?? 'row'
+    this.pageSizeBytes = clampPageSize(merged.pageSizeBytes)
+    this.blockRows = clampBlockRows(merged.blockRows)
+    this.actionGcMode = merged.actionGcMode ?? 'table'
+    this.actionRingCapacity = Math.max(1, Math.floor(merged.actionRingCapacity ?? DEFAULT_ACTION_RING_CAPACITY))
+    this.actionEpochRows = Math.max(1, Math.floor(merged.actionEpochRows ?? DEFAULT_ACTION_EPOCH_ROWS))
+    this.columnarThings = merged.columnarThings === true
+  }
+
+  /** Subclasses deployed as Cloudflare DOs can override to set storage options without a custom constructor. */
+  protected get storageOptions(): NSOptions {
+    return {}
+  }
+
+  private get usePackedThings(): boolean {
+    return this.storageMode === 'packed'
+  }
+
+  private get useColumnarThings(): boolean {
+    return this.storageMode === 'columnar' && this.columnarThings
+  }
+
+  private get useColumnarActions(): boolean {
+    return this.storageMode === 'columnar'
+  }
+
+  private runTx<T>(fn: () => T): T {
+    if (typeof this.storage.transactionSync === 'function') {
+      return this.storage.transactionSync(fn)
+    }
+    return fn()
+  }
+
+  private detectJsonb(): boolean {
+    try {
+      const rows = [...this.sql.exec(`SELECT typeof(jsonb('{"a":1}')) AS t`)]
+      return rows[0]?.['t'] === 'blob'
+    } catch {
+      return false
+    }
+  }
+
+  private tableColumns(table: string): Set<string> {
+    try {
+      return new Set(
+        [...this.sql.exec(`SELECT name FROM pragma_table_info('${table}')`)].map(
+          ({ name }) => name as string
+        )
+      )
+    } catch {
+      return new Set()
+    }
   }
 
   private async ensureInitialized(): Promise<void> {
     if (this.initialized) return
 
-    // Create tables
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS nouns (
+    const parts: string[] = [
+      `CREATE TABLE IF NOT EXISTS nouns (
         name TEXT PRIMARY KEY,
         singular TEXT NOT NULL,
         plural TEXT NOT NULL,
@@ -381,9 +534,8 @@ export class NS implements DigitalObjectsProvider {
         description TEXT,
         schema TEXT,
         created_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS verbs (
+      ) WITHOUT ROWID;`,
+      `CREATE TABLE IF NOT EXISTS verbs (
         name TEXT PRIMARY KEY,
         action TEXT NOT NULL,
         act TEXT NOT NULL,
@@ -398,19 +550,52 @@ export class NS implements DigitalObjectsProvider {
         frame TEXT,
         source TEXT,
         canonical INTEGER
-      );
+      ) WITHOUT ROWID;`,
+    ]
 
-      CREATE TABLE IF NOT EXISTS things (
-        id TEXT PRIMARY KEY,
+    if (this.usePackedThings) {
+      parts.push(`CREATE TABLE IF NOT EXISTS _thing_pages (
         noun TEXT NOT NULL,
+        min_id TEXT NOT NULL,
+        payload BLOB NOT NULL,
+        PRIMARY KEY (noun, min_id)
+      ) WITHOUT ROWID;`)
+    } else if (this.useColumnarThings) {
+      parts.push(`CREATE TABLE IF NOT EXISTS _thing_blocks (
+        noun TEXT NOT NULL,
+        block_id INTEGER NOT NULL,
+        row_count INTEGER NOT NULL,
+        zone_map TEXT NOT NULL,
+        columns_blob BLOB NOT NULL,
+        PRIMARY KEY (noun, block_id)
+      ) WITHOUT ROWID;`)
+    } else {
+      // Lean 'row' mode: WITHOUT ROWID keyed (noun, id) eliminates idx_things_noun (3 -> 1 write/thing)
+      parts.push(`CREATE TABLE IF NOT EXISTS things (
+        noun TEXT NOT NULL,
+        id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
         data TEXT NOT NULL,
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_things_noun ON things(noun);
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (noun, id)
+      ) WITHOUT ROWID;`)
+    }
 
-      CREATE TABLE IF NOT EXISTS actions (
-        id TEXT PRIMARY KEY,
+    if (this.actionGcMode === 'epoch-drop') {
+      parts.push(`CREATE TABLE IF NOT EXISTS _action_epochs (
+        epoch INTEGER PRIMARY KEY,
+        first_seq INTEGER NOT NULL,
+        last_seq INTEGER NOT NULL,
+        row_count INTEGER NOT NULL,
+        table_name TEXT NOT NULL,
+        sealed INTEGER NOT NULL DEFAULT 0
+      ) WITHOUT ROWID;`)
+    } else if (this.actionGcMode === 'ring' && !this.useColumnarActions) {
+      parts.push(`CREATE TABLE IF NOT EXISTS _action_ring (
+        slot INTEGER PRIMARY KEY,
+        seq INTEGER NOT NULL,
+        id TEXT NOT NULL,
         verb TEXT NOT NULL,
         subject TEXT,
         object TEXT,
@@ -418,21 +603,69 @@ export class NS implements DigitalObjectsProvider {
         status TEXT NOT NULL DEFAULT 'completed',
         created_at INTEGER NOT NULL,
         completed_at INTEGER
-      );
+      ) WITHOUT ROWID;`)
+    } else if (this.useColumnarActions) {
+      parts.push(`CREATE TABLE IF NOT EXISTS _action_blocks (
+        block_id INTEGER PRIMARY KEY,
+        row_count INTEGER NOT NULL,
+        zone_map TEXT NOT NULL,
+        columns_blob BLOB NOT NULL
+      ) WITHOUT ROWID;`)
+    } else {
+      // Lean 'row' actions: WITHOUT ROWID + drop low-cardinality idx_actions_status (6 -> 4 writes/action)
+      parts.push(`CREATE TABLE IF NOT EXISTS actions (
+        id TEXT PRIMARY KEY,
+        seq INTEGER NOT NULL,
+        verb TEXT NOT NULL,
+        subject TEXT,
+        object TEXT,
+        data TEXT,
+        status TEXT NOT NULL DEFAULT 'completed',
+        created_at INTEGER NOT NULL,
+        completed_at INTEGER
+      ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS idx_actions_verb ON actions(verb);
       CREATE INDEX IF NOT EXISTS idx_actions_subject_verb ON actions(subject, verb);
-      CREATE INDEX IF NOT EXISTS idx_actions_object_verb ON actions(object, verb);
-      CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);
-    `)
+      CREATE INDEX IF NOT EXISTS idx_actions_object_verb ON actions(object, verb);`)
+    }
 
-    // Earlier versions made the table without these. They name the columns that they write, so they
-    // can still use it. Null means that the verb was stored by one of them.
-    const columns = new Set(
-      [...this.sql.exec("SELECT name FROM pragma_table_info('verbs')")].map(({ name }) => name)
-    )
-    for (const column of ['frame TEXT', 'source TEXT', 'canonical INTEGER'])
-      if (!columns.has(column.split(' ')[0]!))
-        this.sql.exec(`ALTER TABLE verbs ADD COLUMN ${column}`)
+    this.sql.exec(parts.join('\n\n'))
+
+    // Detect optional SQLite jsonb() support (graceful JSON TEXT fallback)
+    if (this.usePackedThings) {
+      this.hasJsonb = this.detectJsonb()
+    }
+
+    // Earlier versions made the verbs table without these columns.
+    const columns = this.tableColumns('verbs')
+    if (columns.size > 0) {
+      for (const column of ['frame TEXT', 'source TEXT', 'canonical INTEGER'])
+        if (!columns.has(column.split(' ')[0]!))
+          this.sql.exec(`ALTER TABLE verbs ADD COLUMN ${column}`)
+    }
+
+    // Detect legacy rowid-based things / actions tables for backwards compatibility
+    if (!this.usePackedThings && !this.useColumnarThings) {
+      const thingCols = this.tableColumns('things')
+      if (thingCols.size > 0 && !thingCols.has('seq')) {
+        this.legacyThingsTable = true
+        this.thingSeqCol = 'rowid'
+      } else {
+        this.legacyThingsTable = false
+        this.thingSeqCol = 'seq'
+      }
+    }
+
+    if (!this.useColumnarActions && this.actionGcMode === 'table') {
+      const actionCols = this.tableColumns('actions')
+      if (actionCols.size > 0 && !actionCols.has('seq')) {
+        this.legacyActionsTable = true
+        this.actionSeqCol = 'rowid'
+      } else {
+        this.legacyActionsTable = false
+        this.actionSeqCol = 'seq'
+      }
+    }
 
     this.initialized = true
   }
@@ -807,6 +1040,476 @@ export class NS implements DigitalObjectsProvider {
 
   // ==================== Things ====================
 
+  private ensureThingSeqLoaded(): void {
+    if (this.thingSeqLoaded) return
+    if (this.usePackedThings) {
+      let maxSeq = 0
+      for (const row of this.sql.exec('SELECT noun, min_id FROM _thing_pages')) {
+        const entries = this.readPackedPage(row['noun'] as string, row['min_id'] as string)
+        for (const e of entries) {
+          if (e[1] > maxSeq) maxSeq = e[1]
+          this.thingNounById.set(e[0], row['noun'] as string)
+        }
+      }
+      this.nextThingSeq = maxSeq
+      this.thingNounIndexLoaded = true
+    } else if (this.useColumnarThings) {
+      let maxSeq = 0
+      let maxBlock = 0
+      for (const row of this.sql.exec('SELECT noun, block_id, zone_map FROM _thing_blocks')) {
+        const blockId = row['block_id'] as number
+        if (blockId > maxBlock) maxBlock = blockId
+        const zm = JSON.parse(row['zone_map'] as string) as ThingZoneMap
+        if (zm.seq && zm.seq[1] > maxSeq) maxSeq = zm.seq[1]
+      }
+      this.nextThingSeq = maxSeq
+      this.nextThingBlockId = maxBlock
+      this.thingBlockSeqLoaded = true
+    } else if (!this.legacyThingsTable) {
+      try {
+        const rows = [...this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM things')]
+        this.nextThingSeq = Number(rows[0]?.['max_seq'] ?? 0)
+      } catch {
+        this.nextThingSeq = 0
+      }
+    }
+    this.thingSeqLoaded = true
+  }
+
+  private allocThingSeq(): number {
+    this.ensureThingSeqLoaded()
+    return ++this.nextThingSeq
+  }
+
+  private ensureThingNounIndexLoaded(): void {
+    if (this.thingNounIndexLoaded) return
+    if (this.usePackedThings) {
+      for (const row of this.sql.exec('SELECT noun, min_id FROM _thing_pages')) {
+        const noun = row['noun'] as string
+        const minId = row['min_id'] as string
+        const entries = this.readPackedPage(noun, minId)
+        for (const e of entries) this.thingNounById.set(e[0], noun)
+      }
+    } else if (this.useColumnarThings) {
+      for (const row of this.sql.exec('SELECT noun, block_id, columns_blob FROM _thing_blocks')) {
+        const noun = row['noun'] as string
+        const blockId = row['block_id'] as number
+        const cols = decodeThingColumns(row['columns_blob'], [0])
+        for (const id of cols.id ?? []) {
+          this.thingNounById.set(id, noun)
+          this.thingBlockById.set(id, { noun, blockId })
+        }
+      }
+    } else if (!this.legacyThingsTable) {
+      try {
+        for (const row of this.sql.exec('SELECT id, noun FROM things')) {
+          this.thingNounById.set(row['id'] as string, row['noun'] as string)
+        }
+      } catch {
+        // Minimal mock adapters may not handle projection query
+      }
+    }
+    this.thingNounIndexLoaded = true
+  }
+
+  private resolveThingNoun(id: string): string | undefined {
+    const cached = this.thingNounById.get(id)
+    if (cached !== undefined) return cached
+    if (!this.thingNounIndexLoaded) {
+      this.ensureThingNounIndexLoaded()
+      return this.thingNounById.get(id)
+    }
+    return undefined
+  }
+
+  // -------------------- Packed Things Helpers --------------------
+
+  private getPageDir(noun: string): string[] {
+    let dir = this.pageDirCache.get(noun)
+    if (!dir) {
+      dir = [...this.sql.exec('SELECT min_id FROM _thing_pages WHERE noun = ? ORDER BY min_id', noun)].map(
+        (r) => r['min_id'] as string
+      )
+      this.pageDirCache.set(noun, dir)
+    }
+    return dir
+  }
+
+  private readPackedPage(noun: string, minId: string): PackedThingEntry[] {
+    const query = this.hasJsonb
+      ? 'SELECT json(payload) AS payload FROM _thing_pages WHERE noun = ? AND min_id = ?'
+      : 'SELECT payload FROM _thing_pages WHERE noun = ? AND min_id = ?'
+    const rows = [...this.sql.exec(query, noun, minId)]
+    if (rows.length === 0) return []
+    const raw = rows[0]!['payload']
+    return JSON.parse(
+      typeof raw === 'string'
+        ? raw
+        : new TextDecoder().decode(
+            raw instanceof ArrayBuffer ? new Uint8Array(raw) : (raw as unknown as Uint8Array)
+          )
+    ) as PackedThingEntry[]
+  }
+
+  private writePackedPage(noun: string, minId: string, entries: PackedThingEntry[]): void {
+    const encoded = JSON.stringify(entries)
+    if (this.hasJsonb) {
+      this.store(
+        `packed page "${noun}:${minId}"`,
+        `INSERT INTO _thing_pages (noun, min_id, payload) VALUES (?, ?, jsonb(?))
+         ON CONFLICT(noun, min_id) DO UPDATE SET payload = excluded.payload`,
+        noun,
+        minId,
+        encoded
+      )
+    } else {
+      this.store(
+        `packed page "${noun}:${minId}"`,
+        `INSERT INTO _thing_pages (noun, min_id, payload) VALUES (?, ?, ?)
+         ON CONFLICT(noun, min_id) DO UPDATE SET payload = excluded.payload`,
+        noun,
+        minId,
+        encoded
+      )
+    }
+  }
+
+  private deletePackedPage(noun: string, minId: string): void {
+    this.sql.exec('DELETE FROM _thing_pages WHERE noun = ? AND min_id = ?', noun, minId)
+  }
+
+  private entryToThing<T>(noun: string, e: PackedThingEntry): Thing<T> {
+    return {
+      id: e[0],
+      noun,
+      data: e[4] as T,
+      createdAt: new Date(e[2]),
+      updatedAt: new Date(e[3]),
+    }
+  }
+
+  private readPackedThing<T>(id: string, nounHint?: string): { noun: string; minId: string; entry: PackedThingEntry } | null {
+    const noun = nounHint ?? this.resolveThingNoun(id)
+    if (noun === undefined) return null
+    const dir = this.getPageDir(noun)
+    const idx = findPageIndex(dir, id)
+    if (idx < 0) return null
+    const minId = dir[idx]!
+    const entries = this.readPackedPage(noun, minId)
+    const eIdx = findEntryIndex(entries, id)
+    if (eIdx < 0) return null
+    return { noun, minId, entry: entries[eIdx]! }
+  }
+
+  private writePackedUpserts(noun: string, upserts: PackedThingEntry[], deletes: string[] = []): void {
+    if (upserts.length === 0 && deletes.length === 0) return
+    const currentDir = this.getPageDir(noun)
+    let nextDir = [...currentDir]
+    const touched = new Map<string, { entries: PackedThingEntry[]; dirty: boolean }>()
+
+    const loadPage = (minId: string) => {
+      let state = touched.get(minId)
+      if (!state) {
+        state = { entries: this.readPackedPage(noun, minId), dirty: false }
+        touched.set(minId, state)
+      }
+      return state
+    }
+
+    if (nextDir.length === 0) {
+      if (upserts.length === 0) return
+      const sorted = [...upserts].sort((a, b) => compareBinaryText(a[0], b[0]))
+      const chunks = splitPackedEntries(sorted, this.pageSizeBytes)
+      const createdDir: string[] = []
+      for (let i = 0; i < chunks.length; i++) {
+        const minId = i === 0 ? '' : chunks[i]![0]![0]
+        this.writePackedPage(noun, minId, chunks[i]!)
+        createdDir.push(minId)
+      }
+      this.pageDirCache.set(noun, createdDir)
+      return
+    }
+
+    // Apply deletes
+    for (const id of deletes) {
+      const idx = findPageIndex(nextDir, id)
+      if (idx < 0) continue
+      const page = loadPage(nextDir[idx]!)
+      const eIdx = findEntryIndex(page.entries, id)
+      if (eIdx >= 0) {
+        page.entries.splice(eIdx, 1)
+        page.dirty = true
+      }
+    }
+
+    // Apply upserts
+    for (const entry of upserts) {
+      const idx = findPageIndex(nextDir, entry[0])
+      const minId = nextDir[idx]!
+      const page = loadPage(minId)
+      const pos = lowerBoundEntry(page.entries, entry[0])
+      if (pos < page.entries.length && page.entries[pos]![0] === entry[0]) {
+        page.entries[pos] = entry
+      } else {
+        page.entries.splice(pos, 0, entry)
+      }
+      page.dirty = true
+    }
+
+    // Persist dirty pages, splitting on overflow and removing emptied pages
+    for (const [minId, state] of touched) {
+      if (!state.dirty) continue
+      if (state.entries.length === 0) {
+        this.deletePackedPage(noun, minId)
+        nextDir = nextDir.filter((k) => k !== minId)
+        continue
+      }
+      const chunks = splitPackedEntries(state.entries, this.pageSizeBytes)
+      this.writePackedPage(noun, minId, chunks[0]!)
+      for (let i = 1; i < chunks.length; i++) {
+        const splitMinId = chunks[i]![0]![0]
+        this.writePackedPage(noun, splitMinId, chunks[i]!)
+        const insertAt = nextDir.findIndex((k) => compareBinaryText(k, splitMinId) > 0)
+        if (insertAt < 0) nextDir.push(splitMinId)
+        else nextDir.splice(insertAt, 0, splitMinId)
+      }
+    }
+    this.pageDirCache.set(noun, nextDir)
+  }
+
+  private *iterPackedThings(noun?: string): Iterable<{ noun: string; entry: PackedThingEntry }> {
+    const nouns =
+      noun !== undefined
+        ? [noun]
+        : [
+            ...new Set(
+              [...this.sql.exec('SELECT DISTINCT noun FROM _thing_pages ORDER BY noun')].map(
+                (r) => r['noun'] as string
+              )
+            ),
+          ]
+    for (const n of nouns) {
+      const dir = this.getPageDir(n)
+      for (const minId of dir) {
+        const entries = this.readPackedPage(n, minId)
+        for (const entry of entries) yield { noun: n, entry }
+      }
+    }
+  }
+
+  private readPackedEntriesByIds(
+    ids: string[]
+  ): Map<string, { noun: string; entry: PackedThingEntry }> {
+    const result = new Map<string, { noun: string; entry: PackedThingEntry }>()
+    const byPage = new Map<string, { noun: string; minId: string; ids: string[] }>()
+    for (const id of ids) {
+      const noun = this.resolveThingNoun(id)
+      if (noun === undefined) continue
+      const dir = this.getPageDir(noun)
+      const idx = findPageIndex(dir, id)
+      if (idx < 0) continue
+      const minId = dir[idx]!
+      const key = `${noun}\0${minId}`
+      let group = byPage.get(key)
+      if (!group) {
+        group = { noun, minId, ids: [] }
+        byPage.set(key, group)
+      }
+      group.ids.push(id)
+    }
+    for (const { noun, minId, ids: groupIds } of byPage.values()) {
+      const entries = this.readPackedPage(noun, minId)
+      for (const id of groupIds) {
+        const eIdx = findEntryIndex(entries, id)
+        if (eIdx >= 0) result.set(id, { noun, entry: entries[eIdx]! })
+      }
+    }
+    return result
+  }
+
+  private readPackedThingsByIds<T>(ids: string[]): Map<string, Thing<T>> {
+    const raw = this.readPackedEntriesByIds(ids)
+    const result = new Map<string, Thing<T>>()
+    for (const [id, { noun, entry }] of raw) {
+      result.set(id, this.entryToThing<T>(noun, entry))
+    }
+    return result
+  }
+
+  // -------------------- Columnar Things Helpers --------------------
+
+  private getThingBlockDir(noun: string): number[] {
+    let dir = this.thingBlockDirCache.get(noun)
+    if (!dir) {
+      dir = [
+        ...this.sql.exec(
+          'SELECT block_id FROM _thing_blocks WHERE noun = ? ORDER BY block_id',
+          noun
+        ),
+      ].map((r) => r['block_id'] as number)
+      this.thingBlockDirCache.set(noun, dir)
+    }
+    return dir
+  }
+
+  private readThingBlock(noun: string, blockId: number): ThingColumnarBlock {
+    const rows = [
+      ...this.sql.exec(
+        'SELECT columns_blob FROM _thing_blocks WHERE noun = ? AND block_id = ?',
+        noun,
+        blockId
+      ),
+    ]
+    if (rows.length === 0) return emptyThingBlock()
+    const cols = decodeThingColumns(rows[0]!['columns_blob'])
+    return {
+      id: cols.id ?? [],
+      seq: cols.seq ?? [],
+      createdAt: cols.createdAt ?? [],
+      updatedAt: cols.updatedAt ?? [],
+      data: cols.data ?? [],
+    }
+  }
+
+  private writeThingBlock(noun: string, blockId: number, block: ThingColumnarBlock): void {
+    const zm = computeThingZoneMap(block)
+    const blob = encodeThingBlock(block)
+    this.store(
+      `thing block "${noun}:${blockId}"`,
+      `INSERT INTO _thing_blocks (noun, block_id, row_count, zone_map, columns_blob)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(noun, block_id) DO UPDATE SET
+         row_count = excluded.row_count,
+         zone_map = excluded.zone_map,
+         columns_blob = excluded.columns_blob`,
+      noun,
+      blockId,
+      block.id.length,
+      JSON.stringify(zm),
+      blob
+    )
+  }
+
+  private appendColumnarThings(
+    noun: string,
+    items: Array<{ id: string; seq: number; createdAt: number; updatedAt: number; encoded: string }>
+  ): Array<{ id: string; blockId: number }> {
+    this.ensureThingSeqLoaded()
+    const dir = [...this.getThingBlockDir(noun)]
+    const assignments: Array<{ id: string; blockId: number }> = []
+    let idx = 0
+
+    // Fill open tail block first if it has room
+    if (dir.length > 0 && idx < items.length) {
+      const tailId = dir[dir.length - 1]!
+      const tail = this.readThingBlock(noun, tailId)
+      if (tail.id.length < this.blockRows) {
+        while (tail.id.length < this.blockRows && idx < items.length) {
+          const item = items[idx++]!
+          tail.id.push(item.id)
+          tail.seq.push(item.seq)
+          tail.createdAt.push(item.createdAt)
+          tail.updatedAt.push(item.updatedAt)
+          tail.data.push(item.encoded)
+          assignments.push({ id: item.id, blockId: tailId })
+        }
+        this.writeThingBlock(noun, tailId, tail)
+      }
+    }
+
+    while (idx < items.length) {
+      const blockId = ++this.nextThingBlockId
+      const block = emptyThingBlock()
+      while (block.id.length < this.blockRows && idx < items.length) {
+        const item = items[idx++]!
+        block.id.push(item.id)
+        block.seq.push(item.seq)
+        block.createdAt.push(item.createdAt)
+        block.updatedAt.push(item.updatedAt)
+        block.data.push(item.encoded)
+        assignments.push({ id: item.id, blockId })
+      }
+      this.writeThingBlock(noun, blockId, block)
+      dir.push(blockId)
+    }
+
+    this.thingBlockDirCache.set(noun, dir)
+    return assignments
+  }
+
+  private *iterColumnarThings(
+    noun?: string
+  ): Iterable<{ noun: string; seq: number; id: string; createdAt: number; updatedAt: number; dataStr: string }> {
+    const query =
+      noun !== undefined
+        ? 'SELECT noun, block_id, columns_blob FROM _thing_blocks WHERE noun = ? ORDER BY block_id'
+        : 'SELECT noun, block_id, columns_blob FROM _thing_blocks ORDER BY noun, block_id'
+    const rows = noun !== undefined ? this.sql.exec(query, noun) : this.sql.exec(query)
+    for (const row of rows) {
+      const n = row['noun'] as string
+      const cols = decodeThingColumns(row['columns_blob'])
+      const ids = cols.id!
+      for (let i = 0; i < ids.length; i++) {
+        yield {
+          noun: n,
+          id: ids[i]!,
+          seq: cols.seq![i]!,
+          createdAt: cols.createdAt![i]!,
+          updatedAt: cols.updatedAt![i]!,
+          dataStr: cols.data![i]!,
+        }
+      }
+    }
+  }
+
+  private readColumnarThing<T>(id: string): { noun: string; blockId: number; thing: Thing<T> } | null {
+    const loc = this.thingBlockById.get(id)
+    if (loc) {
+      const block = this.readThingBlock(loc.noun, loc.blockId)
+      const i = block.id.indexOf(id)
+      if (i >= 0) {
+        return {
+          noun: loc.noun,
+          blockId: loc.blockId,
+          thing: {
+            id,
+            noun: loc.noun,
+            data: JSON.parse(block.data[i]!) as T,
+            createdAt: new Date(block.createdAt[i]!),
+            updatedAt: new Date(block.updatedAt[i]!),
+          },
+        }
+      }
+    }
+    // Cold wake: scan zone maps + id column only
+    for (const row of this.sql.exec('SELECT noun, block_id, zone_map FROM _thing_blocks')) {
+      const zm = JSON.parse(row['zone_map'] as string) as ThingZoneMap
+      if (zm.id && (id < zm.id[0] || id > zm.id[1])) continue
+      const noun = row['noun'] as string
+      const blockId = row['block_id'] as number
+      const block = this.readThingBlock(noun, blockId)
+      const i = block.id.indexOf(id)
+      if (i >= 0) {
+        this.thingNounById.set(id, noun)
+        this.thingBlockById.set(id, { noun, blockId })
+        return {
+          noun,
+          blockId,
+          thing: {
+            id,
+            noun,
+            data: JSON.parse(block.data[i]!) as T,
+            createdAt: new Date(block.createdAt[i]!),
+            updatedAt: new Date(block.updatedAt[i]!),
+          },
+        }
+      }
+    }
+    return null
+  }
+
+  // -------------------- Public Thing CRUD --------------------
+
   async create<T>(
     noun: string,
     data: T,
@@ -824,18 +1527,71 @@ export class NS implements DigitalObjectsProvider {
     const thingId = id ?? crypto.randomUUID()
     requireThingId(thingId)
     const now = this.creationTimes.next(thingId)
-
     const record = `thing "${thingId}"`
-    this.store(
-      record,
-      `INSERT INTO things (id, noun, data, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      thingId,
-      noun,
-      this.encode(record, data),
-      now,
-      now
-    )
+    const encoded = this.encode(record, data)
+
+    if (this.usePackedThings) {
+      const prevSeq = this.nextThingSeq
+      const seq = this.allocThingSeq()
+      try {
+        this.runTx(() => {
+          this.writePackedUpserts(noun, [[thingId, seq, now, now, JSON.parse(encoded)]])
+        })
+        this.thingNounById.set(thingId, noun)
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        throw err
+      }
+    } else if (this.useColumnarThings) {
+      const prevSeq = this.nextThingSeq
+      const prevBlock = this.nextThingBlockId
+      const seq = this.allocThingSeq()
+      try {
+        let assigned: { id: string; blockId: number }[] = []
+        this.runTx(() => {
+          assigned = this.appendColumnarThings(noun, [
+            { id: thingId, seq, createdAt: now, updatedAt: now, encoded },
+          ])
+        })
+        this.thingNounById.set(thingId, noun)
+        if (assigned[0]) this.thingBlockById.set(thingId, { noun, blockId: assigned[0].blockId })
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        this.nextThingBlockId = prevBlock
+        throw err
+      }
+    } else if (this.legacyThingsTable) {
+      this.store(
+        record,
+        `INSERT INTO things (id, noun, data, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        thingId,
+        noun,
+        encoded,
+        now,
+        now
+      )
+    } else {
+      const prevSeq = this.nextThingSeq
+      const seq = this.allocThingSeq()
+      try {
+        this.store(
+          record,
+          `INSERT INTO things (id, noun, data, created_at, updated_at, seq)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          thingId,
+          noun,
+          encoded,
+          now,
+          now,
+          seq
+        )
+        this.thingNounById.set(thingId, noun)
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        throw err
+      }
+    }
 
     return {
       id: thingId,
@@ -894,17 +1650,24 @@ export class NS implements DigitalObjectsProvider {
 
   /** Read synchronously, so that a transaction can call it. */
   private readThing<T>(id: string): Thing<T> | null {
+    if (this.usePackedThings) {
+      const found = this.readPackedThing<T>(id)
+      return found ? this.entryToThing<T>(found.noun, found.entry) : null
+    }
+    if (this.useColumnarThings) {
+      const found = this.readColumnarThing<T>(id)
+      return found ? found.thing : null
+    }
+    if (!this.legacyThingsTable) {
+      const noun = this.resolveThingNoun(id)
+      if (noun === undefined) return null
+      const rows = [...this.sql.exec('SELECT * FROM things WHERE noun = ? AND id = ?', noun, id)]
+      if (rows.length === 0) return null
+      return thingFromRow<T>(rows[0] as Record<string, unknown>)
+    }
     const rows = [...this.sql.exec('SELECT * FROM things WHERE id = ?', id)]
     if (rows.length === 0) return null
-
-    const row = rows[0] as Record<string, unknown>
-    return {
-      id: row['id'] as string,
-      noun: row['noun'] as string,
-      data: JSON.parse(row['data'] as string) as T,
-      createdAt: new Date(row['created_at'] as number),
-      updatedAt: new Date(row['updated_at'] as number),
-    }
+    return thingFromRow<T>(rows[0] as Record<string, unknown>)
   }
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
@@ -912,12 +1675,61 @@ export class NS implements DigitalObjectsProvider {
     return this.select<T>({ noun, where: options?.where }, options)
   }
 
+  private selectInMemory<T>(filter: ExportFilter, options?: ListOptions): Thing<T>[] {
+    validateListOptions(options)
+    const where = filter.where ?? {}
+    const fields = Object.getOwnPropertyNames(where).map((key): [string, unknown] => {
+      validateWhereField(key)
+      return [key, where[key]]
+    })
+    for (const [, value] of fields) {
+      if (typeof value === 'number' ? !Number.isFinite(value) : !isStorable(value)) return []
+    }
+    const text = filter.query?.toLowerCase()
+    const { orderBy, order, limit, offset } = options ?? {}
+    const start = offset ?? 0
+    const end = start + effectiveLimit(limit)
+    const matched: Array<{ seq: number; thing: Thing<T> }> = []
+
+    if (this.usePackedThings) {
+      for (const { noun, entry } of this.iterPackedThings(filter.noun)) {
+        if (text !== undefined && !JSON.stringify(entry[4]).toLowerCase().includes(text)) continue
+        if (fields.length > 0 && !fields.every((f) => hasValue(entry[4], f))) continue
+        matched.push({ seq: entry[1], thing: this.entryToThing<T>(noun, entry) })
+      }
+    } else {
+      for (const row of this.iterColumnarThings(filter.noun)) {
+        if (text !== undefined && !row.dataStr.toLowerCase().includes(text)) continue
+        const data = JSON.parse(row.dataStr) as T
+        if (fields.length > 0 && !fields.every((f) => hasValue(data, f))) continue
+        matched.push({
+          seq: row.seq,
+          thing: {
+            id: row.id,
+            noun: row.noun,
+            data,
+            createdAt: new Date(row.createdAt),
+            updatedAt: new Date(row.updatedAt),
+          },
+        })
+      }
+    }
+
+    matched.sort((a, b) => a.seq - b.seq)
+    const items = matched.map((m) => m.thing)
+    return (orderBy ? sortByField(items, orderBy, order) : items).slice(start, end)
+  }
+
   /** The things that meet a filter, in order, from the offset to the limit */
   private select<T>(filter: ExportFilter, options?: ListOptions): Thing<T>[] {
+    if (this.usePackedThings || this.useColumnarThings) {
+      return this.selectInMemory<T>(filter, options)
+    }
     const conditions = thingConditions(filter)
     validateListOptions(options)
     if (!conditions) return []
     const orderBy = options?.orderBy
+    const seqCol = this.thingSeqCol
     if (!conditions.onlyDeep || (orderBy?.length ?? 0) > MAX_SQL_NAME)
       return this.selectMatching<T>(conditions, options)
     if (!orderBy && conditions.matches) return this.selectMatching<T>(conditions, options)
@@ -932,9 +1744,9 @@ export class NS implements DigitalObjectsProvider {
         return this.selectMatching<T>(conditions, options)
       // The order of sort-order.ts
       const nulls = options.order === 'desc' ? 'DESC NULLS FIRST' : 'ASC NULLS LAST'
-      sql += ` ORDER BY readable, CASE WHEN ${READABLE} THEN json_extract(data, '$.${orderBy}') END ${nulls}, rowid`
+      sql += ` ORDER BY readable, CASE WHEN ${READABLE} THEN json_extract(data, '$.${orderBy}') END ${nulls}, ${seqCol}`
     } else {
-      sql += ' ORDER BY rowid'
+      sql += ` ORDER BY ${seqCol}`
     }
 
     // Apply limit with safety bounds
@@ -972,17 +1784,29 @@ export class NS implements DigitalObjectsProvider {
     const end = start + effectiveLimit(limit)
     let things: Thing<T>[] = []
     if (!orderBy) {
+      if (this.thingSeqCol !== 'rowid') {
+        const rows: Array<{ seq: number; thing: Thing<T> }> = []
+        for (const row of this.matchingRows('things', conditions, 0, Infinity, false)) {
+          rows.push({ seq: Number(row['position'] ?? 0), thing: thingFromRow<T>(row) })
+        }
+        rows.sort((a, b) => a.seq - b.seq)
+        return rows.slice(start, end).map((r) => r.thing)
+      }
       let skip = start
       for (const row of this.matchingRows('things', conditions, 0, end))
         if (skip-- <= 0) things.push(thingFromRow<T>(row))
       return things
     }
-    for (const row of this.matchingRows('things', conditions)) {
-      things.push(thingFromRow<T>(row))
-      // Keep no more in memory than the answer can need
-      if (things.length >= 2 * end) things = sortByField(things, orderBy, order).slice(0, end)
+    const rows: Array<{ seq: number; thing: Thing<T> }> = []
+    for (const row of this.matchingRows('things', conditions, 0, Infinity, false)) {
+      rows.push({ seq: Number(row['position'] ?? 0), thing: thingFromRow<T>(row) })
     }
-    return sortByField(things, orderBy, order).slice(start, end)
+    rows.sort((a, b) => a.seq - b.seq)
+    return sortByField(
+      rows.map((r) => r.thing),
+      orderBy,
+      order
+    ).slice(start, end)
   }
 
   /** The records that a query gives in order, with the options applied. SQL does it if it can. */
@@ -1024,8 +1848,27 @@ export class NS implements DigitalObjectsProvider {
     table: 'things' | 'actions',
     { sql, params, matches }: Conditions,
     after = 0,
-    count = Infinity
+    count = Infinity,
+    ordered = true
   ): Iterable<Record<string, unknown>> {
+    if (!(count > 0)) return
+    const seqCol = table === 'things' ? this.thingSeqCol : this.actionSeqCol
+    const isSeqClustered = seqCol === 'rowid'
+    if (!isSeqClustered) {
+      const orderClause = ordered ? ` ORDER BY ${seqCol}` : ''
+      // On WITHOUT ROWID tables where `seq` is not the clustered PK, scan once
+      // instead of re-running ORDER BY seq LIMIT N in a loop (which re-sorts every pass).
+      for (const row of this.sql.exec(
+        `SELECT ${seqCol} AS position, * FROM ${table} WHERE ${seqCol} > ? AND ${sql}${orderClause}`,
+        after,
+        ...params
+      )) {
+        if (matches && !matches(row)) continue
+        yield row
+        if (--count <= 0) return
+      }
+      return
+    }
     let read: number
     let wanted: number
     do {
@@ -1034,7 +1877,7 @@ export class NS implements DigitalObjectsProvider {
       read = 0
       wanted = count
       for (const row of this.sql.exec(
-        `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? AND ${sql} ORDER BY rowid LIMIT ?`,
+        `SELECT ${seqCol} AS position, * FROM ${table} WHERE ${seqCol} > ? AND ${sql} ORDER BY ${seqCol} LIMIT ?`,
         after,
         ...params,
         Number.isFinite(wanted) ? wanted : -1
@@ -1050,12 +1893,56 @@ export class NS implements DigitalObjectsProvider {
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
     await this.ensureInitialized()
+    if (this.usePackedThings || this.useColumnarThings) {
+      const fields = Object.getOwnPropertyNames(where ?? {}).map((key): [string, unknown] => {
+        validateWhereField(key)
+        return [key, (where as Record<string, unknown>)[key]]
+      })
+      for (const [, value] of fields) {
+        if (typeof value === 'number' ? !Number.isFinite(value) : !isStorable(value)) return []
+      }
+      const things: Array<{ seq: number; thing: Thing<T> }> = []
+      let size = 0
+      const push = (seq: number, thing: Thing<T>, dataLen: number) => {
+        size += dataLen + 200
+        if (size > MAX_FIND_SIZE)
+          throw new ValidationError(
+            'Too much data matches for one answer. Use exportPage() with a filter, or list() with a limit.',
+            [{ field: 'where', message: 'Matches too much data' }]
+          )
+        things.push({ seq, thing })
+      }
+      if (this.usePackedThings) {
+        for (const { entry } of this.iterPackedThings(noun)) {
+          if (!fields.every((f) => hasValue(entry[4], f))) continue
+          push(entry[1], this.entryToThing<T>(noun, entry), JSON.stringify(entry[4]).length)
+        }
+      } else {
+        for (const row of this.iterColumnarThings(noun)) {
+          const data = JSON.parse(row.dataStr) as T
+          if (!fields.every((f) => hasValue(data, f))) continue
+          push(
+            row.seq,
+            {
+              id: row.id,
+              noun,
+              data,
+              createdAt: new Date(row.createdAt),
+              updatedAt: new Date(row.updatedAt),
+            },
+            row.dataStr.length
+          )
+        }
+      }
+      things.sort((a, b) => a.seq - b.seq)
+      return things.map((t) => t.thing)
+    }
     const conditions = thingConditions({ noun, where: where as Record<string, unknown> })
     if (!conditions) return []
     const things: Thing<T>[] = []
     let size = 0
     for (const row of this.sql.exec(
-      `SELECT * FROM things WHERE ${conditions.sql} ORDER BY rowid`,
+      `SELECT * FROM things WHERE ${conditions.sql} ORDER BY ${this.thingSeqCol}`,
       ...conditions.params
     )) {
       if (conditions.matches && !conditions.matches(row)) continue
@@ -1073,6 +1960,47 @@ export class NS implements DigitalObjectsProvider {
   async update<T>(id: string, data: Partial<T>, options?: ValidationOptions): Promise<Thing<T>> {
     await this.ensureInitialized()
 
+    if (this.usePackedThings) {
+      const found = this.readPackedThing<T>(id)
+      if (!found) throw new NotFoundError('Thing', id)
+      const existing = this.entryToThing<T>(found.noun, found.entry)
+      const updated = { ...existing.data, ...data } as T
+      if (options?.validate) {
+        const nounDef = await this.getNoun(existing.noun)
+        validateData(updated as Record<string, unknown>, nounDef?.schema, options)
+      }
+      const now = updateTime(existing)
+      const encoded = this.encode(`thing "${id}"`, updated)
+      this.runTx(() => {
+        this.writePackedUpserts(found.noun, [
+          [id, found.entry[1], found.entry[2], now, JSON.parse(encoded)],
+        ])
+      })
+      return { ...existing, data: updated, updatedAt: new Date(now) }
+    }
+
+    if (this.useColumnarThings) {
+      const found = this.readColumnarThing<T>(id)
+      if (!found) throw new NotFoundError('Thing', id)
+      const updated = { ...found.thing.data, ...data } as T
+      if (options?.validate) {
+        const nounDef = await this.getNoun(found.noun)
+        validateData(updated as Record<string, unknown>, nounDef?.schema, options)
+      }
+      const now = updateTime(found.thing)
+      const encoded = this.encode(`thing "${id}"`, updated)
+      this.runTx(() => {
+        const block = this.readThingBlock(found.noun, found.blockId)
+        const idx = block.id.indexOf(id)
+        if (idx >= 0) {
+          block.data[idx] = encoded
+          block.updatedAt[idx] = now
+          this.writeThingBlock(found.noun, found.blockId, block)
+        }
+      })
+      return { ...found.thing, data: updated, updatedAt: new Date(now) }
+    }
+
     const existing = await this.get<T>(id)
     if (!existing) throw new NotFoundError('Thing', id)
 
@@ -1085,15 +2013,25 @@ export class NS implements DigitalObjectsProvider {
     }
 
     const now = updateTime(existing)
-
     const record = `thing "${id}"`
-    this.store(
-      record,
-      `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
-      this.encode(record, updated),
-      now,
-      id
-    )
+    if (this.legacyThingsTable) {
+      this.store(
+        record,
+        `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
+        this.encode(record, updated),
+        now,
+        id
+      )
+    } else {
+      this.store(
+        record,
+        `UPDATE things SET data = ?, updated_at = ? WHERE noun = ? AND id = ?`,
+        this.encode(record, updated),
+        now,
+        existing.noun,
+        id
+      )
+    }
 
     return {
       ...existing,
@@ -1111,23 +2049,145 @@ export class NS implements DigitalObjectsProvider {
       validateData(data as Record<string, unknown>, nounDef?.schema, options)
     }
 
+    const record = `thing "${id}"`
+    const encoded = this.encode(record, data)
+
+    if (this.usePackedThings) {
+      const existing = this.readPackedThing(id)
+      if (existing) this.creationTimes.deleted(id, new Date(existing.entry[2]))
+      const now = this.creationTimes.next(id)
+      const prevSeq = this.nextThingSeq
+      const seq = existing ? existing.entry[1] : this.allocThingSeq()
+      try {
+        this.runTx(() => {
+          if (existing && existing.noun !== noun) {
+            this.writePackedUpserts(existing.noun, [], [id])
+          }
+          this.writePackedUpserts(noun, [[id, seq, now, now, JSON.parse(encoded)]])
+        })
+        this.thingNounById.set(id, noun)
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        throw err
+      }
+      return { id, noun, data, createdAt: new Date(now), updatedAt: new Date(now) }
+    }
+
+    if (this.useColumnarThings) {
+      const existing = this.readColumnarThing(id)
+      if (existing) this.creationTimes.deleted(id, existing.thing.createdAt)
+      const now = this.creationTimes.next(id)
+      const prevSeq = this.nextThingSeq
+      const prevBlock = this.nextThingBlockId
+      try {
+        let newBlockId: number | undefined
+        const seq = this.allocThingSeq()
+        this.runTx(() => {
+          if (existing) {
+            const block = this.readThingBlock(existing.noun, existing.blockId)
+            const i = block.id.indexOf(id)
+            if (i >= 0) {
+              if (existing.noun === noun) {
+                block.data[i] = encoded
+                block.createdAt[i] = now
+                block.updatedAt[i] = now
+                this.writeThingBlock(noun, existing.blockId, block)
+                newBlockId = existing.blockId
+                return
+              }
+              block.id.splice(i, 1)
+              block.seq.splice(i, 1)
+              block.createdAt.splice(i, 1)
+              block.updatedAt.splice(i, 1)
+              block.data.splice(i, 1)
+              if (block.id.length === 0) {
+                this.sql.exec(
+                  'DELETE FROM _thing_blocks WHERE noun = ? AND block_id = ?',
+                  existing.noun,
+                  existing.blockId
+                )
+                this.thingBlockDirCache.set(
+                  existing.noun,
+                  this.getThingBlockDir(existing.noun).filter((b) => b !== existing.blockId)
+                )
+              } else {
+                this.writeThingBlock(existing.noun, existing.blockId, block)
+              }
+            }
+          }
+          const assigned = this.appendColumnarThings(noun, [
+            { id, seq, createdAt: now, updatedAt: now, encoded },
+          ])
+          newBlockId = assigned[0]?.blockId
+        })
+        this.thingNounById.set(id, noun)
+        if (newBlockId !== undefined) this.thingBlockById.set(id, { noun, blockId: newBlockId })
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        this.nextThingBlockId = prevBlock
+        throw err
+      }
+      return { id, noun, data, createdAt: new Date(now), updatedAt: new Date(now) }
+    }
+
     // One statement, so a failure leaves the old thing
     const existing = this.readThing(id)
     if (existing) this.creationTimes.deleted(id, existing.createdAt)
     const now = this.creationTimes.next(id)
-    const record = `thing "${id}"`
-    this.store(
-      record,
-      `INSERT INTO things (id, noun, data, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET noun = excluded.noun, data = excluded.data,
-         created_at = excluded.created_at, updated_at = excluded.updated_at`,
-      id,
-      noun,
-      this.encode(record, data),
-      now,
-      now
-    )
+
+    if (this.legacyThingsTable) {
+      this.store(
+        record,
+        `INSERT INTO things (id, noun, data, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET noun = excluded.noun, data = excluded.data,
+           created_at = excluded.created_at, updated_at = excluded.updated_at`,
+        id,
+        noun,
+        encoded,
+        now,
+        now
+      )
+    } else {
+      const prevSeq = this.nextThingSeq
+      const seq = this.allocThingSeq()
+      try {
+        this.runTx(() => {
+          if (existing && existing.noun !== noun) {
+            this.sql.exec('DELETE FROM things WHERE noun = ? AND id = ?', existing.noun, id)
+            this.store(
+              record,
+              `INSERT INTO things (id, noun, data, created_at, updated_at, seq)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+              id,
+              noun,
+              encoded,
+              now,
+              now,
+              seq
+            )
+          } else {
+            this.store(
+              record,
+              `INSERT INTO things (id, noun, data, created_at, updated_at, seq)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(noun, id) DO UPDATE SET data = excluded.data,
+                 created_at = excluded.created_at, updated_at = excluded.updated_at`,
+              id,
+              noun,
+              encoded,
+              now,
+              now,
+              seq
+            )
+          }
+        })
+        this.thingNounById.set(id, noun)
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        throw err
+      }
+    }
 
     return { id, noun, data, createdAt: new Date(now), updatedAt: new Date(now) }
   }
@@ -1140,10 +2200,58 @@ export class NS implements DigitalObjectsProvider {
 
   /** Synchronous, so that a transaction can call it. */
   private removeThing(id: string): boolean {
+    if (this.usePackedThings) {
+      const found = this.readPackedThing(id)
+      if (!found) return false
+      this.creationTimes.deleted(id, new Date(found.entry[2]))
+      this.runTx(() => {
+        this.writePackedUpserts(found.noun, [], [id])
+      })
+      this.thingNounById.delete(id)
+      return true
+    }
+    if (this.useColumnarThings) {
+      const found = this.readColumnarThing(id)
+      if (!found) return false
+      this.creationTimes.deleted(id, found.thing.createdAt)
+      this.runTx(() => {
+        const block = this.readThingBlock(found.noun, found.blockId)
+        const i = block.id.indexOf(id)
+        if (i >= 0) {
+          block.id.splice(i, 1)
+          block.seq.splice(i, 1)
+          block.createdAt.splice(i, 1)
+          block.updatedAt.splice(i, 1)
+          block.data.splice(i, 1)
+          if (block.id.length === 0) {
+            this.sql.exec(
+              'DELETE FROM _thing_blocks WHERE noun = ? AND block_id = ?',
+              found.noun,
+              found.blockId
+            )
+            this.thingBlockDirCache.set(
+              found.noun,
+              this.getThingBlockDir(found.noun).filter((b) => b !== found.blockId)
+            )
+          } else {
+            this.writeThingBlock(found.noun, found.blockId, block)
+          }
+        }
+      })
+      this.thingNounById.delete(id)
+      this.thingBlockById.delete(id)
+      return true
+    }
     const thing = this.readThing(id)
     if (!thing) return false
     this.creationTimes.deleted(id, thing.createdAt)
-    return this.sql.exec('DELETE FROM things WHERE id = ?', id).rowsWritten > 0
+    if (this.legacyThingsTable) {
+      return this.sql.exec('DELETE FROM things WHERE id = ?', id).rowsWritten > 0
+    }
+    const deleted =
+      this.sql.exec('DELETE FROM things WHERE noun = ? AND id = ?', thing.noun, id).rowsWritten > 0
+    if (deleted) this.thingNounById.delete(id)
+    return deleted
   }
 
   async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
@@ -1154,26 +2262,811 @@ export class NS implements DigitalObjectsProvider {
 
   // ==================== Actions ====================
 
+  private get useColumnarActionRing(): boolean {
+    return this.useColumnarActions && this.actionGcMode === 'ring'
+  }
+
+  private get maxRingBlocks(): number {
+    return Math.max(1, Math.ceil(this.actionRingCapacity / this.blockRows))
+  }
+
+  private actionEpochTableName(epoch: number): string {
+    return this.useColumnarActions ? `_action_blocks_e${epoch}` : `_actions_e${epoch}`
+  }
+
+  private createActionEpochTable(tableName: string): void {
+    if (this.useColumnarActions) {
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS ${tableName} (
+        block_id INTEGER PRIMARY KEY,
+        row_count INTEGER NOT NULL,
+        zone_map TEXT NOT NULL,
+        columns_blob BLOB NOT NULL
+      ) WITHOUT ROWID`)
+    } else {
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS ${tableName} (
+        seq INTEGER PRIMARY KEY,
+        id TEXT NOT NULL,
+        verb TEXT NOT NULL,
+        subject TEXT,
+        object TEXT,
+        data TEXT,
+        status TEXT NOT NULL DEFAULT 'completed',
+        created_at INTEGER NOT NULL,
+        completed_at INTEGER
+      ) WITHOUT ROWID`)
+    }
+  }
+
+  private ensureActionEpochsLoaded(): void {
+    if (this.actionEpochsLoaded) return
+    this.actionEpochs = [
+      ...this.sql.exec(
+        'SELECT epoch, first_seq, last_seq, row_count, table_name, sealed FROM _action_epochs ORDER BY epoch'
+      ),
+    ].map((r) => ({
+      epoch: r['epoch'] as number,
+      firstSeq: r['first_seq'] as number,
+      lastSeq: r['last_seq'] as number,
+      rowCount: r['row_count'] as number,
+      tableName: r['table_name'] as string,
+      sealed: r['sealed'] as number,
+    }))
+    this.actionEpochsLoaded = true
+  }
+
+  private saveActionEpoch(meta: ActionEpochMeta): void {
+    this.sql.exec(
+      `INSERT INTO _action_epochs (epoch, first_seq, last_seq, row_count, table_name, sealed)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(epoch) DO UPDATE SET
+         first_seq = excluded.first_seq,
+         last_seq = excluded.last_seq,
+         row_count = excluded.row_count,
+         table_name = excluded.table_name,
+         sealed = excluded.sealed`,
+      meta.epoch,
+      meta.firstSeq,
+      meta.lastSeq,
+      meta.rowCount,
+      meta.tableName,
+      meta.sealed
+    )
+  }
+
+  private activeActionEpoch(createIfMissing: boolean): ActionEpochMeta | undefined {
+    this.ensureActionEpochsLoaded()
+    const last = this.actionEpochs[this.actionEpochs.length - 1]
+    if (last && !last.sealed) return last
+    if (!createIfMissing) return undefined
+    const nextEpoch = last ? last.epoch + 1 : 0
+    const tableName = this.actionEpochTableName(nextEpoch)
+    this.createActionEpochTable(tableName)
+    const meta: ActionEpochMeta = {
+      epoch: nextEpoch,
+      firstSeq: 0,
+      lastSeq: 0,
+      rowCount: 0,
+      tableName,
+      sealed: 0,
+    }
+    this.saveActionEpoch(meta)
+    this.actionEpochs.push(meta)
+    return meta
+  }
+
+  /** Rotate the current action epoch (only meaningful when `actionGcMode === 'epoch-drop'`). */
+  async rotateActionEpoch(): Promise<number> {
+    await this.ensureInitialized()
+    if (this.actionGcMode !== 'epoch-drop') {
+      throw new ValidationError('rotateActionEpoch requires actionGcMode: "epoch-drop"', [
+        { field: 'actionGcMode', message: 'Expected "epoch-drop"' },
+      ])
+    }
+    this.ensureActionEpochsLoaded()
+    const current = this.actionEpochs[this.actionEpochs.length - 1]
+    if (current && !current.sealed) {
+      current.sealed = 1
+      this.saveActionEpoch(current)
+    }
+    const next = this.activeActionEpoch(true)!
+    return next.epoch
+  }
+
+  /**
+   * Drop all sealed action epochs whose `lastSeq <= cutoffSeq` using `DROP TABLE`
+   * (0 billed GC row writes in Cloudflare DO SQLite).
+   */
+  async dropActionEpochsBefore(
+    cutoffSeq: number
+  ): Promise<{ droppedEpochs: number; droppedRows: number; billedDeletes: 0 }> {
+    await this.ensureInitialized()
+    if (this.actionGcMode !== 'epoch-drop') {
+      return { droppedEpochs: 0, droppedRows: 0, billedDeletes: 0 }
+    }
+    this.ensureActionEpochsLoaded()
+    let droppedEpochs = 0
+    let droppedRows = 0
+    const remaining: ActionEpochMeta[] = []
+    this.runTx(() => {
+      for (const meta of this.actionEpochs) {
+        if (meta.sealed === 1 && meta.lastSeq <= cutoffSeq) {
+          // Validate table name strictly before DDL
+          if (/^_(?:actions|action_blocks)_e\d+$/.test(meta.tableName)) {
+            this.sql.exec(`DROP TABLE IF EXISTS ${meta.tableName}`)
+          }
+          this.sql.exec('DELETE FROM _action_epochs WHERE epoch = ?', meta.epoch)
+          droppedEpochs++
+          droppedRows += meta.rowCount
+        } else {
+          remaining.push(meta)
+        }
+      }
+    })
+    this.actionEpochs = remaining
+    if (droppedEpochs > 0) {
+      const droppedTables = new Set(
+        [...this.actionBlockById.values()]
+          .filter((v) => !remaining.some((m) => m.tableName === v.table))
+          .map((v) => v.table)
+      )
+      for (const [id, loc] of this.actionBlockById) {
+        if (droppedTables.has(loc.table)) this.actionBlockById.delete(id)
+      }
+    }
+    return { droppedEpochs, droppedRows, billedDeletes: 0 }
+  }
+
+  private ensureActionSeqLoaded(): void {
+    if (this.actionSeqLoaded) return
+    if (this.actionGcMode === 'epoch-drop') {
+      this.ensureActionEpochsLoaded()
+      let maxSeq = 0
+      let maxBlock = 0
+      for (const meta of this.actionEpochs) {
+        if (meta.lastSeq > maxSeq) maxSeq = meta.lastSeq
+        if (this.useColumnarActions) {
+          try {
+            const rows = [
+              ...this.sql.exec(
+                `SELECT COALESCE(MAX(block_id), 0) AS m FROM ${meta.tableName}`
+              ),
+            ]
+            const m = Number(rows[0]?.['m'] ?? 0)
+            if (m > maxBlock) maxBlock = m
+          } catch {
+            // table may be empty
+          }
+        }
+      }
+      this.nextActionSeq = maxSeq
+      this.actionBlockSeq = maxBlock
+      this.actionBlockSeqLoaded = true
+    } else if (this.actionGcMode === 'ring' && !this.useColumnarActions) {
+      try {
+        const rows = [...this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM _action_ring')]
+        this.nextActionSeq = Number(rows[0]?.['max_seq'] ?? 0)
+      } catch {
+        this.nextActionSeq = 0
+      }
+    } else if (this.useColumnarActions) {
+      let maxSeq = 0
+      let maxBlock = 0
+      try {
+        for (const row of this.sql.exec('SELECT block_id, zone_map FROM _action_blocks')) {
+          const bid = row['block_id'] as number
+          if (bid > maxBlock) maxBlock = bid
+          const zm = JSON.parse(row['zone_map'] as string) as { maxSeq?: number; rowCount?: number }
+          if (typeof zm.maxSeq === 'number' && zm.maxSeq > maxSeq) maxSeq = zm.maxSeq
+        }
+      } catch {
+        // empty
+      }
+      this.nextActionSeq = maxSeq
+      this.actionBlockSeq = maxBlock
+      this.actionBlockSeqLoaded = true
+    } else if (!this.legacyActionsTable) {
+      try {
+        const rows = [...this.sql.exec('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM actions')]
+        this.nextActionSeq = Number(rows[0]?.['max_seq'] ?? 0)
+      } catch {
+        this.nextActionSeq = 0
+      }
+    }
+    this.actionSeqLoaded = true
+  }
+
+  private allocActionSeq(): number {
+    this.ensureActionSeqLoaded()
+    return ++this.nextActionSeq
+  }
+
+  private readActionBlockRaw(table: string, blockId: number): ActionColumnarBlock | null {
+    const rows = [
+      ...this.sql.exec(`SELECT columns_blob FROM ${table} WHERE block_id = ?`, blockId),
+    ]
+    if (rows.length === 0) return null
+    const cols = decodeActionColumns(rows[0]!['columns_blob'], ACTION_COLUMNS)
+    return {
+      id: cols.id ?? [],
+      verb: cols.verb ?? [],
+      subject: cols.subject ?? [],
+      object: cols.object ?? [],
+      status: cols.status ?? [],
+      createdAt: cols.createdAt ?? [],
+      completedAt: cols.completedAt ?? [],
+      data: cols.data ?? [],
+    }
+  }
+
+  private writeActionBlock(
+    table: string,
+    blockId: number,
+    block: ActionColumnarBlock,
+    minSeq: number,
+    maxSeq: number
+  ): void {
+    const zm: ActionZoneMap & { minSeq: number; maxSeq: number } = {
+      ...computeActionZoneMap(block),
+      minSeq,
+      maxSeq,
+    }
+    const blob = encodeActionBlock(block)
+    this.store(
+      `action block "${table}:${blockId}"`,
+      `INSERT INTO ${table} (block_id, row_count, zone_map, columns_blob)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(block_id) DO UPDATE SET
+         row_count = excluded.row_count,
+         zone_map = excluded.zone_map,
+         columns_blob = excluded.columns_blob`,
+      blockId,
+      block.id.length,
+      JSON.stringify(zm),
+      blob
+    )
+  }
+
+  private appendColumnarActionsToTable(
+    table: string,
+    items: Array<{
+      seq: number
+      id: string
+      verb: string
+      subject: string | null
+      object: string | null
+      data: string | null
+      status: string
+      createdAt: number
+      completedAt: number | null
+    }>
+  ): Array<{ id: string; table: string; blockId: number }> {
+    const assignments: Array<{ id: string; table: string; blockId: number }> = []
+    let idx = 0
+
+    // Locate tail block (only for non-empty tables)
+    const tailRows = [
+      ...this.sql.exec(
+        this.useColumnarActionRing
+          ? `SELECT block_id, row_count, zone_map FROM ${table}`
+          : `SELECT block_id, row_count, zone_map FROM ${table} ORDER BY block_id DESC LIMIT 1`
+      ),
+    ]
+    let tailMeta: { blockId: number; rowCount: number; minSeq: number; maxSeq: number } | undefined
+    if (tailRows.length > 0) {
+      let best = tailRows[0]!
+      let bestMax = (JSON.parse(best['zone_map'] as string) as { maxSeq?: number }).maxSeq ?? 0
+      for (let i = 1; i < tailRows.length; i++) {
+        const m = (JSON.parse(tailRows[i]!['zone_map'] as string) as { maxSeq?: number }).maxSeq ?? 0
+        if (m >= bestMax) {
+          best = tailRows[i]!
+          bestMax = m
+        }
+      }
+      const zm = JSON.parse(best['zone_map'] as string) as { minSeq?: number; maxSeq?: number }
+      tailMeta = {
+        blockId: best['block_id'] as number,
+        rowCount: best['row_count'] as number,
+        minSeq: zm.minSeq ?? bestMax,
+        maxSeq: zm.maxSeq ?? bestMax,
+      }
+    }
+
+    if (tailMeta && tailMeta.rowCount < this.blockRows && idx < items.length) {
+      const tail = this.readActionBlockRaw(table, tailMeta.blockId) ?? emptyActionBlock()
+      let maxSeq = tailMeta.maxSeq
+      while (tail.id.length < this.blockRows && idx < items.length) {
+        const item = items[idx++]!
+        tail.id.push(item.id)
+        tail.verb.push(item.verb)
+        tail.subject.push(item.subject)
+        tail.object.push(item.object)
+        tail.status.push(item.status)
+        tail.createdAt.push(item.createdAt)
+        tail.completedAt.push(item.completedAt)
+        tail.data.push(item.data)
+        if (item.seq > maxSeq) maxSeq = item.seq
+        assignments.push({ id: item.id, table, blockId: tailMeta.blockId })
+      }
+      this.writeActionBlock(table, tailMeta.blockId, tail, tailMeta.minSeq, maxSeq)
+    }
+
+    while (idx < items.length) {
+      const rawBlockId = ++this.actionBlockSeq
+      const blockId = this.useColumnarActionRing ? rawBlockId % this.maxRingBlocks : rawBlockId
+      const block = emptyActionBlock()
+      let minSeq = Infinity
+      let maxSeq = -Infinity
+      while (block.id.length < this.blockRows && idx < items.length) {
+        const item = items[idx++]!
+        block.id.push(item.id)
+        block.verb.push(item.verb)
+        block.subject.push(item.subject)
+        block.object.push(item.object)
+        block.status.push(item.status)
+        block.createdAt.push(item.createdAt)
+        block.completedAt.push(item.completedAt)
+        block.data.push(item.data)
+        if (item.seq < minSeq) minSeq = item.seq
+        if (item.seq > maxSeq) maxSeq = item.seq
+        assignments.push({ id: item.id, table, blockId })
+      }
+      this.writeActionBlock(table, blockId, block, minSeq, maxSeq)
+    }
+
+    return assignments
+  }
+
+  private actionTables(): string[] {
+    if (this.actionGcMode === 'epoch-drop') {
+      this.ensureActionEpochsLoaded()
+      return this.actionEpochs.map((e) => e.tableName)
+    }
+    if (this.actionGcMode === 'ring' && !this.useColumnarActions) return ['_action_ring']
+    if (this.useColumnarActions) return ['_action_blocks']
+    return [DEFAULT_ACTIONS_TABLE]
+  }
+
+  private appendActionsInternal<T>(
+    entries: Array<{
+      id: string
+      verb: string
+      subject?: string | undefined
+      object?: string | undefined
+      data?: T | undefined
+      encodedData: string | null
+      now: number
+    }>
+  ): void {
+    if (entries.length === 0) return
+    const prevSeq = this.nextActionSeq
+    const prevBlockSeq = this.actionBlockSeq
+    const pendingLocs: Array<{ id: string; table: string; blockId: number }> = []
+
+    try {
+      if (this.actionGcMode === 'epoch-drop') {
+        this.ensureActionSeqLoaded()
+        let idx = 0
+        while (idx < entries.length) {
+          let meta = this.activeActionEpoch(true)!
+          if (meta.rowCount >= this.actionEpochRows) {
+            meta.sealed = 1
+            this.saveActionEpoch(meta)
+            meta = this.activeActionEpoch(true)!
+          }
+          const room = this.actionEpochRows - meta.rowCount
+          const slice = entries.slice(idx, idx + room)
+          idx += slice.length
+          const prepared = slice.map((e) => ({
+            ...e,
+            seq: this.allocActionSeq(),
+            subject: e.subject ?? null,
+            object: e.object ?? null,
+            data: e.encodedData,
+            status: ActionStatus.COMPLETED,
+            createdAt: e.now,
+            completedAt: e.now,
+          }))
+          if (this.useColumnarActions) {
+            pendingLocs.push(...this.appendColumnarActionsToTable(meta.tableName, prepared))
+          } else {
+            for (const p of prepared) {
+              this.store(
+                `action "${p.verb}"`,
+                `INSERT INTO ${meta.tableName} (seq, id, verb, subject, object, data, status, created_at, completed_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                p.seq,
+                p.id,
+                p.verb,
+                p.subject,
+                p.object,
+                p.data,
+                p.status,
+                p.createdAt,
+                p.completedAt
+              )
+            }
+          }
+          if (meta.firstSeq === 0) meta.firstSeq = prepared[0]!.seq
+          meta.lastSeq = prepared[prepared.length - 1]!.seq
+          meta.rowCount += prepared.length
+          this.saveActionEpoch(meta)
+        }
+      } else if (this.useColumnarActions) {
+        this.ensureActionSeqLoaded()
+        const prepared = entries.map((e) => ({
+          ...e,
+          seq: this.allocActionSeq(),
+          subject: e.subject ?? null,
+          object: e.object ?? null,
+          data: e.encodedData,
+          status: ActionStatus.COMPLETED,
+          createdAt: e.now,
+          completedAt: e.now,
+        }))
+        pendingLocs.push(...this.appendColumnarActionsToTable('_action_blocks', prepared))
+      } else if (this.actionGcMode === 'ring') {
+        this.ensureActionSeqLoaded()
+        for (const e of entries) {
+          const seq = this.allocActionSeq()
+          const slot = (seq - 1) % this.actionRingCapacity
+          this.store(
+            `action "${e.verb}"`,
+            `INSERT OR REPLACE INTO _action_ring (slot, seq, id, verb, subject, object, data, status, created_at, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            slot,
+            seq,
+            e.id,
+            e.verb,
+            e.subject ?? null,
+            e.object ?? null,
+            e.encodedData,
+            ActionStatus.COMPLETED,
+            e.now,
+            e.now
+          )
+        }
+      } else if (this.legacyActionsTable) {
+        for (const e of entries) {
+          this.store(
+            `action "${e.verb}"`,
+            `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            e.id,
+            e.verb,
+            e.subject ?? null,
+            e.object ?? null,
+            e.encodedData,
+            ActionStatus.COMPLETED,
+            e.now,
+            e.now
+          )
+        }
+      } else {
+        this.ensureActionSeqLoaded()
+        for (const e of entries) {
+          const seq = this.allocActionSeq()
+          this.store(
+            `action "${e.verb}"`,
+            `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at, seq)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            e.id,
+            e.verb,
+            e.subject ?? null,
+            e.object ?? null,
+            e.encodedData,
+            ActionStatus.COMPLETED,
+            e.now,
+            e.now,
+            seq
+          )
+        }
+      }
+      for (const loc of pendingLocs) {
+        this.actionBlockById.set(loc.id, { table: loc.table, blockId: loc.blockId })
+      }
+    } catch (err) {
+      this.nextActionSeq = prevSeq
+      this.actionBlockSeq = prevBlockSeq
+      throw err
+    }
+  }
+
+  /**
+   * Columnar-aware filtered & projected scan over actions.
+   * Uses block zone maps to skip non-matching blocks and decodes only requested columns.
+   */
+  async scanActions(options: ActionScanOptions = {}): Promise<Partial<Action<unknown>>[]> {
+    await this.ensureInitialized()
+    const statuses = options.status
+      ? [
+          ...new Set(
+            [options.status].flat().flatMap((s) => storedActionStatuses(actionStatusOf(s)))
+          ),
+        ]
+      : undefined
+    const requestedCols: ActionColumn[] =
+      options.columns && options.columns.length > 0 ? [...options.columns] : [...ACTION_COLUMNS]
+    const filterCols = new Set<ActionColumn>(requestedCols)
+    if (options.verb !== undefined) filterCols.add('verb')
+    if (options.subject !== undefined) filterCols.add('subject')
+    if (options.object !== undefined) filterCols.add('object')
+    if (statuses !== undefined) filterCols.add('status')
+    if (options.createdAfter !== undefined || options.createdBefore !== undefined) {
+      filterCols.add('createdAt')
+    }
+    const colsToDecode = [...filterCols]
+    const reqSet = new Set<ActionColumn>(requestedCols)
+
+    const limit = effectiveLimit(options.limit)
+    const offset = options.offset ?? 0
+    const end = offset + limit
+    const results: Partial<Action<unknown>>[] = []
+
+    if (this.useColumnarActions) {
+      const statusSet = statuses ? new Set(statuses) : undefined
+      // Phase 1: zone-map pruning across tables without reading columns_blob
+      const candidates: Array<{ table: string; blockId: number; minSeq: number }> = []
+      for (const table of this.actionTables()) {
+        for (const row of this.sql.exec(`SELECT block_id, zone_map FROM ${table} ORDER BY block_id`)) {
+          const zm = JSON.parse(row['zone_map'] as string) as ActionZoneMap & { minSeq?: number }
+          if (
+            !actionZoneMapMatches(zm, {
+              verb: options.verb,
+              subject: options.subject,
+              object: options.object,
+              statuses,
+              createdAfter: options.createdAfter,
+              createdBefore: options.createdBefore,
+            })
+          ) {
+            continue
+          }
+          candidates.push({
+            table,
+            blockId: row['block_id'] as number,
+            minSeq: zm.minSeq ?? (row['block_id'] as number),
+          })
+        }
+      }
+      if (this.useColumnarActionRing) {
+        candidates.sort((a, b) => a.minSeq - b.minSeq)
+      }
+
+      // Phase 2: load blobs only for matching blocks & decode only needed columns
+      let skipped = 0
+      for (const c of candidates) {
+        if (results.length >= limit) break
+        const rows = [
+          ...this.sql.exec(`SELECT columns_blob FROM ${c.table} WHERE block_id = ?`, c.blockId),
+        ]
+        if (rows.length === 0) continue
+        const cols = decodeActionColumns(rows[0]!['columns_blob'], colsToDecode)
+        const count =
+          cols.id?.length ??
+          cols.verb?.length ??
+          cols.subject?.length ??
+          cols.object?.length ??
+          cols.status?.length ??
+          cols.createdAt?.length ??
+          cols.completedAt?.length ??
+          cols.data?.length ??
+          0
+        for (let i = 0; i < count; i++) {
+          if (options.verb !== undefined && cols.verb![i] !== options.verb) continue
+          if (options.subject !== undefined && cols.subject![i] !== options.subject) continue
+          if (options.object !== undefined && cols.object![i] !== options.object) continue
+          if (statusSet !== undefined && !statusSet.has(cols.status![i]!)) continue
+          if (options.createdAfter !== undefined && cols.createdAt![i]! < options.createdAfter)
+            continue
+          if (options.createdBefore !== undefined && cols.createdAt![i]! > options.createdBefore)
+            continue
+          if (skipped < offset) {
+            skipped++
+            continue
+          }
+          const item: Partial<Action<unknown>> = {}
+          if (reqSet.has('id')) item.id = cols.id![i]!
+          if (reqSet.has('verb')) item.verb = cols.verb![i]!
+          if (reqSet.has('subject')) item.subject = cols.subject![i] ?? undefined
+          if (reqSet.has('object')) item.object = cols.object![i] ?? undefined
+          if (reqSet.has('status')) Object.assign(item, normalizeActionStatus(cols.status![i]))
+          if (reqSet.has('createdAt')) item.createdAt = new Date(cols.createdAt![i]!)
+          if (reqSet.has('completedAt')) {
+            item.completedAt =
+              cols.completedAt![i] == null ? undefined : new Date(cols.completedAt![i]!)
+          }
+          if (reqSet.has('data')) {
+            item.data = cols.data![i] == null ? undefined : JSON.parse(cols.data![i]!)
+          }
+          results.push(item)
+          if (results.length >= limit) break
+        }
+      }
+      return results
+    }
+
+    // Fallback for row/packed/ring/epoch-drop non-columnar modes
+    const listOpts: ActionOptions = {}
+    if (options.verb !== undefined) listOpts.verb = options.verb
+    if (options.subject !== undefined) listOpts.subject = options.subject
+    if (options.object !== undefined) listOpts.object = options.object
+    if (options.status !== undefined) {
+      listOpts.status = Array.isArray(options.status)
+        ? options.status.map(actionStatusOf)
+        : actionStatusOf(options.status)
+    }
+    const all = await this.listActions(listOpts)
+    for (const a of all) {
+      if (options.createdAfter !== undefined && a.createdAt.getTime() < options.createdAfter)
+        continue
+      if (options.createdBefore !== undefined && a.createdAt.getTime() > options.createdBefore)
+        continue
+      const item: Partial<Action<unknown>> = {}
+      if (reqSet.has('id')) item.id = a.id
+      if (reqSet.has('verb')) item.verb = a.verb
+      if (reqSet.has('subject')) item.subject = a.subject
+      if (reqSet.has('object')) item.object = a.object
+      if (reqSet.has('status')) item.status = a.status
+      if (reqSet.has('createdAt')) item.createdAt = a.createdAt
+      if (reqSet.has('completedAt')) item.completedAt = a.completedAt
+      if (reqSet.has('data')) item.data = a.data
+      results.push(item)
+      if (results.length >= end) break
+    }
+    return results.slice(offset, end)
+  }
+
+  private *iterAllActions(filter?: {
+    verb?: string | undefined
+    subject?: string | undefined
+    object?: string | undefined
+    both?: string | undefined
+    statuses?: string[] | undefined
+  }): Iterable<Action<unknown>> {
+    const statusSet = filter?.statuses ? new Set(filter.statuses) : undefined
+    if (this.useColumnarActions) {
+      const candidates: Array<{ table: string; blockId: number; minSeq: number }> = []
+      for (const table of this.actionTables()) {
+        for (const row of this.sql.exec(`SELECT block_id, zone_map FROM ${table} ORDER BY block_id`)) {
+          const zm = JSON.parse(row['zone_map'] as string) as ActionZoneMap & { minSeq?: number }
+          if (filter?.both === undefined) {
+            if (
+              !actionZoneMapMatches(zm, {
+                verb: filter?.verb,
+                subject: filter?.subject,
+                object: filter?.object,
+                statuses: filter?.statuses,
+              })
+            ) {
+              continue
+            }
+          } else {
+            const matchSubj = actionZoneMapMatches(zm, {
+              verb: filter?.verb,
+              subject: filter.both,
+              statuses: filter?.statuses,
+            })
+            const matchObj = actionZoneMapMatches(zm, {
+              verb: filter?.verb,
+              object: filter.both,
+              statuses: filter?.statuses,
+            })
+            if (!matchSubj && !matchObj) continue
+          }
+          candidates.push({
+            table,
+            blockId: row['block_id'] as number,
+            minSeq: zm.minSeq ?? (row['block_id'] as number),
+          })
+        }
+      }
+      if (this.useColumnarActionRing) {
+        candidates.sort((a, b) => a.minSeq - b.minSeq)
+      }
+      for (const c of candidates) {
+        const rows = [
+          ...this.sql.exec(`SELECT columns_blob FROM ${c.table} WHERE block_id = ?`, c.blockId),
+        ]
+        if (rows.length === 0) continue
+        // Decode metadata columns first; decode `data` only if at least one row matches
+        const meta = decodeActionColumns(rows[0]!['columns_blob'], [
+          'id',
+          'verb',
+          'subject',
+          'object',
+          'status',
+          'createdAt',
+          'completedAt',
+        ])
+        const matchingIndices: number[] = []
+        const n = meta.id!.length
+        for (let i = 0; i < n; i++) {
+          if (filter?.verb !== undefined && meta.verb![i] !== filter.verb) continue
+          if (filter?.both !== undefined) {
+            if (meta.subject![i] !== filter.both && meta.object![i] !== filter.both) continue
+          } else {
+            if (filter?.subject !== undefined && meta.subject![i] !== filter.subject) continue
+            if (filter?.object !== undefined && meta.object![i] !== filter.object) continue
+          }
+          if (statusSet !== undefined && !statusSet.has(meta.status![i]!)) continue
+          matchingIndices.push(i)
+        }
+        if (matchingIndices.length === 0) continue
+        const dataCol = decodeActionColumns(rows[0]!['columns_blob'], ['data']).data!
+        for (const i of matchingIndices) {
+          yield actionRowFromColumns({ ...meta, data: dataCol }, i)
+        }
+      }
+      return
+    }
+
+    for (const table of this.actionTables()) {
+      let sql = `SELECT * FROM ${table} WHERE 1=1`
+      const params: unknown[] = []
+      if (filter?.verb) {
+        sql += ' AND verb = ?'
+        params.push(filter.verb)
+      }
+      if (filter?.both !== undefined) {
+        sql += ' AND (subject = ? OR object = ?)'
+        params.push(filter.both, filter.both)
+      } else {
+        if (filter?.subject) {
+          sql += ' AND subject = ?'
+          params.push(filter.subject)
+        }
+        if (filter?.object) {
+          sql += ' AND object = ?'
+          params.push(filter.object)
+        }
+      }
+      if (filter?.statuses && filter.statuses.length > 0) {
+        sql += ` AND status IN (${filter.statuses.map(() => '?').join(', ')})`
+        params.push(...filter.statuses)
+      }
+      sql += table === DEFAULT_ACTIONS_TABLE ? ` ORDER BY ${this.actionSeqCol}` : ' ORDER BY seq'
+      for (const row of this.sql.exec(sql, ...params)) {
+        yield actionFromRow<unknown>(row)
+      }
+    }
+  }
+
+  private filterActionsInMemory<T>(
+    items: Iterable<Action<unknown>>,
+    options: ListOptions = {}
+  ): Action<T>[] {
+    const { where = {}, orderBy, order, limit, offset } = options
+    const fields = Object.getOwnPropertyNames(where).map((key): [string, unknown] => {
+      validateWhereField(key)
+      return [key, where[key]]
+    })
+    validateListOptions(options)
+    const count = effectiveLimit(limit)
+    const start = offset ?? 0
+    const end = start + count
+    let collected: Action<T>[] = []
+    if (!(end > start)) return collected
+    for (const item of items) {
+      if (fields.length > 0 && !actionMatchesWhere(item.data, fields)) continue
+      collected.push(item as Action<T>)
+      if (!orderBy && collected.length >= end) break
+      if (orderBy && collected.length >= 2 * end)
+        collected = sortByField(collected, orderBy, order).slice(0, end)
+    }
+    return (orderBy ? sortByField(collected, orderBy, order) : collected).slice(start, end)
+  }
+
   async perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>> {
     await this.ensureInitialized()
 
     const id = crypto.randomUUID()
     const now = Date.now()
-
     const record = `action "${verb}"`
-    this.store(
-      record,
-      `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      verb,
-      subject ?? null,
-      object ?? null,
-      data === undefined ? null : this.encode(record, data),
-      ActionStatus.COMPLETED,
-      now,
-      now
-    )
+    const encodedData = data === undefined ? null : this.encode(record, data)
+
+    this.runTx(() => {
+      this.appendActionsInternal([{ id, verb, subject, object, data, encodedData, now }])
+    })
 
     return {
       id,
@@ -1190,12 +3083,61 @@ export class NS implements DigitalObjectsProvider {
   async getAction<T>(id: string): Promise<Action<T> | null> {
     await this.ensureInitialized()
 
+    if (this.useColumnarActions) {
+      const loc = this.actionBlockById.get(id)
+      if (loc) {
+        const block = this.readActionBlockRaw(loc.table, loc.blockId)
+        if (block) {
+          const i = block.id.indexOf(id)
+          if (i >= 0) return actionRowFromColumns(block, i) as Action<T>
+        }
+      }
+      // Cold wake: scan `id` column only until matched
+      for (const table of this.actionTables()) {
+        for (const row of this.sql.exec(`SELECT block_id, columns_blob FROM ${table}`)) {
+          const idCol = decodeActionColumns(row['columns_blob'], ['id']).id ?? []
+          const i = idCol.indexOf(id)
+          if (i >= 0) {
+            const blockId = row['block_id'] as number
+            this.actionBlockById.set(id, { table, blockId })
+            const block = decodeActionColumns(row['columns_blob'], ACTION_COLUMNS)
+            return actionRowFromColumns(block, i) as Action<T>
+          }
+        }
+      }
+      return null
+    }
+
+    if (this.actionGcMode === 'ring' || this.actionGcMode === 'epoch-drop') {
+      for (const table of this.actionTables()) {
+        const rows = [...this.sql.exec(`SELECT * FROM ${table} WHERE id = ?`, id)]
+        if (rows[0]) return actionFromRow<T>(rows[0])
+      }
+      return null
+    }
+
     const rows = [...this.sql.exec('SELECT * FROM actions WHERE id = ?', id)]
     return rows[0] ? actionFromRow<T>(rows[0]) : null
   }
 
   async listActions<T>(options?: ActionOptions): Promise<Action<T>[]> {
     await this.ensureInitialized()
+
+    const statuses = options?.status
+      ? [...new Set([options.status].flat().flatMap(storedActionStatuses))]
+      : undefined
+
+    if (this.useColumnarActions || this.actionGcMode !== 'table') {
+      return this.filterActionsInMemory<T>(
+        this.iterAllActions({
+          verb: options?.verb,
+          subject: options?.subject,
+          object: options?.object,
+          statuses,
+        }),
+        options
+      )
+    }
 
     let sql = 'SELECT * FROM actions WHERE 1=1'
     const params: unknown[] = []
@@ -1215,19 +3157,79 @@ export class NS implements DigitalObjectsProvider {
       params.push(options.object)
     }
 
-    if (options?.status) {
-      const statuses = [...new Set([options.status].flat().flatMap(storedActionStatuses))]
+    if (statuses) {
       sql += ` AND status IN (${statuses.map(() => '?').join(', ')})`
       params.push(...statuses)
     }
 
     // Match the memory provider's insertion order, including timestamp ties.
-    sql += ' ORDER BY rowid'
+    sql += ` ORDER BY ${this.actionSeqCol}`
     return this.readSelected(sql, params, actionFromRow<T>, options)
   }
 
   async deleteAction(id: string): Promise<boolean> {
     await this.ensureInitialized()
+
+    if (this.useColumnarActions) {
+      let deleted = false
+      this.runTx(() => {
+        const loc = this.actionBlockById.get(id)
+        const tablesToCheck = loc
+          ? [{ table: loc.table, blockId: loc.blockId }]
+          : this.actionTables().flatMap((table) =>
+              [...this.sql.exec(`SELECT block_id FROM ${table}`)].map((r) => ({
+                table,
+                blockId: r['block_id'] as number,
+              }))
+            )
+        for (const target of tablesToCheck) {
+          const block = this.readActionBlockRaw(target.table, target.blockId)
+          if (!block) continue
+          const i = block.id.indexOf(id)
+          if (i < 0) continue
+          const zmRows = [
+            ...this.sql.exec(
+              `SELECT zone_map FROM ${target.table} WHERE block_id = ?`,
+              target.blockId
+            ),
+          ]
+          const zm = zmRows[0]
+            ? (JSON.parse(zmRows[0]['zone_map'] as string) as { minSeq?: number; maxSeq?: number })
+            : {}
+          block.id.splice(i, 1)
+          block.verb.splice(i, 1)
+          block.subject.splice(i, 1)
+          block.object.splice(i, 1)
+          block.status.splice(i, 1)
+          block.createdAt.splice(i, 1)
+          block.completedAt.splice(i, 1)
+          block.data.splice(i, 1)
+          if (block.id.length === 0) {
+            this.sql.exec(`DELETE FROM ${target.table} WHERE block_id = ?`, target.blockId)
+          } else {
+            this.writeActionBlock(
+              target.table,
+              target.blockId,
+              block,
+              zm.minSeq ?? 0,
+              zm.maxSeq ?? 0
+            )
+          }
+          deleted = true
+          break
+        }
+      })
+      if (deleted) this.actionBlockById.delete(id)
+      return deleted
+    }
+
+    if (this.actionGcMode !== 'table') {
+      for (const table of this.actionTables()) {
+        const result = this.sql.exec(`DELETE FROM ${table} WHERE id = ?`, id)
+        if (result.rowsWritten > 0) return true
+      }
+      return false
+    }
 
     const result = this.sql.exec('DELETE FROM actions WHERE id = ?', id)
     return result.rowsWritten > 0
@@ -1244,10 +3246,65 @@ export class NS implements DigitalObjectsProvider {
     const validDirection = validateDirection(direction)
     await this.ensureInitialized()
 
+    if (
+      this.usePackedThings ||
+      this.useColumnarThings ||
+      this.useColumnarActions ||
+      this.actionGcMode !== 'table'
+    ) {
+      const seenIds = new Set<string>()
+      const orderedIds: string[] = []
+      const collect = (target?: string) => {
+        if (target && !seenIds.has(target)) {
+          seenIds.add(target)
+          orderedIds.push(target)
+        }
+      }
+      if (validDirection === 'out') {
+        for (const a of this.iterAllActions({ subject: id, verb })) collect(a.object)
+      } else if (validDirection === 'in') {
+        for (const a of this.iterAllActions({ object: id, verb })) collect(a.subject)
+      } else {
+        for (const a of this.iterAllActions({ both: id, verb })) {
+          if (a.subject === id) collect(a.object)
+          if (a.object === id) collect(a.subject)
+        }
+      }
+
+      const byId = this.usePackedThings
+        ? this.readPackedThingsByIds<T>(orderedIds)
+        : new Map<string, Thing<T>>(
+            orderedIds
+              .map((tid) => [tid, this.readThing<T>(tid)] as const)
+              .filter((e): e is [string, Thing<T>] => e[1] !== null)
+          )
+
+      const where = options?.where ?? {}
+      const fields = Object.getOwnPropertyNames(where).map((key): [string, unknown] => {
+        validateWhereField(key)
+        return [key, where[key]]
+      })
+      validateListOptions(options)
+      const count = effectiveLimit(options?.limit)
+      const start = options?.offset ?? 0
+      const end = start + count
+      let items: Thing<T>[] = []
+      for (const tid of orderedIds) {
+        const thing = byId.get(tid)
+        if (!thing) continue
+        if (fields.length > 0 && !fields.every((f) => hasValue(thing.data, f))) continue
+        items.push(thing)
+      }
+      return (
+        options?.orderBy ? sortByField(items, options.orderBy, options.order) : items
+      ).slice(start, end)
+    }
+
     const params: unknown[] = []
+    const seqCol = this.actionSeqCol
     const ends = (end: string, other: string) => {
       params.push(id, ...(verb ? [verb] : []))
-      return `SELECT ${end} AS id, rowid AS edge FROM actions WHERE ${other} = ?${
+      return `SELECT ${end} AS id, ${seqCol} AS edge FROM actions WHERE ${other} = ?${
         verb ? ' AND verb = ?' : ''
       }`
     }
@@ -1275,6 +3332,16 @@ export class NS implements DigitalObjectsProvider {
     const validDirection = validateDirection(direction)
     await this.ensureInitialized()
 
+    if (this.useColumnarActions || this.actionGcMode !== 'table') {
+      const iter =
+        validDirection === 'out'
+          ? this.iterAllActions({ subject: id, verb })
+          : validDirection === 'in'
+            ? this.iterAllActions({ object: id, verb })
+            : this.iterAllActions({ both: id, verb })
+      return this.filterActionsInMemory<T>(iter, options)
+    }
+
     let sql: string
     const params: unknown[] = []
 
@@ -1294,7 +3361,7 @@ export class NS implements DigitalObjectsProvider {
       params.push(verb)
     }
 
-    sql += ' ORDER BY rowid'
+    sql += ` ORDER BY ${this.actionSeqCol}`
     return this.readSelected(sql, params, actionFromRow<T>, options)
   }
 
@@ -1314,14 +3381,89 @@ export class NS implements DigitalObjectsProvider {
     await this.ensureInitialized()
 
     validateExportKind(kind, filter)
+    if (kind === 'things' && (this.usePackedThings || this.useColumnarThings)) {
+      const where = filter?.where ?? {}
+      const fields = Object.getOwnPropertyNames(where).map((key): [string, unknown] => {
+        validateWhereField(key)
+        return [key, where[key]]
+      })
+      for (const [, value] of fields) {
+        if (typeof value === 'number' ? !Number.isFinite(value) : !isStorable(value))
+          return { items: [] }
+      }
+      const text = filter?.query?.toLowerCase()
+      const matched: Array<{ seq: number; thing: Thing<unknown>; dataLen: number }> = []
+      if (this.usePackedThings) {
+        for (const { noun, entry } of this.iterPackedThings(filter?.noun)) {
+          if (entry[1] <= after) continue
+          const str = JSON.stringify(entry[4])
+          if (text !== undefined && !str.toLowerCase().includes(text)) continue
+          if (fields.length > 0 && !fields.every((f) => hasValue(entry[4], f))) continue
+          matched.push({ seq: entry[1], thing: this.entryToThing(noun, entry), dataLen: str.length })
+        }
+      } else {
+        for (const row of this.iterColumnarThings(filter?.noun)) {
+          if (row.seq <= after) continue
+          if (text !== undefined && !row.dataStr.toLowerCase().includes(text)) continue
+          const data = JSON.parse(row.dataStr)
+          if (fields.length > 0 && !fields.every((f) => hasValue(data, f))) continue
+          matched.push({
+            seq: row.seq,
+            thing: {
+              id: row.id,
+              noun: row.noun,
+              data,
+              createdAt: new Date(row.createdAt),
+              updatedAt: new Date(row.updatedAt),
+            },
+            dataLen: row.dataStr.length,
+          })
+        }
+      }
+      matched.sort((a, b) => a.seq - b.seq)
+      const items: Thing<unknown>[] = []
+      let size = 0
+      for (const m of matched) {
+        items.push(m.thing)
+        size += m.dataLen
+        if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE) {
+          return { items, next: m.seq }
+        }
+      }
+      return { items }
+    }
+
+    if (kind === 'actions' && (this.useColumnarActions || this.actionGcMode !== 'table')) {
+      const items: Action<unknown>[] = []
+      let size = 0
+      let seq = 0
+      for (const a of this.iterAllActions()) {
+        seq++
+        if (seq <= after) continue
+        items.push(a)
+        size += a.data === undefined ? 0 : JSON.stringify(a.data).length
+        if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE) {
+          return { items, next: seq }
+        }
+      }
+      return { items }
+    }
+
     const conditions = thingConditions(filter ?? {})
     if (!conditions) return { items: [] }
     const table = kind === 'things' ? 'things' : 'actions'
     const decode = kind === 'things' ? thingFromRow : actionFromRow
     const items: (Thing<unknown> | Action<unknown>)[] = []
     let size = 0
-    // A rowid stays with its row, so deleting other rows does not move the next page
-    for (const row of this.matchingRows(table, conditions, after, MAX_LIMIT)) {
+    const seqCol = table === 'things' ? this.thingSeqCol : this.actionSeqCol
+    const rows =
+      seqCol !== 'rowid'
+        ? [...this.matchingRows(table, conditions, after, Infinity, false)].sort(
+            (a, b) => Number(a['position'] ?? 0) - Number(b['position'] ?? 0)
+          )
+        : this.matchingRows(table, conditions, after, MAX_LIMIT)
+    // A seq/rowid stays with its row, so deleting other rows does not move the next page
+    for (const row of rows) {
       items.push(decode(row))
       size += (row['data'] as string | null)?.length ?? 0
       if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE)
@@ -1339,35 +3481,115 @@ export class NS implements DigitalObjectsProvider {
       ])
     }
 
+    if (items.length === 0) return []
     await this.ensureInitialized()
 
     const now = Date.now()
     const results: Thing<T>[] = []
 
-    // All or nothing: a throw inside rolls the batch back
-    this.storage.transactionSync(() => {
+    if (this.usePackedThings) {
+      const prevSeq = this.nextThingSeq
+      const entries: PackedThingEntry[] = []
+      const ids: string[] = []
       for (const [index, item] of items.entries()) {
         const record = `item ${index}`
         const thingId = crypto.randomUUID()
-        this.store(
-          record,
-          `INSERT INTO things (id, noun, data, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?)`,
-          thingId,
-          noun,
-          this.encode(record, item),
-          now,
-          now
-        )
-        results.push({
-          id: thingId,
-          noun,
-          data: item,
-          createdAt: new Date(now),
-          updatedAt: new Date(now),
-        })
+        const encoded = this.encode(record, item)
+        const seq = this.allocThingSeq()
+        entries.push([thingId, seq, now, now, JSON.parse(encoded)])
+        ids.push(thingId)
+        results.push({ id: thingId, noun, data: item, createdAt: new Date(now), updatedAt: new Date(now) })
       }
-    })
+      try {
+        this.runTx(() => {
+          this.writePackedUpserts(noun, entries)
+        })
+        for (const id of ids) this.thingNounById.set(id, noun)
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        throw err
+      }
+      return results
+    }
+
+    if (this.useColumnarThings) {
+      const prevSeq = this.nextThingSeq
+      const prevBlock = this.nextThingBlockId
+      const prepared: Array<{ id: string; seq: number; createdAt: number; updatedAt: number; encoded: string }> = []
+      for (const [index, item] of items.entries()) {
+        const record = `item ${index}`
+        const thingId = crypto.randomUUID()
+        const encoded = this.encode(record, item)
+        const seq = this.allocThingSeq()
+        prepared.push({ id: thingId, seq, createdAt: now, updatedAt: now, encoded })
+        results.push({ id: thingId, noun, data: item, createdAt: new Date(now), updatedAt: new Date(now) })
+      }
+      try {
+        let assigned: Array<{ id: string; blockId: number }> = []
+        this.runTx(() => {
+          assigned = this.appendColumnarThings(noun, prepared)
+        })
+        for (const a of assigned) {
+          this.thingNounById.set(a.id, noun)
+          this.thingBlockById.set(a.id, { noun, blockId: a.blockId })
+        }
+      } catch (err) {
+        this.nextThingSeq = prevSeq
+        this.nextThingBlockId = prevBlock
+        throw err
+      }
+      return results
+    }
+
+    // All or nothing: a throw inside rolls the batch back
+    const prevSeq = this.nextThingSeq
+    const addedIds: string[] = []
+    try {
+      this.storage.transactionSync(() => {
+        for (const [index, item] of items.entries()) {
+          const record = `item ${index}`
+          const thingId = crypto.randomUUID()
+          const encoded = this.encode(record, item)
+          if (this.legacyThingsTable) {
+            this.store(
+              record,
+              `INSERT INTO things (id, noun, data, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?)`,
+              thingId,
+              noun,
+              encoded,
+              now,
+              now
+            )
+          } else {
+            const seq = this.allocThingSeq()
+            this.store(
+              record,
+              `INSERT INTO things (id, noun, data, created_at, updated_at, seq)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+              thingId,
+              noun,
+              encoded,
+              now,
+              now,
+              seq
+            )
+            addedIds.push(thingId)
+          }
+          results.push({
+            id: thingId,
+            noun,
+            data: item,
+            createdAt: new Date(now),
+            updatedAt: new Date(now),
+          })
+        }
+      })
+      for (const id of addedIds) this.thingNounById.set(id, noun)
+    } catch (err) {
+      this.nextThingSeq = prevSeq
+      throw err
+    }
 
     return results
   }
@@ -1383,27 +3605,134 @@ export class NS implements DigitalObjectsProvider {
     if (updates.length === 0) return []
     await this.ensureInitialized()
 
+    if (this.usePackedThings) {
+      const results: Thing<T>[] = []
+      this.runTx(() => {
+        const uniqueIds = [...new Set(updates.map((u) => u.id))]
+        const rawMap = this.readPackedEntriesByIds(uniqueIds)
+        const existingMap = new Map<string, Thing<T>>()
+        const seqById = new Map<string, number>()
+        for (const [id, { noun, entry }] of rawMap) {
+          existingMap.set(id, this.entryToThing<T>(noun, entry))
+          seqById.set(id, entry[1])
+        }
+        const upsertsByNoun = new Map<string, Map<string, PackedThingEntry>>()
+        for (const { id, data } of updates) {
+          const existing = existingMap.get(id)
+          if (!existing) throw new NotFoundError('Thing', id)
+          const now = updateTime(existing)
+          const updated = { ...existing.data, ...data } as T
+          const encoded = this.encode(`thing "${id}"`, updated)
+          const next: Thing<T> = { ...existing, data: updated, updatedAt: new Date(now) }
+          existingMap.set(id, next)
+          results.push(next)
+          let byId = upsertsByNoun.get(existing.noun)
+          if (!byId) {
+            byId = new Map()
+            upsertsByNoun.set(existing.noun, byId)
+          }
+          byId.set(id, [id, seqById.get(id)!, existing.createdAt.getTime(), now, JSON.parse(encoded)])
+        }
+        for (const [noun, byId] of upsertsByNoun) {
+          this.writePackedUpserts(noun, [...byId.values()])
+        }
+      })
+      return results
+    }
+
+    if (this.useColumnarThings) {
+      const results: Thing<T>[] = []
+      this.runTx(() => {
+        const touched = new Map<string, { noun: string; blockId: number; block: ThingColumnarBlock; dirty: boolean }>()
+        const existingMap = new Map<string, { noun: string; blockId: number; idx: number; thing: Thing<T> }>()
+        for (const { id, data } of updates) {
+          let rec = existingMap.get(id)
+          if (!rec) {
+            const found = this.readColumnarThing<T>(id)
+            if (!found) throw new NotFoundError('Thing', id)
+            const key = `${found.noun}\0${found.blockId}`
+            let t = touched.get(key)
+            if (!t) {
+              t = {
+                noun: found.noun,
+                blockId: found.blockId,
+                block: this.readThingBlock(found.noun, found.blockId),
+                dirty: false,
+              }
+              touched.set(key, t)
+            }
+            const idx = t.block.id.indexOf(id)
+            rec = { noun: found.noun, blockId: found.blockId, idx, thing: found.thing }
+            existingMap.set(id, rec)
+          }
+          const now = updateTime(rec.thing)
+          const updated = { ...rec.thing.data, ...data } as T
+          const encoded = this.encode(`thing "${id}"`, updated)
+          const next: Thing<T> = { ...rec.thing, data: updated, updatedAt: new Date(now) }
+          rec.thing = next
+          const t = touched.get(`${rec.noun}\0${rec.blockId}`)!
+          t.block.data[rec.idx] = encoded
+          t.block.updatedAt[rec.idx] = now
+          t.dirty = true
+          results.push(next)
+        }
+        for (const t of touched.values()) {
+          if (t.dirty) this.writeThingBlock(t.noun, t.blockId, t.block)
+        }
+      })
+      return results
+    }
+
     const results: Thing<T>[] = []
-    const SELECT_CHUNK = 90
+    const SELECT_CHUNK = PARAM_CHUNK
     const UPDATE_CHUNK = 18 // 5 bind params per row (2 in data CASE, 2 in updated_at CASE, 1 in IN)
 
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
       const uniqueIds = [...new Set(updates.map((u) => u.id))]
       const existingById = new Map<string, Thing<T>>()
-      for (let i = 0; i < uniqueIds.length; i += SELECT_CHUNK) {
-        const chunk = uniqueIds.slice(i, i + SELECT_CHUNK)
-        const placeholders = chunk.map(() => '?').join(', ')
-        for (const row of this.sql.exec(
-          `SELECT * FROM things WHERE id IN (${placeholders})`,
-          ...chunk
-        )) {
-          const thing = thingFromRow<T>(row)
-          existingById.set(thing.id, thing)
+
+      if (this.legacyThingsTable) {
+        for (let i = 0; i < uniqueIds.length; i += SELECT_CHUNK) {
+          const chunk = uniqueIds.slice(i, i + SELECT_CHUNK)
+          const placeholders = chunk.map(() => '?').join(', ')
+          for (const row of this.sql.exec(
+            `SELECT * FROM things WHERE id IN (${placeholders})`,
+            ...chunk
+          )) {
+            const thing = thingFromRow<T>(row)
+            existingById.set(thing.id, thing)
+          }
+        }
+      } else {
+        const idsByNoun = new Map<string, string[]>()
+        for (const id of uniqueIds) {
+          const noun = this.resolveThingNoun(id)
+          if (noun === undefined) continue
+          let list = idsByNoun.get(noun)
+          if (!list) {
+            list = []
+            idsByNoun.set(noun, list)
+          }
+          list.push(id)
+        }
+        for (const [noun, nIds] of idsByNoun) {
+          for (let i = 0; i < nIds.length; i += SELECT_CHUNK - 1) {
+            const chunk = nIds.slice(i, i + SELECT_CHUNK - 1)
+            const placeholders = chunk.map(() => '?').join(', ')
+            for (const row of this.sql.exec(
+              `SELECT * FROM things WHERE noun = ? AND id IN (${placeholders})`,
+              noun,
+              ...chunk
+            )) {
+              const thing = thingFromRow<T>(row)
+              existingById.set(thing.id, thing)
+            }
+          }
         }
       }
 
-      const finalById = new Map<string, { encoded: string; updatedAt: number }>()
+      const finalById = new Map<string, { noun: string; encoded: string; updatedAt: number }>()
       for (const { id, data } of updates) {
         const existing = existingById.get(id)
         if (!existing) throw new NotFoundError('Thing', id)
@@ -1416,36 +3745,78 @@ export class NS implements DigitalObjectsProvider {
           updatedAt: new Date(now),
         }
         existingById.set(id, next)
-        finalById.set(id, { encoded, updatedAt: now })
+        finalById.set(id, { noun: existing.noun, encoded, updatedAt: now })
         results.push(next)
       }
 
-      const entries = [...finalById.entries()]
-      for (let i = 0; i < entries.length; i += UPDATE_CHUNK) {
-        const chunk = entries.slice(i, i + UPDATE_CHUNK)
-        if (chunk.length === 1) {
-          const [id, { encoded, updatedAt }] = chunk[0]!
+      if (this.legacyThingsTable) {
+        const entries = [...finalById.entries()]
+        for (let i = 0; i < entries.length; i += UPDATE_CHUNK) {
+          const chunk = entries.slice(i, i + UPDATE_CHUNK)
+          if (chunk.length === 1) {
+            const [id, { encoded, updatedAt }] = chunk[0]!
+            this.store(
+              `thing "${id}"`,
+              `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
+              encoded,
+              updatedAt,
+              id
+            )
+            continue
+          }
+          const dataCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
+          const updatedCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
+          const inPlaceholders = chunk.map(() => '?').join(', ')
+          const params: unknown[] = []
+          for (const [id, { encoded }] of chunk) params.push(id, encoded)
+          for (const [id, { updatedAt }] of chunk) params.push(id, updatedAt)
+          for (const [id] of chunk) params.push(id)
           this.store(
-            `thing "${id}"`,
-            `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
-            encoded,
-            updatedAt,
-            id
+            `batch update (${chunk.length} things)`,
+            `UPDATE things SET data = CASE id ${dataCases} END, updated_at = CASE id ${updatedCases} END WHERE id IN (${inPlaceholders})`,
+            ...params
           )
-          continue
         }
-        const dataCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
-        const updatedCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
-        const inPlaceholders = chunk.map(() => '?').join(', ')
-        const params: unknown[] = []
-        for (const [id, { encoded }] of chunk) params.push(id, encoded)
-        for (const [id, { updatedAt }] of chunk) params.push(id, updatedAt)
-        for (const [id] of chunk) params.push(id)
-        this.store(
-          `batch update (${chunk.length} things)`,
-          `UPDATE things SET data = CASE id ${dataCases} END, updated_at = CASE id ${updatedCases} END WHERE id IN (${inPlaceholders})`,
-          ...params
-        )
+      } else {
+        const byNoun = new Map<string, Array<[string, { encoded: string; updatedAt: number }]>>()
+        for (const [id, val] of finalById) {
+          let list = byNoun.get(val.noun)
+          if (!list) {
+            list = []
+            byNoun.set(val.noun, list)
+          }
+          list.push([id, { encoded: val.encoded, updatedAt: val.updatedAt }])
+        }
+        for (const [noun, entries] of byNoun) {
+          for (let i = 0; i < entries.length; i += UPDATE_CHUNK) {
+            const chunk = entries.slice(i, i + UPDATE_CHUNK)
+            if (chunk.length === 1) {
+              const [id, { encoded, updatedAt }] = chunk[0]!
+              this.store(
+                `thing "${id}"`,
+                `UPDATE things SET data = ?, updated_at = ? WHERE noun = ? AND id = ?`,
+                encoded,
+                updatedAt,
+                noun,
+                id
+              )
+              continue
+            }
+            const dataCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
+            const updatedCases = chunk.map(() => 'WHEN ? THEN ?').join(' ')
+            const inPlaceholders = chunk.map(() => '?').join(', ')
+            const params: unknown[] = []
+            for (const [id, { encoded }] of chunk) params.push(id, encoded)
+            for (const [id, { updatedAt }] of chunk) params.push(id, updatedAt)
+            params.push(noun)
+            for (const [id] of chunk) params.push(id)
+            this.store(
+              `batch update (${chunk.length} things)`,
+              `UPDATE things SET data = CASE id ${dataCases} END, updated_at = CASE id ${updatedCases} END WHERE noun = ? AND id IN (${inPlaceholders})`,
+              ...params
+            )
+          }
+        }
       }
     })
 
@@ -1462,45 +3833,200 @@ export class NS implements DigitalObjectsProvider {
     if (ids.length === 0) return []
     await this.ensureInitialized()
 
+    if (this.usePackedThings) {
+      const results: boolean[] = []
+      const deletedIds: string[] = []
+      this.runTx(() => {
+        const uniqueIds = [...new Set(ids)]
+        const existingMap = this.readPackedThingsByIds(uniqueIds)
+        const deletesByNoun = new Map<string, string[]>()
+        const seen = new Set<string>()
+        for (const id of ids) {
+          const existing = existingMap.get(id)
+          if (existing && !seen.has(id)) {
+            seen.add(id)
+            this.creationTimes.deleted(id, existing.createdAt)
+            let list = deletesByNoun.get(existing.noun)
+            if (!list) {
+              list = []
+              deletesByNoun.set(existing.noun, list)
+            }
+            list.push(id)
+            deletedIds.push(id)
+            results.push(true)
+          } else {
+            results.push(false)
+          }
+        }
+        for (const [noun, list] of deletesByNoun) {
+          this.writePackedUpserts(noun, [], list)
+        }
+      })
+      for (const id of deletedIds) this.thingNounById.delete(id)
+      return results
+    }
+
+    if (this.useColumnarThings) {
+      const results: boolean[] = []
+      const deletedIds: string[] = []
+      this.runTx(() => {
+        const seen = new Set<string>()
+        const touched = new Map<string, { noun: string; blockId: number; block: ThingColumnarBlock }>()
+        for (const id of ids) {
+          if (seen.has(id)) {
+            results.push(false)
+            continue
+          }
+          const found = this.readColumnarThing(id)
+          if (!found) {
+            results.push(false)
+            continue
+          }
+          seen.add(id)
+          this.creationTimes.deleted(id, found.thing.createdAt)
+          const key = `${found.noun}\0${found.blockId}`
+          let t = touched.get(key)
+          if (!t) {
+            t = {
+              noun: found.noun,
+              blockId: found.blockId,
+              block: this.readThingBlock(found.noun, found.blockId),
+            }
+            touched.set(key, t)
+          }
+          const idx = t.block.id.indexOf(id)
+          if (idx >= 0) {
+            t.block.id.splice(idx, 1)
+            t.block.seq.splice(idx, 1)
+            t.block.createdAt.splice(idx, 1)
+            t.block.updatedAt.splice(idx, 1)
+            t.block.data.splice(idx, 1)
+          }
+          deletedIds.push(id)
+          results.push(true)
+        }
+        for (const t of touched.values()) {
+          if (t.block.id.length === 0) {
+            this.sql.exec(
+              'DELETE FROM _thing_blocks WHERE noun = ? AND block_id = ?',
+              t.noun,
+              t.blockId
+            )
+            this.thingBlockDirCache.set(
+              t.noun,
+              this.getThingBlockDir(t.noun).filter((b) => b !== t.blockId)
+            )
+          } else {
+            this.writeThingBlock(t.noun, t.blockId, t.block)
+          }
+        }
+      })
+      for (const id of deletedIds) {
+        this.thingNounById.delete(id)
+        this.thingBlockById.delete(id)
+      }
+      return results
+    }
+
     const results: boolean[] = []
-    const CHUNK = 90
+    const CHUNK = PARAM_CHUNK
+    const deletedIds: string[] = []
 
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
       const uniqueIds = [...new Set(ids)]
-      const existingCreatedAt = new Map<string, number>()
-      for (let i = 0; i < uniqueIds.length; i += CHUNK) {
-        const chunk = uniqueIds.slice(i, i + CHUNK)
-        const placeholders = chunk.map(() => '?').join(', ')
-        for (const row of this.sql.exec(
-          `SELECT id, created_at FROM things WHERE id IN (${placeholders})`,
-          ...chunk
-        )) {
-          existingCreatedAt.set(row['id'] as string, row['created_at'] as number)
+      const existingMeta = new Map<string, { noun: string; createdAt: number }>()
+      if (this.legacyThingsTable) {
+        for (let i = 0; i < uniqueIds.length; i += CHUNK) {
+          const chunk = uniqueIds.slice(i, i + CHUNK)
+          const placeholders = chunk.map(() => '?').join(', ')
+          for (const row of this.sql.exec(
+            `SELECT id, noun, created_at FROM things WHERE id IN (${placeholders})`,
+            ...chunk
+          )) {
+            existingMeta.set(row['id'] as string, {
+              noun: row['noun'] as string,
+              createdAt: row['created_at'] as number,
+            })
+          }
+        }
+      } else {
+        const idsByNoun = new Map<string, string[]>()
+        for (const id of uniqueIds) {
+          const noun = this.resolveThingNoun(id)
+          if (noun === undefined) continue
+          let list = idsByNoun.get(noun)
+          if (!list) {
+            list = []
+            idsByNoun.set(noun, list)
+          }
+          list.push(id)
+        }
+        for (const [noun, nIds] of idsByNoun) {
+          for (let i = 0; i < nIds.length; i += CHUNK - 1) {
+            const chunk = nIds.slice(i, i + CHUNK - 1)
+            const placeholders = chunk.map(() => '?').join(', ')
+            for (const row of this.sql.exec(
+              `SELECT id, noun, created_at FROM things WHERE noun = ? AND id IN (${placeholders})`,
+              noun,
+              ...chunk
+            )) {
+              existingMeta.set(row['id'] as string, {
+                noun: row['noun'] as string,
+                createdAt: row['created_at'] as number,
+              })
+            }
+          }
         }
       }
 
-      const toDelete: string[] = []
+      const toDeleteByNoun = new Map<string, string[]>()
+      const toDeleteLegacy: string[] = []
       const seen = new Set<string>()
       for (const id of ids) {
-        const createdAt = existingCreatedAt.get(id)
-        if (createdAt !== undefined && !seen.has(id)) {
+        const meta = existingMeta.get(id)
+        if (meta !== undefined && !seen.has(id)) {
           seen.add(id)
-          this.creationTimes.deleted(id, new Date(createdAt))
-          toDelete.push(id)
+          this.creationTimes.deleted(id, new Date(meta.createdAt))
+          if (this.legacyThingsTable) {
+            toDeleteLegacy.push(id)
+          } else {
+            let list = toDeleteByNoun.get(meta.noun)
+            if (!list) {
+              list = []
+              toDeleteByNoun.set(meta.noun, list)
+            }
+            list.push(id)
+          }
+          deletedIds.push(id)
           results.push(true)
         } else {
           results.push(false)
         }
       }
 
-      for (let i = 0; i < toDelete.length; i += CHUNK) {
-        const chunk = toDelete.slice(i, i + CHUNK)
-        const placeholders = chunk.map(() => '?').join(', ')
-        this.sql.exec(`DELETE FROM things WHERE id IN (${placeholders})`, ...chunk)
+      if (this.legacyThingsTable) {
+        for (let i = 0; i < toDeleteLegacy.length; i += CHUNK) {
+          const chunk = toDeleteLegacy.slice(i, i + CHUNK)
+          const placeholders = chunk.map(() => '?').join(', ')
+          this.sql.exec(`DELETE FROM things WHERE id IN (${placeholders})`, ...chunk)
+        }
+      } else {
+        for (const [noun, nIds] of toDeleteByNoun) {
+          for (let i = 0; i < nIds.length; i += CHUNK - 1) {
+            const chunk = nIds.slice(i, i + CHUNK - 1)
+            const placeholders = chunk.map(() => '?').join(', ')
+            this.sql.exec(
+              `DELETE FROM things WHERE noun = ? AND id IN (${placeholders})`,
+              noun,
+              ...chunk
+            )
+          }
+        }
       }
     })
 
+    for (const id of deletedIds) this.thingNounById.delete(id)
     return results
   }
 
@@ -1514,29 +4040,36 @@ export class NS implements DigitalObjectsProvider {
       )
     }
 
+    if (actions.length === 0) return []
     await this.ensureInitialized()
 
     const now = Date.now()
     const results: Action<T>[] = []
+    const entries: Array<{
+      id: string
+      verb: string
+      subject?: string | undefined
+      object?: string | undefined
+      data?: T | undefined
+      encodedData: string | null
+      now: number
+    }> = []
 
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
       for (const [index, action] of actions.entries()) {
         const record = `action ${index}`
         const id = crypto.randomUUID()
-        this.store(
-          record,
-          `INSERT INTO actions (id, verb, subject, object, data, status, created_at, completed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        const encodedData = action.data === undefined ? null : this.encode(record, action.data)
+        entries.push({
           id,
-          action.verb,
-          action.subject ?? null,
-          action.object ?? null,
-          action.data === undefined ? null : this.encode(record, action.data),
-          ActionStatus.COMPLETED,
+          verb: action.verb,
+          subject: action.subject,
+          object: action.object,
+          data: action.data,
+          encodedData,
           now,
-          now
-        )
+        })
         results.push({
           id,
           verb: action.verb,
@@ -1548,6 +4081,7 @@ export class NS implements DigitalObjectsProvider {
           completedAt: new Date(now),
         })
       }
+      this.appendActionsInternal(entries)
     })
 
     return results
