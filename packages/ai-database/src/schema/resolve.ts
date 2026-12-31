@@ -454,39 +454,60 @@ function whenAwaited<T>(load: () => Promise<T>): Promise<T> {
   return markLoader(promise)
 }
 
+interface RefMeta {
+  id: string
+  type: string
+  load: () => Promise<Row | null>
+}
+
+const refMeta = new WeakMap<object, RefMeta>()
+
+// Shared prototype for lazy references — avoids allocating a Proxy and handler object per field
+// on every hydrated row. Own enumerable keys remain empty so spreading copies nothing.
+const REF_PROTO = {
+  then(this: object, resolve: (row: Row | null) => void, reject: (error: unknown) => void) {
+    return refMeta.get(this)!.load().then(resolve, reject)
+  },
+  get $id(): string {
+    return refMeta.get(this)!.id
+  },
+  get $type(): string {
+    return refMeta.get(this)!.type
+  },
+  match(this: object, pattern: RegExp) {
+    return refMeta.get(this)!.id.match(pattern)
+  },
+  valueOf(this: object) {
+    return refMeta.get(this)!.id
+  },
+  toString(this: object) {
+    return refMeta.get(this)!.id
+  },
+  [Symbol.toPrimitive](this: object) {
+    return refMeta.get(this)!.id
+  },
+}
+
 // References behave like IDs until awaited. Keep their implementation details
-// non-enumerable so spreading an entity does not start a read.
+// off own keys so spreading an entity does not start a read.
 function reference(
   id: string,
   type: string,
   stored: string | undefined,
   load: () => Promise<Row | null>
 ) {
-  const proxy = new Proxy(
-    {},
-    {
-      get(_, key) {
-        switch (key) {
-          case 'then':
-            return (resolve: (row: Row | null) => void, reject: (error: unknown) => void) =>
-              load().then(resolve, reject)
-          case '$id':
-            return id
-          case '$type':
-            return type
-          case 'match':
-            return (pattern: RegExp) => id.match(pattern)
-          case 'valueOf':
-          case 'toString':
-          case Symbol.toPrimitive:
-            return () => id
-          default:
-            return undefined
-        }
-      },
-    }
-  )
-  return markReference(proxy, id, stored)
+  const ref = Object.create(REF_PROTO) as object
+  refMeta.set(ref, { id, type, load })
+  return markReference(ref, id, stored)
+}
+
+interface ReverseRelatedCapable {
+  reverseRelated?(
+    toType: string,
+    toId: string,
+    relation: string,
+    fromType?: string
+  ): Promise<Row[]>
 }
 
 /** Hydrate stored references lazily. DB arrays support awaiting individual
@@ -521,9 +542,15 @@ export function hydrateEntity(
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
-      hydrated[name] = reference(stored, member() ?? related.name, member(), async () =>
-        lookup(await resolveProvider(), stored)
-      )
+      let cached: object | undefined
+      Object.defineProperty(hydrated, name, {
+        enumerable: true,
+        configurable: true,
+        get: () =>
+          (cached ??= reference(stored, member() ?? related.name, member(), async () =>
+            lookup(await resolveProvider(), stored)
+          )),
+      })
       continue
     }
 
@@ -600,7 +627,24 @@ export function hydrateEntity(
         } else {
           for (const [link, forward] of inverse) {
             const targets = forward.unionTypes ?? [entity.name]
-            // Providers cannot look up a link from its target, so try each record
+            // Fast path 1: scalar forward field can be looked up directly via where filter.
+            if (!forward.isArray) {
+              const rows = await inverseRows(provider, target, link, entity.name, id)
+              if (rows.length > 0) return hydrateRelated(rows[0]!, target.name, !!union)
+              continue
+            }
+            // Fast path 2: provider supports direct reverse relation lookup (O(1) index query).
+            const rev = (provider as ReverseRelatedCapable).reverseRelated
+            if (typeof rev === 'function') {
+              const candidates = await rev.call(provider, entity.name, id, link, type)
+              for (const candidate of candidates) {
+                const holds = listHolds(candidate, link, forward.unionTypes, entity.name, id)
+                if (holds !== false) {
+                  return hydrateRelated(candidate, target.name, !!union)
+                }
+              }
+            }
+            // Fallback: providers without reverse lookup (or un-indexed array fields).
             for await (const candidate of eachRecord(provider, type)) {
               // The stored ids count. Relations of an earlier version can be out of date.
               let matches = listHolds(candidate, link, forward.unionTypes, entity.name, id)

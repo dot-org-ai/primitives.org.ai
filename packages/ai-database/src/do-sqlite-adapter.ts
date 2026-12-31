@@ -813,6 +813,19 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     return rows.map(DOSqliteAdapter.normalizeEntity)
   }
 
+  /** Reverse relation traversal (incoming edges), hitting idx_rels_to_id_relation in one round trip. */
+  async reverseRelated(
+    toType: string,
+    toId: string,
+    relation: string,
+    fromType?: string
+  ): Promise<Record<string, unknown>[]> {
+    const params = new URLSearchParams({ to_id: toId, relation, direction: 'in' })
+    if (fromType) params.set('type', fromType)
+    const rows = await this.doFetch<DOEntityRow[]>({ type: toType }, `/traverse?${params.toString()}`)
+    return rows.map(DOSqliteAdapter.normalizeEntity)
+  }
+
   async relate(
     fromType: string,
     fromId: string,
