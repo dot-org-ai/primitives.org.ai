@@ -908,14 +908,14 @@ describe('Core Schema: SQLite Indexes', () => {
     )
   })
 
-  it('should create index on _rels(from_id, relation) for outgoing edge queries', async () => {
+  it('should not create redundant explicit index on _rels(from_id, relation) (covered by PRIMARY KEY)', async () => {
     await doRequest(stub, '/rels')
 
     const res = await doRequest(stub, '/meta/indexes')
     expect(res.status).toBe(200)
     const indexes = (await res.json()) as Array<Record<string, unknown>>
     const indexNames = indexes.map((i) => i['name'] as string)
-    expect(indexNames.some((n) => n.includes('from') || n.includes('_rels_from'))).toBe(true)
+    expect(indexNames.some((n) => n === 'idx_rels_from_id_relation')).toBe(false)
   })
 
   it('should create index on _rels(to_id, relation) for incoming edge queries', async () => {

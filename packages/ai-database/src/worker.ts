@@ -429,6 +429,7 @@ try {
 }
 import {
   actionStatusOf,
+  isTerminalActionStatus,
   normalizeActionStatus,
   type ActionStatusType,
 } from 'digital-objects/action-status'
@@ -1250,6 +1251,7 @@ function digest(text: string): string {
  * plus graph traversal queries.
  */
 export class DatabaseDO extends DurableObjectBase {
+  private storage!: MockDurableObjectStorage
   private sql!: SqlStorage
   private schemas: SchemaRegistry
   private initialized = false
@@ -1278,6 +1280,7 @@ export class DatabaseDO extends DurableObjectBase {
 
   constructor(state: MockDurableObjectState, env: unknown) {
     super(state, env)
+    this.storage = state.storage
     this.sql = state.storage.sql
     this.schemas = new SchemaRegistry(
       state.storage,
@@ -1291,8 +1294,36 @@ export class DatabaseDO extends DurableObjectBase {
     )
   }
 
+  private runInTransaction<T>(fn: () => T): T {
+    if (typeof this.storage.transactionSync === 'function') {
+      return this.storage.transactionSync(fn)
+    }
+    return fn()
+  }
+
   private ensureSchema(): void {
     if (this.initialized) return
+
+    // Fast path for cold wakes on already-initialized DOs: 1 read, 0 writes, 0 DDL.
+    try {
+      const metaRows = this.sql
+        .exec(`SELECT key, value FROM _meta WHERE key IN ('schema_rev', 'embeddings_model')`)
+        .toArray() as MetaRow[]
+      let ready = false
+      for (const row of metaRows) {
+        if (row.key === 'schema_rev' && row.value === '2') {
+          ready = true
+        } else if (row.key === 'embeddings_model') {
+          this.embeddingsConfig.model = row.value
+        }
+      }
+      if (ready) {
+        this.initialized = true
+        return
+      }
+    } catch {
+      // _meta does not exist yet — run full initialization below.
+    }
 
     // Create _data table
     this.sql.exec(`
@@ -1331,11 +1362,9 @@ export class DatabaseDO extends DurableObjectBase {
     `)
 
     // Create indexes for performance
+    // Note: (from_id, relation) is already covered by PRIMARY KEY(from_id, relation, to_id).
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_type ON _data(type)`)
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_created_at ON _data(created_at)`)
-    this.sql.exec(
-      `CREATE INDEX IF NOT EXISTS idx_rels_from_id_relation ON _rels(from_id, relation)`
-    )
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_rels_to_id_relation ON _rels(to_id, relation)`)
 
     // Create _events table for event sourcing
@@ -1368,6 +1397,7 @@ export class DatabaseDO extends DurableObjectBase {
     `)
 
     // Create _embeddings table for semantic search
+    // Note: (entity_type, entity_id) and (entity_type) are already covered by UNIQUE(entity_type, entity_id).
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS _embeddings (
         id TEXT PRIMARY KEY,
@@ -1387,18 +1417,14 @@ export class DatabaseDO extends DurableObjectBase {
       .toArray()
     if (hasSource.length === 0) this.sql.exec('ALTER TABLE _embeddings ADD COLUMN source TEXT')
 
-    // Create index for _embeddings table
-    this.sql.exec(
-      `CREATE INDEX IF NOT EXISTS idx_embeddings_entity ON _embeddings(entity_type, entity_id)`
-    )
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_embeddings_type ON _embeddings(entity_type)`)
-
     this.schemas.createTables()
 
     const [model] = this.sql
       .exec(`SELECT value FROM _meta WHERE key = 'embeddings_model'`)
       .toArray() as { value: string }[]
     if (model) this.embeddingsConfig.model = model.value
+
+    this.sql.exec(`INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_rev', '2')`)
 
     this.initialized = true
   }
@@ -1411,6 +1437,16 @@ export class DatabaseDO extends DurableObjectBase {
     const method = request.method
 
     try {
+      // Route: /batch/commit (bulk transactional commit of things + actions)
+      if (path === '/batch/commit' && method === 'POST') {
+        return await this.handleBatchCommit(request)
+      }
+
+      // Route: /data/batch (batched getMany by ids)
+      if (path === '/data/batch' && method === 'POST') {
+        return await this.handleBatchGetData(request)
+      }
+
       // Route: /data (list or insert)
       if (path === '/data' && method === 'GET') {
         return this.handleListData(url)
@@ -1713,6 +1749,164 @@ export class DatabaseDO extends DurableObjectBase {
       created_at: now,
       updated_at: now,
     }
+    return Response.json(result)
+  }
+
+  private async handleBatchGetData(request: Request): Promise<Response> {
+    const body = await readBody<{ ids?: unknown; type?: unknown }>(request, ['ids', 'type'])
+    const { ids, type } = body
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+      return Response.json({ error: 'ids must be an array of strings' }, { status: 400 })
+    }
+    if (type !== undefined && typeof type !== 'string') {
+      return Response.json({ error: 'type must be a string' }, { status: 400 })
+    }
+    if (ids.length === 0) return Response.json([])
+    return this.fetchEntitiesByIds([...new Set(ids as string[])], (type as string) ?? null)
+  }
+
+  private async handleBatchCommit(request: Request): Promise<Response> {
+    type BatchThingInput = { id: string; type: string; data?: Record<string, unknown> }
+    type BatchActionInput = {
+      id?: string
+      verb: string
+      subject?: string
+      object?: string
+      roles?: Record<string, string>
+      data?: Record<string, unknown>
+      status?: string
+    }
+    type BatchRelInput = {
+      from_id: string
+      relation: string
+      to_id: string
+      metadata?: Record<string, unknown>
+    }
+    const body = await readBody<{
+      things?: BatchThingInput[]
+      actions?: BatchActionInput[]
+      rels?: BatchRelInput[]
+    }>(request, ['things', 'actions', 'rels'])
+
+    const things = body.things ?? []
+    const actions = body.actions ?? []
+    const rels = body.rels ?? []
+    if (!Array.isArray(things) || !Array.isArray(actions) || !Array.isArray(rels)) {
+      return Response.json({ error: 'things, actions, and rels must be arrays' }, { status: 400 })
+    }
+
+    for (const thing of things) {
+      if (!thing || typeof thing.id !== 'string' || !thing.type || typeof thing.type !== 'string') {
+        return Response.json({ error: 'each thing requires string id and type' }, { status: 400 })
+      }
+      rejectPrototypeKeys(thing.data)
+    }
+    for (const action of actions) {
+      if (!action || typeof action.verb !== 'string' || !action.verb) {
+        return Response.json({ error: 'each action requires a verb' }, { status: 400 })
+      }
+      if (action.id !== undefined && typeof action.id !== 'string') {
+        return Response.json({ error: 'action id must be a string' }, { status: 400 })
+      }
+      rejectPrototypeKeys([action.roles, action.data], 'action')
+    }
+    for (const rel of rels) {
+      if (
+        !rel ||
+        typeof rel.from_id !== 'string' ||
+        typeof rel.relation !== 'string' ||
+        typeof rel.to_id !== 'string' ||
+        !rel.relation.trim()
+      ) {
+        return Response.json(
+          { error: 'each rel requires from_id, non-empty relation, and to_id' },
+          { status: 400 }
+        )
+      }
+      rejectPrototypeKeys(rel.metadata, 'metadata')
+    }
+
+    const result = this.runInTransaction(() => {
+      let thingsInserted = 0
+      let actionsInserted = 0
+      let relsInserted = 0
+
+      // Preload existing IDs in one SQL query for idempotent ON CONFLICT DO NOTHING semantics.
+      const candidateIds: string[] = []
+      for (const thing of things) candidateIds.push(thing.id)
+      const preparedActions = actions.map((action) => {
+        const id = action.id ?? crypto.randomUUID()
+        candidateIds.push(id)
+        return { id, action }
+      })
+      const existingIds = new Set<string>()
+      if (candidateIds.length > 0) {
+        const among = amongSql('id', [...new Set(candidateIds)])
+        for (const row of this.sql.exec(`SELECT id FROM _data WHERE ${among.sql}`, ...among.params).toArray()) {
+          existingIds.add((row as { id: string }).id)
+        }
+      }
+
+      for (const thing of things) {
+        if (existingIds.has(thing.id)) continue
+        const record = this.schemas.prepareInsert(thing.type, thing.data ?? {})
+        const now = new Date(this.creationTimes.next(thing.id)).toISOString()
+        this.sql.exec(
+          'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+          thing.id,
+          thing.type,
+          JSON.stringify(record),
+          now,
+          now
+        )
+        existingIds.add(thing.id)
+        thingsInserted++
+      }
+
+      for (const { id, action } of preparedActions) {
+        if (existingIds.has(id)) continue
+        const status = action.status ?? 'completed'
+        const now = new Date(this.creationTimes.next(id)).toISOString()
+        const data: Record<string, unknown> = {
+          verb: action.verb,
+          status,
+        }
+        if (action.subject !== undefined) data['subject'] = action.subject
+        if (action.object !== undefined) data['object'] = action.object
+        if (action.roles !== undefined) data['roles'] = action.roles
+        if (action.data !== undefined) data['data'] = action.data
+        if (isTerminalActionStatus(status)) data['completedAt'] = now
+
+        this.sql.exec(
+          'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+          id,
+          '__svo_action',
+          JSON.stringify(data),
+          now,
+          now
+        )
+        existingIds.add(id)
+        actionsInserted++
+      }
+
+      if (rels.length > 0) {
+        const now = new Date().toISOString()
+        for (const rel of rels) {
+          const cursor = this.sql.exec(
+            'INSERT OR IGNORE INTO _rels (from_id, relation, to_id, metadata, created_at) VALUES (?, ?, ?, ?, ?)',
+            rel.from_id,
+            rel.relation,
+            rel.to_id,
+            rel.metadata ? JSON.stringify(rel.metadata) : null,
+            now
+          ) as { rowsWritten?: number }
+          relsInserted += cursor.rowsWritten ?? 1
+        }
+      }
+
+      return { thingsInserted, actionsInserted, relsInserted }
+    })
+
     return Response.json(result)
   }
 
@@ -2538,7 +2732,7 @@ export class DatabaseDO extends DurableObjectBase {
 
   /** Read records of `_data`. Everything in `options` comes from the caller. */
   private selectData(
-    { type, where }: { type?: string; where?: unknown },
+    { type, where, searchQuery }: { type?: string; where?: unknown; searchQuery?: string },
     options:
       | URLSearchParams
       | { [option in 'orderBy' | 'order' | 'limit' | 'offset']?: unknown } = {}
@@ -2551,6 +2745,17 @@ export class DatabaseDO extends DurableObjectBase {
       ...(type === undefined ? [] : [`type = ${bind(type)}`]),
       ...whereSql(where, bind),
     ]
+    if (searchQuery !== undefined) {
+      // Exact ASCII-safe SQLite pre-filter: SQLite LOWER() only folds ASCII and raw JSON escapes
+      // special chars with '\', so pass any row containing '\' or multi-byte UTF-8 chars through.
+      const lowerQuery = searchQuery.toLowerCase()
+      // eslint-disable-next-line no-control-regex
+      if (lowerQuery.length > 0 && /^[\x20-\x7e]*$/.test(lowerQuery) && !/["\\]/.test(lowerQuery)) {
+        conditions.push(
+          `(instr(LOWER(data), ${bind(lowerQuery)}) > 0 OR instr(data, '\\') > 0 OR length(data) < length(CAST(data AS BLOB)))`
+        )
+      }
+    }
     const filter = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
     const sort = orderSql(option('orderBy'), option('order'), bind)
     const page = pageSql(option('limit'), option('offset'))
@@ -2663,13 +2868,13 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   /**
-   * Calculate a simple relevance score based on term matches
+   * Calculate a simple relevance score based on pre-lowercased text and pre-split query terms
    */
-  private calculateRelevanceScore(text: string, query: string): number {
-    const lowerText = text.toLowerCase()
-    const lowerQuery = query.toLowerCase()
-    const terms = lowerQuery.split(/\s+/).filter((t) => t.length > 0)
-
+  private calculateRelevanceScoreLower(
+    lowerText: string,
+    lowerQuery: string,
+    terms: string[]
+  ): number {
     if (terms.length === 0) return 0
 
     let matchCount = 0
@@ -2716,11 +2921,13 @@ export class DatabaseDO extends DurableObjectBase {
     const minScore = readMinScore(body.minScore)
     const offset = readCount(body.offset, 'offset') ?? 0
     const limit = readCount(body.limit, 'limit') ?? Infinity
+    const lowerQuery = searchQuery.toLowerCase()
+    const terms = lowerQuery.split(/\s+/).filter((t) => t.length > 0)
 
     // Filter and score results
     const results: Array<{ row: DeserializedDataRow; score: number }> = []
 
-    for (const record of this.selectData({ type, where }, { orderBy, order })) {
+    for (const record of this.selectData({ type, where, searchQuery }, { orderBy, order })) {
       const data = record.data
 
       // Determine which fields to search
@@ -2736,11 +2943,11 @@ export class DatabaseDO extends DurableObjectBase {
         const value = data[field]
         if (value === undefined || value === null) continue
 
-        const stringValue = String(value)
-        // Case-insensitive comparison
-        if (stringValue.toLowerCase().includes(searchQuery.toLowerCase())) {
+        const lowerValue = String(value).toLowerCase()
+        // Case-insensitive comparison (single toLowerCase per field value)
+        if (lowerValue.includes(lowerQuery)) {
           hasMatch = true
-          const fieldScore = this.calculateRelevanceScore(stringValue, searchQuery)
+          const fieldScore = this.calculateRelevanceScoreLower(lowerValue, lowerQuery, terms)
           maxScore = Math.max(maxScore, fieldScore)
         }
       }

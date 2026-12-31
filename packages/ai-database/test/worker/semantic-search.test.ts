@@ -319,7 +319,7 @@ describe('Semantic Search - _embeddings table', () => {
     expect(embedding).toHaveProperty('updated_at')
   })
 
-  it('should create index on _embeddings(entity_type, entity_id)', async () => {
+  it('should not create redundant explicit indexes on _embeddings (covered by UNIQUE constraint)', async () => {
     await insertData(stub, { id: 'idx-1', type: 'Index', data: { name: 'test' } })
 
     const res = await doRequest(stub, '/meta/indexes')
@@ -327,7 +327,8 @@ describe('Semantic Search - _embeddings table', () => {
     const indexes = (await res.json()) as Array<Record<string, unknown>>
     const indexNames = indexes.map((i) => i['name'] as string)
 
-    expect(indexNames.some((n) => n.includes('embedding') || n.includes('_embeddings'))).toBe(true)
+    expect(indexNames.includes('idx_embeddings_entity')).toBe(false)
+    expect(indexNames.includes('idx_embeddings_type')).toBe(false)
   })
 })
 
