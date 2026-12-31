@@ -35,6 +35,12 @@ import {
   streamEnd,
   type End,
 } from './output-limit.js'
+import {
+  cloneCachedResult,
+  isCacheableCall,
+  promptCacheKey,
+  type CacheMiddlewareStore,
+} from './middleware/cache.js'
 import type { ZodTypeAny } from 'zod'
 
 // For code that uses only `ai-functions/generate`
@@ -44,7 +50,218 @@ export {
   BudgetExceededError,
   cutOffReason,
   OutputLimitError,
+  promptCacheKey,
 }
+
+/** Opt-in caching and singleflight coalescing options for `generateText` / `generateObject`. */
+export interface GenerateCacheOptions {
+  /** Enable/disable cache lookup & storage (@default true when object is passed) */
+  enabled?: boolean
+  /**
+   * Coalesce concurrent identical in-flight requests so N callers share 1 provider call
+   * (@default true when caching is enabled).
+   */
+  singleflight?: boolean
+  /** Time-to-live in milliseconds for cached entries (@default 86_400_000 / 24h) */
+  ttlMs?: number
+  /** Max entries kept in the default in-memory LRU cache (@default 1000) */
+  maxEntries?: number
+  /**
+   * Maximum temperature eligible for caching/singleflight when no `seed` is set
+   * and `shareNonDeterministic` is false (@default 0).
+   */
+  maxTemperature?: number
+  /** Opt in to sharing/coalescing non-deterministic high-temperature calls (@default false) */
+  shareNonDeterministic?: boolean
+  /** Optional custom cache key override */
+  key?: string
+  /** Optional custom backing store */
+  store?: {
+    get(key: string): { value: unknown; createdAt: number } | undefined
+    set(key: string, entry: { value: unknown; createdAt: number }): void
+    delete(key: string): void
+  }
+}
+
+const DEFAULT_GENERATE_TTL_MS = 24 * 60 * 60 * 1000
+const DEFAULT_GENERATE_MAX_ENTRIES = 1000
+
+interface DefaultCacheRecord {
+  value: unknown
+  createdAt: number
+}
+
+const defaultGenerateCache = new Map<string, DefaultCacheRecord>()
+const defaultInFlight = new Map<string, Promise<unknown>>()
+const customInFlight = new WeakMap<object, Map<string, Promise<unknown>>>()
+
+/** Clear the default in-memory generation cache and in-flight coalescing state. */
+export function clearGenerationCache(): void {
+  defaultGenerateCache.clear()
+  defaultInFlight.clear()
+}
+
+function defaultCacheGet(key: string, ttlMs: number): unknown | undefined {
+  const entry = defaultGenerateCache.get(key)
+  if (!entry) return undefined
+  if (Date.now() - entry.createdAt > ttlMs) {
+    defaultGenerateCache.delete(key)
+    return undefined
+  }
+  // O(1) LRU promotion
+  defaultGenerateCache.delete(key)
+  defaultGenerateCache.set(key, entry)
+  return entry.value
+}
+
+function defaultCacheSet(key: string, value: unknown, ttlMs: number, maxEntries: number): void {
+  const now = Date.now()
+  defaultGenerateCache.delete(key)
+  if (maxEntries > 0) {
+    for (const [oldest, entry] of defaultGenerateCache) {
+      if (now - entry.createdAt <= ttlMs && defaultGenerateCache.size < maxEntries) break
+      defaultGenerateCache.delete(oldest)
+    }
+  }
+  defaultGenerateCache.set(key, { value, createdAt: now })
+}
+
+function getInFlightMap(store?: GenerateCacheOptions['store']): Map<string, Promise<unknown>> {
+  if (!store) return defaultInFlight
+  let map = customInFlight.get(store)
+  if (!map) {
+    map = new Map()
+    customInFlight.set(store, map)
+  }
+  return map
+}
+
+function normalizeCacheOptions(
+  cache: boolean | GenerateCacheOptions | undefined
+): Required<Pick<GenerateCacheOptions, 'enabled' | 'singleflight' | 'ttlMs' | 'maxEntries' | 'maxTemperature' | 'shareNonDeterministic'>> &
+  Pick<GenerateCacheOptions, 'key' | 'store'> | null {
+  if (!cache) return null
+  if (cache === true) {
+    return {
+      enabled: true,
+      singleflight: true,
+      ttlMs: DEFAULT_GENERATE_TTL_MS,
+      maxEntries: DEFAULT_GENERATE_MAX_ENTRIES,
+      maxTemperature: 0,
+      shareNonDeterministic: false,
+    }
+  }
+  if (cache.enabled === false) return null
+  return {
+    enabled: true,
+    singleflight: cache.singleflight ?? true,
+    ttlMs: cache.ttlMs ?? DEFAULT_GENERATE_TTL_MS,
+    maxEntries: cache.maxEntries ?? DEFAULT_GENERATE_MAX_ENTRIES,
+    maxTemperature: cache.maxTemperature ?? 0,
+    shareNonDeterministic: cache.shareNonDeterministic ?? false,
+    ...(cache.key !== undefined ? { key: cache.key } : {}),
+    ...(cache.store !== undefined ? { store: cache.store } : {}),
+  }
+}
+
+function keyModelOf(modelArg: ModelArg): string | { modelId?: string; provider?: string } {
+  if (typeof modelArg === 'string') return modelArg
+  const obj = modelArg as { modelId?: string; provider?: string }
+  return {
+    ...(obj.provider !== undefined ? { provider: obj.provider } : {}),
+    ...(obj.modelId !== undefined ? { modelId: obj.modelId } : {}),
+  }
+}
+
+async function runWithCacheAndSingleflight<T>(
+  kind: 'text' | 'object',
+  options: GenerateOptions & { schema?: unknown },
+  fn: () => Promise<T>,
+  shouldCache: (result: T) => boolean = () => true
+): Promise<T> {
+  const cfg = normalizeCacheOptions(options.cache)
+  if (!cfg) return fn()
+  if (
+    !isCacheableCall({
+      temperature: options.temperature,
+      seed: options.seed,
+      maxTemperature: cfg.maxTemperature,
+      shareNonDeterministic: cfg.shareNonDeterministic,
+    })
+  ) {
+    return fn()
+  }
+
+  const key =
+    cfg.key ??
+    `${kind}:${promptCacheKey({
+      model: keyModelOf(options.model),
+      prompt: options.prompt,
+      messages: options.messages,
+      system: options.system,
+      schema: options.schema,
+      temperature: options.temperature,
+      topP: options.topP,
+      topK: options.topK,
+      maxOutputTokens: options.maxOutputTokens,
+      maxTokens: options.maxTokens,
+      presencePenalty: options.presencePenalty,
+      frequencyPenalty: options.frequencyPenalty,
+      stopSequences: options.stopSequences,
+      seed: options.seed,
+      providerOptions: options.providerOptions,
+      tools: (options as GenerateTextOptions).tools,
+      toolChoice: (options as GenerateTextOptions).toolChoice,
+      headers: options.headers,
+    })}`
+
+  if (cfg.store) {
+    const cached = cfg.store.get(key)
+    if (cached !== undefined) {
+      if (Date.now() - cached.createdAt > cfg.ttlMs) {
+        cfg.store.delete(key)
+      } else {
+        return cloneCachedResult(cached.value as T)
+      }
+    }
+  } else {
+    const cached = defaultCacheGet(key, cfg.ttlMs)
+    if (cached !== undefined) {
+      return cloneCachedResult(cached as T)
+    }
+  }
+
+  const inFlight = getInFlightMap(cfg.store)
+  if (cfg.singleflight) {
+    const pending = inFlight.get(key)
+    if (pending !== undefined) {
+      return cloneCachedResult((await pending) as T)
+    }
+  }
+
+  const run = (async () => {
+    try {
+      const result = await fn()
+      const snapshot = cloneCachedResult(result)
+      if (shouldCache(result)) {
+        if (cfg.store) {
+          cfg.store.set(key, { value: snapshot, createdAt: Date.now() })
+        } else {
+          defaultCacheSet(key, snapshot, cfg.ttlMs, cfg.maxEntries)
+        }
+      }
+      return snapshot
+    } finally {
+      if (cfg.singleflight) inFlight.delete(key)
+    }
+  })()
+
+  if (cfg.singleflight) inFlight.set(key, run)
+  return cloneCachedResult(await run)
+}
+
+// Keep type export used by downstream consumers
+export type { CacheMiddlewareStore }
 
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema
@@ -96,6 +313,12 @@ interface GenerateOptions extends CallSettings {
    * can leave no room for the answer. The same as `maxOutputTokens`, which wins if both are there.
    */
   maxTokens?: number
+  /**
+   * Opt-in content-addressed caching and in-flight singleflight coalescing.
+   * Disabled by default to stay non-breaking. High-temperature calls without a `seed`
+   * are never shared unless `shareNonDeterministic: true` is set.
+   */
+  cache?: boolean | GenerateCacheOptions
 }
 
 interface GenerateObjectOptions<T> extends GenerateOptions {
@@ -117,9 +340,10 @@ interface GenerateTextOptions
 }
 
 /** The options under the names that the AI SDK reads */
-function toSdkOptions<T extends { maxTokens?: number; maxSteps?: number } & CallSettings>({
+function toSdkOptions<T extends { maxTokens?: number; maxSteps?: number; cache?: unknown } & CallSettings>({
   maxTokens,
   maxSteps,
+  cache: _cache,
   ...options
 }: T) {
   const { stopWhen } = options as Pick<GenerateTextOptions, 'stopWhen'>
@@ -232,37 +456,39 @@ export async function generateObject<const T>(options: GenerateObjectOptions<T>)
   providerMetadata?: unknown
 }> {
   checkPrompts(options)
-  const model = await resolveModel(options.model)
-  const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, ...rest } = toSdkOptions(options)
-  let end: (End & { providerMetadata?: unknown }) | undefined
-  // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
-  const sdkOptions = {
-    ...rest,
-    model,
-    output: Output.object({ schema }),
-  } as unknown as SdkOptions
-  try {
-    const result = await sdkGenerateText({
-      ...sdkOptions,
-      // An error of the SDK has neither the usage of all steps nor the raw reason, which alone tells of
-      // a full context window. This comes before the error.
-      onFinish: (event) => {
-        end = event
-        return sdkOptions.onFinish?.(event)
-      },
-    })
-    completeText(result, limitOf(options))
-    const { usage, warnings, providerMetadata } = result
-    return { object: result.output as ValueOfSchema<T>, usage, warnings, providerMetadata }
-  } catch (error) {
-    const thrown = limitErrorOf(error, end, limitOf(options))
-    if (end && thrown instanceof Error && Object.isExtensible(thrown)) {
-      const { totalUsage, usage, providerMetadata } = end
-      Object.assign(thrown, { usage: totalUsage ?? usage, providerMetadata })
+  return runWithCacheAndSingleflight('object', options, async () => {
+    const model = await resolveModel(options.model)
+    const schema = resolveSchema(options.schema as SchemaArg)
+    const { schema: _schema, ...rest } = toSdkOptions(options)
+    let end: (End & { providerMetadata?: unknown }) | undefined
+    // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
+    const sdkOptions = {
+      ...rest,
+      model,
+      output: Output.object({ schema }),
+    } as unknown as SdkOptions
+    try {
+      const result = await sdkGenerateText({
+        ...sdkOptions,
+        // An error of the SDK has neither the usage of all steps nor the raw reason, which alone tells of
+        // a full context window. This comes before the error.
+        onFinish: (event) => {
+          end = event
+          return sdkOptions.onFinish?.(event)
+        },
+      })
+      completeText(result, limitOf(options))
+      const { usage, warnings, providerMetadata } = result
+      return { object: result.output as ValueOfSchema<T>, usage, warnings, providerMetadata }
+    } catch (error) {
+      const thrown = limitErrorOf(error, end, limitOf(options))
+      if (end && thrown instanceof Error && Object.isExtensible(thrown)) {
+        const { totalUsage, usage, providerMetadata } = end
+        Object.assign(thrown, { usage: totalUsage ?? usage, providerMetadata })
+      }
+      throw thrown
     }
-    throw thrown
-  }
+  })
 }
 
 /**
@@ -296,17 +522,24 @@ export async function generateText(
   options: GenerateTextOptions
 ): Promise<Awaited<ReturnType<typeof sdkGenerateText>>> {
   checkPrompts(options)
-  const resolved = await resolveModel(options.model)
-  const model = options.tools ? withToolNames(resolved) : resolved
-  const result = await sdkGenerateText({
-    ...toSdkOptions(options),
-    model,
-  } as Parameters<typeof sdkGenerateText>[0]).catch((error) => {
-    throw requestErrorOf(error)
-  })
-  assertNotBlocked(result, result.text)
-  warnIfCutOff(result, options)
-  return result
+  return runWithCacheAndSingleflight(
+    'text',
+    options,
+    async () => {
+      const resolved = await resolveModel(options.model)
+      const model = options.tools ? withToolNames(resolved) : resolved
+      const result = await sdkGenerateText({
+        ...toSdkOptions(options),
+        model,
+      } as Parameters<typeof sdkGenerateText>[0]).catch((error) => {
+        throw requestErrorOf(error)
+      })
+      assertNotBlocked(result, result.text)
+      warnIfCutOff(result, options)
+      return result
+    },
+    (result) => !cutOffReason(result)
+  )
 }
 
 /**

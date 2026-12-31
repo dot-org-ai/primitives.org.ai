@@ -108,19 +108,13 @@ export interface CacheStorage<T> {
  */
 export class MemoryCache<T> implements CacheStorage<T> {
   private cache: Map<string, CacheEntry<T>> = new Map()
-  private accessOrder: string[] = []
   private options: MemoryCacheOptions
-  private cleanupTimer?: ReturnType<typeof setInterval>
+  private hasAnyTTL = false
 
   constructor(options: MemoryCacheOptions = {}) {
     this.options = options
-
-    // Start cleanup timer if interval is specified
-    if (options.cleanupInterval && options.cleanupInterval > 0) {
-      this.cleanupTimer = setInterval(() => {
-        this.cleanup()
-      }, options.cleanupInterval)
-    }
+    // Lazy TTL expiry on read/write — never spawn a background setInterval timer
+    // (preserves Worker/DO hibernation and prevents event-loop timer leaks).
   }
 
   /**
@@ -133,23 +127,24 @@ export class MemoryCache<T> implements CacheStorage<T> {
       return undefined
     }
 
-    // Check if expired
-    if (entry.expiresAt && Date.now() > entry.expiresAt) {
+    const now = Date.now()
+    // Lazy expiry check on read
+    if (entry.expiresAt && now > entry.expiresAt) {
       this.cache.delete(key)
-      this.removeFromAccessOrder(key)
       return undefined
     }
 
     // Update access tracking
-    entry.lastAccessedAt = Date.now()
+    entry.lastAccessedAt = now
     entry.accessCount++
 
-    // Update access order for LRU
-    this.updateAccessOrder(key)
+    // O(1) LRU promotion: delete + re-insert moves key to Map tail (most recently used)
+    this.cache.delete(key)
+    this.cache.set(key, entry)
 
     // Sliding expiration - refresh TTL on access
     if (this.options.slidingExpiration && this.options.defaultTTL) {
-      entry.expiresAt = Date.now() + this.options.defaultTTL
+      entry.expiresAt = now + this.options.defaultTTL
     }
 
     return entry.value
@@ -161,6 +156,7 @@ export class MemoryCache<T> implements CacheStorage<T> {
   async set(key: string, value: T, options?: CacheOptions): Promise<void> {
     const now = Date.now()
     const ttl = options?.ttl ?? this.options.defaultTTL
+    if (ttl) this.hasAnyTTL = true
 
     const entry: CacheEntry<T> = {
       value,
@@ -170,13 +166,23 @@ export class MemoryCache<T> implements CacheStorage<T> {
       ...(ttl ? { expiresAt: now + ttl } : {}),
     }
 
-    // Check if we need to evict (LRU)
-    if (this.options.maxSize && this.cache.size >= this.options.maxSize && !this.cache.has(key)) {
-      this.evictLRU()
+    // If updating an existing key, delete first so re-insert promotes to MRU without evicting
+    if (this.cache.has(key)) {
+      this.cache.delete(key)
+    } else if (this.options.maxSize && this.cache.size >= this.options.maxSize) {
+      // Lazily prune expired entries from the oldest end first
+      this.pruneExpiredFront(now)
+      // O(1) LRU eviction: Map head is the least recently used key
+      while (this.cache.size >= this.options.maxSize) {
+        const lruKey = this.cache.keys().next().value
+        if (lruKey === undefined) break
+        this.cache.delete(lruKey)
+      }
+    } else {
+      this.pruneExpiredFront(now)
     }
 
     this.cache.set(key, entry)
-    this.updateAccessOrder(key)
   }
 
   /**
@@ -192,7 +198,6 @@ export class MemoryCache<T> implements CacheStorage<T> {
     // Check if expired
     if (entry.expiresAt && Date.now() > entry.expiresAt) {
       this.cache.delete(key)
-      this.removeFromAccessOrder(key)
       return false
     }
 
@@ -204,7 +209,6 @@ export class MemoryCache<T> implements CacheStorage<T> {
    */
   async delete(key: string): Promise<void> {
     this.cache.delete(key)
-    this.removeFromAccessOrder(key)
   }
 
   /**
@@ -212,14 +216,14 @@ export class MemoryCache<T> implements CacheStorage<T> {
    */
   async clear(): Promise<void> {
     this.cache.clear()
-    this.accessOrder = []
+    this.hasAnyTTL = false
   }
 
   /**
    * Get the number of entries (excluding expired)
    */
   async size(): Promise<number> {
-    await this.cleanup()
+    this.cleanup()
     return this.cache.size
   }
 
@@ -227,7 +231,7 @@ export class MemoryCache<T> implements CacheStorage<T> {
    * Get all keys
    */
   async keys(): Promise<string[]> {
-    await this.cleanup()
+    this.cleanup()
     return Array.from(this.cache.keys())
   }
 
@@ -244,7 +248,6 @@ export class MemoryCache<T> implements CacheStorage<T> {
     // Check if expired
     if (entry.expiresAt && Date.now() > entry.expiresAt) {
       this.cache.delete(key)
-      this.removeFromAccessOrder(key)
       return undefined
     }
 
@@ -252,62 +255,37 @@ export class MemoryCache<T> implements CacheStorage<T> {
   }
 
   /**
-   * Dispose cleanup timer
+   * Dispose hook retained for backwards compatibility (no background timers are allocated).
    */
   dispose(): void {
-    if (this.cleanupTimer) {
-      clearInterval(this.cleanupTimer)
-      delete this.cleanupTimer
+    // Intentionally a no-op: MemoryCache uses lazy TTL expiry with zero background timers.
+  }
+
+  /**
+   * Lazily prune expired entries from the oldest (head) end of the Map.
+   * Amortized O(1): stops at the first non-expired entry.
+   */
+  private pruneExpiredFront(now: number): void {
+    if (!this.hasAnyTTL && !this.options.defaultTTL) return
+    for (const [key, entry] of this.cache) {
+      if (entry.expiresAt && now > entry.expiresAt) {
+        this.cache.delete(key)
+      } else {
+        break
+      }
     }
   }
 
   /**
    * Clean up expired entries
    */
-  private async cleanup(): Promise<void> {
+  private cleanup(): void {
+    if (!this.hasAnyTTL && !this.options.defaultTTL) return
     const now = Date.now()
-    const keysToDelete: string[] = []
-
     for (const [key, entry] of this.cache) {
       if (entry.expiresAt && now > entry.expiresAt) {
-        keysToDelete.push(key)
+        this.cache.delete(key)
       }
-    }
-
-    for (const key of keysToDelete) {
-      this.cache.delete(key)
-      this.removeFromAccessOrder(key)
-    }
-  }
-
-  /**
-   * Evict the least recently used entry
-   */
-  private evictLRU(): void {
-    if (this.accessOrder.length === 0) return
-
-    const lruKey = this.accessOrder[0]
-    if (lruKey) {
-      this.cache.delete(lruKey)
-      this.accessOrder.shift()
-    }
-  }
-
-  /**
-   * Update access order for LRU tracking
-   */
-  private updateAccessOrder(key: string): void {
-    this.removeFromAccessOrder(key)
-    this.accessOrder.push(key)
-  }
-
-  /**
-   * Remove a key from access order
-   */
-  private removeFromAccessOrder(key: string): void {
-    const index = this.accessOrder.indexOf(key)
-    if (index > -1) {
-      this.accessOrder.splice(index, 1)
     }
   }
 }

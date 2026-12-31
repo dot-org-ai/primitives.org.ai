@@ -103,7 +103,14 @@ export {
 } from './ai-promise.js'
 
 // Generation exports
-export { generateObject, generateText, streamObject, streamText } from './generate.js'
+export {
+  clearGenerationCache,
+  generateObject,
+  generateText,
+  streamObject,
+  streamText,
+  type GenerateCacheOptions,
+} from './generate.js'
 export { BlockedAnswerError } from './blocked-answer.js'
 export { BrokenStreamError } from './broken-stream.js'
 export { cutOffReason, OutputLimitError } from './output-limit.js'
@@ -425,11 +432,15 @@ export {
 // Composable middleware primitives
 export {
   cacheMiddleware,
+  cloneCachedResult,
   embeddingCacheMiddleware,
+  isCacheableCall,
+  promptCacheKey,
   budgetMiddleware,
   traceMiddleware,
   type CacheMiddlewareOptions,
   type CacheMiddlewareStore,
+  type PromptCacheKeyInput,
   type EmbedCacheMiddlewareOptions,
   type EmbedCacheMiddlewareStore,
   type BudgetMiddlewareOptions,
@@ -438,6 +449,22 @@ export {
   type TraceEventKind,
   type TraceMiddlewareOptions,
 } from './middleware/index.js'
+
+// Agentic → code cascade distillation gate
+export {
+  DistillationGate,
+  createDistillationGate,
+  estimateOutcomeCost,
+  type DistillationStage,
+  type DistillationOutcome,
+  type DistillationMetrics,
+  type DistillationSavings,
+  type DistillationTransitionEvent,
+  type DistillationStatus,
+  type DistillationGateOptions,
+  type DistillationExecuteHandlers,
+  type DistillationExecutionResult,
+} from './distillation.js'
 
 // Convenience composer
 export { wrapForV3, type WrapForV3Options } from './wrap-for-v3.js'

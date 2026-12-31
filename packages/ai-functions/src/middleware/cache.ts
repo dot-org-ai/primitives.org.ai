@@ -51,6 +51,10 @@ import { callKey } from './call-key.js'
 import { MemoryStore } from './memory-store.js'
 import { sentEnd, type SentEnd } from '../blocked-answer.js'
 import { blockedErrorOf, cutOffReason } from '../output-limit.js'
+import { hashKey } from '../cache.js'
+import { isZodSchema } from '../type-guards.js'
+import { zod3ToJSONSchema } from '../zod3-json-schema.js'
+import type { ZodTypeAny } from 'zod'
 
 // ============================================================================
 // Types
@@ -110,6 +114,48 @@ export interface CacheMiddlewareOptions {
   enabled?: boolean
   /** Optional custom path for the disk store (defaults to `.cache/v3-eval-cache.json`). */
   diskPath?: string
+  /**
+   * Coalesce concurrent identical in-flight `doGenerate` calls so N concurrent
+   * callers share 1 upstream provider call.
+   *
+   * @default true
+   */
+  singleflight?: boolean
+  /**
+   * Optional maximum temperature allowed for cache sharing / singleflight when
+   * no `seed` is set and `shareNonDeterministic` is not enabled.
+   * When unset, `cacheMiddleware` shares all calls (preserving existing behavior).
+   */
+  maxTemperature?: number
+  /**
+   * Opt in to sharing/coalescing non-deterministic calls above `maxTemperature`.
+   *
+   * @default false
+   */
+  shareNonDeterministic?: boolean
+}
+
+/** Input shape for {@link promptCacheKey}. */
+export interface PromptCacheKeyInput {
+  model: string | { modelId?: string | undefined; provider?: string | undefined }
+  prompt?: unknown
+  messages?: unknown
+  system?: string | undefined
+  schema?: unknown
+  temperature?: number | undefined
+  topP?: number | undefined
+  topK?: number | undefined
+  maxOutputTokens?: number | undefined
+  maxTokens?: number | undefined
+  presencePenalty?: number | undefined
+  frequencyPenalty?: number | undefined
+  stopSequences?: string[] | undefined
+  seed?: number | undefined
+  providerOptions?: unknown
+  tools?: unknown
+  toolChoice?: unknown
+  responseFormat?: unknown
+  headers?: Record<string, string | undefined> | undefined
 }
 
 // ============================================================================
@@ -229,6 +275,160 @@ class DiskStore implements CacheMiddlewareStore {
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000
 
+/** Recursively clone mutable values while preserving prototypes/getters (e.g. AI SDK's `DefaultGenerateTextResult`), Dates, and TypedArrays. */
+function deepCloneValue<T>(value: T, seen = new WeakMap<object, unknown>()): T {
+  if (value === null || typeof value !== 'object') return value
+  if (seen.has(value as object)) return seen.get(value as object) as T
+
+  if (value instanceof Date) return new Date(value.getTime()) as T
+  if (value instanceof RegExp) return new RegExp(value.source, value.flags) as T
+  if (ArrayBuffer.isView(value)) {
+    const view = value as ArrayBufferView
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice()
+    if (value instanceof DataView) {
+      return new DataView(bytes.buffer) as T
+    }
+    const Ctor = value.constructor as new (buffer: ArrayBufferLike) => T
+    return new Ctor(bytes.buffer)
+  }
+  if (Array.isArray(value)) {
+    const copy: unknown[] = []
+    seen.set(value, copy)
+    for (let i = 0; i < value.length; i++) copy[i] = deepCloneValue(value[i], seen)
+    return copy as T
+  }
+  if (value instanceof Map) {
+    const copy = new Map()
+    seen.set(value, copy)
+    for (const [k, v] of value) copy.set(deepCloneValue(k, seen), deepCloneValue(v, seen))
+    return copy as T
+  }
+  if (value instanceof Set) {
+    const copy = new Set()
+    seen.set(value, copy)
+    for (const v of value) copy.add(deepCloneValue(v, seen))
+    return copy as T
+  }
+
+  const proto = Object.getPrototypeOf(value)
+  if (proto === Object.prototype || proto === null) {
+    const copy: Record<string, unknown> = proto === null ? Object.create(null) : {}
+    seen.set(value as object, copy)
+    for (const key of Object.keys(value as object)) {
+      copy[key] = deepCloneValue((value as Record<string, unknown>)[key], seen)
+    }
+    return copy as T
+  }
+
+  // Class instance (e.g. AI SDK's DefaultGenerateTextResult): preserve prototype & getters,
+  // and clone own data properties so callers cannot mutate shared state.
+  const copy = Object.create(proto) as Record<PropertyKey, unknown>
+  seen.set(value as object, copy)
+  for (const key of Reflect.ownKeys(value as object)) {
+    const desc = Object.getOwnPropertyDescriptor(value as object, key)
+    if (!desc) continue
+    if ('value' in desc) {
+      Object.defineProperty(copy, key, { ...desc, value: deepCloneValue(desc.value, seen) })
+    } else {
+      Object.defineProperty(copy, key, desc)
+    }
+  }
+  return copy as T
+}
+
+/**
+ * Safely clone a cached or coalesced result so callers never leak mutable
+ * objects across cache entries or concurrent singleflight waiters.
+ */
+export function cloneCachedResult<T>(value: T): T {
+  return deepCloneValue(value)
+}
+
+/** Recursively canonicalize JSON Schema objects (sorting `required` arrays for key-order invariance). */
+function canonicalizeJsonSchema(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map(canonicalizeJsonSchema)
+  const record = value as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(record).sort()) {
+    const entry = record[key]
+    if (key === 'required' && Array.isArray(entry) && entry.every((x) => typeof x === 'string')) {
+      out[key] = [...entry].sort()
+    } else {
+      out[key] = canonicalizeJsonSchema(entry)
+    }
+  }
+  return out
+}
+
+/**
+ * Normalize a schema for deterministic hashing (converts Zod 3 schemas to JSON Schema).
+ */
+function normalizeSchemaForKey(schema: unknown): unknown {
+  if (schema === undefined) return undefined
+  if (isZodSchema(schema)) {
+    try {
+      return canonicalizeJsonSchema(zod3ToJSONSchema(schema as ZodTypeAny))
+    } catch {
+      return schema
+    }
+  }
+  return canonicalizeJsonSchema(schema)
+}
+
+/**
+ * Compute a deterministic content-addressed SHA-256 cache key over model,
+ * prompt/messages, system, schema, temperature/settings, and `-beta` headers.
+ */
+export function promptCacheKey(input: PromptCacheKeyInput): string {
+  const modelKey =
+    typeof input.model === 'string'
+      ? input.model
+      : { provider: input.model.provider, modelId: input.model.modelId }
+  const features = Object.entries(input.headers ?? {})
+    .map(([name, value]) => [name.toLowerCase(), value] as const)
+    .filter(([name, value]) => name.endsWith('-beta') && value !== undefined)
+  const payload: Record<string, unknown> = {
+    model: modelKey,
+    prompt: input.prompt,
+    messages: input.messages,
+    system: input.system,
+    schema: normalizeSchemaForKey(input.schema),
+    temperature: input.temperature,
+    topP: input.topP,
+    topK: input.topK,
+    maxOutputTokens: input.maxOutputTokens ?? input.maxTokens,
+    presencePenalty: input.presencePenalty,
+    frequencyPenalty: input.frequencyPenalty,
+    stopSequences: input.stopSequences,
+    seed: input.seed,
+    providerOptions: input.providerOptions,
+    tools: input.tools,
+    toolChoice: input.toolChoice,
+    responseFormat: input.responseFormat,
+    ...(features.length > 0 ? { features: Object.fromEntries(features) } : {}),
+  }
+  const given = Object.entries(payload).filter(([, value]) => value !== undefined)
+  return hashKey(Object.fromEntries(given))
+}
+
+/**
+ * Determine whether a call is safe to share via cache or singleflight coalescing.
+ * High-temperature calls without a seed are never shared unless opted in.
+ */
+export function isCacheableCall(params: {
+  temperature?: number | undefined
+  seed?: number | undefined
+  maxTemperature?: number | undefined
+  shareNonDeterministic?: boolean | undefined
+}): boolean {
+  if (params.shareNonDeterministic) return true
+  if (params.seed !== undefined) return true
+  if (params.maxTemperature === undefined) return true
+  if (params.temperature === undefined) return true
+  return params.temperature <= params.maxTemperature
+}
+
 /** All that can change the answer, so also a setting that a later version of the AI SDK adds */
 function defaultKeyHash(
   { abortSignal: _, includeRawChunks: __, headers, ...answer }: LanguageModelV3CallOptions,
@@ -315,11 +515,26 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       ? new DiskStore(options.diskPath ?? '.cache/v3-eval-cache.json')
       : options.store
   const enabled = options.enabled ?? envGateEnabled()
+  const singleflight = options.singleflight ?? true
+  const maxTemperature = options.maxTemperature
+  const shareNonDeterministic = options.shareNonDeterministic ?? false
+  const inFlight: Record<string, Promise<LanguageModelV3GenerateResult> | undefined> =
+    Object.create(null)
 
   return {
     specificationVersion: 'v3',
     async wrapGenerate({ doGenerate, params, model }) {
-      if (!enabled) return doGenerate()
+      if (
+        !enabled ||
+        !isCacheableCall({
+          temperature: params.temperature,
+          seed: params.seed,
+          maxTemperature,
+          shareNonDeterministic,
+        })
+      ) {
+        return doGenerate()
+      }
       const key = keyHash(params, model.modelId, model.provider)
       const cached = store.get(key)
       if (cached !== undefined) {
@@ -327,13 +542,29 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
           store.delete(key)
         } else if (cached.generateResult !== undefined && isComplete(cached)) {
           markCached()
-          return cached.generateResult
+          return cloneCachedResult(cached.generateResult)
         }
       }
-      const result = await doGenerate()
-      const entry = { generateResult: result, createdAt: Date.now() }
-      if (isComplete(entry)) store.set(key, entry)
-      return result
+      if (singleflight) {
+        const pending = inFlight[key]
+        if (pending !== undefined) {
+          markCached()
+          return cloneCachedResult(await pending)
+        }
+      }
+      const run = (async () => {
+        try {
+          const result = await doGenerate()
+          const snapshot = cloneCachedResult(result)
+          const entry = { generateResult: snapshot, createdAt: Date.now() }
+          if (isComplete(entry)) store.set(key, entry)
+          return snapshot
+        } finally {
+          if (singleflight) delete inFlight[key]
+        }
+      })()
+      if (singleflight) inFlight[key] = run
+      return cloneCachedResult(await run)
     },
     async wrapStream({ doStream, params, model }) {
       if (!enabled) return doStream()

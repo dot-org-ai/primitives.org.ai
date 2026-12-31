@@ -5,7 +5,15 @@
  * @packageDocumentation
  */
 
-export { cacheMiddleware, type CacheMiddlewareOptions, type CacheMiddlewareStore } from './cache.js'
+export {
+  cacheMiddleware,
+  cloneCachedResult,
+  isCacheableCall,
+  promptCacheKey,
+  type CacheMiddlewareOptions,
+  type CacheMiddlewareStore,
+  type PromptCacheKeyInput,
+} from './cache.js'
 
 export {
   embeddingCacheMiddleware,
