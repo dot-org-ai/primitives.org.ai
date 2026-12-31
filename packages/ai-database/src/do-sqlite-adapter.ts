@@ -77,6 +77,12 @@ import type {
 import { VectorSearchUnavailableError } from './errors.js'
 import { rejectPrototypeKeys, validatePaging, vectorSearchLimit } from './validation.js'
 import { readOrder, readWhere } from './worker/filters.js'
+import {
+  storageConfigToHeaders,
+  type EventsGcMode,
+  type StorageMode,
+  type StorageModeOptions,
+} from './worker/storage-modes.js'
 
 // =============================================================================
 // Cloudflare Workers shape (declared structurally so this module compiles in
@@ -342,6 +348,44 @@ export interface DOSqliteAdapterOptions {
    * Mirrors the Cloudflare Vectorize `namespace` option.
    */
   vectorizeNamespace?: string
+
+  /**
+   * Storage mode sent to newly initialized `DatabaseDO` instances.
+   *
+   * - **`'row'`** (default): Lean `WITHOUT ROWID` tables (`_data`, `_rels`,
+   *   `_events`, `_embeddings`) with pruned redundant indexes. Safe drop-in
+   *   default for OLTP workloads.
+   * - **`'packed'`** (`blobr64x`): Range-split 16–64 KB JSON pages co-locating
+   *   entity docs + forward rels, lean `WITHOUT ROWID` reverse rels, ring
+   *   `_events_ring` (or `epoch-drop`), and chunked `Float32Array` embeddings.
+   * - **`'columnar'`**: Column-shredded blocks (`_col_blocks`) with per-block
+   *   min/max zone maps and column projection.
+   */
+  storageMode?: StorageMode
+
+  /** Per-collection (entity type) storage mode overrides. */
+  collectionModes?: Record<string, StorageMode>
+
+  /** Target page size in bytes for `'packed'` mode (default 32768, cap <= 65536). */
+  pageSizeBytes?: number
+
+  /** Target rows per block for `'columnar'` mode (default 256). */
+  blockRows?: number
+
+  /** Event log retention / GC strategy (`'table'`, `'ring'`, or `'epoch-drop'`). */
+  eventsGcMode?: EventsGcMode
+
+  /** Ring buffer slot count (or rows per epoch for `'epoch-drop'`). Default 1000. */
+  eventsRingCapacity?: number
+
+  /** Max retained epochs before `DROP TABLE` in `'epoch-drop'` mode. Default 2. */
+  eventsMaxEpochs?: number
+
+  /** Pack embeddings into chunked `Float32Array` BLOB pages per `entity_type`. */
+  packEmbeddings?: boolean
+
+  /** Number of vectors per embedding chunk BLOB (default 16). */
+  embeddingChunkSize?: number
 }
 
 // =============================================================================
@@ -424,6 +468,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   private readonly vectorize: VectorizeIndexLike | undefined
   private readonly vectorizeDimensions: number
   private readonly vectorizeNamespace: string | undefined
+  private readonly storageHeaders: Record<string, string>
   private readonly stubCache: Map<string, DurableObjectStubLike> = new Map()
 
   /**
@@ -480,6 +525,21 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     this.vectorize = options.vectorize
     this.vectorizeDimensions = options.vectorizeDimensions ?? 1536
     this.vectorizeNamespace = options.vectorizeNamespace
+    const storageOpts: StorageModeOptions = {}
+    if (options.storageMode !== undefined) storageOpts.storageMode = options.storageMode
+    if (options.collectionModes !== undefined) storageOpts.collectionModes = options.collectionModes
+    if (options.pageSizeBytes !== undefined) storageOpts.pageSizeBytes = options.pageSizeBytes
+    if (options.blockRows !== undefined) storageOpts.blockRows = options.blockRows
+    if (options.eventsGcMode !== undefined) storageOpts.eventsGcMode = options.eventsGcMode
+    if (options.eventsRingCapacity !== undefined) {
+      storageOpts.eventsRingCapacity = options.eventsRingCapacity
+    }
+    if (options.eventsMaxEpochs !== undefined) storageOpts.eventsMaxEpochs = options.eventsMaxEpochs
+    if (options.packEmbeddings !== undefined) storageOpts.packEmbeddings = options.packEmbeddings
+    if (options.embeddingChunkSize !== undefined) {
+      storageOpts.embeddingChunkSize = options.embeddingChunkSize
+    }
+    this.storageHeaders = storageConfigToHeaders(storageOpts)
   }
 
   // ===========================================================================
@@ -570,6 +630,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       vectorize: this.vectorize,
       vectorizeDimensions: this.vectorizeDimensions,
       vectorizeNamespace: this.vectorizeNamespace,
+      storageHeaders: this.storageHeaders,
       stubCache: this.stubCache,
     })
     return clone
@@ -594,11 +655,39 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     return stub
   }
 
-  private async doFetch<T>(ctx: ShardContext, path: string, init?: RequestInit): Promise<T> {
+  private async doFetch<T>(
+    ctx: ShardContext,
+    path: string,
+    init?: RequestInit,
+    extraHeaders?: Record<string, string>
+  ): Promise<T> {
     const stub = this.resolveStub(ctx)
     const url = `https://do.test${path}`
-    const response = await stub.fetch(url, init)
+    const mergedHeaders = this.mergeHeaders(init?.headers, extraHeaders)
+    const reqInit: RequestInit | undefined =
+      init || mergedHeaders ? { ...init, ...(mergedHeaders && { headers: mergedHeaders }) } : undefined
+    const response = await stub.fetch(url, reqInit)
     return this.parseResponse<T>(response, path)
+  }
+
+  private mergeHeaders(
+    base?: RequestInit['headers'],
+    extra?: Record<string, string>
+  ): Record<string, string> | undefined {
+    const hasStorage = Object.keys(this.storageHeaders).length > 0
+    const hasExtra = extra !== undefined && Object.keys(extra).length > 0
+    if (!hasStorage && !hasExtra) return undefined
+    const out: Record<string, string> = { ...this.storageHeaders }
+    if (base) {
+      const h = new Headers(base)
+      h.forEach((value, key) => {
+        out[key] = value
+      })
+    }
+    if (extra) {
+      Object.assign(out, extra)
+    }
+    return out
   }
 
   private async parseResponse<T>(response: Response, path: string): Promise<T> {
@@ -646,7 +735,11 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
 
   async get(type: string, id: string): Promise<Record<string, unknown> | null> {
     const stub = this.resolveStub({ type })
-    const response = await stub.fetch(`https://do.test/data/${encodeURIComponent(id)}`)
+    const headers = this.mergeHeaders(undefined, { 'X-Entity-Type': type })
+    const response = await stub.fetch(
+      `https://do.test/data/${encodeURIComponent(id)}`,
+      headers ? { headers } : undefined
+    )
     if (response.status === 404) return null
     const row = await this.parseResponse<DOEntityRow>(response, `/data/${id}`)
     if (row.type !== type) return null
@@ -744,7 +837,8 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     const row = await this.doFetch<DOEntityRow>(
       { type },
       `/data/${encodeURIComponent(id)}`,
-      DOSqliteAdapter.jsonInit('PATCH', { data, ...(remove.length > 0 && { remove }) })
+      DOSqliteAdapter.jsonInit('PATCH', { data, ...(remove.length > 0 && { remove }) }),
+      { 'X-Entity-Type': type }
     )
     return DOSqliteAdapter.normalizeEntity(row)
   }
@@ -753,7 +847,8 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     const result = await this.doFetch<{ deleted: boolean }>(
       { type },
       `/data/${encodeURIComponent(id)}`,
-      { method: 'DELETE' }
+      { method: 'DELETE' },
+      { 'X-Entity-Type': type }
     )
     return result.deleted === true
   }
@@ -1108,7 +1203,11 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   async getVerb(name: string): Promise<VerbRecord | null> {
     const ctx: ShardContext = { type: VERB_TYPE }
     const stub = this.resolveStub(ctx)
-    const response = await stub.fetch(`https://do.test/data/${encodeURIComponent(name)}`)
+    const headers = this.mergeHeaders(undefined, { 'X-Entity-Type': VERB_TYPE })
+    const response = await stub.fetch(
+      `https://do.test/data/${encodeURIComponent(name)}`,
+      headers ? { headers } : undefined
+    )
     if (response.status === 404) return null
     const row = await this.parseResponse<DOEntityRow>(response, `/data/${name}`)
     if (row.type !== VERB_TYPE) return null

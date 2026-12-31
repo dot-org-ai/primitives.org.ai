@@ -313,11 +313,16 @@ export function readDirection(direction: string | null): 'in' | 'out' | 'both' |
  * Sorts by `orderBy`, and records that are equal in it by age. As in the memory provider, records
  * without the field come last, or first when descending.
  */
-export function orderSql(orderBy: unknown, order: unknown, bind: Bind): string {
+export function orderSql(
+  orderBy: unknown,
+  order: unknown,
+  bind: Bind,
+  tieBreaker = 'rowid'
+): string {
   const direction = readOrder(order) ?? 'asc'
-  if (orderBy === undefined || orderBy === null) return 'ORDER BY rowid'
+  if (orderBy === undefined || orderBy === null) return `ORDER BY ${tieBreaker}`
   const { value } = fieldSql(orderBy, 'orderBy', bind)
-  return `ORDER BY ${value} IS NULL ${direction}, ${value} ${direction}, rowid`
+  return `ORDER BY ${value} IS NULL ${direction}, ${value} ${direction}, ${tieBreaker}`
 }
 
 /** Read a count from a JSON body or the text of a URL. An absent one is undefined, a blank one not. */

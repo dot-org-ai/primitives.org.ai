@@ -374,6 +374,7 @@ export interface QueryListBody {
   order?: 'asc' | 'desc'
   limit?: number
   offset?: number
+  fields?: string[]
 }
 
 export interface QueryFindBody {
@@ -465,6 +466,34 @@ import { logWarn } from './logger.js'
 import { mergeEntity } from './merge-entity.js'
 import { sortByField, sortKey } from './sort-order.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
+import {
+  canBlockContainId,
+  canBlockMatchWhere,
+  cosineSimilarityChunkSlot,
+  decodeColumnBlock,
+  encodeColumnBlock,
+  epochTableName,
+  eventMatchesPattern,
+  hasAnyMode,
+  hasStorageConfigOptions,
+  materializeBlockRows,
+  modeForType,
+  packVectorsFloat32,
+  readStorageConfigFromEnv,
+  readStorageConfigFromHeaders,
+  readVectorFromChunk,
+  removeSlotFromChunk,
+  resolveStorageConfig,
+  splitPackedPage,
+  writeSlotIntoChunk,
+  type ColumnRowInput,
+  type EmbeddingChunkMetaEntry,
+  type PackedEntityEntry,
+  type PackedRelEntry,
+  type ResolvedStorageConfig,
+  type StorageMode,
+  type StorageModeOptions,
+} from './worker/storage-modes.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
   ListOptions,
@@ -482,6 +511,15 @@ export type { NamespaceGrant } from 'digital-objects/scope'
 export interface Env {
   /** The namespace that DatabaseService serves. It refuses connections when this is absent. */
   DATABASE_NAMESPACE?: string
+  DATABASE_STORAGE_MODE?: StorageMode
+  DATABASE_COLLECTION_MODES?: string
+  DATABASE_PAGE_SIZE_BYTES?: string | number
+  DATABASE_BLOCK_ROWS?: string | number
+  DATABASE_EVENTS_GC_MODE?: 'table' | 'ring' | 'epoch-drop'
+  DATABASE_EVENTS_RING_CAPACITY?: string | number
+  DATABASE_EVENTS_MAX_EPOCHS?: string | number
+  DATABASE_PACK_EMBEDDINGS?: string | boolean
+  DATABASE_EMBEDDING_CHUNK_SIZE?: string | number
 }
 
 /**
@@ -1257,6 +1295,22 @@ export class DatabaseDO extends DurableObjectBase {
   private initialized = false
   private creationTimes = new CreationTimes()
 
+  // Configurable storage mode state
+  private storageConfig: ResolvedStorageConfig
+  private hasDataRowid = true
+  private hasDataSeq = false
+  private hasEventsRowid = true
+  private hasEventsSeq = false
+  private nextDataSeqVal = 0
+  private dataSeqLoaded = false
+  private nextEventSeqVal = 0
+  private eventSeqLoaded = false
+  private eventsEpochState = { activeEpoch: 0, minEpoch: 0, activeCount: 0 }
+  private pageTypesLoaded = false
+  private knownPackedTypes = new Set<string>()
+  private knownColTypes = new Set<string>()
+  private idTypeCache = new Map<string, string>()
+
   // Pipeline state for R2 streaming
   private pipelineBuffer: Array<Record<string, unknown>> = []
   private pipelineConfig = { retryEnabled: false, batchSize: 100 }
@@ -1282,6 +1336,7 @@ export class DatabaseDO extends DurableObjectBase {
     super(state, env)
     this.storage = state.storage
     this.sql = state.storage.sql
+    this.storageConfig = resolveStorageConfig(readStorageConfigFromEnv(env))
     this.schemas = new SchemaRegistry(
       state.storage,
       (type, id, before, after) => {
@@ -1301,81 +1356,203 @@ export class DatabaseDO extends DurableObjectBase {
     return fn()
   }
 
-  private ensureSchema(): void {
-    if (this.initialized) return
+  private tableExists(name: string): boolean {
+    const rows = this.sql
+      .exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, name)
+      .toArray()
+    return rows.length > 0
+  }
 
-    // Fast path for cold wakes on already-initialized DOs: 1 read, 0 writes, 0 DDL.
-    try {
-      const metaRows = this.sql
-        .exec(`SELECT key, value FROM _meta WHERE key IN ('schema_rev', 'embeddings_model')`)
-        .toArray() as MetaRow[]
-      let ready = false
-      for (const row of metaRows) {
-        if (row.key === 'schema_rev' && row.value === '2') {
-          ready = true
-        } else if (row.key === 'embeddings_model') {
-          this.embeddingsConfig.model = row.value
-        }
-      }
-      if (ready) {
-        const hasSource = this.sql
-          .exec(`SELECT name FROM pragma_table_info('_embeddings') WHERE name = 'source'`)
-          .toArray()
-        if (hasSource.length > 0) {
-          this.initialized = true
-          return
-        }
-      }
-    } catch {
-      // _meta does not exist yet — run full initialization below.
+  private tableHasRowid(name: string): boolean {
+    const rows = this.sql
+      .exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, name)
+      .toArray() as Array<{ sql: string | null }>
+    const ddl = rows[0]?.sql ?? ''
+    if (!ddl) return false
+    return !/WITHOUT\s+ROWID/i.test(ddl)
+  }
+
+  private tableHasColumn(table: string, col: string): boolean {
+    const rows = this.sql
+      .exec(`SELECT name FROM pragma_table_info('${table}') WHERE name = ?`, col)
+      .toArray()
+    return rows.length > 0
+  }
+
+  private modeFor(type: string): StorageMode {
+    return modeForType(this.storageConfig, type)
+  }
+
+  private saveMeta(key: string, value: string): void {
+    this.sql.exec(`INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)`, key, value)
+  }
+
+  private saveStorageMeta(): void {
+    this.saveMeta('storage_config', JSON.stringify(this.storageConfig))
+    this.saveMeta(
+      'schema_flags',
+      JSON.stringify({
+        hasDataRowid: this.hasDataRowid,
+        hasDataSeq: this.hasDataSeq,
+        hasEventsRowid: this.hasEventsRowid,
+        hasEventsSeq: this.hasEventsSeq,
+      })
+    )
+  }
+
+  private ensureModeTables(config: ResolvedStorageConfig): void {
+    if (hasAnyMode(config, 'row')) {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _data (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          data TEXT NOT NULL DEFAULT '{}',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          seq INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID
+      `)
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _rels (
+          from_id TEXT NOT NULL,
+          relation TEXT NOT NULL,
+          to_id TEXT NOT NULL,
+          metadata TEXT,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY(from_id, relation, to_id)
+        ) WITHOUT ROWID
+      `)
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_type ON _data(type)`)
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_created_at ON _data(created_at)`)
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_rels_to_id_relation ON _rels(to_id, relation)`)
+      this.hasDataRowid = this.tableHasRowid('_data')
+      this.hasDataSeq = this.tableHasColumn('_data', 'seq')
     }
 
-    // Create _data table
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _data (
-        id TEXT PRIMARY KEY,
-        type TEXT NOT NULL,
-        data TEXT NOT NULL DEFAULT '{}',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )
-    `)
+    if (hasAnyMode(config, 'packed')) {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _data_pages (
+          type TEXT NOT NULL,
+          min_id TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          PRIMARY KEY(type, min_id)
+        ) WITHOUT ROWID
+      `)
+      this.ensureRelRevAndPageTypes()
+    }
 
-    // Create _rels table with created_at
+    if (hasAnyMode(config, 'columnar')) {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _col_blocks (
+          type TEXT NOT NULL,
+          block_id INTEGER NOT NULL,
+          row_count INTEGER NOT NULL,
+          zone_map TEXT NOT NULL,
+          columns_blob BLOB NOT NULL,
+          PRIMARY KEY(type, block_id)
+        ) WITHOUT ROWID
+      `)
+      this.ensureRelRevAndPageTypes()
+    }
+
+    if (config.eventsGcMode === 'table') {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _events (
+          id TEXT PRIMARY KEY,
+          event TEXT NOT NULL,
+          actor TEXT,
+          object TEXT,
+          data TEXT,
+          result TEXT,
+          previous_data TEXT,
+          timestamp TEXT NOT NULL,
+          seq INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID
+      `)
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_event ON _events(event)`)
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_ts ON _events(timestamp)`)
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_obj ON _events(object)`)
+      this.hasEventsRowid = this.tableHasRowid('_events')
+      this.hasEventsSeq = this.tableHasColumn('_events', 'seq')
+    } else if (config.eventsGcMode === 'ring') {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _events_ring (
+          slot INTEGER PRIMARY KEY,
+          seq INTEGER NOT NULL,
+          id TEXT NOT NULL,
+          event TEXT NOT NULL,
+          actor TEXT,
+          object TEXT,
+          data TEXT,
+          result TEXT,
+          previous_data TEXT,
+          timestamp TEXT NOT NULL
+        )
+      `)
+    } else if (config.eventsGcMode === 'epoch-drop') {
+      this.ensureEpochTable(this.eventsEpochState.activeEpoch)
+    }
+
+    if (config.packEmbeddings) {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _embedding_chunks (
+          entity_type TEXT NOT NULL,
+          chunk_id INTEGER NOT NULL,
+          count INTEGER NOT NULL,
+          dims INTEGER NOT NULL,
+          meta TEXT NOT NULL,
+          vectors BLOB NOT NULL,
+          PRIMARY KEY(entity_type, chunk_id)
+        ) WITHOUT ROWID
+      `)
+    } else {
+      // Lean WITHOUT ROWID keyed by (entity_type, entity_id): 1 row write instead of 3.
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS _embeddings (
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          id TEXT NOT NULL,
+          model TEXT NOT NULL,
+          vector TEXT NOT NULL,
+          content_hash TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          source TEXT,
+          PRIMARY KEY(entity_type, entity_id)
+        ) WITHOUT ROWID
+      `)
+      if (!this.tableHasColumn('_embeddings', 'source')) {
+        this.sql.exec('ALTER TABLE _embeddings ADD COLUMN source TEXT')
+      }
+    }
+  }
+
+  private ensureRelRevAndPageTypes(): void {
+    // Lean WITHOUT ROWID reverse rel index — never packed into 64 KB pages!
     this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _rels (
-        from_id TEXT NOT NULL,
-        relation TEXT NOT NULL,
+      CREATE TABLE IF NOT EXISTS _rels_rev (
         to_id TEXT NOT NULL,
+        relation TEXT NOT NULL,
+        from_id TEXT NOT NULL,
+        from_type TEXT NOT NULL,
         metadata TEXT,
         created_at TEXT NOT NULL,
-        PRIMARY KEY(from_id, relation, to_id)
-      )
+        PRIMARY KEY(to_id, relation, from_id)
+      ) WITHOUT ROWID
     `)
-
-    // Create _meta table for schema versioning
     this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _meta (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      )
+      CREATE TABLE IF NOT EXISTS _page_types (
+        type TEXT PRIMARY KEY
+      ) WITHOUT ROWID
     `)
+  }
 
-    // Set initial schema version
+  private ensureEpochTable(epoch: number): string {
+    const table = epochTableName(epoch)
     this.sql.exec(`
-      INSERT OR IGNORE INTO _meta (key, value) VALUES ('version', '1')
-    `)
-
-    // Create indexes for performance
-    // Note: (from_id, relation) is already covered by PRIMARY KEY(from_id, relation, to_id).
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_type ON _data(type)`)
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_created_at ON _data(created_at)`)
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_rels_to_id_relation ON _rels(to_id, relation)`)
-
-    // Create _events table for event sourcing
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _events (
-        id TEXT PRIMARY KEY,
+      CREATE TABLE IF NOT EXISTS ${table} (
+        seq INTEGER PRIMARY KEY,
+        id TEXT NOT NULL,
         event TEXT NOT NULL,
         actor TEXT,
         object TEXT,
@@ -1385,42 +1562,114 @@ export class DatabaseDO extends DurableObjectBase {
         timestamp TEXT NOT NULL
       )
     `)
+    return table
+  }
 
-    // Create indexes for _events table
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_event ON _events(event)`)
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_ts ON _events(timestamp)`)
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_obj ON _events(object)`)
+  private ensureSchema(headerOptions?: StorageModeOptions): void {
+    if (this.initialized) return
 
-    // Create _subscriptions table for event subscriptions
+    // Fast path for cold wakes on already-initialized DOs: 1 read, 0 writes, 0 DDL.
+    try {
+      const metaRows = this.sql
+        .exec(
+          `SELECT key, value FROM _meta WHERE key IN ('schema_rev', 'embeddings_model', 'storage_config', 'schema_flags', 'events_epoch_state')`
+        )
+        .toArray() as MetaRow[]
+      let rev: string | undefined
+      let flagsLoaded = false
+      let configLoaded = false
+      for (const row of metaRows) {
+        if (row.key === 'schema_rev') rev = row.value
+        else if (row.key === 'embeddings_model') this.embeddingsConfig.model = row.value
+        else if (row.key === 'storage_config') {
+          this.storageConfig = resolveStorageConfig(JSON.parse(row.value) as StorageModeOptions)
+          configLoaded = true
+        } else if (row.key === 'schema_flags') {
+          const flags = JSON.parse(row.value) as {
+            hasDataRowid: boolean
+            hasDataSeq: boolean
+            hasEventsRowid: boolean
+            hasEventsSeq: boolean
+          }
+          this.hasDataRowid = flags.hasDataRowid
+          this.hasDataSeq = flags.hasDataSeq
+          this.hasEventsRowid = flags.hasEventsRowid
+          this.hasEventsSeq = flags.hasEventsSeq
+          flagsLoaded = true
+        } else if (row.key === 'events_epoch_state') {
+          this.eventsEpochState = JSON.parse(row.value) as typeof this.eventsEpochState
+        }
+      }
+      if (rev === '3' && flagsLoaded && configLoaded) {
+        if (
+          !this.storageConfig.packEmbeddings &&
+          this.tableExists('_embeddings') &&
+          !this.tableHasColumn('_embeddings', 'source')
+        ) {
+          this.sql.exec('ALTER TABLE _embeddings ADD COLUMN source TEXT')
+        }
+        this.initialized = true
+        return
+      }
+      if (rev === '2') {
+        // Safe upgrade of an existing pre-Pack-2 database: never drop or alter existing tables.
+        this.hasDataRowid = this.tableExists('_data') ? this.tableHasRowid('_data') : false
+        this.hasDataSeq = this.tableExists('_data') ? this.tableHasColumn('_data', 'seq') : false
+        this.hasEventsRowid = this.tableExists('_events') ? this.tableHasRowid('_events') : false
+        this.hasEventsSeq = this.tableExists('_events')
+          ? this.tableHasColumn('_events', 'seq')
+          : false
+        if (this.tableExists('_embeddings') && !this.tableHasColumn('_embeddings', 'source')) {
+          this.sql.exec('ALTER TABLE _embeddings ADD COLUMN source TEXT')
+        }
+        this.schemas.createTables()
+        this.storageConfig = resolveStorageConfig({ storageMode: 'row', eventsGcMode: 'table', packEmbeddings: false })
+        this.saveStorageMeta()
+        this.saveMeta('schema_rev', '3')
+        this.initialized = true
+        return
+      }
+    } catch {
+      // _meta does not exist yet — run full initialization below.
+    }
+
+    // Apply env + first-request header options for brand-new DO initialization.
+    if (headerOptions && hasStorageConfigOptions(headerOptions)) {
+      this.storageConfig = resolveStorageConfig(headerOptions, this.storageConfig)
+    }
+
+    // Create _meta table first (WITHOUT ROWID for fresh DBs)
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS _meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      ) WITHOUT ROWID
+    `)
+    this.sql.exec(`INSERT OR IGNORE INTO _meta (key, value) VALUES ('version', '1')`)
+
+    // Detect legacy pre-schema_rev tables so upgrades never corrupt existing schemas.
+    const existingData = this.tableExists('_data')
+    const existingEvents = this.tableExists('_events')
+    const existingEmbeddings = this.tableExists('_embeddings')
+    if (existingData && !headerOptions?.storageMode && !readStorageConfigFromEnv(this.env).storageMode) {
+      this.storageConfig = resolveStorageConfig({
+        storageMode: 'row',
+        eventsGcMode: existingEvents ? 'table' : this.storageConfig.eventsGcMode,
+        packEmbeddings: existingEmbeddings ? false : this.storageConfig.packEmbeddings,
+      })
+    }
+
+    this.ensureModeTables(this.storageConfig)
+
+    // Create _subscriptions table (WITHOUT ROWID for fresh DBs)
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS _subscriptions (
         id TEXT PRIMARY KEY,
         pattern TEXT NOT NULL,
         webhook TEXT NOT NULL,
         created_at TEXT NOT NULL
-      )
+      ) WITHOUT ROWID
     `)
-
-    // Create _embeddings table for semantic search
-    // Note: (entity_type, entity_id) and (entity_type) are already covered by UNIQUE(entity_type, entity_id).
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _embeddings (
-        id TEXT PRIMARY KEY,
-        entity_type TEXT NOT NULL,
-        entity_id TEXT NOT NULL,
-        model TEXT NOT NULL,
-        vector TEXT NOT NULL,
-        content_hash TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        source TEXT,
-        UNIQUE(entity_type, entity_id)
-      )
-    `)
-    const hasSource = this.sql
-      .exec(`SELECT name FROM pragma_table_info('_embeddings') WHERE name = 'source'`)
-      .toArray()
-    if (hasSource.length === 0) this.sql.exec('ALTER TABLE _embeddings ADD COLUMN source TEXT')
 
     this.schemas.createTables()
 
@@ -1429,19 +1678,876 @@ export class DatabaseDO extends DurableObjectBase {
       .toArray() as { value: string }[]
     if (model) this.embeddingsConfig.model = model.value
 
-    this.sql.exec(`INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_rev', '2')`)
+    if (this.storageConfig.eventsGcMode === 'epoch-drop') {
+      this.saveMeta('events_epoch_state', JSON.stringify(this.eventsEpochState))
+    }
+    this.saveStorageMeta()
+    this.saveMeta('schema_rev', '3')
 
     this.initialized = true
   }
 
+  private ensurePageTypesLoaded(): void {
+    if (this.pageTypesLoaded) return
+    if (!this.tableExists('_page_types')) {
+      this.pageTypesLoaded = true
+      return
+    }
+    const rows = this.sql.exec(`SELECT type FROM _page_types`).toArray() as Array<{ type: string }>
+    for (const { type } of rows) {
+      const m = this.modeFor(type)
+      if (m === 'packed') this.knownPackedTypes.add(type)
+      else if (m === 'columnar') this.knownColTypes.add(type)
+    }
+    this.pageTypesLoaded = true
+  }
+
+  private registerPageType(type: string, mode: 'packed' | 'columnar'): void {
+    this.ensurePageTypesLoaded()
+    const set = mode === 'packed' ? this.knownPackedTypes : this.knownColTypes
+    if (set.has(type)) return
+    this.sql.exec(`INSERT OR IGNORE INTO _page_types (type) VALUES (?)`, type)
+    set.add(type)
+  }
+
+  private cacheIdType(id: string, type: string): void {
+    if (this.idTypeCache.size >= 4096) {
+      const oldest = this.idTypeCache.keys().next().value
+      if (oldest !== undefined) this.idTypeCache.delete(oldest)
+    }
+    this.idTypeCache.set(id, type)
+  }
+
+  private nextDataSeq(): number {
+    if (!this.dataSeqLoaded) {
+      let maxExisting = 0
+      if (this.hasDataSeq && hasAnyMode(this.storageConfig, 'row') && this.tableExists('_data')) {
+        const rows = this.sql
+          .exec(
+            `SELECT MAX(seq) AS max_seq FROM _data WHERE created_at = (SELECT MAX(created_at) FROM _data)`
+          )
+          .toArray() as Array<{ max_seq: number | null }>
+        maxExisting = rows[0]?.max_seq ?? 0
+      }
+      this.nextDataSeqVal = Math.max(maxExisting, Date.now() * 1024 - 1)
+      this.dataSeqLoaded = true
+    }
+    this.nextDataSeqVal += 1
+    return this.nextDataSeqVal
+  }
+
+  private nextEventSeq(): number {
+    if (!this.eventSeqLoaded) {
+      let maxExisting = -1
+      const gc = this.storageConfig.eventsGcMode
+      if (gc === 'ring' && this.tableExists('_events_ring')) {
+        const rows = this.sql
+          .exec(`SELECT MAX(seq) AS max_seq FROM _events_ring`)
+          .toArray() as Array<{ max_seq: number | null }>
+        if (rows[0]?.max_seq !== null && rows[0]?.max_seq !== undefined) {
+          maxExisting = rows[0].max_seq
+        }
+      } else if (gc === 'epoch-drop') {
+        const table = epochTableName(this.eventsEpochState.activeEpoch)
+        if (this.tableExists(table)) {
+          const rows = this.sql
+            .exec(`SELECT MAX(seq) AS max_seq FROM ${table}`)
+            .toArray() as Array<{ max_seq: number | null }>
+          if (rows[0]?.max_seq !== null && rows[0]?.max_seq !== undefined) {
+            maxExisting = rows[0].max_seq
+          }
+        }
+      } else if (this.hasEventsSeq && this.tableExists('_events')) {
+        const rows = this.sql
+          .exec(
+            `SELECT MAX(seq) AS max_seq FROM _events WHERE timestamp = (SELECT MAX(timestamp) FROM _events)`
+          )
+          .toArray() as Array<{ max_seq: number | null }>
+        if (rows[0]?.max_seq !== null && rows[0]?.max_seq !== undefined) {
+          maxExisting = rows[0].max_seq
+        }
+      }
+      this.nextEventSeqVal = maxExisting
+      this.eventSeqLoaded = true
+    }
+    this.nextEventSeqVal += 1
+    return this.nextEventSeqVal
+  }
+
+  private dataOrderTieBreaker(): string {
+    if (this.hasDataRowid) return 'rowid'
+    return this.hasDataSeq ? 'seq' : 'created_at, id'
+  }
+
+  private eventOrderTieBreaker(): string {
+    if (this.hasEventsRowid) return 'rowid'
+    return this.hasEventsSeq ? 'seq' : 'id'
+  }
+
+  // ---------------------------------------------------------------------------
+  // Storage-mode agnostic entity helpers
+  // ---------------------------------------------------------------------------
+
+  private readPackedPageForId(
+    type: string,
+    id: string
+  ): { min_id: string; entries: Record<string, PackedEntityEntry> } | null {
+    const rows = this.sql
+      .exec(
+        `SELECT min_id, payload FROM _data_pages WHERE type = ? AND min_id <= ? ORDER BY min_id DESC LIMIT 1`,
+        type,
+        id
+      )
+      .toArray() as Array<{ min_id: string; payload: string }>
+    if (rows.length === 0) return null
+    const parsed = JSON.parse(rows[0]!.payload) as { e?: Record<string, PackedEntityEntry> }
+    return { min_id: rows[0]!.min_id, entries: parsed.e ?? {} }
+  }
+
+  private writePackedPages(
+    type: string,
+    minId: string,
+    entries: Record<string, PackedEntityEntry>
+  ): void {
+    const keys = Object.keys(entries)
+    if (keys.length === 0) {
+      if (minId !== '') {
+        this.sql.exec(`DELETE FROM _data_pages WHERE type = ? AND min_id = ?`, type, minId)
+      } else {
+        this.sql.exec(
+          `INSERT OR REPLACE INTO _data_pages (type, min_id, payload) VALUES (?, ?, '{"e":{}}')`,
+          type,
+          ''
+        )
+      }
+      return
+    }
+    const pages = splitPackedPage(minId, entries, this.storageConfig.pageSizeBytes)
+    for (const p of pages) {
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _data_pages (type, min_id, payload) VALUES (?, ?, ?)`,
+        type,
+        p.min_id,
+        p.payload
+      )
+    }
+  }
+
+  private packedEntryToRow(
+    id: string,
+    type: string,
+    entry: PackedEntityEntry
+  ): DeserializedDataRow & { seq: number; rels?: Record<string, Record<string, PackedRelEntry>> } {
+    return {
+      id,
+      type,
+      data: entry.d,
+      created_at: entry.c,
+      updated_at: entry.u,
+      seq: entry.s,
+      ...(entry.r ? { rels: entry.r } : {}),
+    }
+  }
+
+  private getEntityByTypeAndId(
+    type: string,
+    id: string
+  ): (DeserializedDataRow & { seq?: number; rels?: Record<string, Record<string, PackedRelEntry>> }) | null {
+    const mode = this.modeFor(type)
+    if (mode === 'row') {
+      const rows = this.sql
+        .exec(`SELECT * FROM _data WHERE id = ? AND type = ?`, id, type)
+        .toArray()
+      if (rows.length === 0) return null
+      this.cacheIdType(id, type)
+      return this.deserializeDataRow(rows[0])
+    }
+    if (mode === 'packed') {
+      const page = this.readPackedPageForId(type, id)
+      const entry = page?.entries[id]
+      if (!entry) return null
+      this.cacheIdType(id, type)
+      return this.packedEntryToRow(id, type, entry)
+    }
+    // columnar: prune blocks via $id zone map before touching columns_blob
+    const metas = this.sql
+      .exec(`SELECT block_id, zone_map FROM _col_blocks WHERE type = ? ORDER BY block_id`, type)
+      .toArray() as Array<{ block_id: number; zone_map: string }>
+    for (const meta of metas) {
+      if (!canBlockContainId(meta.zone_map, id)) continue
+      const blobRows = this.sql
+        .exec(`SELECT columns_blob FROM _col_blocks WHERE type = ? AND block_id = ?`, type, meta.block_id)
+        .toArray() as Array<{ columns_blob: unknown }>
+      if (blobRows.length === 0) continue
+      const block = decodeColumnBlock(blobRows[0]!.columns_blob)
+      const idx = block.ids.indexOf(id)
+      if (idx === -1) continue
+      const row = materializeBlockRows(block, type)[idx]!
+      this.cacheIdType(id, type)
+      return {
+        id: row.id,
+        type: row.type,
+        data: row.data,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        seq: row.seq,
+        ...(row.rels ? { rels: row.rels } : {}),
+      }
+    }
+    return null
+  }
+
+  private getEntityById(
+    id: string,
+    typeHint?: string
+  ): (DeserializedDataRow & { seq?: number; rels?: Record<string, Record<string, PackedRelEntry>> }) | null {
+    if (typeHint) {
+      const found = this.getEntityByTypeAndId(typeHint, id)
+      if (found) return found
+    }
+    const cachedType = this.idTypeCache.get(id)
+    if (cachedType && cachedType !== typeHint) {
+      const found = this.getEntityByTypeAndId(cachedType, id)
+      if (found) return found
+      this.idTypeCache.delete(id)
+    }
+    if (hasAnyMode(this.storageConfig, 'row') && this.tableExists('_data')) {
+      const rows = this.sql.exec(`SELECT * FROM _data WHERE id = ?`, id).toArray()
+      if (rows.length > 0) {
+        const entity = this.deserializeDataRow(rows[0])
+        this.cacheIdType(id, entity.type)
+        return entity
+      }
+    }
+    this.ensurePageTypesLoaded()
+    for (const type of this.knownPackedTypes) {
+      if (type === typeHint || type === cachedType) continue
+      const found = this.getEntityByTypeAndId(type, id)
+      if (found) return found
+    }
+    for (const type of this.knownColTypes) {
+      if (type === typeHint || type === cachedType) continue
+      const found = this.getEntityByTypeAndId(type, id)
+      if (found) return found
+    }
+    return null
+  }
+
+  private insertEntityRecord(
+    id: string,
+    type: string,
+    data: Record<string, unknown>,
+    now: string,
+    forwardRels?: Record<string, Record<string, PackedRelEntry>>
+  ): void {
+    const mode = this.modeFor(type)
+    const seq = this.nextDataSeq()
+    if (mode === 'row') {
+      if (this.hasDataSeq) {
+        this.sql.exec(
+          `INSERT INTO _data (id, type, data, created_at, updated_at, seq) VALUES (?, ?, ?, ?, ?, ?)`,
+          id,
+          type,
+          JSON.stringify(data),
+          now,
+          now,
+          seq
+        )
+      } else {
+        this.sql.exec(
+          `INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+          id,
+          type,
+          JSON.stringify(data),
+          now,
+          now
+        )
+      }
+      this.cacheIdType(id, type)
+      return
+    }
+    if (mode === 'packed') {
+      this.registerPageType(type, 'packed')
+      const page = this.readPackedPageForId(type, id)
+      const minId = page ? page.min_id : ''
+      const entries = page ? page.entries : {}
+      const entry: PackedEntityEntry = { d: data, c: now, u: now, s: seq }
+      if (forwardRels && Object.keys(forwardRels).length > 0) entry.r = forwardRels
+      entries[id] = entry
+      this.writePackedPages(type, minId, entries)
+      this.cacheIdType(id, type)
+      return
+    }
+    // columnar: append to last block if room, otherwise start a new block.
+    this.registerPageType(type, 'columnar')
+    const newRow: ColumnRowInput = {
+      id,
+      type,
+      data,
+      created_at: now,
+      updated_at: now,
+      seq,
+      rels: forwardRels ?? null,
+    }
+    const last = this.sql
+      .exec(
+        `SELECT block_id, row_count, columns_blob FROM _col_blocks WHERE type = ? ORDER BY block_id DESC LIMIT 1`,
+        type
+      )
+      .toArray() as Array<{ block_id: number; row_count: number; columns_blob: unknown }>
+    if (last.length > 0 && last[0]!.row_count < this.storageConfig.blockRows) {
+      const existingRows = materializeBlockRows(decodeColumnBlock(last[0]!.columns_blob), type)
+      existingRows.push(newRow)
+      const encoded = encodeColumnBlock(existingRows)
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+        type,
+        last[0]!.block_id,
+        encoded.rowCount,
+        encoded.zoneMap,
+        encoded.columnsBlob
+      )
+    } else {
+      const nextBlockId = last.length > 0 ? last[0]!.block_id + 1 : 0
+      const encoded = encodeColumnBlock([newRow])
+      this.sql.exec(
+        `INSERT INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+        type,
+        nextBlockId,
+        encoded.rowCount,
+        encoded.zoneMap,
+        encoded.columnsBlob
+      )
+    }
+    this.cacheIdType(id, type)
+  }
+
+  private updateEntityRecord(
+    existing: DeserializedDataRow,
+    mergedData: Record<string, unknown>,
+    now: string
+  ): void {
+    const mode = this.modeFor(existing.type)
+    if (mode === 'row') {
+      this.sql.exec(
+        `UPDATE _data SET data = ?, updated_at = ? WHERE id = ?`,
+        JSON.stringify(mergedData),
+        now,
+        existing.id
+      )
+      return
+    }
+    if (mode === 'packed') {
+      const page = this.readPackedPageForId(existing.type, existing.id)
+      if (!page || !page.entries[existing.id]) return
+      page.entries[existing.id]!.d = mergedData
+      page.entries[existing.id]!.u = now
+      this.writePackedPages(existing.type, page.min_id, page.entries)
+      return
+    }
+    // columnar: locate block via $id zone map, update row in place
+    const metas = this.sql
+      .exec(`SELECT block_id, zone_map FROM _col_blocks WHERE type = ? ORDER BY block_id`, existing.type)
+      .toArray() as Array<{ block_id: number; zone_map: string }>
+    for (const meta of metas) {
+      if (!canBlockContainId(meta.zone_map, existing.id)) continue
+      const blobRows = this.sql
+        .exec(
+          `SELECT columns_blob FROM _col_blocks WHERE type = ? AND block_id = ?`,
+          existing.type,
+          meta.block_id
+        )
+        .toArray() as Array<{ columns_blob: unknown }>
+      if (blobRows.length === 0) continue
+      const block = decodeColumnBlock(blobRows[0]!.columns_blob)
+      const idx = block.ids.indexOf(existing.id)
+      if (idx === -1) continue
+      const rows = materializeBlockRows(block, existing.type)
+      rows[idx] = { ...rows[idx]!, data: mergedData, updated_at: now }
+      const encoded = encodeColumnBlock(rows)
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+        existing.type,
+        meta.block_id,
+        encoded.rowCount,
+        encoded.zoneMap,
+        encoded.columnsBlob
+      )
+      return
+    }
+  }
+
+  private deleteEntityRecord(type: string, id: string): void {
+    const mode = this.modeFor(type)
+    this.idTypeCache.delete(id)
+    if (mode === 'row') {
+      this.sql.exec(`DELETE FROM _data WHERE id = ?`, id)
+      return
+    }
+    if (mode === 'packed') {
+      const page = this.readPackedPageForId(type, id)
+      if (!page || !page.entries[id]) return
+      delete page.entries[id]
+      this.writePackedPages(type, page.min_id, page.entries)
+      return
+    }
+    // columnar
+    const metas = this.sql
+      .exec(`SELECT block_id, zone_map FROM _col_blocks WHERE type = ? ORDER BY block_id`, type)
+      .toArray() as Array<{ block_id: number; zone_map: string }>
+    for (const meta of metas) {
+      if (!canBlockContainId(meta.zone_map, id)) continue
+      const blobRows = this.sql
+        .exec(
+          `SELECT columns_blob FROM _col_blocks WHERE type = ? AND block_id = ?`,
+          type,
+          meta.block_id
+        )
+        .toArray() as Array<{ columns_blob: unknown }>
+      if (blobRows.length === 0) continue
+      const block = decodeColumnBlock(blobRows[0]!.columns_blob)
+      const idx = block.ids.indexOf(id)
+      if (idx === -1) continue
+      const rows = materializeBlockRows(block, type)
+      rows.splice(idx, 1)
+      if (rows.length === 0) {
+        this.sql.exec(
+          `DELETE FROM _col_blocks WHERE type = ? AND block_id = ?`,
+          type,
+          meta.block_id
+        )
+      } else {
+        const encoded = encodeColumnBlock(rows)
+        this.sql.exec(
+          `INSERT OR REPLACE INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+          type,
+          meta.block_id,
+          encoded.rowCount,
+          encoded.zoneMap,
+          encoded.columnsBlob
+        )
+      }
+      return
+    }
+  }
+
+  private setForwardRelOnEntity(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toId: string,
+    metadata: Record<string, unknown> | null,
+    now: string
+  ): { created: boolean; createdAt: string } {
+    const mode = this.modeFor(fromType)
+    if (mode === 'packed') {
+      const page = this.readPackedPageForId(fromType, fromId)
+      const entry = page?.entries[fromId]
+      if (!page || !entry) return { created: false, createdAt: now }
+      if (!entry.r) entry.r = {}
+      if (!entry.r[relation]) entry.r[relation] = {}
+      const existing = entry.r[relation]![toId]
+      if (existing) {
+        existing.m = metadata
+        this.writePackedPages(fromType, page.min_id, page.entries)
+        return { created: false, createdAt: existing.c }
+      }
+      entry.r[relation]![toId] = { m: metadata, c: now }
+      this.writePackedPages(fromType, page.min_id, page.entries)
+      return { created: true, createdAt: now }
+    }
+    // columnar
+    const metas = this.sql
+      .exec(`SELECT block_id, zone_map FROM _col_blocks WHERE type = ? ORDER BY block_id`, fromType)
+      .toArray() as Array<{ block_id: number; zone_map: string }>
+    for (const meta of metas) {
+      if (!canBlockContainId(meta.zone_map, fromId)) continue
+      const blobRows = this.sql
+        .exec(
+          `SELECT columns_blob FROM _col_blocks WHERE type = ? AND block_id = ?`,
+          fromType,
+          meta.block_id
+        )
+        .toArray() as Array<{ columns_blob: unknown }>
+      if (blobRows.length === 0) continue
+      const block = decodeColumnBlock(blobRows[0]!.columns_blob)
+      const idx = block.ids.indexOf(fromId)
+      if (idx === -1) continue
+      const rows = materializeBlockRows(block, fromType)
+      const row = rows[idx]!
+      const rels = row.rels ? { ...row.rels } : {}
+      const bucket = rels[relation] ? { ...rels[relation]! } : {}
+      const existing = bucket[toId]
+      const created = !existing
+      const createdAt = existing ? existing.c : now
+      bucket[toId] = { m: metadata, c: createdAt }
+      rels[relation] = bucket
+      rows[idx] = { ...row, rels }
+      const encoded = encodeColumnBlock(rows)
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+        fromType,
+        meta.block_id,
+        encoded.rowCount,
+        encoded.zoneMap,
+        encoded.columnsBlob
+      )
+      return { created, createdAt }
+    }
+    return { created: false, createdAt: now }
+  }
+
+  private removeForwardRelFromEntity(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toId: string
+  ): PackedRelEntry | null {
+    const mode = this.modeFor(fromType)
+    if (mode === 'packed') {
+      const page = this.readPackedPageForId(fromType, fromId)
+      const entry = page?.entries[fromId]
+      const existing = entry?.r?.[relation]?.[toId]
+      if (!page || !entry || !existing) return null
+      delete entry.r![relation]![toId]
+      if (Object.keys(entry.r![relation]!).length === 0) delete entry.r![relation]
+      if (Object.keys(entry.r!).length === 0) delete entry.r
+      this.writePackedPages(fromType, page.min_id, page.entries)
+      return existing
+    }
+    const metas = this.sql
+      .exec(`SELECT block_id, zone_map FROM _col_blocks WHERE type = ? ORDER BY block_id`, fromType)
+      .toArray() as Array<{ block_id: number; zone_map: string }>
+    for (const meta of metas) {
+      if (!canBlockContainId(meta.zone_map, fromId)) continue
+      const blobRows = this.sql
+        .exec(
+          `SELECT columns_blob FROM _col_blocks WHERE type = ? AND block_id = ?`,
+          fromType,
+          meta.block_id
+        )
+        .toArray() as Array<{ columns_blob: unknown }>
+      if (blobRows.length === 0) continue
+      const block = decodeColumnBlock(blobRows[0]!.columns_blob)
+      const idx = block.ids.indexOf(fromId)
+      if (idx === -1) continue
+      const rows = materializeBlockRows(block, fromType)
+      const row = rows[idx]!
+      const existing = row.rels?.[relation]?.[toId]
+      if (!existing) return null
+      const rels = { ...row.rels! }
+      const bucket = { ...rels[relation]! }
+      delete bucket[toId]
+      if (Object.keys(bucket).length === 0) delete rels[relation]
+      else rels[relation] = bucket
+      rows[idx] = { ...row, rels: Object.keys(rels).length > 0 ? rels : null }
+      const encoded = encodeColumnBlock(rows)
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+        fromType,
+        meta.block_id,
+        encoded.rowCount,
+        encoded.zoneMap,
+        encoded.columnsBlob
+      )
+      return existing
+    }
+    return null
+  }
+
+  private getForwardRelRows(fromIds: string[], relation?: string): RelRow[] {
+    const out: RelRow[] = []
+    if (fromIds.length === 0) return out
+    if (hasAnyMode(this.storageConfig, 'row') && this.tableExists('_rels')) {
+      const from = amongSql('from_id', fromIds)
+      const sql =
+        relation === undefined
+          ? `SELECT * FROM _rels WHERE ${from.sql}`
+          : `SELECT * FROM _rels WHERE ${from.sql} AND relation = ?`
+      const params = relation === undefined ? from.params : [...from.params, relation]
+      for (const r of this.sql.exec(sql, ...params).toArray()) {
+        out.push(r as RelRow)
+      }
+    }
+    if (hasAnyMode(this.storageConfig, 'packed') || hasAnyMode(this.storageConfig, 'columnar')) {
+      for (const fid of fromIds) {
+        const entity = this.getEntityById(fid)
+        if (!entity || this.modeFor(entity.type) === 'row' || !entity.rels) continue
+        const relNames = relation === undefined ? Object.keys(entity.rels) : [relation]
+        for (const rName of relNames) {
+          const targets = entity.rels[rName]
+          if (!targets) continue
+          for (const [toId, info] of Object.entries(targets)) {
+            out.push({
+              from_id: fid,
+              relation: rName,
+              to_id: toId,
+              metadata: info.m ? JSON.stringify(info.m) : null,
+              created_at: info.c,
+            })
+          }
+        }
+      }
+    }
+    return out
+  }
+
+  private getReverseRelRows(
+    toId: string,
+    relation?: string
+  ): Array<RelRow & { from_type?: string }> {
+    const out: Array<RelRow & { from_type?: string }> = []
+    if (hasAnyMode(this.storageConfig, 'row') && this.tableExists('_rels')) {
+      const [andRel, names] = relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
+      for (const r of this.sql
+        .exec(`SELECT * FROM _rels WHERE to_id = ?${andRel}`, toId, ...names)
+        .toArray()) {
+        out.push(r as RelRow)
+      }
+    }
+    if (
+      (hasAnyMode(this.storageConfig, 'packed') || hasAnyMode(this.storageConfig, 'columnar')) &&
+      this.tableExists('_rels_rev')
+    ) {
+      const [andRel, names] = relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
+      for (const r of this.sql
+        .exec(`SELECT * FROM _rels_rev WHERE to_id = ?${andRel}`, toId, ...names)
+        .toArray()) {
+        out.push(r as RelRow & { from_type?: string })
+      }
+    }
+    return out
+  }
+
+  private deleteAllRelsForEntity(
+    entity: DeserializedDataRow & { rels?: Record<string, Record<string, PackedRelEntry>> }
+  ): void {
+    const mode = this.modeFor(entity.type)
+    if (hasAnyMode(this.storageConfig, 'row') && this.tableExists('_rels')) {
+      this.sql.exec(`DELETE FROM _rels WHERE from_id = ? OR to_id = ?`, entity.id, entity.id)
+    }
+    if (mode !== 'row' && this.tableExists('_rels_rev')) {
+      // Remove outgoing reverse-index entries using the forward rels already in memory.
+      if (entity.rels) {
+        for (const [relName, targets] of Object.entries(entity.rels)) {
+          for (const toId of Object.keys(targets)) {
+            this.sql.exec(
+              `DELETE FROM _rels_rev WHERE to_id = ? AND relation = ? AND from_id = ?`,
+              toId,
+              relName,
+              entity.id
+            )
+          }
+        }
+      }
+      // Remove incoming edges from both _rels_rev and each source entity's page/block.
+      const incoming = this.sql
+        .exec(`SELECT relation, from_id, from_type FROM _rels_rev WHERE to_id = ?`, entity.id)
+        .toArray() as Array<{ relation: string; from_id: string; from_type: string }>
+      for (const inc of incoming) {
+        this.removeForwardRelFromEntity(inc.from_type, inc.from_id, inc.relation, entity.id)
+        this.sql.exec(
+          `DELETE FROM _rels_rev WHERE to_id = ? AND relation = ? AND from_id = ?`,
+          entity.id,
+          inc.relation,
+          inc.from_id
+        )
+      }
+    }
+  }
+
+  private readAllNonTableEvents(): EventRow[] {
+    const gc = this.storageConfig.eventsGcMode
+    if (gc === 'ring') {
+      if (!this.tableExists('_events_ring')) return []
+      return this.sql
+        .exec(
+          `SELECT id, event, actor, object, data, result, previous_data, timestamp, seq FROM _events_ring ORDER BY seq ASC`
+        )
+        .toArray() as EventRow[]
+    }
+    // epoch-drop: union across retained epochs in chronological order.
+    const rows: EventRow[] = []
+    for (let ep = this.eventsEpochState.minEpoch; ep <= this.eventsEpochState.activeEpoch; ep++) {
+      const table = epochTableName(ep)
+      if (!this.tableExists(table)) continue
+      const part = this.sql
+        .exec(
+          `SELECT id, event, actor, object, data, result, previous_data, timestamp, seq FROM ${table} ORDER BY seq ASC`
+        )
+        .toArray() as EventRow[]
+      rows.push(...part)
+    }
+    return rows
+  }
+
+  private dropExpiredEpochs(before?: string): { droppedEpochs: number; rowsFreed: number } {
+    let droppedEpochs = 0
+    let rowsFreed = 0
+    const { activeEpoch, minEpoch } = this.eventsEpochState
+    const keepFrom = Math.max(minEpoch, activeEpoch - (this.storageConfig.eventsMaxEpochs - 1))
+    let newMin = minEpoch
+
+    for (let ep = minEpoch; ep < activeEpoch; ep++) {
+      const table = epochTableName(ep)
+      if (!this.tableExists(table)) {
+        if (ep === newMin) newMin = ep + 1
+        continue
+      }
+      let shouldDrop = ep < keepFrom
+      if (!shouldDrop && before !== undefined) {
+        const rows = this.sql
+          .exec(`SELECT MAX(timestamp) AS max_ts FROM ${table}`)
+          .toArray() as Array<{ max_ts: string | null }>
+        const maxTs = rows[0]?.max_ts
+        if (maxTs && maxTs < before) shouldDrop = true
+      }
+      if (!shouldDrop) break
+      const cnt = this.sql.exec(`SELECT COUNT(*) AS count FROM ${table}`).toArray() as CountRow[]
+      rowsFreed += cnt[0]?.count ?? 0
+      // DROP TABLE bills 0 SQLite row writes!
+      this.sql.exec(`DROP TABLE IF EXISTS ${table}`)
+      droppedEpochs++
+      newMin = ep + 1
+    }
+
+    if (newMin !== minEpoch) {
+      this.eventsEpochState.minEpoch = newMin
+      this.saveMeta('events_epoch_state', JSON.stringify(this.eventsEpochState))
+    }
+    return { droppedEpochs, rowsFreed }
+  }
+
+  private handleGetStorageMeta(): Response {
+    const tables = this.sql
+      .exec(`SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+      .toArray() as Array<{ name: string; sql: string }>
+    this.ensurePageTypesLoaded()
+    return Response.json({
+      config: this.storageConfig,
+      schemaFlags: {
+        hasDataRowid: this.hasDataRowid,
+        hasDataSeq: this.hasDataSeq,
+        hasEventsRowid: this.hasEventsRowid,
+        hasEventsSeq: this.hasEventsSeq,
+      },
+      eventsEpochState: this.eventsEpochState,
+      packedTypes: [...this.knownPackedTypes],
+      colTypes: [...this.knownColTypes],
+      tables: tables.map((t) => ({
+        name: t.name,
+        withoutRowid: /WITHOUT\s+ROWID/i.test(t.sql ?? ''),
+      })),
+    })
+  }
+
+  private async handleConfigureStorage(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as StorageModeOptions | null
+    if (!body || typeof body !== 'object') {
+      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    this.storageConfig = resolveStorageConfig(body, this.storageConfig)
+    this.ensureModeTables(this.storageConfig)
+    this.saveStorageMeta()
+    if (this.storageConfig.eventsGcMode === 'epoch-drop') {
+      this.saveMeta('events_epoch_state', JSON.stringify(this.eventsEpochState))
+    }
+    return this.handleGetStorageMeta()
+  }
+
+  private async handleEventsGc(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => ({}))) as { before?: string }
+    const before = readTime(body?.before, 'before')
+    const gc = this.storageConfig.eventsGcMode
+    if (gc === 'epoch-drop') {
+      const { droppedEpochs, rowsFreed } = this.dropExpiredEpochs(before)
+      return Response.json({ mode: 'epoch-drop', droppedEpochs, rowsFreed, gcWrites: 0 })
+    }
+    if (gc === 'ring') {
+      return Response.json({ mode: 'ring', droppedEpochs: 0, rowsFreed: 0, gcWrites: 0 })
+    }
+    if (!before) {
+      return Response.json({ mode: 'table', droppedEpochs: 0, rowsFreed: 0, gcWrites: 0 })
+    }
+    const cnt = this.sql
+      .exec(`SELECT COUNT(*) AS count FROM _events WHERE timestamp < ?`, before)
+      .toArray() as CountRow[]
+    const rowsFreed = cnt[0]?.count ?? 0
+    if (rowsFreed > 0) {
+      this.sql.exec(`DELETE FROM _events WHERE timestamp < ?`, before)
+    }
+    return Response.json({
+      mode: 'table',
+      droppedEpochs: 0,
+      rowsFreed,
+      // 1 table + 3 secondary indexes per deleted row
+      gcWrites: rowsFreed * 4,
+    })
+  }
+
+  private projectDataRow(
+    row: DeserializedDataRow,
+    fields?: readonly string[]
+  ): DeserializedDataRow {
+    if (!fields) return row
+    const projected: Record<string, unknown> = {}
+    for (const f of fields) {
+      if (Object.hasOwn(row.data, f)) projected[f] = row.data[f]
+    }
+    return { ...row, data: projected }
+  }
+
+  private readChunkedEmbeddingsForType(entityType: string): Array<{
+    chunkId: number
+    dims: number
+    meta: EmbeddingChunkMetaEntry[]
+    vectors: unknown
+  }> {
+    if (!this.tableExists('_embedding_chunks')) return []
+    const rows = this.sql
+      .exec(
+        `SELECT chunk_id, dims, meta, vectors FROM _embedding_chunks WHERE entity_type = ? ORDER BY chunk_id ASC`,
+        entityType
+      )
+      .toArray() as Array<{ chunk_id: number; dims: number; meta: string; vectors: unknown }>
+    return rows.map((r) => ({
+      chunkId: r.chunk_id,
+      dims: r.dims,
+      meta: JSON.parse(r.meta) as EmbeddingChunkMetaEntry[],
+      vectors: r.vectors,
+    }))
+  }
+
+  private listChunkedEmbeddingTypes(): string[] {
+    if (!this.tableExists('_embedding_chunks')) return []
+    return this.sql
+      .exec(`SELECT DISTINCT entity_type FROM _embedding_chunks`)
+      .toArray()
+      .map((r) => (r as { entity_type: string }).entity_type)
+  }
+
   async fetch(request: Request): Promise<Response> {
-    this.ensureSchema()
+    this.ensureSchema(readStorageConfigFromHeaders(request.headers))
+    const typeHint = request.headers.get('X-Entity-Type') ?? undefined
 
     const url = new URL(request.url)
     const path = url.pathname
     const method = request.method
 
     try {
+      // Route: /meta/storage (inspect or configure storage mode)
+      if (path === '/meta/storage' && method === 'GET') {
+        return this.handleGetStorageMeta()
+      }
+      if (path === '/meta/storage' && method === 'POST') {
+        return await this.handleConfigureStorage(request)
+      }
+
+      // Route: /events/gc (garbage collect old events; 0 writes in epoch-drop & ring modes)
+      if (path === '/events/gc' && method === 'POST') {
+        return await this.handleEventsGc(request)
+      }
+
       // Route: /batch/commit (bulk transactional commit of things + actions)
       if (path === '/batch/commit' && method === 'POST') {
         return await this.handleBatchCommit(request)
@@ -1470,9 +2576,9 @@ export class DatabaseDO extends DurableObjectBase {
       const dataMatch = path.match(/^\/data\/(.+)$/)
       if (dataMatch) {
         const id = decodeURIComponent(dataMatch[1]!)
-        if (method === 'GET') return this.handleGetData(id)
-        if (method === 'PATCH') return await this.handleUpdateData(id, request)
-        if (method === 'DELETE') return this.handleDeleteData(id, url, request)
+        if (method === 'GET') return this.handleGetData(id, typeHint)
+        if (method === 'PATCH') return await this.handleUpdateData(id, request, typeHint)
+        if (method === 'DELETE') return this.handleDeleteData(id, url, request, typeHint)
       }
 
       // Route: /rels (list or create)
@@ -1714,23 +2820,14 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Check for duplicate ID
-    const existing = this.sql.exec('SELECT id FROM _data WHERE id = ?', id).toArray()
-    if (existing.length > 0) {
+    if (this.getEntityById(id, type)) {
       return Response.json({ error: 'Record with this id already exists' }, { status: 409 })
     }
 
     const record = this.schemas.prepareInsert(type, data ?? {})
     const now = new Date(this.creationTimes.next(id)).toISOString()
-    const dataJson = JSON.stringify(record)
 
-    this.sql.exec(
-      'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-      id,
-      type,
-      dataJson,
-      now,
-      now
-    )
+    this.insertEntityRecord(id, type, record, now)
 
     // Older versions left some behind when they deleted a record
     this.deleteEmbedding(type, id)
@@ -1844,71 +2941,338 @@ export class DatabaseDO extends DurableObjectBase {
         candidateIds.push(id)
         return { id, action }
       })
-      const existingIds = new Set<string>()
-      if (candidateIds.length > 0) {
-        const among = amongSql('id', [...new Set(candidateIds)])
-        for (const row of this.sql.exec(`SELECT id FROM _data WHERE ${among.sql}`, ...among.params).toArray()) {
-          existingIds.add((row as { id: string }).id)
-        }
-      }
 
       const hasSchema = things.length > 0 && Object.keys(this.schemas.get()).length > 0
+
+      // Fast batch path for row-only collections (zero extra overhead).
+      const allRow =
+        things.every((t) => this.modeFor(t.type) === 'row') &&
+        (actions.length === 0 || this.modeFor('__svo_action') === 'row')
+
+      if (allRow) {
+        const existingIds = new Set<string>()
+        if (candidateIds.length > 0) {
+          const among = amongSql('id', [...new Set(candidateIds)])
+          for (const row of this.sql.exec(`SELECT id FROM _data WHERE ${among.sql}`, ...among.params).toArray()) {
+            existingIds.add((row as { id: string }).id)
+          }
+        }
+
+        for (const thing of things) {
+          if (existingIds.has(thing.id)) continue
+          const record = hasSchema
+            ? this.schemas.prepareInsert(thing.type, thing.data ?? {})
+            : (thing.data ?? {})
+          const now = new Date(this.creationTimes.next(thing.id)).toISOString()
+          this.insertEntityRecord(thing.id, thing.type, record, now)
+          existingIds.add(thing.id)
+          thingsInserted++
+        }
+
+        for (const { id, action } of preparedActions) {
+          if (existingIds.has(id)) continue
+          const status = action.status ?? 'completed'
+          const now = new Date(this.creationTimes.next(id)).toISOString()
+          const data: Record<string, unknown> = { verb: action.verb, status }
+          if (action.subject !== undefined) data['subject'] = action.subject
+          if (action.object !== undefined) data['object'] = action.object
+          if (action.roles !== undefined) data['roles'] = action.roles
+          if (action.data !== undefined) data['data'] = action.data
+          if (isTerminalActionStatus(status)) data['completedAt'] = now
+          this.insertEntityRecord(id, '__svo_action', data, now)
+          existingIds.add(id)
+          actionsInserted++
+        }
+
+        if (rels.length > 0) {
+          const now = new Date().toISOString()
+          for (const rel of rels) {
+            const cursor = this.sql.exec(
+              'INSERT OR IGNORE INTO _rels (from_id, relation, to_id, metadata, created_at) VALUES (?, ?, ?, ?, ?)',
+              rel.from_id,
+              rel.relation,
+              rel.to_id,
+              rel.metadata ? JSON.stringify(rel.metadata) : null,
+              now
+            ) as { rowsWritten?: number }
+            relsInserted += cursor.rowsWritten ?? 1
+          }
+        }
+        return { thingsInserted, actionsInserted, relsInserted }
+      }
+
+      // Packed / Columnar / Mixed batch path: co-locate entities + forward rels into pages/blocks!
+      const nowRel = new Date().toISOString()
+      const relsByFrom = new Map<string, BatchRelInput[]>()
+      for (const rel of rels) {
+        const list = relsByFrom.get(rel.from_id)
+        if (list) list.push(rel)
+        else relsByFrom.set(rel.from_id, [rel])
+      }
+      const consumedRels = new Set<BatchRelInput>()
+
+      const itemsByType = new Map<
+        string,
+        Array<{ id: string; data: Record<string, unknown>; isAction: boolean; now: string }>
+      >()
+      const addItem = (type: string, id: string, data: Record<string, unknown>, isAction: boolean) => {
+        const now = new Date(this.creationTimes.next(id)).toISOString()
+        const list = itemsByType.get(type)
+        if (list) list.push({ id, data, isAction, now })
+        else itemsByType.set(type, [{ id, data, isAction, now }])
+      }
+
       for (const thing of things) {
-        if (existingIds.has(thing.id)) continue
         const record = hasSchema
           ? this.schemas.prepareInsert(thing.type, thing.data ?? {})
           : (thing.data ?? {})
-        const now = new Date(this.creationTimes.next(thing.id)).toISOString()
-        this.sql.exec(
-          'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-          thing.id,
-          thing.type,
-          JSON.stringify(record),
-          now,
-          now
-        )
-        existingIds.add(thing.id)
-        thingsInserted++
+        addItem(thing.type, thing.id, record, false)
       }
-
       for (const { id, action } of preparedActions) {
-        if (existingIds.has(id)) continue
         const status = action.status ?? 'completed'
         const now = new Date(this.creationTimes.next(id)).toISOString()
-        const data: Record<string, unknown> = {
-          verb: action.verb,
-          status,
-        }
+        const data: Record<string, unknown> = { verb: action.verb, status }
         if (action.subject !== undefined) data['subject'] = action.subject
         if (action.object !== undefined) data['object'] = action.object
         if (action.roles !== undefined) data['roles'] = action.roles
         if (action.data !== undefined) data['data'] = action.data
         if (isTerminalActionStatus(status)) data['completedAt'] = now
-
-        this.sql.exec(
-          'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-          id,
-          '__svo_action',
-          JSON.stringify(data),
-          now,
-          now
-        )
-        existingIds.add(id)
-        actionsInserted++
+        const list = itemsByType.get('__svo_action')
+        if (list) list.push({ id, data, isAction: true, now })
+        else itemsByType.set('__svo_action', [{ id, data, isAction: true, now }])
       }
 
-      if (rels.length > 0) {
-        const now = new Date().toISOString()
-        for (const rel of rels) {
+      const attachedReverseRels: Array<{
+        fromType: string
+        rel: BatchRelInput
+      }> = []
+
+      for (const [type, items] of itemsByType.entries()) {
+        const mode = this.modeFor(type)
+        if (mode === 'row') {
+          for (const item of items) {
+            if (this.getEntityById(item.id, type)) continue
+            this.insertEntityRecord(item.id, type, item.data, item.now)
+            if (item.isAction) actionsInserted++
+            else thingsInserted++
+          }
+          continue
+        }
+
+        if (mode === 'packed') {
+          this.registerPageType(type, 'packed')
+          const existingBounds = this.sql
+            .exec(`SELECT min_id FROM _data_pages WHERE type = ? ORDER BY min_id ASC`, type)
+            .toArray() as Array<{ min_id: string }>
+          const bounds = existingBounds.length > 0 ? existingBounds.map((r) => r.min_id) : ['']
+
+          // Find target page min_id for each item via binary search over sorted page boundaries.
+          const findBound = (id: string): string => {
+            let lo = 0
+            let hi = bounds.length - 1
+            let ans = 0
+            while (lo <= hi) {
+              const mid = (lo + hi) >> 1
+              if (bounds[mid]! <= id) {
+                ans = mid
+                lo = mid + 1
+              } else {
+                hi = mid - 1
+              }
+            }
+            return bounds[ans]!
+          }
+
+          const grouped = new Map<string, typeof items>()
+          for (const item of items) {
+            const b = findBound(item.id)
+            const list = grouped.get(b)
+            if (list) list.push(item)
+            else grouped.set(b, [item])
+          }
+
+          for (const [minId, pageItems] of grouped.entries()) {
+            const pageRow = this.sql
+              .exec(`SELECT payload FROM _data_pages WHERE type = ? AND min_id = ?`, type, minId)
+              .toArray() as Array<{ payload: string }>
+            const entries: Record<string, PackedEntityEntry> =
+              pageRow.length > 0
+                ? ((JSON.parse(pageRow[0]!.payload) as { e?: Record<string, PackedEntityEntry> }).e ?? {})
+                : {}
+            let changed = false
+            for (const item of pageItems) {
+              if (Object.hasOwn(entries, item.id)) continue
+              const entry: PackedEntityEntry = {
+                d: item.data,
+                c: item.now,
+                u: item.now,
+                s: this.nextDataSeq(),
+              }
+              // Co-locate any forward rels for this entity in the exact same page write!
+              const fwd = relsByFrom.get(item.id)
+              if (fwd && fwd.length > 0) {
+                const relMap: Record<string, Record<string, PackedRelEntry>> = {}
+                for (const rel of fwd) {
+                  if (!relMap[rel.relation]) relMap[rel.relation] = {}
+                  if (!relMap[rel.relation]![rel.to_id]) {
+                    relMap[rel.relation]![rel.to_id] = { m: rel.metadata ?? null, c: nowRel }
+                    attachedReverseRels.push({ fromType: type, rel })
+                    consumedRels.add(rel)
+                  }
+                }
+                if (Object.keys(relMap).length > 0) entry.r = relMap
+              }
+              entries[item.id] = entry
+              this.cacheIdType(item.id, type)
+              changed = true
+              if (item.isAction) actionsInserted++
+              else thingsInserted++
+            }
+            if (changed) {
+              this.writePackedPages(type, minId, entries)
+            }
+          }
+          continue
+        }
+
+        // columnar: pack into blockRows-sized blocks (1 write per block!).
+        this.registerPageType(type, 'columnar')
+        const existingIdSet = new Set<string>()
+        const existingMetas = this.sql
+          .exec(`SELECT block_id, row_count, zone_map FROM _col_blocks WHERE type = ? ORDER BY block_id ASC`, type)
+          .toArray() as Array<{ block_id: number; row_count: number; zone_map: string }>
+        for (const item of items) {
+          for (const meta of existingMetas) {
+            if (!canBlockContainId(meta.zone_map, item.id)) continue
+            if (this.getEntityByTypeAndId(type, item.id)) {
+              existingIdSet.add(item.id)
+              break
+            }
+          }
+        }
+
+        const newRows: ColumnRowInput[] = []
+        for (const item of items) {
+          if (existingIdSet.has(item.id)) continue
+          existingIdSet.add(item.id)
+          let fwdMap: Record<string, Record<string, PackedRelEntry>> | null = null
+          const fwd = relsByFrom.get(item.id)
+          if (fwd && fwd.length > 0) {
+            fwdMap = {}
+            for (const rel of fwd) {
+              if (!fwdMap[rel.relation]) fwdMap[rel.relation] = {}
+              if (!fwdMap[rel.relation]![rel.to_id]) {
+                fwdMap[rel.relation]![rel.to_id] = { m: rel.metadata ?? null, c: nowRel }
+                attachedReverseRels.push({ fromType: type, rel })
+                consumedRels.add(rel)
+              }
+            }
+          }
+          newRows.push({
+            id: item.id,
+            type,
+            data: item.data,
+            created_at: item.now,
+            updated_at: item.now,
+            seq: this.nextDataSeq(),
+            rels: fwdMap,
+          })
+          this.cacheIdType(item.id, type)
+          if (item.isAction) actionsInserted++
+          else thingsInserted++
+        }
+
+        if (newRows.length > 0) {
+          const blockRows = this.storageConfig.blockRows
+          let cursor = 0
+          let nextBlockId = 0
+          if (existingMetas.length > 0) {
+            const lastMeta = existingMetas[existingMetas.length - 1]!
+            nextBlockId = lastMeta.block_id + 1
+            if (lastMeta.row_count < blockRows) {
+              const lastBlob = this.sql
+                .exec(`SELECT columns_blob FROM _col_blocks WHERE type = ? AND block_id = ?`, type, lastMeta.block_id)
+                .toArray() as Array<{ columns_blob: unknown }>
+              const rowsInLast = materializeBlockRows(decodeColumnBlock(lastBlob[0]!.columns_blob), type)
+              const take = Math.min(blockRows - rowsInLast.length, newRows.length)
+              rowsInLast.push(...newRows.slice(0, take))
+              cursor = take
+              const encoded = encodeColumnBlock(rowsInLast)
+              this.sql.exec(
+                `INSERT OR REPLACE INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+                type,
+                lastMeta.block_id,
+                encoded.rowCount,
+                encoded.zoneMap,
+                encoded.columnsBlob
+              )
+            }
+          }
+          while (cursor < newRows.length) {
+            const slice = newRows.slice(cursor, cursor + blockRows)
+            cursor += slice.length
+            const encoded = encodeColumnBlock(slice)
+            this.sql.exec(
+              `INSERT INTO _col_blocks (type, block_id, row_count, zone_map, columns_blob) VALUES (?, ?, ?, ?, ?)`,
+              type,
+              nextBlockId++,
+              encoded.rowCount,
+              encoded.zoneMap,
+              encoded.columnsBlob
+            )
+          }
+        }
+      }
+
+      // Write lean WITHOUT ROWID reverse edges for co-located forward rels.
+      for (const { fromType, rel } of attachedReverseRels) {
+        this.sql.exec(
+          `INSERT OR IGNORE INTO _rels_rev (to_id, relation, from_id, from_type, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+          rel.to_id,
+          rel.relation,
+          rel.from_id,
+          fromType,
+          rel.metadata ? JSON.stringify(rel.metadata) : null,
+          nowRel
+        )
+        relsInserted++
+      }
+
+      // Write any remaining rels whose source wasn't inserted in this batch.
+      for (const rel of rels) {
+        if (consumedRels.has(rel)) continue
+        const fromEntity = this.getEntityById(rel.from_id)
+        if (!fromEntity || this.modeFor(fromEntity.type) === 'row') {
           const cursor = this.sql.exec(
             'INSERT OR IGNORE INTO _rels (from_id, relation, to_id, metadata, created_at) VALUES (?, ?, ?, ?, ?)',
             rel.from_id,
             rel.relation,
             rel.to_id,
             rel.metadata ? JSON.stringify(rel.metadata) : null,
-            now
+            nowRel
           ) as { rowsWritten?: number }
           relsInserted += cursor.rowsWritten ?? 1
+        } else {
+          const { created } = this.setForwardRelOnEntity(
+            fromEntity.type,
+            rel.from_id,
+            rel.relation,
+            rel.to_id,
+            rel.metadata ?? null,
+            nowRel
+          )
+          if (created) {
+            this.sql.exec(
+              `INSERT OR IGNORE INTO _rels_rev (to_id, relation, from_id, from_type, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+              rel.to_id,
+              rel.relation,
+              rel.from_id,
+              fromEntity.type,
+              rel.metadata ? JSON.stringify(rel.metadata) : null,
+              nowRel
+            )
+            relsInserted++
+          }
         }
       }
 
@@ -1918,12 +3282,18 @@ export class DatabaseDO extends DurableObjectBase {
     return Response.json(result)
   }
 
-  private handleGetData(id: string): Response {
-    const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
-    if (rows.length === 0) {
+  private handleGetData(id: string, typeHint?: string): Response {
+    const entity = this.getEntityById(id, typeHint)
+    if (!entity) {
       return Response.json({ error: 'Not found' }, { status: 404 })
     }
-    return Response.json(this.deserializeDataRow(rows[0]))
+    return Response.json({
+      id: entity.id,
+      type: entity.type,
+      data: entity.data,
+      created_at: entity.created_at,
+      updated_at: entity.updated_at,
+    })
   }
 
   /**
@@ -1934,8 +3304,13 @@ export class DatabaseDO extends DurableObjectBase {
     try {
       rejectPrototypeKeys(data)
     } catch {
-      const held = this.sql.exec('SELECT previous_data FROM _events WHERE object = ?', object)
-      const past = held.toArray().map((row) => {
+      const heldRows =
+        this.storageConfig.eventsGcMode === 'table'
+          ? (this.sql
+              .exec('SELECT previous_data FROM _events WHERE object = ?', object)
+              .toArray() as Array<Pick<EventRow, 'previous_data'>>)
+          : this.readAllNonTableEvents().filter((r) => r.object === object)
+      const past = heldRows.map((row) => {
         const { previous_data } = row as Pick<EventRow, 'previous_data'>
         return JSON.parse(previous_data ?? 'null') as Record<string, unknown> | null
       })
@@ -1950,13 +3325,12 @@ export class DatabaseDO extends DurableObjectBase {
     }
   }
 
-  private async handleUpdateData(id: string, request: Request): Promise<Response> {
-    const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
-    if (rows.length === 0) {
+  private async handleUpdateData(id: string, request: Request, typeHint?: string): Promise<Response> {
+    const existing = this.getEntityById(id, typeHint)
+    if (!existing) {
       return Response.json({ error: 'Not found' }, { status: 404 })
     }
 
-    const existing = this.deserializeDataRow(rows[0])
     const body = (await request.json()) as UpdateDataBody
 
     this.rejectNewPrototypeKeys(`${existing.type}/${id}`, body.data)
@@ -1974,9 +3348,8 @@ export class DatabaseDO extends DurableObjectBase {
     const mergedData = mergeEntity(existing.data, changes)
     this.schemas.checkUpdate(existing.type, id, mergedData, Object.keys(changes))
     const now = new Date().toISOString()
-    const dataJson = JSON.stringify(mergedData)
 
-    this.sql.exec('UPDATE _data SET data = ?, updated_at = ? WHERE id = ?', dataJson, now, id)
+    this.updateEntityRecord(existing, mergedData, now)
 
     // Emit Type.updated event
     const actor = request.headers.get('X-Actor') ?? 'system'
@@ -2026,25 +3399,18 @@ export class DatabaseDO extends DurableObjectBase {
     if (typeof type !== 'string' || typeof created_at !== 'string') {
       return Response.json({ error: 'type and created_at are required' }, { status: 400 })
     }
-    const [row] = this.sql
-      .exec(
-        'SELECT * FROM _data WHERE id = ? AND type = ? AND created_at = ?',
-        id,
-        type,
-        created_at
-      )
-      .toArray()
-    if (!row) return Response.json({ deleted: false })
+    const row = this.getEntityByTypeAndId(type, id)
+    if (!row || row.created_at !== created_at) return Response.json({ deleted: false })
 
-    this.removeRecord(this.deserializeDataRow(row), request)
+    this.removeRecord(row, request)
     return Response.json({ deleted: true })
   }
 
   /** Delete a record and its embedding, and emit the event */
-  private removeRecord(entity: ReturnType<DatabaseDO['deserializeDataRow']>, request?: Request) {
+  private removeRecord(entity: DeserializedDataRow, request?: Request) {
     const { id, type, data } = entity
     this.creationTimes.deleted(id, entity.created_at)
-    this.sql.exec('DELETE FROM _data WHERE id = ?', id)
+    this.deleteEntityRecord(type, id)
     this.deleteEmbedding(type, id)
     this.emitEvent({
       event: `${type}.deleted`,
@@ -2054,7 +3420,7 @@ export class DatabaseDO extends DurableObjectBase {
     })
   }
 
-  private handleDeleteData(id: string, url: URL, request: Request): Response {
+  private handleDeleteData(id: string, url: URL, request: Request, typeHint?: string): Response {
     // Before anything is deleted. A name or value that is ignored could delete too much.
     const options = readParams(url, ['cascade', 'cascadeDepth'])
     const cascade = options.get('cascade') === 'true'
@@ -2063,12 +3429,10 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const cascadeDepth = readCount(options.get('cascadeDepth'), 'cascadeDepth') ?? 999
 
-    const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
-    if (rows.length === 0) {
+    const entity = this.getEntityById(id, typeHint)
+    if (!entity) {
       return Response.json({ deleted: false })
     }
-
-    const entity = this.deserializeDataRow(rows[0])
 
     let cascadeDeleted: string[] | undefined
 
@@ -2078,7 +3442,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Cascade: remove relationships involving this id
-    this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', id, id)
+    this.deleteAllRelsForEntity(entity)
 
     this.removeRecord(entity, request)
 
@@ -2098,11 +3462,10 @@ export class DatabaseDO extends DurableObjectBase {
     const deleted: string[] = []
 
     // Get all outgoing relationships from this entity
-    const rels = this.sql.exec('SELECT to_id FROM _rels WHERE from_id = ?', fromId).toArray()
+    const rels = this.getForwardRelRows([fromId])
 
     for (const rel of rels) {
-      const relRow = rel as RelRow
-      const toId = relRow.to_id
+      const toId = rel.to_id
       if (visited.has(toId)) continue
       visited.add(toId)
 
@@ -2111,13 +3474,12 @@ export class DatabaseDO extends DurableObjectBase {
       deleted.push(...nested)
 
       // Delete the entity
-      const [row] = this.sql.exec('SELECT type, created_at FROM _data WHERE id = ?', toId).toArray()
-      if (row) {
-        const { type, created_at } = row as DataRow
-        this.creationTimes.deleted(toId, String(created_at))
-        this.sql.exec('DELETE FROM _data WHERE id = ?', toId)
-        this.deleteEmbedding(type, toId)
-        this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', toId, toId)
+      const target = this.getEntityById(toId)
+      if (target) {
+        this.creationTimes.deleted(toId, String(target.created_at))
+        this.deleteAllRelsForEntity(target)
+        this.deleteEntityRecord(target.type, toId)
+        this.deleteEmbedding(target.type, toId)
         deleted.push(toId)
       }
     }
@@ -2135,23 +3497,55 @@ export class DatabaseDO extends DurableObjectBase {
     const to_id = url.searchParams.get('to_id')
     const relation = url.searchParams.get('relation')
 
-    let query = 'SELECT * FROM _rels WHERE 1=1'
-    const params: unknown[] = []
+    const rows: RelRow[] = []
+    if (hasAnyMode(this.storageConfig, 'row') && this.tableExists('_rels')) {
+      let query = 'SELECT * FROM _rels WHERE 1=1'
+      const params: unknown[] = []
+      if (from_id !== null) {
+        query += ' AND from_id = ?'
+        params.push(from_id)
+      }
+      if (to_id !== null) {
+        query += ' AND to_id = ?'
+        params.push(to_id)
+      }
+      if (relation !== null) {
+        query += ' AND relation = ?'
+        params.push(relation)
+      }
+      for (const r of this.sql.exec(query, ...params).toArray()) rows.push(r as RelRow)
+    }
 
-    if (from_id !== null) {
-      query += ' AND from_id = ?'
-      params.push(from_id)
-    }
-    if (to_id !== null) {
-      query += ' AND to_id = ?'
-      params.push(to_id)
-    }
-    if (relation !== null) {
-      query += ' AND relation = ?'
-      params.push(relation)
+    if (
+      (hasAnyMode(this.storageConfig, 'packed') || hasAnyMode(this.storageConfig, 'columnar')) &&
+      this.tableExists('_rels_rev')
+    ) {
+      if (from_id !== null && to_id === null) {
+        for (const r of this.getForwardRelRows([from_id], relation ?? undefined)) {
+          // Avoid duplicating rows already fetched from _rels
+          if (!rows.some((x) => x.from_id === r.from_id && x.relation === r.relation && x.to_id === r.to_id)) {
+            rows.push(r)
+          }
+        }
+      } else {
+        let query = 'SELECT to_id, relation, from_id, metadata, created_at FROM _rels_rev WHERE 1=1'
+        const params: unknown[] = []
+        if (from_id !== null) {
+          query += ' AND from_id = ?'
+          params.push(from_id)
+        }
+        if (to_id !== null) {
+          query += ' AND to_id = ?'
+          params.push(to_id)
+        }
+        if (relation !== null) {
+          query += ' AND relation = ?'
+          params.push(relation)
+        }
+        for (const r of this.sql.exec(query, ...params).toArray()) rows.push(r as RelRow)
+      }
     }
 
-    const rows = this.sql.exec(query, ...params).toArray()
     const results = rows.map((row) => this.deserializeRelRow(row))
     return Response.json(results)
   }
@@ -2172,19 +3566,55 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Validate that both entities exist
-    const fromExists = this.sql.exec('SELECT id FROM _data WHERE id = ?', from_id).toArray()
-    const toExists = this.sql.exec('SELECT id FROM _data WHERE id = ?', to_id).toArray()
+    const fromEntity = this.getEntityById(from_id)
+    const toEntity = this.getEntityById(to_id)
 
-    if (fromExists.length === 0) {
+    if (!fromEntity) {
       return Response.json({ error: `Source entity '${from_id}' does not exist` }, { status: 400 })
     }
-    if (toExists.length === 0) {
+    if (!toEntity) {
       return Response.json({ error: `Target entity '${to_id}' does not exist` }, { status: 400 })
     }
 
     const metadataJson = metadata ? JSON.stringify(metadata) : null
     const now = new Date().toISOString()
     const actor = request.headers.get('X-Actor') ?? 'system'
+    const fromMode = this.modeFor(fromEntity.type)
+
+    if (fromMode !== 'row') {
+      const { created, createdAt } = this.setForwardRelOnEntity(
+        fromEntity.type,
+        from_id,
+        relation,
+        to_id,
+        metadata ?? null,
+        now
+      )
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _rels_rev (to_id, relation, from_id, from_type, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+        to_id,
+        relation,
+        from_id,
+        fromEntity.type,
+        metadataJson,
+        createdAt
+      )
+      if (created) {
+        this.emitEvent({
+          event: 'relationship.created',
+          actor,
+          object: `${from_id}->${relation}->${to_id}`,
+          data: { from_id, relation, to_id, metadata: metadata ?? null },
+        })
+      }
+      return Response.json({
+        from_id,
+        relation,
+        to_id,
+        metadata: metadata ?? null,
+        created_at: createdAt,
+      })
+    }
 
     try {
       this.sql.exec(
@@ -2206,7 +3636,7 @@ export class DatabaseDO extends DurableObjectBase {
     } catch (err: unknown) {
       // Handle duplicate composite key -- upsert
       const errMsg = err instanceof Error ? err.message : ''
-      if (errMsg.includes('UNIQUE constraint')) {
+      if (errMsg.includes('UNIQUE constraint') || errMsg.includes('PRIMARY KEY constraint')) {
         this.sql.exec(
           'UPDATE _rels SET metadata = ? WHERE from_id = ? AND relation = ? AND to_id = ?',
           metadataJson,
@@ -2255,6 +3685,30 @@ export class DatabaseDO extends DurableObjectBase {
     ])
     if (![from_id, relation, to_id].every((value) => typeof value === 'string')) {
       return Response.json({ error: 'from_id, relation and to_id are required' }, { status: 400 })
+    }
+
+    const fromEntity = this.getEntityById(from_id)
+    if (fromEntity && this.modeFor(fromEntity.type) !== 'row') {
+      const removed = this.removeForwardRelFromEntity(fromEntity.type, from_id, relation, to_id)
+      this.sql.exec(
+        `DELETE FROM _rels_rev WHERE to_id = ? AND relation = ? AND from_id = ?`,
+        to_id,
+        relation,
+        from_id
+      )
+      if (!removed) return Response.json({ deleted: false })
+      const actor = request.headers.get('X-Actor') ?? 'system'
+      this.emitEvent({
+        event: 'relationship.deleted',
+        actor,
+        object: `${from_id}->${relation}->${to_id}`,
+        data: { from_id, relation, to_id, metadata: removed.m },
+      })
+      return Response.json({ deleted: true })
+    }
+
+    if (!this.tableExists('_rels')) {
+      return Response.json({ deleted: false })
     }
 
     const existing = this.sql
@@ -2337,8 +3791,8 @@ export class DatabaseDO extends DurableObjectBase {
       return this.handleForwardTraverse(start, relations, typeFilter, maxDepth, includeMetadata)
     }
     if (wanted === 'out') {
-      const rows = this.sql.exec('SELECT to_id FROM _rels WHERE from_id = ?', start).toArray()
-      const toIds: string[] = [...new Set(rows.map((r) => (r as RelRow).to_id))]
+      const rows = this.getForwardRelRows([start])
+      const toIds: string[] = [...new Set(rows.map((r) => r.to_id))]
       return this.fetchEntitiesByIds(toIds, typeFilter)
     }
     return Response.json([])
@@ -2353,18 +3807,11 @@ export class DatabaseDO extends DurableObjectBase {
     typeFilter: string | null,
     includeMetadata: boolean
   ): Response {
-    const [andRelation, names] =
-      relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
-
     // Get outgoing relationships (entity -> X)
-    const outgoing = this.sql
-      .exec(`SELECT to_id, metadata FROM _rels WHERE from_id = ?${andRelation}`, entityId, ...names)
-      .toArray()
+    const outgoing = this.getForwardRelRows([entityId], relation)
 
     // Get incoming relationships (X -> entity)
-    const incoming = this.sql
-      .exec(`SELECT from_id, metadata FROM _rels WHERE to_id = ?${andRelation}`, entityId, ...names)
-      .toArray()
+    const incoming = this.getReverseRelRows(entityId, relation)
 
     const resultIds = new Set<string>()
     const metadataMap = new Map<string, Record<string, unknown>>()
@@ -2427,14 +3874,7 @@ export class DatabaseDO extends DurableObjectBase {
     for (let i = 0; i < effectiveRelations.length; i++) {
       const rel = effectiveRelations[i]!
       if (currentIds.length === 0) break
-      const from = amongSql('from_id', currentIds)
-      const rows = this.sql
-        .exec(
-          `SELECT to_id, metadata FROM _rels WHERE ${from.sql} AND relation = ?`,
-          ...from.params,
-          rel
-        )
-        .toArray()
+      const rows = this.getForwardRelRows(currentIds, rel)
 
       const nextIds = new Set<string>()
       for (const row of rows) {
@@ -2479,11 +3919,7 @@ export class DatabaseDO extends DurableObjectBase {
     typeFilter: string | null,
     includeMetadata: boolean
   ): Response {
-    const [andRelation, names] =
-      relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
-    const rows = this.sql
-      .exec(`SELECT from_id, metadata FROM _rels WHERE to_id = ?${andRelation}`, toId, ...names)
-      .toArray()
+    const rows = this.getReverseRelRows(toId, relation)
 
     const fromIds: string[] = []
     const metadataMap = new Map<string, Record<string, unknown>>()
@@ -2520,29 +3956,54 @@ export class DatabaseDO extends DurableObjectBase {
     _sourceId?: string,
     metadataMap?: Map<string, Record<string, unknown>>
   ): Response {
-    const among = amongSql('id', ids)
-    let query = `SELECT * FROM _data WHERE ${among.sql}`
-    const params = [...among.params]
+    const results: Array<DeserializedDataRow & { $rel?: Record<string, unknown> }> = []
+    if (ids.length === 0) return Response.json(results)
 
-    if (typeFilter !== null) {
-      query += ' AND type = ?'
-      params.push(typeFilter)
+    const targetMode = typeFilter !== null ? this.modeFor(typeFilter) : undefined
+    if (
+      (targetMode === 'row' ||
+        (targetMode === undefined &&
+          this.storageConfig.storageMode === 'row' &&
+          Object.keys(this.storageConfig.collectionModes).length === 0)) &&
+      this.tableExists('_data')
+    ) {
+      const among = amongSql('id', ids)
+      let query = `SELECT * FROM _data WHERE ${among.sql}`
+      const params = [...among.params]
+      if (typeFilter !== null) {
+        query += ' AND type = ?'
+        params.push(typeFilter)
+      }
+      const records = this.sql.exec(query, ...params).toArray()
+      for (const r of records) {
+        const entity = this.deserializeDataRow(r) as DeserializedDataRow & {
+          $rel?: Record<string, unknown>
+        }
+        if (metadataMap?.has(entity.id)) {
+          const relData = metadataMap.get(entity.id)
+          if (relData !== undefined) entity.$rel = relData
+        }
+        results.push(entity)
+      }
+      return Response.json(results)
     }
 
-    const records = this.sql.exec(query, ...params).toArray()
-    const results = records.map((r) => {
-      const entity = this.deserializeDataRow(r) as DeserializedDataRow & {
-        $rel?: Record<string, unknown>
+    for (const id of ids) {
+      const found = typeFilter !== null ? this.getEntityByTypeAndId(typeFilter, id) : this.getEntityById(id)
+      if (!found) continue
+      const entity: DeserializedDataRow & { $rel?: Record<string, unknown> } = {
+        id: found.id,
+        type: found.type,
+        data: found.data,
+        created_at: found.created_at,
+        updated_at: found.updated_at,
       }
-      if (metadataMap && metadataMap.has(entity.id)) {
+      if (metadataMap?.has(entity.id)) {
         const relData = metadataMap.get(entity.id)
-        if (relData !== undefined) {
-          entity.$rel = relData
-        }
+        if (relData !== undefined) entity.$rel = relData
       }
-      return entity
-    })
-
+      results.push(entity)
+    }
     return Response.json(results)
   }
 
@@ -2560,13 +4021,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Get all relationships matching from_id and relation
-    const rows = this.sql
-      .exec(
-        'SELECT to_id, metadata FROM _rels WHERE from_id = ? AND relation = ?',
-        from_id,
-        relation
-      )
-      .toArray()
+    const rows = this.getForwardRelRows([from_id], relation)
 
     const matchingIds: string[] = []
 
@@ -2612,6 +4067,43 @@ export class DatabaseDO extends DurableObjectBase {
 
     if (!from_id || !relation || !to_id) {
       return Response.json({ error: 'from_id, relation, and to_id are required' }, { status: 400 })
+    }
+
+    const fromEntity = this.getEntityById(from_id as string)
+    if (fromEntity && this.modeFor(fromEntity.type) !== 'row') {
+      const existingFwd = fromEntity.rels?.[relation as string]?.[to_id as string]
+      if (!existingFwd) {
+        return Response.json({ error: 'Relationship not found' }, { status: 404 })
+      }
+      const metaObj = (metadata as Record<string, unknown> | undefined) ?? null
+      this.setForwardRelOnEntity(
+        fromEntity.type,
+        from_id as string,
+        relation as string,
+        to_id as string,
+        metaObj,
+        existingFwd.c
+      )
+      this.sql.exec(
+        `UPDATE _rels_rev SET metadata = ? WHERE to_id = ? AND relation = ? AND from_id = ?`,
+        metaObj ? JSON.stringify(metaObj) : null,
+        to_id,
+        relation,
+        from_id
+      )
+      const actor = request.headers.get('X-Actor') ?? 'system'
+      this.emitEvent({
+        event: 'relationship.updated',
+        actor,
+        object: `${from_id}->${relation}->${to_id}`,
+        data: { from_id, relation, to_id, metadata: metaObj },
+        previousData: { from_id, relation, to_id, metadata: existingFwd.m },
+      })
+      return Response.json({ from_id, relation, to_id, metadata: metaObj })
+    }
+
+    if (!this.tableExists('_rels')) {
+      return Response.json({ error: 'Relationship not found' }, { status: 404 })
     }
 
     // Check if relationship exists
@@ -2738,48 +4230,178 @@ export class DatabaseDO extends DurableObjectBase {
   // Query handlers
   // ===========================================================================
 
-  /** Read records of `_data`. Everything in `options` comes from the caller. */
+  /** Read records of `_data` / `_data_pages` / `_col_blocks`. Everything in `options` comes from the caller. */
   private selectData(
-    { type, where, searchQuery }: { type?: string; where?: unknown; searchQuery?: string },
+    {
+      type,
+      where,
+      searchQuery,
+      fields,
+    }: { type?: string; where?: unknown; searchQuery?: string; fields?: readonly string[] },
     options:
       | URLSearchParams
       | { [option in 'orderBy' | 'order' | 'limit' | 'offset']?: unknown } = {}
   ): DeserializedDataRow[] {
     const option = (name: 'orderBy' | 'order' | 'limit' | 'offset') =>
       options instanceof URLSearchParams ? options.get(name) : options[name]
-    const params: unknown[] = []
-    const bind: Bind = (value) => `?${params.push(value)}`
-    const conditions = [
-      ...(type === undefined ? [] : [`type = ${bind(type)}`]),
-      ...whereSql(where, bind),
-    ]
-    const sort = orderSql(option('orderBy'), option('order'), bind)
+    const orderBy = option('orderBy')
+    const order = option('order')
     const page = pageSql(option('limit'), option('offset'))
-    if (searchQuery !== undefined && params.length + page.params.length < 100) {
-      // Exact ASCII-safe SQLite pre-filter: SQLite LOWER() only folds ASCII and raw JSON escapes
-      // special chars with '\', so pass any row containing '\' or multi-byte UTF-8 chars through.
-      // Only attach when the DO SQLite 100-parameter budget has room.
-      const lowerQuery = searchQuery.toLowerCase()
-      // eslint-disable-next-line no-control-regex
-      if (lowerQuery.length > 0 && /^[\x20-\x7e]*$/.test(lowerQuery) && !/["\\]/.test(lowerQuery)) {
-        conditions.push(
-          `(instr(LOWER(data), ${bind(lowerQuery)}) > 0 OR instr(data, '\\') > 0 OR length(data) < length(CAST(data AS BLOB)))`
-        )
+    const [limit, offset] = page.params as [number, number]
+
+    const isAllRow =
+      type !== undefined
+        ? this.modeFor(type) === 'row'
+        : this.storageConfig.storageMode === 'row' &&
+          Object.keys(this.storageConfig.collectionModes).length === 0
+
+    if (isAllRow && this.tableExists('_data')) {
+      const params: unknown[] = []
+      const bind: Bind = (value) => `?${params.push(value)}`
+      const conditions = [
+        ...(type === undefined ? [] : [`type = ${bind(type)}`]),
+        ...whereSql(where, bind),
+      ]
+      const sort = orderSql(orderBy, order, bind, this.dataOrderTieBreaker())
+      if (searchQuery !== undefined && params.length + page.params.length < 100) {
+        // Exact ASCII-safe SQLite pre-filter: SQLite LOWER() only folds ASCII and raw JSON escapes
+        // special chars with '\', so pass any row containing '\' or multi-byte UTF-8 chars through.
+        // Only attach when the DO SQLite 100-parameter budget has room.
+        const lowerQuery = searchQuery.toLowerCase()
+        // eslint-disable-next-line no-control-regex
+        if (lowerQuery.length > 0 && /^[\x20-\x7e]*$/.test(lowerQuery) && !/["\\]/.test(lowerQuery)) {
+          conditions.push(
+            `(instr(LOWER(data), ${bind(lowerQuery)}) > 0 OR instr(data, '\\') > 0 OR length(data) < length(CAST(data AS BLOB)))`
+          )
+        }
+      }
+      const filter = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+      params.push(...page.params)
+      checkParameters(params)
+      try {
+        const rows = this.sql
+          .exec(`SELECT * FROM _data ${filter} ${sort} ${page.sql}`, ...params)
+          .toArray()
+          .map((row) => this.deserializeDataRow(row))
+        return fields ? rows.map((r) => this.projectDataRow(r, fields)) : rows
+      } catch (error) {
+        if (!isTooDeep(error)) throw error
+        return this.selectDeepData(type, where, orderBy, order, limit, offset)
       }
     }
-    const filter = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
-    params.push(...page.params)
-    checkParameters(params)
-    try {
-      return this.sql
-        .exec(`SELECT * FROM _data ${filter} ${sort} ${page.sql}`, ...params)
-        .toArray()
-        .map((row) => this.deserializeDataRow(row))
-    } catch (error) {
-      if (!isTooDeep(error)) throw error
-      const [limit, offset] = page.params as [number, number]
-      return this.selectDeepData(type, where, option('orderBy'), option('order'), limit, offset)
+
+    // Validate parameters identically to SQL path (throws ValidationError on invalid where/orderBy/order).
+    const matches = whereTest(where)
+    const dir = readOrder(order) ?? 'asc'
+    const readSort = orderBy == null ? null : fieldReader(orderBy, 'orderBy')
+    // Determine which columns are strictly needed if projecting in columnar mode.
+    const neededCols = fields ? new Set<string>(fields) : null
+    if (neededCols && where && typeof where === 'object') {
+      for (const k of Object.keys(where as Record<string, unknown>)) {
+        if (!k.startsWith('$')) neededCols.add(k.split('.')[0]!)
+      }
     }
+    if (neededCols && typeof orderBy === 'string' && !orderBy.startsWith('$')) {
+      neededCols.add(orderBy.split('.')[0]!)
+    }
+
+    const collected: Array<{ row: DeserializedDataRow; seq: number }> = []
+
+    const pushRow = (row: DeserializedDataRow, seq: number) => {
+      if (searchQuery !== undefined && searchQuery.length > 0) {
+        const lowerQuery = searchQuery.toLowerCase()
+        const hay = JSON.stringify(row.data).toLowerCase()
+        if (!hay.includes(lowerQuery) && !JSON.stringify(row.data).includes('\\')) return
+      }
+      if (!matches(row)) return
+      collected.push({ row, seq })
+    }
+
+    const scanType = (t: string) => {
+      const m = this.modeFor(t)
+      if (m === 'row') {
+        if (!this.tableExists('_data')) return
+        const rows = this.sql.exec(`SELECT * FROM _data WHERE type = ?`, t).toArray()
+        for (const raw of rows) {
+          const r = raw as DataRow & { seq?: number }
+          pushRow(this.deserializeDataRow(r), r.seq ?? 0)
+        }
+        return
+      }
+      if (m === 'packed') {
+        const pages = this.sql
+          .exec(`SELECT payload FROM _data_pages WHERE type = ? ORDER BY min_id ASC`, t)
+          .toArray() as Array<{ payload: string }>
+        for (const p of pages) {
+          const parsed = JSON.parse(p.payload) as { e?: Record<string, PackedEntityEntry> }
+          const entries = parsed.e ?? {}
+          for (const [id, entry] of Object.entries(entries)) {
+            pushRow(
+              { id, type: t, data: entry.d, created_at: entry.c, updated_at: entry.u },
+              entry.s
+            )
+          }
+        }
+        return
+      }
+      // columnar: zone-map block skipping BEFORE reading columns_blob + optional column projection!
+      const metas = this.sql
+        .exec(`SELECT block_id, zone_map FROM _col_blocks WHERE type = ? ORDER BY block_id ASC`, t)
+        .toArray() as Array<{ block_id: number; zone_map: string }>
+      const projection = neededCols && !searchQuery ? [...neededCols] : undefined
+      for (const meta of metas) {
+        if (!canBlockMatchWhere(meta.zone_map, where)) continue
+        const blobRows = this.sql
+          .exec(`SELECT columns_blob FROM _col_blocks WHERE type = ? AND block_id = ?`, t, meta.block_id)
+          .toArray() as Array<{ columns_blob: unknown }>
+        if (blobRows.length === 0) continue
+        const block = decodeColumnBlock(blobRows[0]!.columns_blob)
+        const rows = materializeBlockRows(block, t, projection)
+        for (const r of rows) {
+          pushRow(
+            { id: r.id, type: r.type, data: r.data, created_at: r.created_at, updated_at: r.updated_at },
+            r.seq
+          )
+        }
+      }
+    }
+
+    if (type !== undefined) {
+      scanType(type)
+    } else {
+      if (hasAnyMode(this.storageConfig, 'row') && this.tableExists('_data')) {
+        const types = this.sql
+          .exec(`SELECT DISTINCT type FROM _data`)
+          .toArray()
+          .map((r) => (r as { type: string }).type)
+        for (const t of types) scanType(t)
+      }
+      this.ensurePageTypesLoaded()
+      for (const t of this.knownPackedTypes) scanType(t)
+      for (const t of this.knownColTypes) scanType(t)
+    }
+
+    // Sort strictly matching SQLite orderSql(): orderBy IS NULL asc/desc, value asc/desc, insertion seq.
+    if (readSort === null) {
+      collected.sort((a, b) => a.seq - b.seq)
+    } else {
+      const keyed = collected.map(({ row, seq }) => ({
+        row,
+        seq,
+        key: sortKey(readSort(row)),
+      }))
+      const sorted = sortByField(keyed, 'key', dir)
+      // sortByField breaks ties stably; ensure tie-break by insertion seq.
+      sorted.sort((a, b) => {
+        if (a.key === b.key) return a.seq - b.seq
+        return 0
+      })
+      const sliced = sorted.slice(offset, limit < 0 ? undefined : offset + limit)
+      return fields ? sliced.map((x) => this.projectDataRow(x.row, fields)) : sliced.map((x) => x.row)
+    }
+
+    const sliced = collected.slice(offset, limit < 0 ? undefined : offset + limit)
+    return fields ? sliced.map((x) => this.projectDataRow(x.row, fields)) : sliced.map((x) => x.row)
   }
 
   /** As selectData(), for a type with a record that SQLite cannot look into */
@@ -2800,7 +4422,7 @@ export class DatabaseDO extends DurableObjectBase {
         .map((row) => this.deserializeDataRow(row))
     const ids = this.sql
       .exec(
-        `SELECT id FROM _data ${type === undefined ? '' : 'WHERE type = ?'} ORDER BY rowid`,
+        `SELECT id FROM _data ${type === undefined ? '' : 'WHERE type = ?'} ORDER BY ${this.dataOrderTieBreaker()}`,
         ...(type === undefined ? [] : [type])
       )
       .toArray() as Array<{ id: string }>
@@ -2851,13 +4473,15 @@ export class DatabaseDO extends DurableObjectBase {
       'order',
       'limit',
       'offset',
+      'fields',
     ])
 
     if (!body.type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
     }
 
-    return Response.json(this.selectData(body, body))
+    const fields = readFields(body.fields)
+    return Response.json(this.selectData({ ...body, ...(fields && { fields }) }, body))
   }
 
   /**
@@ -3003,18 +4627,81 @@ export class DatabaseDO extends DurableObjectBase {
     const timestamp = new Date().toISOString()
     const actor = options.actor ?? 'system'
 
-    this.sql.exec(
-      `INSERT INTO _events (id, event, actor, object, data, result, previous_data, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      options.event,
-      actor,
-      options.object ?? null,
-      options.data ? JSON.stringify(options.data) : null,
-      options.result ?? null,
-      options.previousData ? JSON.stringify(options.previousData) : null,
-      timestamp
-    )
+    const dataJson = options.data ? JSON.stringify(options.data) : null
+    const prevJson = options.previousData ? JSON.stringify(options.previousData) : null
+    const gc = this.storageConfig.eventsGcMode
+
+    if (gc === 'ring') {
+      const seq = this.nextEventSeq()
+      const slot = seq % this.storageConfig.eventsRingCapacity
+      // Fixed-slot ring overwrite: 1 billed SQLite write, 0 GC delete writes!
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _events_ring (slot, seq, id, event, actor, object, data, result, previous_data, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        slot,
+        seq,
+        id,
+        options.event,
+        actor,
+        options.object ?? null,
+        dataJson,
+        options.result ?? null,
+        prevJson,
+        timestamp
+      )
+    } else if (gc === 'epoch-drop') {
+      const seq = this.nextEventSeq()
+      if (this.eventsEpochState.activeCount >= this.storageConfig.eventsRingCapacity) {
+        this.eventsEpochState.activeEpoch += 1
+        this.eventsEpochState.activeCount = 0
+        this.ensureEpochTable(this.eventsEpochState.activeEpoch)
+        this.saveMeta('events_epoch_state', JSON.stringify(this.eventsEpochState))
+        this.dropExpiredEpochs()
+      }
+      const table = epochTableName(this.eventsEpochState.activeEpoch)
+      this.sql.exec(
+        `INSERT INTO ${table} (seq, id, event, actor, object, data, result, previous_data, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        seq,
+        id,
+        options.event,
+        actor,
+        options.object ?? null,
+        dataJson,
+        options.result ?? null,
+        prevJson,
+        timestamp
+      )
+      this.eventsEpochState.activeCount += 1
+    } else if (this.hasEventsSeq) {
+      const seq = this.nextEventSeq()
+      this.sql.exec(
+        `INSERT INTO _events (id, event, actor, object, data, result, previous_data, timestamp, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        options.event,
+        actor,
+        options.object ?? null,
+        dataJson,
+        options.result ?? null,
+        prevJson,
+        timestamp,
+        seq
+      )
+    } else {
+      this.sql.exec(
+        `INSERT INTO _events (id, event, actor, object, data, result, previous_data, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        options.event,
+        actor,
+        options.object ?? null,
+        dataJson,
+        options.result ?? null,
+        prevJson,
+        timestamp
+      )
+    }
 
     const eventRecord = {
       id,
@@ -3061,6 +4748,44 @@ export class DatabaseDO extends DurableObjectBase {
     const until = readTime(url.searchParams.get('until'), 'until')
     const cursor = url.searchParams.get('cursor')
     const order = readOrder(url.searchParams.get('order')) ?? 'desc'
+
+    const page = pageSql(
+      url.searchParams.get('limit'),
+      cursor === null ? url.searchParams.get('offset') : undefined
+    )
+
+    if (this.storageConfig.eventsGcMode !== 'table') {
+      let rows = this.readAllNonTableEvents()
+      if (event !== null) rows = rows.filter((r) => eventMatchesPattern(r.event, event))
+      if (object !== null) rows = rows.filter((r) => r.object === object)
+      if (actor !== null) rows = rows.filter((r) => r.actor === actor)
+      if (since) rows = rows.filter((r) => r.timestamp >= since)
+      if (until) rows = rows.filter((r) => r.timestamp <= until)
+      rows.sort((a, b) => {
+        if (a.timestamp !== b.timestamp) {
+          return order === 'asc'
+            ? a.timestamp.localeCompare(b.timestamp)
+            : b.timestamp.localeCompare(a.timestamp)
+        }
+        return order === 'asc' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id)
+      })
+      if (cursor !== null) {
+        const cursorRow = this.readAllNonTableEvents().find((r) => r.id === cursor)
+        if (!cursorRow) {
+          return Response.json({ error: 'Invalid cursor: no such event' }, { status: 400 })
+        }
+        rows = rows.filter((r) =>
+          order === 'asc'
+            ? r.timestamp > cursorRow.timestamp ||
+              (r.timestamp === cursorRow.timestamp && r.id > cursorRow.id)
+            : r.timestamp < cursorRow.timestamp ||
+              (r.timestamp === cursorRow.timestamp && r.id < cursorRow.id)
+        )
+      }
+      const [limit, offset] = page.params as [number, number]
+      const sliced = rows.slice(offset, limit < 0 ? undefined : offset + limit)
+      return Response.json(sliced.map((row) => this.deserializeEventRow(row)))
+    }
 
     let query = 'SELECT * FROM _events WHERE 1=1'
     const params: unknown[] = []
@@ -3113,10 +4838,6 @@ export class DatabaseDO extends DurableObjectBase {
     query +=
       order === 'asc' ? ' ORDER BY timestamp ASC, id ASC' : ' ORDER BY timestamp DESC, id DESC'
 
-    const page = pageSql(
-      url.searchParams.get('limit'),
-      cursor === null ? url.searchParams.get('offset') : undefined
-    )
     query += ` ${page.sql}`
     params.push(...page.params)
 
@@ -3171,37 +4892,52 @@ export class DatabaseDO extends DurableObjectBase {
     const since = readTime(body.since, 'since')
     const until = readTime(body.until, 'until')
 
-    let query = 'SELECT * FROM _events WHERE 1=1'
-    const params: unknown[] = []
+    let rows: unknown[]
+    if (this.storageConfig.eventsGcMode !== 'table') {
+      let filtered = this.readAllNonTableEvents()
+      if (object !== undefined && object !== null) filtered = filtered.filter((r) => r.object === object)
+      if (actor !== undefined && actor !== null) filtered = filtered.filter((r) => r.actor === actor)
+      if (event !== undefined && event !== null) {
+        const pat = String(event)
+        filtered = filtered.filter((r) => eventMatchesPattern(r.event, pat))
+      }
+      if (since) filtered = filtered.filter((r) => r.timestamp > since)
+      if (until) filtered = filtered.filter((r) => r.timestamp <= until)
+      filtered.sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      rows = filtered
+    } else {
+      let query = 'SELECT * FROM _events WHERE 1=1'
+      const params: unknown[] = []
 
-    if (object !== undefined && object !== null) {
-      query += ' AND object = ?'
-      params.push(object)
+      if (object !== undefined && object !== null) {
+        query += ' AND object = ?'
+        params.push(object)
+      }
+
+      if (actor !== undefined && actor !== null) {
+        query += ' AND actor = ?'
+        params.push(actor)
+      }
+
+      if (event !== undefined && event !== null) {
+        const condition = eventSql(String(event))
+        query += ` AND ${condition.sql}`
+        params.push(...condition.params)
+      }
+
+      if (since) {
+        query += ' AND timestamp > ?'
+        params.push(since)
+      }
+      if (until) {
+        query += ' AND timestamp <= ?'
+        params.push(until)
+      }
+
+      query += ' ORDER BY timestamp ASC'
+
+      rows = this.sql.exec(query, ...params).toArray()
     }
-
-    if (actor !== undefined && actor !== null) {
-      query += ' AND actor = ?'
-      params.push(actor)
-    }
-
-    if (event !== undefined && event !== null) {
-      const condition = eventSql(String(event))
-      query += ` AND ${condition.sql}`
-      params.push(...condition.params)
-    }
-
-    if (since) {
-      query += ' AND timestamp > ?'
-      params.push(since)
-    }
-    if (until) {
-      query += ' AND timestamp <= ?'
-      params.push(until)
-    }
-
-    query += ' ORDER BY timestamp ASC'
-
-    const rows = this.sql.exec(query, ...params).toArray()
     const events = rows.map((row) => this.deserializeEventRow(row))
 
     return Response.json({
@@ -3240,9 +4976,15 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Get all events for this object in chronological order
-    const rows = this.sql
-      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp, rowid', object as string)
-      .toArray()
+    const rows =
+      this.storageConfig.eventsGcMode === 'table'
+        ? this.sql
+            .exec(
+              `SELECT * FROM _events WHERE object = ? ORDER BY timestamp, ${this.eventOrderTieBreaker()}`,
+              object as string
+            )
+            .toArray()
+        : this.readAllNonTableEvents().filter((r) => r.object === object)
 
     if (rows.length === 0) {
       return Response.json({ error: 'No events found for this object' }, { status: 404 })
@@ -3276,24 +5018,13 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Recreate the entity
     const now = new Date().toISOString()
-    const dataJson = JSON.stringify(entityData)
 
     // Check if entity already exists
-    const [row] = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
-    const existing = row ? this.deserializeDataRow(row) : undefined
+    const existing = this.getEntityById(id, type)
     if (existing) {
-      // Update existing
-      this.sql.exec('UPDATE _data SET data = ?, updated_at = ? WHERE id = ?', dataJson, now, id)
+      this.updateEntityRecord(existing, entityData, now)
     } else {
-      // Insert new
-      this.sql.exec(
-        'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-        id,
-        type,
-        dataJson,
-        now,
-        now
-      )
+      this.insertEntityRecord(id, type, entityData, now)
     }
     await this.updateEmbedding(existing?.type ?? type, id, existing?.data, entityData)
 
@@ -3423,7 +5154,7 @@ export class DatabaseDO extends DurableObjectBase {
         key TEXT PRIMARY KEY,
         data TEXT NOT NULL,
         created_at TEXT NOT NULL
-      )
+      ) WITHOUT ROWID
     `)
 
     // Store the batch
@@ -3448,7 +5179,7 @@ export class DatabaseDO extends DurableObjectBase {
         key TEXT PRIMARY KEY,
         data TEXT NOT NULL,
         created_at TEXT NOT NULL
-      )
+      ) WITHOUT ROWID
     `)
 
     const rows = this.sql
@@ -3592,10 +5323,12 @@ export class DatabaseDO extends DurableObjectBase {
 
     const types = entityType
       ? [entityType]
-      : this.sql
-          .exec('SELECT DISTINCT entity_type FROM _embeddings')
-          .toArray()
-          .map((row) => (row as EmbeddingRow).entity_type)
+      : this.storageConfig.packEmbeddings
+        ? this.listChunkedEmbeddingTypes()
+        : this.sql
+            .exec('SELECT DISTINCT entity_type FROM _embeddings')
+            .toArray()
+            .map((row) => (row as EmbeddingRow).entity_type)
     for (const type of types) this.checkSources(type)
 
     // If type is specified, generate embeddings for entities without them (lazy generation)
@@ -3603,6 +5336,41 @@ export class DatabaseDO extends DurableObjectBase {
     if (entityType) {
       const { errors } = await this.embedMissing(entityType, this.idsOf(entityType))
       leftOut = errors
+    }
+
+    if (this.storageConfig.packEmbeddings) {
+      const results: Array<Record<string, unknown>> = []
+      const readTypes = entityType ? [entityType] : this.listChunkedEmbeddingTypes()
+      for (const t of readTypes) {
+        for (const chunk of this.readChunkedEmbeddingsForType(t)) {
+          for (let i = 0; i < chunk.meta.length; i++) {
+            const m = chunk.meta[i]!
+            const row: EmbeddingRow = {
+              id: m.id,
+              entity_type: t,
+              entity_id: m.entity_id,
+              model: m.model,
+              vector: '',
+              content_hash: m.content_hash,
+              created_at: m.created_at,
+              updated_at: m.updated_at,
+              source: m.source,
+            }
+            results.push({
+              entity_type: t,
+              entity_id: m.entity_id,
+              model: m.model,
+              vector: readVectorFromChunk(chunk.vectors, i, chunk.dims),
+              content_hash: m.content_hash,
+              created_at: m.created_at,
+              updated_at: m.updated_at,
+              source: sourceOf(row),
+            })
+          }
+        }
+      }
+      results.sort((a, b) => String(a['created_at']).localeCompare(String(b['created_at'])))
+      return withLeftOut(results, leftOut)
     }
 
     let query = 'SELECT * FROM _embeddings'
@@ -3665,16 +5433,44 @@ export class DatabaseDO extends DurableObjectBase {
 
     let unusable = 0
     if (!this.ai) {
-      const [row] = this.sql
-        .exec(
-          `SELECT COUNT(*) AS count FROM _embeddings
-           WHERE entity_type = ? AND source = 'ai@' || updated_at
-             AND entity_id IN (SELECT id FROM _data WHERE type = ?)`,
-          type,
-          type
-        )
-        .toArray() as CountRow[]
-      unusable = row?.count ?? 0
+      const validIds = new Set(this.idsOf(type))
+      if (this.storageConfig.packEmbeddings) {
+        for (const chunk of this.readChunkedEmbeddingsForType(type)) {
+          for (const m of chunk.meta) {
+            if (validIds.has(m.entity_id) && m.source === sourceMark('ai', m.updated_at)) {
+              unusable++
+            }
+          }
+        }
+      } else {
+        const [row] = this.sql
+          .exec(
+            `SELECT COUNT(*) AS count FROM _embeddings
+             WHERE entity_type = ? AND source = 'ai@' || updated_at`,
+            type
+          )
+          .toArray() as CountRow[]
+        if (this.modeFor(type) === 'row') {
+          const [exact] = this.sql
+            .exec(
+              `SELECT COUNT(*) AS count FROM _embeddings
+               WHERE entity_type = ? AND source = 'ai@' || updated_at
+                 AND entity_id IN (SELECT id FROM _data WHERE type = ?)`,
+              type,
+              type
+            )
+            .toArray() as CountRow[]
+          unusable = exact?.count ?? row?.count ?? 0
+        } else {
+          const aiRows = this.sql
+            .exec(
+              `SELECT entity_id FROM _embeddings WHERE entity_type = ? AND source = 'ai@' || updated_at`,
+              type
+            )
+            .toArray() as Array<{ entity_id: string }>
+          unusable = aiRows.filter((r) => validIds.has(r.entity_id)).length
+        }
+      }
     }
 
     return Response.json({ warmed, errors: errors + unusable })
@@ -3728,20 +5524,16 @@ export class DatabaseDO extends DurableObjectBase {
 
     for (const id of ids) {
       // Check if entity exists
-      const entityRows = this.sql
-        .exec('SELECT * FROM _data WHERE id = ? AND type = ?', id, type)
-        .toArray()
-      if (entityRows.length === 0) {
+      const entity = this.getEntityByTypeAndId(type, id as string)
+      if (!entity) {
         missing++
         continue
       }
 
       // Check if should skip existing
       if (skipExisting) {
-        const existing = this.sql
-          .exec('SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
-          .toArray() as EmbeddingRow[]
-        if (existing[0] && !this.isOutdated(existing[0])) {
+        const existing = this.embeddingRow(type, id as string)
+        if (existing && !this.isOutdated(existing)) {
           skipped++
           continue
         }
@@ -3773,11 +5565,7 @@ export class DatabaseDO extends DurableObjectBase {
     const type = rawType as string
 
     // Count entities of this type
-    const countResult = this.sql
-      .exec('SELECT COUNT(*) as count FROM _data WHERE type = ?', type)
-      .toArray()
-    const countRow = countResult[0] as CountRow | undefined
-    const total = countRow?.count ?? 0
+    const total = this.idsOf(type).length
 
     const jobId = crypto.randomUUID()
 
@@ -3838,24 +5626,14 @@ export class DatabaseDO extends DurableObjectBase {
    */
   private async handleGetEmbedding(entityType: string, entityId: string): Promise<Response> {
     // Check if entity exists
-    const entityRows = this.sql
-      .exec('SELECT * FROM _data WHERE id = ? AND type = ?', entityId, entityType)
-      .toArray()
-    if (entityRows.length === 0) {
+    const entity = this.getEntityByTypeAndId(entityType, entityId)
+    if (!entity) {
       return Response.json({ error: 'Entity not found' }, { status: 404 })
     }
 
     // Check if embedding exists
     this.checkSources(entityType)
-    const embeddingRows = this.sql
-      .exec(
-        'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-        entityType,
-        entityId
-      )
-      .toArray() as EmbeddingRow[]
-
-    const embRow = embeddingRows[0]
+    const embRow = this.embeddingRow(entityType, entityId)
     if (embRow && !this.isOutdated(embRow)) {
       // Cache hit
       this.embeddingsCacheStats.cacheHits++
@@ -3873,7 +5651,6 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Cache miss - generate embedding
     this.embeddingsCacheStats.cacheMisses++
-    const entity = this.deserializeDataRow(entityRows[0])
     const embedding = await this.generateEmbeddingForEntity(entityType, entityId, entity.data)
 
     if (!embedding) {
@@ -3930,24 +5707,8 @@ export class DatabaseDO extends DurableObjectBase {
     this.checkSources(type)
     const { errors } = await this.embedMissing(type, [...wanted])
 
-    // Get all embeddings for this type
-    const { rows: embeddingRows, outdated } = this.searchableRows(type, wanted, queryEmbedding)
-
-    // Calculate similarity scores
-    const results: Array<{ entityId: string; score: number }> = []
-
-    for (const embeddingRow of embeddingRows) {
-      const vector =
-        typeof embeddingRow.vector === 'string'
-          ? JSON.parse(embeddingRow.vector)
-          : embeddingRow.vector
-
-      const score = this.cosineSimilarity(queryEmbedding.vector, vector)
-
-      if (score >= minScore) {
-        results.push({ entityId: embeddingRow.entity_id, score })
-      }
-    }
+    // Get similarity scores (zero-alloc Float32Array path when embeddings are chunked!)
+    const { results, outdated } = this.scoreSearchableEmbeddings(type, wanted, queryEmbedding, minScore)
 
     // Sort by score descending
     results.sort((a, b) => b.score - a.score)
@@ -3956,19 +5717,15 @@ export class DatabaseDO extends DurableObjectBase {
     const finalResults: Array<Record<string, unknown>> = []
 
     for (const result of results.slice(0, limit)) {
-      const entityRows = this.sql
-        .exec('SELECT * FROM _data WHERE id = ?', result.entityId)
-        .toArray()
-      if (entityRows.length === 0) continue
-
-      const entity = this.deserializeDataRow(entityRows[0])
+      const entity = this.getEntityByTypeAndId(type, result.entityId)
+      if (!entity) continue
 
       finalResults.push({
-        id: entity['id'],
-        type: entity['type'],
-        data: entity['data'],
-        created_at: entity['created_at'],
-        updated_at: entity['updated_at'],
+        id: entity.id,
+        type: entity.type,
+        data: entity.data,
+        created_at: entity.created_at,
+        updated_at: entity.updated_at,
         $score: result.score,
       })
     }
@@ -4047,19 +5804,14 @@ export class DatabaseDO extends DurableObjectBase {
     this.checkSources(type)
     const { errors } = await this.embedMissing(type, [...wanted])
 
-    const { rows: embeddingRows, outdated } = this.searchableRows(type, wanted, queryEmbedding)
-
-    const semanticResults: Array<{ entityId: string; score: number }> = []
-
-    for (const embeddingRow of embeddingRows) {
-      const vector =
-        typeof embeddingRow.vector === 'string'
-          ? JSON.parse(embeddingRow.vector)
-          : embeddingRow.vector
-
-      const score = this.cosineSimilarity(queryEmbedding.vector, vector)
-      semanticResults.push({ entityId: embeddingRow.entity_id, score })
-      semanticScores.set(embeddingRow.entity_id, score)
+    const { results: semanticResults, outdated } = this.scoreSearchableEmbeddings(
+      type,
+      wanted,
+      queryEmbedding,
+      -Infinity
+    )
+    for (const r of semanticResults) {
+      semanticScores.set(r.entityId, r.score)
     }
 
     // Sort by score and assign ranks
@@ -4104,19 +5856,15 @@ export class DatabaseDO extends DurableObjectBase {
     const finalResults: Array<Record<string, unknown>> = []
 
     for (const result of rrfResults.slice(0, limit)) {
-      const entityRows = this.sql
-        .exec('SELECT * FROM _data WHERE id = ?', result.entityId)
-        .toArray()
-      if (entityRows.length === 0) continue
-
-      const entity = this.deserializeDataRow(entityRows[0])
+      const entity = this.getEntityByTypeAndId(type, result.entityId)
+      if (!entity) continue
 
       finalResults.push({
-        id: entity['id'],
-        type: entity['type'],
-        data: entity['data'],
-        created_at: entity['created_at'],
-        updated_at: entity['updated_at'],
+        id: entity.id,
+        type: entity.type,
+        data: entity.data,
+        created_at: entity.created_at,
+        updated_at: entity.updated_at,
         $score: result.semanticScore,
         $rrfScore: result.rrfScore,
         $ftsRank: result.ftsRank,
@@ -4198,15 +5946,51 @@ export class DatabaseDO extends DurableObjectBase {
     ids: string[],
     alsoOutdated = false
   ): Promise<{ made: number; errors: number }> {
-    const isMissing = (id: string) => {
-      const [row] = this.sql
+    let existingMeta: Map<string, { model: string; source: string | null; updated_at: string }>
+    if (this.storageConfig.packEmbeddings) {
+      existingMeta = new Map()
+      for (const chunk of this.readChunkedEmbeddingsForType(entityType)) {
+        for (const m of chunk.meta) {
+          existingMeta.set(m.entity_id, {
+            model: m.model,
+            source: m.source,
+            updated_at: m.updated_at,
+          })
+        }
+      }
+    } else {
+      existingMeta = new Map()
+      const rows = this.sql
         .exec(
-          'SELECT model, source, updated_at FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-          entityType,
-          id
+          'SELECT entity_id, model, source, updated_at FROM _embeddings WHERE entity_type = ?',
+          entityType
         )
-        .toArray() as EmbeddingRow[]
-      return !row || (alsoOutdated && this.isOutdated(row))
+        .toArray() as Array<Pick<EmbeddingRow, 'entity_id' | 'model' | 'source' | 'updated_at'>>
+      for (const r of rows) {
+        existingMeta.set(r.entity_id, {
+          model: r.model,
+          source: r.source ?? null,
+          updated_at: r.updated_at,
+        })
+      }
+    }
+    const isMissing = (id: string) => {
+      const row = existingMeta.get(id)
+      if (!row) return true
+      return (
+        alsoOutdated &&
+        this.isOutdated({
+          id: '',
+          entity_type: entityType,
+          entity_id: id,
+          model: row.model,
+          vector: '',
+          content_hash: null,
+          created_at: '',
+          updated_at: row.updated_at,
+          source: row.source,
+        })
+      )
     }
     if (!ids.some(isMissing)) return { made: 0, errors: 0 }
 
@@ -4331,6 +6115,64 @@ export class DatabaseDO extends DurableObjectBase {
     const { vectors, source, model } = await this.generateEmbeddings(
       records.map(({ text }) => text)
     )
+    const configured = this.embeddingsConfig.model
+    const results: (Record<string, unknown> | null)[] = new Array(records.length).fill(null)
+
+    if (this.storageConfig.packEmbeddings) {
+      const toWrite: Array<{
+        index: number
+        entry: EmbeddingChunkMetaEntry
+        vector: number[]
+      }> = []
+      const existingByEntity = new Map<string, EmbeddingChunkMetaEntry>()
+      const chunks = this.readChunkedEmbeddingsForType(entityType)
+      for (const ch of chunks) {
+        for (const m of ch.meta) existingByEntity.set(m.entity_id, m)
+      }
+
+      for (let i = 0; i < records.length; i++) {
+        const { id, text } = records[i]!
+        if (this.textOf(entityType, id) !== text) continue
+        this.refusedTexts.delete(`${entityType}/${id}`)
+        const vector = vectors[i]!
+        const contentHash = this.hashContent(text)
+        const now = new Date().toISOString()
+        const existing = existingByEntity.get(id)
+        if (
+          model !== configured &&
+          existing?.model === configured &&
+          existing.content_hash === contentHash
+        ) {
+          continue
+        }
+        const entry: EmbeddingChunkMetaEntry = {
+          entity_id: id,
+          id: existing?.id ?? crypto.randomUUID(),
+          model,
+          content_hash: contentHash,
+          created_at: existing?.created_at ?? now,
+          updated_at: now,
+          source: sourceMark(source, now),
+        }
+        toWrite.push({ index: i, entry, vector })
+        results[i] = {
+          entity_type: entityType,
+          entity_id: id,
+          model,
+          vector,
+          content_hash: contentHash,
+          created_at: entry.created_at,
+          updated_at: entry.updated_at,
+          source,
+        }
+      }
+
+      if (toWrite.length > 0) {
+        this.upsertChunkedEmbeddings(entityType, toWrite)
+      }
+      return results
+    }
+
     return records.map(({ id, text }, index) => {
       if (this.textOf(entityType, id) !== text) return null
       this.refusedTexts.delete(`${entityType}/${id}`)
@@ -4340,7 +6182,6 @@ export class DatabaseDO extends DurableObjectBase {
       const now = new Date().toISOString()
       const existing = this.embeddingRow(entityType, id)
       // The model was changed meanwhile, and the record already has a vector of the new one
-      const configured = this.embeddingsConfig.model
       if (
         model !== configured &&
         existing?.model === configured &&
@@ -4350,13 +6191,13 @@ export class DatabaseDO extends DurableObjectBase {
       }
       const createdAt = existing?.created_at ?? now
       this.sql.exec(
-        `INSERT INTO _embeddings (id, entity_type, entity_id, model, vector, content_hash, created_at, updated_at, source)
+        `INSERT INTO _embeddings (entity_type, entity_id, id, model, vector, content_hash, created_at, updated_at, source)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (entity_type, entity_id) DO UPDATE SET model = excluded.model, vector = excluded.vector,
            content_hash = excluded.content_hash, updated_at = excluded.updated_at, source = excluded.source`,
-        crypto.randomUUID(),
         entityType,
         id,
+        crypto.randomUUID(),
         model,
         JSON.stringify(vector),
         contentHash,
@@ -4377,14 +6218,138 @@ export class DatabaseDO extends DurableObjectBase {
     })
   }
 
+  private upsertChunkedEmbeddings(
+    entityType: string,
+    items: Array<{ entry: EmbeddingChunkMetaEntry; vector: number[] }>
+  ): void {
+    const chunkSize = this.storageConfig.embeddingChunkSize
+    const chunks = this.readChunkedEmbeddingsForType(entityType)
+    const loc = new Map<string, { chunkIdx: number; slot: number }>()
+    for (let c = 0; c < chunks.length; c++) {
+      const meta = chunks[c]!.meta
+      for (let s = 0; s < meta.length; s++) {
+        loc.set(meta[s]!.entity_id, { chunkIdx: c, slot: s })
+      }
+    }
+
+    const dirtyChunks = new Set<number>()
+    const working: Array<{
+      chunkId: number
+      dims: number
+      meta: EmbeddingChunkMetaEntry[]
+      vectors: unknown
+      pendingNew?: number[][]
+    }> = chunks.map((c) => ({ ...c }))
+
+    for (const { entry, vector } of items) {
+      const dims = vector.length
+      const existingLoc = loc.get(entry.entity_id)
+      if (existingLoc && working[existingLoc.chunkIdx]!.dims === dims) {
+        const ch = working[existingLoc.chunkIdx]!
+        ch.meta[existingLoc.slot] = entry
+        ch.vectors = writeSlotIntoChunk(ch.vectors, ch.meta.length, existingLoc.slot, dims, vector)
+        dirtyChunks.add(existingLoc.chunkIdx)
+        continue
+      }
+      if (existingLoc) {
+        // Dimension changed: remove from old chunk and append to a matching chunk.
+        this.deleteEmbedding(entityType, entry.entity_id)
+        loc.delete(entry.entity_id)
+      }
+      // Find a chunk with capacity and matching dimensions.
+      let targetIdx = -1
+      for (let c = working.length - 1; c >= 0; c--) {
+        if (working[c]!.dims === dims && working[c]!.meta.length < chunkSize) {
+          targetIdx = c
+          break
+        }
+      }
+      if (targetIdx === -1) {
+        const nextId =
+          working.length > 0 ? Math.max(...working.map((c) => c.chunkId)) + 1 : 0
+        working.push({
+          chunkId: nextId,
+          dims,
+          meta: [entry],
+          vectors: packVectorsFloat32([vector], dims),
+        })
+        targetIdx = working.length - 1
+      } else {
+        const ch = working[targetIdx]!
+        const slot = ch.meta.length
+        ch.meta.push(entry)
+        ch.vectors = writeSlotIntoChunk(ch.vectors, ch.meta.length, slot, dims, vector)
+      }
+      loc.set(entry.entity_id, { chunkIdx: targetIdx, slot: working[targetIdx]!.meta.length - 1 })
+      dirtyChunks.add(targetIdx)
+    }
+
+    for (const idx of dirtyChunks) {
+      const ch = working[idx]!
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _embedding_chunks (entity_type, chunk_id, count, dims, meta, vectors)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        entityType,
+        ch.chunkId,
+        ch.meta.length,
+        ch.dims,
+        JSON.stringify(ch.meta),
+        ch.vectors
+      )
+    }
+  }
+
   private idsOf(entityType: string): string[] {
-    return this.sql
-      .exec('SELECT id FROM _data WHERE type = ?', entityType)
-      .toArray()
-      .map((row) => (row as { id: string }).id)
+    const mode = this.modeFor(entityType)
+    if (mode === 'row' && this.tableExists('_data')) {
+      return this.sql
+        .exec(`SELECT id FROM _data WHERE type = ? ORDER BY ${this.dataOrderTieBreaker()}`, entityType)
+        .toArray()
+        .map((row) => (row as { id: string }).id)
+    }
+    if (mode === 'packed') {
+      const ids: string[] = []
+      const pages = this.sql
+        .exec(`SELECT payload FROM _data_pages WHERE type = ? ORDER BY min_id ASC`, entityType)
+        .toArray() as Array<{ payload: string }>
+      for (const p of pages) {
+        const parsed = JSON.parse(p.payload) as { e?: Record<string, PackedEntityEntry> }
+        if (parsed.e) ids.push(...Object.keys(parsed.e))
+      }
+      return ids
+    }
+    // columnar
+    const ids: string[] = []
+    const blobs = this.sql
+      .exec(`SELECT columns_blob FROM _col_blocks WHERE type = ? ORDER BY block_id ASC`, entityType)
+      .toArray() as Array<{ columns_blob: unknown }>
+    for (const b of blobs) {
+      ids.push(...decodeColumnBlock(b.columns_blob).ids)
+    }
+    return ids
   }
 
   private embeddingRow(entityType: string, entityId: string): EmbeddingRow | undefined {
+    if (this.storageConfig.packEmbeddings) {
+      for (const chunk of this.readChunkedEmbeddingsForType(entityType)) {
+        const slot = chunk.meta.findIndex((m) => m.entity_id === entityId)
+        if (slot !== -1) {
+          const m = chunk.meta[slot]!
+          return {
+            id: m.id,
+            entity_type: entityType,
+            entity_id: m.entity_id,
+            model: m.model,
+            vector: JSON.stringify(readVectorFromChunk(chunk.vectors, slot, chunk.dims)),
+            content_hash: m.content_hash,
+            created_at: m.created_at,
+            updated_at: m.updated_at,
+            source: m.source,
+          }
+        }
+      }
+      return undefined
+    }
     return this.sql
       .exec(
         'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
@@ -4404,6 +6369,36 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   private deleteEmbedding(entityType: string, entityId: string): void {
+    if (this.storageConfig.packEmbeddings) {
+      if (!this.tableExists('_embedding_chunks')) return
+      for (const chunk of this.readChunkedEmbeddingsForType(entityType)) {
+        const slot = chunk.meta.findIndex((m) => m.entity_id === entityId)
+        if (slot === -1) continue
+        if (chunk.meta.length <= 1) {
+          this.sql.exec(
+            `DELETE FROM _embedding_chunks WHERE entity_type = ? AND chunk_id = ?`,
+            entityType,
+            chunk.chunkId
+          )
+        } else {
+          const newVectors = removeSlotFromChunk(chunk.vectors, chunk.meta.length, slot, chunk.dims)
+          chunk.meta.splice(slot, 1)
+          this.sql.exec(
+            `INSERT OR REPLACE INTO _embedding_chunks (entity_type, chunk_id, count, dims, meta, vectors)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            entityType,
+            chunk.chunkId,
+            chunk.meta.length,
+            chunk.dims,
+            JSON.stringify(chunk.meta),
+            newVectors
+          )
+        }
+        return
+      }
+      return
+    }
+    if (!this.tableExists('_embeddings')) return
     this.sql.exec(
       'DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
       entityType,
@@ -4417,13 +6412,30 @@ export class DatabaseDO extends DurableObjectBase {
    */
   private watchTexts(): () => void {
     const read = () => {
-      const tables = this.sql
-        .exec(`SELECT name FROM sqlite_master WHERE name IN ('_data', '_embeddings')`)
-        .toArray()
-      if (tables.length < 2) return []
-      const rows = this.sql
-        .exec('SELECT id, entity_type, entity_id, updated_at FROM _embeddings')
-        .toArray() as Pick<EmbeddingRow, 'id' | 'entity_type' | 'entity_id' | 'updated_at'>[]
+      const hasData =
+        this.tableExists('_data') || this.tableExists('_data_pages') || this.tableExists('_col_blocks')
+      if (!hasData) return []
+      const rows: Array<Pick<EmbeddingRow, 'id' | 'entity_type' | 'entity_id' | 'updated_at'>> = []
+      if (this.storageConfig.packEmbeddings && this.tableExists('_embedding_chunks')) {
+        for (const t of this.listChunkedEmbeddingTypes()) {
+          for (const ch of this.readChunkedEmbeddingsForType(t)) {
+            for (const m of ch.meta) {
+              rows.push({
+                id: m.id,
+                entity_type: t,
+                entity_id: m.entity_id,
+                updated_at: m.updated_at,
+              })
+            }
+          }
+        }
+      } else if (this.tableExists('_embeddings')) {
+        rows.push(
+          ...(this.sql
+            .exec('SELECT id, entity_type, entity_id, updated_at FROM _embeddings')
+            .toArray() as Array<Pick<EmbeddingRow, 'id' | 'entity_type' | 'entity_id' | 'updated_at'>>)
+        )
+      }
       return rows.map(({ id, entity_type, entity_id, updated_at }) => {
         let text: string | undefined
         try {
@@ -4453,10 +6465,8 @@ export class DatabaseDO extends DurableObjectBase {
 
   /** The text to embed of a record as it is stored now, or undefined without the record */
   private textOf(entityType: string, entityId: string): string | undefined {
-    const [row] = this.sql
-      .exec('SELECT * FROM _data WHERE id = ? AND type = ?', entityId, entityType)
-      .toArray()
-    return row ? this.extractEmbeddableText(this.deserializeDataRow(row).data) : undefined
+    const entity = this.getEntityByTypeAndId(entityType, entityId)
+    return entity ? this.extractEmbeddableText(entity.data) : undefined
   }
 
   private get ai(): EnvWithAI['AI'] {
@@ -4532,10 +6542,85 @@ export class DatabaseDO extends DurableObjectBase {
    *
    * This runs after every start of the object, so it must not write a row that is as it should be.
    */
+  /**
+   * Score stored embeddings of `entityType` for `ids` against `query`.
+   * Uses zero-alloc Float32Array scanning when `packEmbeddings` is enabled.
+   */
+  private scoreSearchableEmbeddings(
+    entityType: string,
+    ids: Set<string>,
+    query: QueryEmbedding,
+    minScore: number
+  ): { results: Array<{ entityId: string; score: number }>; outdated: number } {
+    if (this.storageConfig.packEmbeddings) {
+      const byId = new Map<
+        string,
+        { meta: EmbeddingChunkMetaEntry; vectors: unknown; slot: number; dims: number }
+      >()
+      for (const chunk of this.readChunkedEmbeddingsForType(entityType)) {
+        for (let slot = 0; slot < chunk.meta.length; slot++) {
+          const m = chunk.meta[slot]!
+          if (ids.has(m.entity_id)) {
+            byId.set(m.entity_id, { meta: m, vectors: chunk.vectors, slot, dims: chunk.dims })
+          }
+        }
+      }
+      const entries = [...ids].flatMap((id) => byId.get(id) ?? [])
+      const srcOfMeta = (m: EmbeddingChunkMetaEntry) => {
+        if (m.source === sourceMark('ai', m.updated_at)) return 'ai'
+        return m.source === sourceMark('mock', m.updated_at) ? 'mock' : null
+      }
+      if (query.source === 'mock') {
+        const real = entries.find((e) => srcOfMeta(e.meta) === 'ai')
+        if (real) {
+          throw new Error(
+            `Cannot search ${entityType}: its embeddings are of the model ${real.meta.model}, and there is no AI binding to embed the query. Add the binding again, or replace the embeddings with POST /embeddings/generate.`
+          )
+        }
+        const results: Array<{ entityId: string; score: number }> = []
+        for (const e of entries) {
+          const score = cosineSimilarityChunkSlot(query.vector, e.vectors, e.slot, e.dims)
+          if (score >= minScore) results.push({ entityId: e.meta.entity_id, score })
+        }
+        return { results, outdated: 0 }
+      }
+      const searchable = entries.filter(
+        (e) => srcOfMeta(e.meta) === 'ai' && e.meta.model === query.model
+      )
+      const outdated = entries.length - searchable.length
+      if (outdated > 0 && !this.typesWithOutdatedWarning.has(entityType)) {
+        this.typesWithOutdatedWarning.add(entityType)
+        logWarn(
+          `${outdated} embeddings of ${entityType} are left out of searches, because they are not of the model ${query.model}. POST /embeddings/warmup makes them again.`
+        )
+      }
+      const results: Array<{ entityId: string; score: number }> = []
+      for (const e of searchable) {
+        const score = cosineSimilarityChunkSlot(query.vector, e.vectors, e.slot, e.dims)
+        if (score >= minScore) results.push({ entityId: e.meta.entity_id, score })
+      }
+      return { results, outdated }
+    }
+
+    const { rows, outdated } = this.searchableRows(entityType, ids, query)
+    const results: Array<{ entityId: string; score: number }> = []
+    for (const row of rows) {
+      const vector = typeof row.vector === 'string' ? JSON.parse(row.vector) : row.vector
+      const score = this.cosineSimilarity(query.vector, vector)
+      if (score >= minScore) results.push({ entityId: row.entity_id, score })
+    }
+    return { results, outdated }
+  }
+
   private checkSources(entityType: string): void {
     const hasAI = this.ai !== undefined
     const key = `${hasAI}:${entityType}`
     if (this.typesWithKnownSources.has(key)) return
+    if (this.storageConfig.packEmbeddings) {
+      // Chunked embeddings always store source@updated_at on write.
+      this.typesWithKnownSources.add(key)
+      return
+    }
     const ids = this.sql
       .exec(
         `SELECT entity_id FROM _embeddings
@@ -4555,9 +6640,10 @@ export class DatabaseDO extends DurableObjectBase {
         this.deleteEmbedding(entityType, id)
       } else {
         this.sql.exec(
-          `UPDATE _embeddings SET source = ? || '@' || updated_at WHERE id = ?`,
+          `UPDATE _embeddings SET source = ? || '@' || updated_at WHERE entity_type = ? AND entity_id = ?`,
           source,
-          row!.id
+          entityType,
+          id
         )
       }
     }
