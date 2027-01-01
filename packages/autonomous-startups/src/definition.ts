@@ -11,18 +11,19 @@ import {
   at,
   canonicalize,
   checkData,
+  Checker,
   parseOperation,
   parseTypes,
   readData,
-  type Checker,
   type Problem,
 } from '@graphdl/core/definition'
 import { checkOffer, type Offer } from 'business-as-code/offer'
 import { checkProduct, type Product } from 'digital-products/definition'
 import { isNode, isScalar, isMap, parseDocument, visit } from 'yaml'
-import { compareDefinitions } from './definition-change.js'
+import { compareDefinitions, lossesOf, type Loss } from './definition-change.js'
 
 export type { Problem } from '@graphdl/core/definition'
+export type { Loss } from './definition-change.js'
 
 /** One startup, in format 1. */
 export interface StartupDefinition {
@@ -38,9 +39,13 @@ export interface StartupDefinition {
     readonly customer: string
     /** An id that the host resolves to a legal seller. */
     readonly seller: string
+    /** Where a buyer gets help: an email or https address. */
+    readonly support?: string
+    /** When a buyer gets money back, in one sentence. */
+    readonly refunds?: string
   }
-  /** Fields by type, each written as in `Graph` of `@graphdl/core`. */
-  readonly types: Readonly<Record<string, Readonly<Record<string, string | readonly [string]>>>>
+  /** Fields by type: `string`, `int`, `number`, `boolean`, `date`, `datetime` or `url`, and `?`. */
+  readonly types: Readonly<Record<string, Readonly<Record<string, string>>>>
   readonly product: Product
   /** How long an unclaimed key works, such as `24 hours`. */
   readonly claim: { readonly within: string }
@@ -66,7 +71,9 @@ const PARTS = [
 
 const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const NAME = /^[a-z][A-Za-z0-9]*$/
+const NAME = /^[a-z][A-Za-z0-9]{0,63}$/
+const MAILBOX = /^[A-Za-z0-9._+-]{1,64}$/
+const FIELD_TYPE = /^(?:string|int|number|boolean|date|datetime|url)\??$/
 
 /** Returns everything that is wrong with a definition. Any value is safe to pass. */
 export function checkDefinition(definition: unknown): Problem[] {
@@ -76,21 +83,31 @@ export function checkDefinition(definition: unknown): Problem[] {
     checker.oneOf(row.$context, '$context', ['https://schema.org.ai'])
     checker.oneOf(row.$type, '$type', ['Startup'])
     checker.address(row.$id, '$id')
+    if (typeof row.$id === 'string' && row.$id.length > 300) {
+      checker.add('too-long', '$id', 'Write at most 300 characters.')
+    }
     checker.oneOf(row.format, 'format', [1])
     checker.text(row.name, 'name')
-    checker.text(row.description, 'description')
+    checker.text(row.description, 'description', 21)
     if (!matches(row.host, HOST, 253)) {
       checker.add('wrong-value', 'host', 'Write a host name such as "legal-entities.example".')
     }
     if (row.business !== undefined) {
-      const business = checker.fields(row.business, 'business', ['customer', 'seller'])
+      const business = checker.fields(
+        row.business,
+        'business',
+        ['customer', 'seller'],
+        ['support', 'refunds']
+      )
       checker.text(business?.customer, 'business.customer')
+      checker.text(business?.refunds, 'business.refunds')
+      checkSupport(checker, business?.support)
       if (!matches(business?.seller, ID, 100)) {
         checker.add('wrong-value', 'business.seller', 'Write an id such as "startups-studio".')
       }
     }
-    if (row.types !== undefined) checker.problems.push(...parseTypes(row.types).problems)
-    if (row.product !== undefined) checker.problems.push(...checkProduct(row.product, row.types))
+    const types = checkTypes(checker, row.types)
+    if (row.product !== undefined) checker.problems.push(...checkProduct(row.product, types))
     if (row.claim !== undefined) {
       checker.duration(checker.fields(row.claim, 'claim', ['within'])?.within, 'claim.within')
     }
@@ -99,29 +116,92 @@ export function checkDefinition(definition: unknown): Problem[] {
       checker.whole(free?.uses, 'free.uses')
       checker.oneOf(free?.per, 'free.per', ['hour', 'day', 'month', 'once'])
     }
-    checkOffers(checker, row.offers, row.product)
+    checkOffers(checker, row.offers, row.product, row.free !== undefined)
   })
 }
 
 const matches = (value: unknown, pattern: RegExp, most: number): boolean =>
   value === undefined || (typeof value === 'string' && value.length <= most && pattern.test(value))
 
-function checkOffers(checker: Checker, offers: unknown, product: unknown): void {
+function checkSupport(checker: Checker, value: unknown): void {
+  if (typeof value === 'string' && !value.includes('/')) {
+    const [mailbox, host, ...rest] = value.split('@')
+    if (!rest.length && matches(mailbox, MAILBOX, 64) && host && matches(host, HOST, 253)) return
+  } else if (value === undefined || matchesAddress(value)) return
+  const message = 'Write an email address, or an address that starts with https://.'
+  checker.add('wrong-value', 'business.support', message)
+}
+
+function matchesAddress(value: unknown): boolean {
+  const checker = new Checker()
+  checker.address(value, '')
+  return !checker.problems.length
+}
+
+/**
+ * Checks the types, and returns them for the check of the product. There, `json` stands for a field
+ * that is reported here.
+ */
+function checkTypes(checker: Checker, types: unknown): unknown {
+  if (types === undefined) return undefined
+  const { problems } = parseTypes(types)
+  checker.problems.push(...problems)
+  if (problems.some(({ path }) => path === 'types')) return types
+  const reported = new Set(problems.map(({ path }) => path))
+  const names = new Set<string>()
+  const checked: [string, unknown][] = []
+  for (const [type, fields] of Object.entries(types as object)) {
+    const path = at('types', type)
+    if (names.has(type.toLowerCase())) {
+      checker.add('similar-name', path, 'Use a name that differs in more than capitals.')
+    }
+    names.add(type.toLowerCase())
+    if (reported.has(path)) {
+      checked.push([type, fields])
+      continue
+    }
+    const plain = Object.entries(fields as object).map(([name, field]) => {
+      if (typeof field === 'string' && FIELD_TYPE.test(field)) return [name, field]
+      if (!reported.has(at(path, name))) {
+        const message =
+          'Write string, int, number, boolean, date, datetime or url, with ? if it can be absent. ' +
+          'Other types are reserved.'
+        checker.add('reserved-type', at(path, name), message)
+      }
+      return [name, 'json']
+    })
+    checked.push([type, Object.fromEntries(plain)])
+  }
+  return Object.fromEntries(checked)
+}
+
+function checkOffers(checker: Checker, offers: unknown, product: unknown, free: boolean): void {
   const declared = (product as { operations?: unknown } | null | undefined)?.operations
-  const access = new Map(
-    Object.entries(declared ?? {}).map(([label, operation]) => [
-      parseOperation(label)?.id,
-      (operation as { access?: unknown } | null)?.access,
-    ])
-  )
+  const access = new Map<string | undefined, unknown>()
+  const unreachable = new Map<string | undefined, string>()
+  for (const [label, operation] of Object.entries(declared ?? {})) {
+    const id = parseOperation(label)?.id
+    const needed = (operation as { access?: unknown } | null)?.access
+    access.set(id, needed)
+    if (id && (needed === 'key' || needed === 'account')) unreachable.set(id, label)
+  }
+  let currency: unknown
   for (const [name, offer, path] of checker.entries(offers, 'offers')) {
     if (!NAME.test(name) || name in Object.prototype) {
-      checker.add('wrong-name', path, 'Use letters and digits for an offer: lookups.')
+      const message = 'Use at most 64 letters and digits for an offer: lookups.'
+      checker.add('wrong-name', path, message)
     }
     checker.problems.push(...checkOffer(offer, path))
-    const covers = (offer as { covers?: unknown } | null)?.covers
+    const { covers, price } = (offer as { covers?: unknown; price?: unknown } | null) ?? {}
+    const paid = (price as { currency?: unknown } | null | undefined)?.currency
+    currency ??= paid
+    if (typeof paid === 'string' && typeof currency === 'string' && paid !== currency) {
+      const message = `Write "${currency.slice(0, 3)}". All offers use one currency.`
+      checker.add('mixed-currency', `${path}.price.currency`, message)
+    }
     for (const [index, id] of Array.isArray(covers) ? covers.entries() : []) {
       if (typeof id !== 'string') continue
+      unreachable.delete(id)
       const where = at(`${path}.covers`, index)
       if (!access.has(id)) {
         const message = `Add the operation ${id.slice(0, 80)} to the product, or stop selling it.`
@@ -131,6 +211,11 @@ function checkOffers(checker: Checker, offers: unknown, product: unknown): void 
         checker.add('covers-anyone', where, message)
       }
     }
+  }
+  if (free || offers === undefined) return
+  for (const [id, label] of unreachable) {
+    const message = `Cover ${id} with an offer, add \`free\`, or give it the access "anyone".`
+    checker.add('unreachable', at('product.operations', label), message)
   }
 }
 
@@ -213,6 +298,22 @@ export function checkChange(previous: unknown, next: unknown): Problem[] {
   ]
   if (invalid.length) return invalid
   return compareDefinitions(before.data as StartupDefinition, after.data as StartupDefinition)
+}
+
+/**
+ * Names the operations from which `next` takes something away that a buyer may use, and what. A host
+ * publishes such a release only when no live purchase covers the operation. By default it looks at
+ * what the offers of `previous` cover. Pass what live purchases cover if that is more, such as after
+ * an offer was removed. Throws if either definition is not valid.
+ */
+export function takenAway(
+  previous: StartupDefinition,
+  next: StartupDefinition,
+  covered: Iterable<string> = Object.values(previous.offers).flatMap(({ covers }) => covers)
+): Loss[] {
+  const [problem] = [...checkDefinition(previous), ...checkDefinition(next)]
+  if (problem) throw new TypeError(`Not a valid definition: ${problem.path}: ${problem.message}`)
+  return lossesOf(previous, next, new Set(covered))
 }
 
 /**

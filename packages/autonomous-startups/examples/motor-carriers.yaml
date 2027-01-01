@@ -9,6 +9,7 @@ host: motor-carriers.example
 business:
   customer: Brokers, shippers and agents that check a carrier's registration before booking a load
   seller: startups-studio
+  support: https://motor-carriers.example/support
 types:
   MotorCarrier:
     usdotNumber: string

@@ -9,6 +9,7 @@ host: exchange-rates.example
 business:
   customer: Teams and agents that convert or audit amounts and need the published rate for a date
   seller: startups-studio
+  support: https://exchange-rates.example/support
 types:
   FxRate:
     date: date

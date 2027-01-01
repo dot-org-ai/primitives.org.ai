@@ -5,79 +5,116 @@ payment provider, and it holds no secrets. Every field below is required unless 
 field is an error.
 
 Start with [legal-entities.yaml](legal-entities.yaml). `check-startup FILE [--previous FILE]` lists every problem, and
-prints the digest of a valid file. It also compares each `code` file with its `digest`, and names the right one. In code, use `autonomous-startups/definition`.
+prints the digest of a valid file. It also checks each `code` file, without running it, and names its right `digest`. In
+code, use `autonomous-startups/definition`.
 
 | Part | Says | Owner |
 | --- | --- | --- |
 | `$id`, `name`, `description`, `host`, `claim`, `free` | Which startup this is and how a stranger enters. `$id` never changes. `name` and `host` can. | `autonomous-startups` |
-| `business` | Who it serves. `seller` is an id that the host resolves to a legal seller. | `business-as-code` |
-| `types`, and the form `Type.verb(field)` | The records, as GraphDL fields, and the operation signatures | `@graphdl/core` |
+| `business` | Who it serves. `seller` is an id that the host resolves to a legal seller. Optional: `support`, an email or https address, and `refunds`, one sentence. | `business-as-code` |
+| `types`, and the form `Type.verb(field)` | The records, a small part of GraphDL, and the operation signatures | `@graphdl/core` |
 | `product` | Version, release, source per type, operations, cases | `digital-products` |
 | `offers` | What is sold, at which price, up to which ceiling | `business-as-code` |
 
 ## Rules of the format
 
-- **Text.** At most 64,000 characters, without YAML anchors, aliases, tags, directives or repeated keys. Names of fields,
-  verbs, steps and offers are written like `legalName`, and types like `LegalEntity`. A duration is a whole number of
-  minutes, hours or days: `1 day`, `24 hours`. Names have no underscores. `types` takes no `$` directives and no named
-  enums such as `enum<Status>`.
+The validator enforces these.
+
+- **Text.** At most 64,000 characters, without YAML anchors, aliases, tags, directives or repeated keys. Text fields are
+  one line, without control characters or marks that turn the direction of text. `$id` has at most 300 characters, and the
+  startup's `description` at least 21.
+- **Names.** Fields, verbs, steps and offers are written like `legalName`, without underscores, and types like
+  `LegalEntity`. An offer's name has at most 64 characters. Two types cannot differ only in capitals.
+- **Durations** are whole minutes, hours or days: `1 day`, `24 hours`.
+- **Types.** A field is `string`, `int`, `number`, `boolean`, `date`, `datetime` or `url`, with `?` if it can be absent.
+  Everything else that GraphDL has is reserved.
 - **Sources.** A source has either `dataset` or `code`. With `dataset`, `key`, `indexes`, `refresh`, `credit` and `limits`
-  are required. With `code`, only `key` and `digest` are. `code` is a file in the folder of the definition or below, such
-  as `./check.mjs`, and `digest` is `sha256:` and the hash of that file, so that a change of the code changes the
-  definition.
-- **Operations.** An input is a field of the type it is on, and has its type. A result is a declared type, `T` or
-  `T[]`. `get` takes the whole source key and returns one record. `find` takes indexed fields, matches
-  them exactly and returns a page of at most `limit`, which is 50 or less. It takes at least one input, and none called
-  `cursor`, because paging adds that. `?` marks an optional input. Any other verb must list `steps`.
-- **Code.** Operations on a type whose source is `code` can have any verb, take any of its fields and need no `steps`.
-  `limit` is required when they return a list. `get` still returns one record and `find` a page.
-- **Order.** Rows come in the order of the dataset's edition, which is stable within a release. No other order is promised.
+  are required, and every field of the type is a `string`, `date`, `datetime` or `url`. With `code`, only `key` and
+  `digest` are required.
+- **Operations.** An input is a `string` or `date` field of the type it is on, and `?` marks an optional one. `cursor`,
+  `scope` and `spend` are reserved. A result is a declared type, `T` or `T[]`. `get` takes the whole source key and returns
+  one record. `find` takes at least one input, all of them indexed, and returns a page of at most `limit`, which is 50 or
+  less. Any other verb must list `steps`.
+- **Code.** Operations on a type whose source is `code` can have any verb, take any `string` or `date` fields and need no
+  `steps`. `limit` is required when they return a list. `code` is a `.mjs` or `.js` file in the folder of the definition or
+  below, such as `./check.mjs`, and `digest` is `sha256:` and the hash of that file. The file must be self-contained, so
+  that the digest covers all of it: the word `import`, `require(` and `export ... from` are refused, also in comments.
 - **Steps.** `steps` is an ordered list of `{ id, use, with }`. `with` maps an input to `input.<name>` or
-  `<earlier step id>.<field>`, so a step that needs a later one is an error. A step that returns a list has
-  no fields to use. Operations cannot use each other in a circle. The result is the last step's. An
-  optional input cannot feed a required one; an optional field can.
-- **Access.** `anyone` needs nothing. `key` needs a key, which an agent can get by registering itself. `account`
-  needs a key whose identity a person has claimed; a claim that is still pending does not count. An offer cannot cover
-  an `anyone` operation. An operation cannot have looser access than one that its steps use.
-- **Claim.** `claim.within` is how long an unclaimed key works, not how long a person has to claim it.
-- **Free** is optional. Each identity gets `uses` per `per` (`hour`, `day`, `month` or `once`) across all operations except `anyone`
-  ones, before any offer is spent. `uses` is at least 1. It is an allowance, not a cost
-  limit: someone can register again.
-- **Money** is a whole number of the currency's minor units, at least 1. A price below one cent is written as a larger bundle.
-- **Ceiling** is the most one purchase can cost its buyer, for each `every` period. It cannot be below `price`. With
-  `over`, which is optional (`{ amount, for }`: this much for each further `for` uses), calls stop when the ceiling is
-  reached. Without it they stop when `includes` is used, and the ceiling equals the price. Both have the same currency.
-  `offers` can be empty: `{}`.
+  `<earlier step id>.<field>` of the same type. A step that returns a list has no fields to use. Operations cannot use each
+  other in a circle. The result is the last step's. An optional input cannot feed a required one; an optional field can.
+- **Access.** `anyone` needs nothing. `key` needs a key, which an agent can get by registering itself. `account` needs a
+  key whose identity a person has claimed; a claim that is still pending does not count. An operation cannot have looser
+  access than one that its steps use. An offer cannot cover an `anyone` operation. Every other operation needs `free` or an
+  offer that covers it.
+- **Free** is optional: `uses`, at least 1, per `hour`, `day`, `month` or `once`.
+- **Money** is a whole number of the currency's minor units, at least 1. All offers use one currency. `offers` can be
+  empty: `{}`.
+- **Ceiling.** Without `over` it equals the price. With `over`, it allows at least one further bundle.
 - **Every** is `once` or `month`. `expires` is required for `once` and not allowed for `month`.
-- **Revision.** Any change to what an offer promises needs the next `revision`. Existing buyers keep the revision they
-  bought. The promise is every field of the offer, and for each operation it covers: the steps, source, result, access
-  and `limit`, also of the operations that its steps use. New fields, new optional inputs, new indexes, `credit`,
-  descriptions and the order of `covers` change no promise. The next revision is allowed without a change. A new offer
-  starts at revision 1. Removing an offer stops its sale, and existing buyers keep it.
-- **Release and version.** `release` rises with every published change. `version` rises when a change can break a
-  caller: it removes an operation, removes or changes a field, removes an input or requires a new one, changes a result
-  or tightens access.
-- **Cases.** Each operation has a `hit` and a `miss`. `expect` is a subset: other fields may differ. For a page, each
-  listed row must be on it. Inputs and expected fields have their declared types. `expect` names at least one field,
-  and never `null`.
+- **Cases.** Each operation has a `hit` and a `miss`. Values have their declared types, and an input is never empty.
+  `expect` is a subset: other fields may differ. It names at least one field, and never `null`. For a page, each listed
+  row must be on it.
+
+A change to a published file has rules too:
+
+- **Release and version.** `release` rises with every change. `version` rises when a change can break a caller: it removes
+  an operation, removes or changes a field, removes an input or requires a new one, changes a result or tightens access.
+- **Revision.** An offer needs the next `revision` when its promise changes: a field of the offer, `business.seller`, or
+  for an operation it covers the steps, source, result, inputs, access or `limit`, also of the operations that its steps
+  use. New fields, new optional inputs, indexes, `credit`, descriptions, the order of `covers`, `free` and `claim.within`
+  are no part of it. `168 hours` equals `7 days`. The next revision is allowed without a change. A new offer starts at 1.
+
+## What the fields mean
+
+- **`over`** is `{ amount, for }`. After `includes`, each started bundle of `for` uses is charged in full, as long as the
+  total stays within the `ceiling`. Uses available = `includes` + floor((`ceiling` - `price`) / `over.amount`) * `over.for`.
+  Example: `includes: 100`, `price` 900, `over: { amount: 100, for: 20 }`, `ceiling` 1250. The 101st use costs 100 more.
+  Three bundles fit, so there are 160 uses and the buyer pays at most 1200.
+- **`every`.** `once` never renews. `month` charges the price again each month, at the revision that was bought, until the
+  buyer cancels; then it runs to the end of the paid month. Each month has fresh uses and a fresh ceiling, and nothing
+  carries over.
+- **`terms`** describes the offer. If it disagrees with the fields, the fields win.
+- **`free`** is an allowance, not a cost limit: someone can register again.
+- **`claim.within`** is how long an unclaimed key works, not how long a person has to claim it.
+- **`refresh`** is how often the data is meant to be renewed: a promise to report. **`credit`** is who to name as the
+  source. **`limits`** is what the data does not show, for a buyer to read.
+- **`find`** matches exactly. The order of rows is stable within one edition of the dataset and one paged search only.
 
 ## What a host must do
 
 The file cannot show these rules, and the validator does not check them. Those marked * are agreed, but not yet
 supported by id.org.ai.
 
+- **Launch.** Run `check-startup` before anything else. A host may limit which datasets it serves, and refuses others when
+  it compiles. Update the reader before a file uses a field that was added later.
+- **Code.** The file has a default export with `fetch(request)`. Send a POST with the JSON `{ operation, input, limit }`.
+  The answer is the JSON `{ rows: [...] }`, and no rows is a miss. Give it no network, key, identity or price. Refuse rows
+  that do not fit the type or do not match the input.
+- **Data.** Show the date of the edition. Keep serving older data, and mark it late.
+- **Calls.** Refuse a `find` without any input. If an optional field that feeds a step is absent, the call is a miss.
 - **Uses.** A call that returns a result is one use. A miss, an empty page, a refusal, an error and a retry are none.
-  Calls to an `anyone` operation never spend `free` or an offer. The host applies its own abuse limit to them, and
-  limits registrations.
+  Calls to an `anyone` operation never spend `free` or an offer. Apply your own abuse limit to them, and limit
+  registrations.
+- **Order of spending.** `free` first, then the purchase whose uses end first. For a monthly offer that is the end of the
+  current paid month. For equal times, the earlier purchase first.
 - **Retry.** A call is a retry only if it repeats an idempotency key from the same identity with the same operation and
   input. It returns the original result and uses nothing. The same idempotency key with a different operation or input
   is refused. Two calls without one are two uses. An idempotency key is remembered for at least 24 hours.
-- **Missing input.** A `find` call needs at least one input, even if all are optional; the host refuses a call with none.
-  If an optional field that feeds a step is absent, the call is a miss.
-- **Offers.** A host never uses the id of a removed offer again.
 - **Periods.** `free` counts by UTC calendar hour, day or month; `once` is for the life of the identity. An offer's
   `month` runs from the time of purchase to the same day and time in the next month, UTC, or that month's last day if it
   is shorter, always counted from the original purchase day. `expires` also runs from the time of purchase.
+- **What a buyer keeps.** Every field of the offer stays as bought. Operations follow the current release, so fixes reach
+  everyone.
+- **Taking something away.** A planned release waits while a live purchase covers an operation from which it takes something
+  away: it removes the operation; removes a returned field, changes its type or makes it optional; requires a new input,
+  removes one or changes its type; tightens access; or lowers `limit`. `takenAway(previous, next)` names these. A change of
+  source, code, steps or data is not one. A monthly purchase is live until it is cancelled and its paid month ends.
+- **Urgent withdrawal.** A rollback or an urgent withdrawal never waits. Record which live purchases lost something, and owe
+  each the restored operation or a refund of the unused part.
+- **Rollback.** It makes an earlier release current again, with the same file and digest, so no number changes and
+  `--previous` does not apply. Purchases keep the revision they were made at. The next new file needs a `release`, and each
+  changed offer a `revision`, higher than any ever published. Check that yourself: the validator sees only two files.
+- **Removed offers.** Removing an offer stops its sale. Existing buyers keep it. Never use its name again.
 - **Unclaimed keys.** An unclaimed key that has bought nothing stops after `claim.within`. A purchase keeps it working
   until what it bought expires, if that is later.* A stopped key works again once its agent buys or is claimed.* So
   checkout accepts a key that stopped for this reason as proof of who is buying, but never a revoked one.* Until the

@@ -9,6 +9,7 @@ host: legal-entities.example
 business:
   customer: Teams and agents that check who a company is before paying, onboarding or reporting on it
   seller: startups-studio
+  support: https://legal-entities.example/support
 types:
   LegalEntityRecord:
     lei: string

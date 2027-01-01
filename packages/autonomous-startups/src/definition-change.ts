@@ -1,4 +1,4 @@
-import { at, canonicalize, parseOperation, type Problem } from '@graphdl/core/definition'
+import { at, canonicalize, minutesOf, parseOperation, type Problem } from '@graphdl/core/definition'
 import { compareOffers } from 'business-as-code/offer'
 import { ACCESS, type ProductOperation, type ProductSource } from 'digital-products/definition'
 import type { StartupDefinition } from './definition.js'
@@ -7,6 +7,8 @@ const same = (a: unknown, b: unknown) => canonicalize(a) === canonicalize(b)
 
 interface Operation extends ProductOperation {
   readonly path: string
+  /** The type that the operation is on, whose fields its inputs are. */
+  readonly type: string
   /** Whether each input is optional. */
   readonly inputs: ReadonlyMap<string, boolean>
   readonly source: ProductSource | undefined
@@ -22,6 +24,7 @@ function operationsOf({ product }: StartupDefinition): Map<string, Operation> {
         {
           ...operation,
           path: at('product.operations', label),
+          type,
           inputs: new Map(inputs.map(({ name, optional }) => [name, optional])),
           source: operation.steps ? undefined : product.sources[type],
         },
@@ -47,6 +50,26 @@ function lostInputs(before: Operation, after: Operation): string[] {
       .map(([name]) => name),
   ]
 }
+
+/** The inputs that both take, with the type of each before and after if that differs. */
+function retypedInputs(
+  previous: StartupDefinition,
+  next: StartupDefinition,
+  before: Operation,
+  after: Operation
+): [name: string, was: string, is: string][] {
+  return [...before.inputs.keys()]
+    .filter((name) => after.inputs.has(name))
+    .map((name): [string, string, string] => [
+      name,
+      plain(previous.types[before.type]![name]!),
+      plain(next.types[after.type]![name]!),
+    ])
+    .filter(([, was, is]) => was !== is)
+}
+
+/** A field type without its `?`. */
+const plain = (field: string) => field.replace('?', '')
 
 /** What is wrong with publishing one valid definition in place of another. */
 export function compareDefinitions(
@@ -88,6 +111,7 @@ export function compareDefinitions(
     const successor = Object.hasOwn(next.offers, name) ? next.offers[name] : undefined
     if (!successor) continue
     const covered = offer.covers.filter((id) => changed.has(id))
+    if (next.business.seller !== previous.business.seller) covered.push('business.seller')
     problems.push(...compareOffers(offer, successor, at('offers', name), covered))
   }
   return problems
@@ -130,13 +154,12 @@ function changedPromises(
   after: Operations
 ): Set<string> {
   const terms = ({ returns, access, limit, steps, source }: Operation) => {
-    const { credit: _, indexes: __, ...data } = source ?? {}
+    const { credit: _, indexes: __, refresh, ...data } = source ?? {}
+    const every = refresh && minutesOf(refresh)
     return Object.fromEntries(
-      Object.entries({ returns, access, limit, steps, ...data }).filter(([, part]) => part)
+      Object.entries({ returns, access, limit, steps, every, ...data }).filter(([, part]) => part)
     )
   }
-  const lostIndexes = (old: Operation, now: Operation) =>
-    (old.source?.indexes ?? []).filter((name) => !now.source?.indexes?.includes(name))
   const changed = new Set<string>()
   for (const [id, old] of before) {
     const now = after.get(id)
@@ -144,7 +167,7 @@ function changedPromises(
       now &&
       same(terms(old), terms(now)) &&
       !lostInputs(old, now).length &&
-      !lostIndexes(old, now).length &&
+      !retypedInputs(previous, next, old, now).length &&
       !lostFields(previous, next, old.returns.replace('[]', '')).length
     if (!kept) changed.add(id)
   }
@@ -156,4 +179,59 @@ function changedPromises(
     }
   }
   return changed
+}
+
+/** What a release takes away from the buyers of one operation. */
+export interface Loss {
+  /** Such as `Post.get`. */
+  readonly operation: string
+  /** Each thing it takes away, as a sentence. */
+  readonly reasons: readonly string[]
+}
+
+/** What one valid definition takes away from these operations of another. */
+export function lossesOf(
+  previous: StartupDefinition,
+  next: StartupDefinition,
+  covered: ReadonlySet<string>
+): Loss[] {
+  const after = operationsOf(next)
+  return [...operationsOf(previous)]
+    .filter(([id]) => covered.has(id))
+    .map(([id, old]) => ({
+      operation: id,
+      reasons: [...reasonsOf(previous, next, old, after.get(id))],
+    }))
+    .filter(({ reasons }) => reasons.length)
+}
+
+function* reasonsOf(
+  previous: StartupDefinition,
+  next: StartupDefinition,
+  old: Operation,
+  now: Operation | undefined
+): Generator<string> {
+  if (!now) return yield 'The operation is removed.'
+  const [was, is] = [old.returns, now.returns]
+  if (was.endsWith('[]') !== is.endsWith('[]')) yield `The result changes from ${was} to ${is}.`
+  const fields = next.types[is.replace('[]', '')]!
+  for (const [name, field] of Object.entries(previous.types[was.replace('[]', '')]!)) {
+    const left = Object.hasOwn(fields, name) ? fields[name]! : undefined
+    if (left === undefined) yield `"${name}" is no longer returned.`
+    else if (plain(left) !== plain(field)) {
+      yield `"${name}" changes from ${plain(field)} to ${plain(left)}.`
+    } else if (left.endsWith('?') && !field.endsWith('?')) yield `"${name}" can be absent.`
+  }
+  for (const name of lostInputs(old, now)) {
+    yield `The input "${name}" is ${now.inputs.has(name) ? 'required' : 'no longer taken'}.`
+  }
+  for (const [name, was, is] of retypedInputs(previous, next, old, now)) {
+    yield `The input "${name}" changes from ${was} to ${is}.`
+  }
+  if (ACCESS.indexOf(now.access) > ACCESS.indexOf(old.access)) {
+    yield `The access changes from ${old.access} to ${now.access}.`
+  }
+  if (old.limit && now.limit && now.limit < old.limit) {
+    yield `The limit falls from ${old.limit} to ${now.limit}.`
+  }
 }

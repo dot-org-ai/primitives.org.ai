@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto'
-import { readFileSync, realpathSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { checkChange, digest, parseDefinition } from '../dist/definition.js'
@@ -33,8 +35,39 @@ function checkCode({ product }, file) {
       return problem('code-missing', 'code', `Add the file ${code}. It cannot be read.`)
     }
     const right = 'sha256:' + createHash('sha256').update(bytes).digest('hex')
-    return digest === right ? [] : problem('wrong-digest', 'digest', `Write ${right}.`)
+    return [
+      ...(digest === right ? [] : problem('wrong-digest', 'digest', `Write ${right}.`)),
+      ...(parses(bytes)
+        ? []
+        : problem('code-syntax', 'code', 'Write a JavaScript module. ' + syntax)),
+      ...(OTHER_FILES.test(bytes.toString()) ? problem('code-imports', 'code', selfContained) : []),
+    ]
   })
+}
+
+const syntax = 'This one does not parse, as `node --check` shows.'
+const selfContained =
+  'Put all code in this one file, so that the digest covers it. The word `import`, `require(` and ' +
+  '`export ... from` are refused, also inside comments and texts.'
+
+/**
+ * Whatever can load another file: the word `import`, a call of `require`, or `from` before the name
+ * of a file. Only blanks and comments can stand between those, so a comment counts as well.
+ */
+const OTHER_FILES = /\bimport\b|\brequire\s*(?:\(|\/[/*])|\bfrom\s*(?:['"]|\/[/*])/
+
+/** Parses the code as a module, without running it. */
+function parses(bytes) {
+  const folder = mkdtempSync(join(tmpdir(), 'check-startup-'))
+  try {
+    const copy = join(folder, 'code.mjs')
+    writeFileSync(copy, bytes)
+    // Options from the environment could load and run other code
+    const env = { ...process.env, NODE_OPTIONS: '' }
+    return spawnSync(process.execPath, ['--check', copy], { env, stdio: 'ignore' }).status === 0
+  } finally {
+    rmSync(folder, { recursive: true })
+  }
 }
 
 function print(problems, file) {
