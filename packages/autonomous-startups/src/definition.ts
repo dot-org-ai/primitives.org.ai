@@ -83,8 +83,11 @@ export function checkDefinition(definition: unknown): Problem[] {
     checker.oneOf(row.$context, '$context', ['https://schema.org.ai'])
     checker.oneOf(row.$type, '$type', ['Startup'])
     checker.address(row.$id, '$id')
-    if (typeof row.$id === 'string' && row.$id.length > 300) {
-      checker.add('too-long', '$id', 'Write at most 300 characters.')
+    if (typeof row.$id === 'string' && matchesAddress(row.$id)) {
+      if (row.$id.length > 256) checker.add('too-long', '$id', 'Write at most 256 characters.')
+      if (/[?#@\\]/.test(row.$id)) {
+        checker.add('wrong-value', '$id', 'Write an address without ?, #, @ and \\.')
+      }
     }
     checker.oneOf(row.format, 'format', [1])
     checker.text(row.name, 'name')

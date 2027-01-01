@@ -21,8 +21,8 @@ code, use `autonomous-startups/definition`.
 The validator enforces these.
 
 - **Text.** At most 64,000 characters, without YAML anchors, aliases, tags, directives or repeated keys. Text fields are
-  one line, without control characters or marks that turn the direction of text. `$id` has at most 300 characters, and the
-  startup's `description` at least 21.
+  one line, without control characters or marks that turn the direction of text. `$id` has at most 256 characters and no `?`,
+  `#`, `@` or `\`. The startup's `description` has at least 21 characters.
 - **Names.** Fields, verbs, steps and offers are written like `legalName`, without underscores, and types like
   `LegalEntity`. An offer's name has at most 64 characters. Two types cannot differ only in capitals.
 - **Durations** are whole minutes, hours or days: `1 day`, `24 hours`.
@@ -51,6 +51,7 @@ The validator enforces these.
 - **Money** is a whole number of the currency's minor units, at least 1. All offers use one currency. `offers` can be
   empty: `{}`.
 - **Ceiling.** Without `over` it equals the price. With `over`, it allows at least one further bundle.
+- **Ended** is optional, and only `true`. All other rules still apply to an ended offer, and it still covers its operations.
 - **Every** is `once` or `month`. `expires` is required for `once` and not allowed for `month`.
 - **Cases.** Each operation has a `hit` and a `miss`. Values have their declared types, and an input is never empty.
   `expect` is a subset: other fields may differ. It names at least one field, and never `null`. For a page, each listed
@@ -62,7 +63,7 @@ A change to a published file has rules too:
   an operation, removes or changes a field, removes an input or requires a new one, changes a result or tightens access.
 - **Revision.** An offer needs the next `revision` when its promise changes: a field of the offer, `business.seller`,
   `business.refunds`, or for an operation it covers the steps, source, result, inputs, access or `limit`, also of the operations that its steps
-  use. New fields, new optional inputs, indexes, `credit`, descriptions, the order of `covers`, `business.support`, `free` and
+  use. New fields, new optional inputs, indexes, `credit`, descriptions, the order of `covers`, `ended`, `business.support`, `free` and
   `claim.within` are no part of it. `168 hours` equals `7 days`. The next revision is allowed without a change. A new offer starts at 1.
 
 ## What the fields mean
@@ -74,6 +75,7 @@ A change to a published file has rules too:
 - **`every`.** `once` never renews. `month` charges the price again each month, at the revision that was bought, until the
   buyer cancels; then it runs to the end of the paid month. Each month has fresh uses and a fresh ceiling, and nothing
   carries over.
+- **`ended: true`** stops the sale: nobody new can buy the offer, and its buyers keep it, renewals included.
 - **`terms`** describes the offer. If it disagrees with the fields, the fields win.
 - **`free`** is an allowance, not a cost limit: someone can register again.
 - **`claim.within`** is how long an unclaimed key works, not how long a person has to claim it.
@@ -116,8 +118,19 @@ supported by id.org.ai.
   each the restored operation or a refund of the unused part.
 - **Rollback.** It makes an earlier release current again, with the same file and digest, so no number changes and
   `--previous` does not apply. Purchases keep the revision they were made at. The next new file needs a `release`, and each
-  changed offer a `revision`, higher than any ever published. Check that yourself: the validator sees only two files.
-- **Removed offers.** Removing an offer stops its sale. Existing buyers keep it. Never use its name again.
+  changed offer a `revision`, higher than any ever published. Check that yourself: the validator sees only two files. An
+  offer that ended after the earlier release is on sale again. Show that in the plan for the rollback; a new release can
+  end it again.
+- **Releases to compare.** Compare a new file with the newest one ever published, not with the one that is current. Run
+  `takenAway` against every release that live purchases were made under, and always against the current and the newest,
+  with the operations that live purchases cover, and join the results. Example: release 1 has an operation B and an offer
+  that covers it. Release 2 removes both. You roll back to 1, and someone buys. Release 3 has no B. Against 2 nothing is
+  lost; against 1 the buyer loses B.
+- **Ended offers.** Start no new checkout for an ended offer. Every checkout has an expiry, and one that was already open
+  counts if it is paid before that, because the buyer paid for what they were shown. If what was paid for can no longer be
+  delivered, the buyer gets a full refund.
+- **Removed offers.** To stop a sale, the file sets `ended: true`. Refuse a file that removes an offer while a live purchase
+  of it is left, and never let a removed name be used again.
 - **Unclaimed keys.** An unclaimed key that has bought nothing stops after `claim.within`. A purchase keeps it working
   until what it bought expires, if that is later.* A stopped key works again once its agent buys or is claimed.* So
   checkout accepts a key that stopped for this reason as proof of who is buying, but never a revoked one.* Until the

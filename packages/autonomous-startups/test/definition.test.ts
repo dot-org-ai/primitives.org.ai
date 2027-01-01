@@ -137,7 +137,12 @@ describe('checkDefinition refuses', () => {
       (d) => (d.types.WebSite = { domain: 'string' }),
       'similar-name types.WebSite',
     ],
-    ['a long $id', (d) => (d.$id += 'a'.repeat(300)), 'too-long $id'],
+    ['a long $id', (d) => (d.$id = 'https://a.example/' + 'a'.repeat(239)), 'too-long $id'],
+    ...['a?b', 'a#b', 'a@b', 'a\\b', '?', '#'].map((end): [string, Change, string] => [
+      `an $id that ends in ${end}`,
+      (d) => (d.$id = 'https://a.example/' + end),
+      'wrong-value $id',
+    ]),
     [
       'a long name of an offer',
       (d) => (d.offers['a'.repeat(65)] = d.offers.checks),
@@ -406,6 +411,27 @@ describe('checkChange', () => {
     expect(found(next(coded('a')), edited(coded('a')))).toEqual([])
   })
 
+  it('stops the sale of the only offer with a new release alone', () => {
+    const { free: _, ...first }: any = parseDefinition(example).definition!
+    const ended = (release: number) =>
+      edited((d) => {
+        d.product.release = release
+        d.offers.lookups.ended = true
+      }, structuredClone(first))
+    expect(checkDefinition(ended(2))).toEqual([])
+    expect(found(ended(2), first)).toEqual([])
+    expect(found(ended(1), first)).toEqual(['release-needed product.release'])
+    expect(found({ ...first, product: { ...first.product, release: 3 } }, ended(2))).toEqual([])
+    // Its buyers still count
+    const without = edited((d) => {
+      const label = Object.keys(d.product.operations).find((name) => name.includes('.find('))!
+      delete d.product.operations[label]
+      delete d.product.cases['LegalEntityRecord.find']
+      d.offers.lookups.covers.pop()
+    }, ended(3))
+    expect(takenAway(ended(2), without)).toMatchObject([{ operation: 'LegalEntityRecord.find' }])
+  })
+
   it('starts a new offer at revision 1, and lets an offer go', () => {
     const renamed = (revision: number) =>
       next((d) => (d.offers = { more: { ...d.offers.checks, revision } }))
@@ -610,6 +636,15 @@ describe('takenAway', () => {
     )
     expect(takenAway(unsold, gone)).toEqual([])
     expect(takenAway(unsold, gone, ['Company.find'])).toHaveLength(1)
+  })
+
+  it('needs the release that was bought, after a rollback', () => {
+    // Release 1 sells an operation, 2 drops it, 1 is current again, and 3 does not have it
+    const second = after(remove)
+    const third = edited((d) => (d.name = 'Vendors'), structuredClone(second))
+    const live = before.offers.checks.covers
+    expect(takenAway(second, third, live)).toEqual([])
+    expect(takenAway(before, third, live)).toMatchObject([{ operation: 'Company.find' }])
   })
 
   it('throws for a definition that is not valid, so that no loss stays hidden', () => {
