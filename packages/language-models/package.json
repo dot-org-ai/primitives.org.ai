@@ -1,6 +1,6 @@
 {
   "name": "language-models",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Model listing and resolution for LLM providers",
   "type": "module",
   "main": "dist/index.js",
@@ -13,6 +13,10 @@
     "./pricing": {
       "import": "./dist/pricing/index.js",
       "types": "./dist/pricing/index.d.ts"
+    },
+    "./addresses": {
+      "import": "./dist/addresses.js",
+      "types": "./dist/addresses.d.ts"
     },
     "./workers-ai": {
       "import": "./dist/workers-ai.js",

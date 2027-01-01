@@ -433,7 +433,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     if (batchItems.length === 0) return this._reconstructResults([], operations)
 
     // Throws if the budget has nothing left
-    const budget = await this._withResultsOnFailure(async () => countGroup(model))
+    const budget = await this._withResultsOnFailure(async () => countGroup(model, provider))
 
     // Only what asks the provider: an error in the results must not send everything again
     let results: BatchResult[]

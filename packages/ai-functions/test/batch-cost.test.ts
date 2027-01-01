@@ -95,6 +95,13 @@ async function costOf(provider: BatchProvider, model: string, budget: BudgetConf
   return cost
 }
 
+it('counts the full price of o1 itself for a batch at another address', async () => {
+  configureOpenAI({ baseUrl: 'https://proxy.example/v1' })
+  expect(await costOf('openai', 'o1')).toBeCloseTo(1000 * 15 + 100 * 60, 6)
+  const customPricing = { o1: { inputPricePerMillion: 1, outputPricePerMillion: 1 } }
+  expect(await costOf('openai', 'o1', { customPricing })).toBeCloseTo(1100, 6)
+})
+
 describe('Anthropic', () => {
   it.each([
     ['claude-sonnet-4-5', 1000 * 1.5 + 100 * 7.5],
@@ -158,7 +165,10 @@ describe('OpenAI', () => {
   it.each([
     ['gpt-4.1', 11_000 * 1 + 100 * 4],
     ['gpt-4o-mini', 11_000 * 0.075 + 100 * 0.3],
+    ['o3-2025-04-16', 11_000 * 1 + 100 * 4],
+    // A batch asks for o3 itself, not for the model of the alias
     ['o3', 11_000 * 1 + 100 * 4],
+    ['o1', 11_000 * 7.5 + 100 * 30],
   ])(
     'has no price for the cache in a batch of %s, so the input price counts',
     async (model, cost) => {

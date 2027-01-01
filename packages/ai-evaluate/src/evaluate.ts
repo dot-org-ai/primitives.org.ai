@@ -54,7 +54,10 @@ import {
 } from './worker-template/index.js'
 import { CAPNWEB_SOURCE } from './capnweb-bundle.js'
 import { transformOptions } from './transform.js'
-import { buildSandboxEnv, validateOptions, TEST_BINDING_KEY } from './validation.js'
+import { hostBindings } from './host-env.js'
+import { returnLastLine } from './return-last-line.js'
+import { declaredNames } from './statements.js'
+import { buildSandboxEnv, isRpcStubLike, validateOptions, TEST_BINDING_KEY } from './validation.js'
 import { readOptions } from './read-options.js'
 import { assertEvaluateResult } from './type-guards.js'
 import { resolveImports, BundlerUnavailableError } from './bundler.js'
@@ -63,15 +66,22 @@ import {
   loopbackOutboundGateway,
   registerInterceptor,
   releaseInterceptor,
+  lendInterceptor,
+  facetInterceptorId,
   OUTBOUND_JSON_MODULE,
   OUTBOUND_GATEWAY_UNAVAILABLE_ERROR,
   type OutboundGatewayProps,
 } from './outbound.js'
+import { sdkCredential, withoutTokens } from './sdk-credential.js'
 import {
   COMPATIBILITY_DATE,
   SANDBOX_URL,
   PACKAGE_JSON_MODULE,
+  SDK_BINDING_KEY,
+  noteToken,
   workerCodeId,
+  sha256,
+  stableStringify,
   publicText,
   normalizeImport,
   extractPackageName,
@@ -85,6 +95,7 @@ import {
   SANDBOX_JSON_MODULE,
   SANDBOX_HOST_UNAVAILABLE_ERROR,
   facetBindingName,
+  facetDoorName,
   facetEnvSource,
   generateFacetWorkerCode,
   loopbackSandboxHost,
@@ -101,7 +112,7 @@ export const DEFAULT_TIMEOUT = 5000
  * The user module runs at module scope of the generated worker, so a reused
  * isolate carries every module-scope binding (let/const, exported arrays and
  * objects, the `exports` record) into the next evaluation of the same spec.
- * `'fresh'` keeps identical calls independent (the 2.x behaviour); `'cached'`
+ * `'fresh'` keeps identical calls independent (the 2.4 behaviour); `'cached'`
  * is the opt-in per-unique-worker/day cost control.
  */
 export const DEFAULT_ISOLATION: Isolation = 'fresh'
@@ -146,6 +157,13 @@ async function executeWithTimeout(
 }
 
 /**
+ * Names that the script keeps for itself, and words that `declaredNames`, which is no parser, could
+ * take for a name: as one, they would be a syntax error
+ */
+const NOT_A_LOCAL =
+  /^(?:env|exports|arguments|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|enum|eval|export|extends|false|finally|for|function|if|implements|import|in|instanceof|interface|let|new|null|package|private|protected|public|return|static|super|switch|this|throw|true|try|typeof|var|void|while|with|yield)$/
+
+/**
  * Generate a minimal worker for simple script execution
  * This doesn't require capnweb or TEST binding
  */
@@ -168,10 +186,28 @@ function generateSimpleWorkerCode(options: {
 
   const importStatements = imports.join('\n')
 
+  // The script also sees what the module declares without `export`, as in 2.4 on Workers. It gets
+  // the names in a scope around its own, so that it can declare them again.
+  const exported = exportNames.split(',').map((name) => name.trim())
+  const localNames = declaredNames(rawModule).filter(
+    (name) => !NOT_A_LOCAL.test(name) && !exported.includes(name)
+  )
+  const locals = localNames.join(', ')
+
   // Wrap script to capture return value (code is embedded at build time, no eval)
-  const wrappedScript = script
-    ? `const __executeScript__ = async () => { ${script} }; const __result__ = await __executeScript__();`
-    : 'const __result__ = undefined;'
+  const returning = returnLastLine(script)
+  const inScope = (body: string) =>
+    locals ? `let { ${locals} } = __locals__; return (async () => { ${body}\n})()` : body
+  const wrappedScript =
+    returning !== null
+      ? `const __executeScript__ = async () => { ${inScope(returning)}
+}; let __result__ = await __executeScript__();
+    // The script did not ask for its value, so one that JSON cannot hold is no error
+    try { JSON.stringify(__result__) } catch { __result__ = undefined }`
+      : script
+      ? `const __executeScript__ = async () => { ${inScope(script)}
+}; const __result__ = await __executeScript__();`
+      : 'const __result__ = undefined;'
 
   return `
 // Simple Sandbox Worker
@@ -184,11 +220,13 @@ ${preamble}
 
 // User module code (if any)
 const exports = {};
+let __locals__ = {};
 ${
   module
     ? `
 try {
 ${module}
+${locals && `try { __locals__ = { ${locals} }; } catch {}`}
 } catch (e) {
   console.error('Module error:', e.message);
 }
@@ -357,8 +395,7 @@ export async function evaluateWithin(
     // `ValidationError` is reported as an error result below.
     validateOptions(given)
 
-    // Require the worker_loaders binding as `env.loader` (3.0: no uppercase alias)
-    const loader = env?.loader
+    const { loader, test } = hostBindings(env)
     if (!loader) {
       return {
         success: false,
@@ -374,7 +411,7 @@ export async function evaluateWithin(
     // source that actually runs, and local and production see the same bytes.
     const options = transformOptions(given)
 
-    return await runWorker(options, loader, env?.test, start, warnings, before)
+    return await runWorker(options, loader, test, start, warnings, before)
   } catch (thrown) {
     const error = before.reason ?? thrown
     return {
@@ -553,7 +590,7 @@ let importsGlobalsWarned = false
  *   user's own (hoisted out of `module` and `script`, where they would be
  *   syntax errors inside the generated blocks) and one namespace import per
  *   `imports` entry.
- * - `preamble`: the `imports` globals aliasing (`lodash` -> `_`, 2.x
+ * - `preamble`: the `imports` globals aliasing (`lodash` -> `_`, 2.4
  *   behaviour, deprecated).
  * - `dependencies`: what the bundler installs - `dependencies` plus bare
  *   `imports`, plus any package the hoisted imports name that was not
@@ -623,6 +660,36 @@ export function planImports(options: EvaluateOptions): {
   }
 }
 
+/**
+ * A hash of the `env` and `bindings` that a facet gets. It stays loaded, so without this it would
+ * keep those of an earlier evaluation. An RPC stub counts only as such: two of them cannot be
+ * compared, and the same service has another stub in each isolate of the host.
+ */
+export function envFingerprint(env: Record<string, unknown>): string {
+  const comparable = (value: unknown): unknown => {
+    if (typeof value === 'bigint') return { $bigint: String(value) }
+    if (value === null || typeof value !== 'object') return value
+    if (value instanceof Map) return { $map: [...value].map(comparable) }
+    if (value instanceof Set) return { $set: [...value].map(comparable) }
+    if (Array.isArray(value)) return value.map(comparable)
+    const prototype: unknown = Object.getPrototypeOf(value)
+    if (prototype !== Object.prototype && prototype !== null) return value
+    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, comparable(each)]))
+  }
+  const parts = Object.keys(env)
+    .sort()
+    .map((key) => {
+      if (isRpcStubLike(env[key])) return [key, 'stub']
+      try {
+        return [key, 'value', comparable(env[key])]
+      } catch {
+        // It contains itself
+        return [key, 'other']
+      }
+    })
+  return sha256(stableStringify(parts))
+}
+
 /** A `WorkerCode` plus the host-side warnings that accompany it */
 export interface BuiltWorkerCode {
   code: WorkerCode
@@ -636,8 +703,8 @@ export interface BuiltWorkerCode {
   release(): void
   /**
    * The sandbox's facet, when `options.facet` is set: the `SandboxHost` stub
-   * for `sandboxId` (also in the script worker's `env` under the reserved
-   * key), the facet's name, and the facet worker spec to `attach` before the
+   * for `sandboxId` (never in the script worker, which has only a door to the
+   * facet), the facet's name, and the facet worker spec to `attach` before the
    * script runs (see `runWorker`).
    */
   facet?: { host: SandboxHostStub; name: string; spec: FacetSpec } | undefined
@@ -677,6 +744,9 @@ export interface BuiltWorkerCode {
  * of the content-addressed id. An `outboundRpc` function is registered on the
  * host under an id the gateway resolves; `release()` on the result forgets it.
  *
+ * The token of `sdk` never goes into the worker. Another stub of the same entrypoint has it in its
+ * `props`, and the SDK in the sandbox sends its requests through that (see `./sdk-credential.ts`).
+ *
  * `compatibilityDate` (default `COMPATIBILITY_DATE`), `compatibilityFlags`
  * (default none) and `limits` are passed through as given - they are part of
  * the content-addressed spec. `tails` is a runtime binding, passed through
@@ -689,12 +759,11 @@ export interface BuiltWorkerCode {
  * class, no script, no capnweb), content-addressed on the module plus the
  * sandbox identity (`sandbox.json`), so it changes only when the module does
  * and is never shared between sandboxes. It gets the sandbox env (no `TEST`,
- * no host stub) and the same outbound policy minus any `outboundRpc` interceptor,
- * which is registered per evaluation and cannot serve a facet that outlives
- * it. The script worker's env additionally carries the `SandboxHost` stub
- * for `sandboxId` under `SANDBOX_HOST_BINDING_KEY`, which the generated
- * worker strips from what the script sees, and its modules carry the sandbox
- * identity as `sandbox.json` (`SANDBOX_JSON_MODULE`, `{ sandboxId, facet }`)
+ * no host stub) and the same outbound policy. An `outboundRpc` interceptor
+ * serves it while an evaluation that has one runs (`lendInterceptor`). The
+ * script worker's env additionally carries a stub that leads only to this
+ * facet (`facetDoorName`) under `SANDBOX_HOST_BINDING_KEY`, and its modules carry the sandbox
+ * identity as `sandbox.json` (`SANDBOX_JSON_MODULE`, `{ sandboxId, facet, door }`)
  * so that its content-addressed id differs per `sandboxId`: the stub is a
  * binding, which `workerCodeId` never hashes, and a `'cached'` isolate bound
  * to one sandbox's stub must never serve another sandbox's script. A host
@@ -722,8 +791,9 @@ export async function buildWorkerCodeWithWarnings(
   const policy = outboundPolicy(options)
   // Resolve the gateway before any fetching: a host that cannot enforce the
   // policy fails here, closed, without having done any work.
-  const gateway = policy ? await loopbackOutboundGateway() : null
-  if (policy && !gateway) throw new Error(OUTBOUND_GATEWAY_UNAVAILABLE_ERROR)
+  const credential = sdkCredential(options.sdk)
+  const gateway = policy || credential ? await loopbackOutboundGateway() : null
+  if ((policy || credential) && !gateway) throw new Error(OUTBOUND_GATEWAY_UNAVAILABLE_ERROR)
   // Likewise the SandboxHost namespace, before any fetching or loading
   const facetOptions = options.facet
   const sandboxHosts = facetOptions ? await loopbackSandboxHost() : null
@@ -763,7 +833,7 @@ export async function buildWorkerCodeWithWarnings(
         preamble: plan.preamble,
         facet,
         ...(options.tests !== undefined && { tests: options.tests }),
-        ...(options.sdk !== undefined && { sdk: options.sdk }),
+        ...(options.sdk !== undefined && { sdk: withoutTokens(options.sdk) }),
       })
   // capnweb is a module so the worker can import it (full template only)
   const siblings: Record<string, string> = useSimpleWorker ? {} : { 'capnweb.js': CAPNWEB_SOURCE }
@@ -774,8 +844,8 @@ export async function buildWorkerCodeWithWarnings(
   // loaded worker reads `env.TEST` (see worker-template/core.ts) only in
   // 'rpc' mode, so the binding is passed through only when present - and
   // never to the simple worker, which has no tests to run on it.
-  const loaderEnv =
-    testService && !useSimpleWorker ? { ...env, [TEST_BINDING_KEY]: testService } : env
+  const loaderEnv: Record<string, unknown> =
+    testService && !useSimpleWorker ? { ...env, [TEST_BINDING_KEY]: testService } : { ...env }
 
   const assemble = (
     entryModule: string,
@@ -812,22 +882,49 @@ export async function buildWorkerCodeWithWarnings(
   let outboundModule: Record<string, WorkerModule> = {}
   let facetOutboundModule: Record<string, WorkerModule> = {}
   let release = (): void => {}
+  let interceptor: string | undefined
   if (policy && gateway) {
     const props: OutboundGatewayProps = { allowlist: policy.allowlist }
-    // The facet outlives the evaluation and its interceptor: allowlist only
-    const facetProps: OutboundGatewayProps = { allowlist: policy.allowlist }
+    // The facet outlives the evaluation, so it has an ID that stays the same with the same function
+    const { outboundRpc } = options
+    const facetId =
+      facetOptions && outboundRpc
+        ? facetInterceptorId(options.sandboxId ?? '', facetOptions.class, outboundRpc)
+        : undefined
+    const facetProps: OutboundGatewayProps = {
+      allowlist: policy.allowlist,
+      ...(facetId !== undefined && { facet: facetId }),
+    }
     facetOutbound = gateway({ props: facetProps })
     facetOutboundModule = { [OUTBOUND_JSON_MODULE]: { json: facetProps } }
-    if (options.outboundRpc) {
-      const id = registerInterceptor(options.outboundRpc)
-      props.interceptor = id
-      release = () => releaseInterceptor(id)
+    if (outboundRpc) {
+      const id = registerInterceptor(outboundRpc)
+      props.interceptor = interceptor = id
+      const giveBack = facetId === undefined ? undefined : lendInterceptor(facetId, outboundRpc)
+      release = () => {
+        giveBack?.()
+        releaseInterceptor(id)
+      }
     }
     globalOutbound = gateway({ props })
     outboundModule = { [OUTBOUND_JSON_MODULE]: { json: props } }
   } else if (options.fetch !== false && options.fetch !== null) {
     globalOutbound = undefined
     facetOutbound = undefined
+  }
+  if (credential && gateway) {
+    // A binding of its own, under the same policy: the global fetch() never adds the token
+    const blocked = options.fetch === false || options.fetch === null
+    const binding = gateway({
+      props: {
+        allowlist: policy ? policy.allowlist : null,
+        ...(blocked && { off: true }),
+        ...(interceptor !== undefined && { interceptor }),
+        credential,
+      },
+    }) as object
+    noteToken(binding, credential.token)
+    loaderEnv[SDK_BINDING_KEY] = binding
   }
 
   let built: BuiltWorkerCode['facet']
@@ -838,12 +935,6 @@ export async function buildWorkerCodeWithWarnings(
       // `sandboxId` is required with `facet` by validateOptions
       const sandboxId = options.sandboxId ?? ''
       const host = sandboxHosts.getByName(sandboxId)
-      // The sandbox identity goes into the script worker's spec: the host stub
-      // is a binding, outside the content-addressed id, and this is what keeps
-      // a 'cached' isolate from serving another sandbox (SANDBOX_JSON_MODULE).
-      sandboxModule = {
-        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class } },
-      }
       const facetCode: WorkerCode = {
         mainModule: facetResolved.mainModule,
         // sandbox.json here too: the facet worker is always loader.get(codeId)
@@ -856,23 +947,36 @@ export async function buildWorkerCodeWithWarnings(
           ...facetResolved.modules,
           ...packageJson,
           ...facetOutboundModule,
-          ...sandboxModule,
+          [SANDBOX_JSON_MODULE]: {
+            json: { sandboxId, facet: facetOptions.class, env: envFingerprint(env) },
+          },
         },
         ...spec,
         globalOutbound: facetOutbound,
         env,
+      }
+      const codeId = workerCodeId(facetCode)
+      // The script can get the stub in its env, so that leads only to a door, which attaches
+      // nothing. Its name has the ID of the facet worker, and so the network policy: once another
+      // evaluation gives the facet another one, this script cannot use it any more.
+      const door = facetDoorName(sandboxId, facetOptions.class, codeId)
+      // The sandbox identity goes into the script worker's spec: the host stub
+      // is a binding, outside the content-addressed id, and this is what keeps
+      // a 'cached' isolate from serving another sandbox (SANDBOX_JSON_MODULE).
+      sandboxModule = {
+        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class, door } },
       }
       built = {
         host,
         name: facetOptions.class,
         spec: {
           code: facetCode,
-          codeId: workerCodeId(facetCode),
+          codeId,
           className: facetOptions.class,
           ...(facetOptions.id !== undefined && { id: facetOptions.id }),
         },
       }
-      scriptEnv = { ...loaderEnv, [SANDBOX_HOST_BINDING_KEY]: host }
+      scriptEnv = { ...loaderEnv, [SANDBOX_HOST_BINDING_KEY]: sandboxHosts.getByName(door) }
     }
   } catch (error) {
     release()
@@ -989,7 +1093,12 @@ export function loadWorker(
   code: WorkerCode,
   isolation: Isolation = DEFAULT_ISOLATION
 ): WorkerStub {
-  if (isolation === 'fresh') return loader.load(code)
+  if (isolation === 'fresh') {
+    // Older runtimes have no `load()`. With an id that no other call has, `get()` does the same.
+    return typeof loader.load === 'function'
+      ? loader.load(code)
+      : loader.get(`fresh-${crypto.randomUUID()}`, () => code)
+  }
   return loader.get(workerCodeId(code), () => code)
 }
 

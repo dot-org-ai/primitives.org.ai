@@ -113,6 +113,26 @@ describe('EvaluatorPanel — signOffPolicy', () => {
 })
 
 describe('EvaluatorPanel — cost', () => {
+  it.each(['parallel-multi-call', 'aggregate-single-call'] as const)(
+    'is that of a model object itself, not of the alias with its name, in the mode %s',
+    async (mode) => {
+      const approve = { verdict: 'approve', rationale: 'Good' }
+      const object = mode === 'parallel-multi-call' ? approve : { p1: approve }
+      const usage = { inputTokens: 1000, outputTokens: 100 }
+      vi.mocked(generateObject).mockImplementationOnce((async () => ({ object, usage })) as never)
+      const panel = EvaluatorPanel.define({
+        $id: 'panel:direct',
+        personas: [makePersona('p1')],
+        signOffPolicy: 'majority',
+        iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'escalate' },
+        mode,
+        model: makeRecordingStub({ provider: 'openai.responses', modelId: 'o1' }),
+      })
+      const verdict = await panel.run({ any: 'output' })
+      expect(verdict.costUsd).toBeCloseTo((1000 * 15 + 100 * 60) / 1e6, 8)
+    }
+  )
+
   it.each([
     ['parallel-multi-call', 0.5],
     ['aggregate-single-call', 0.25],

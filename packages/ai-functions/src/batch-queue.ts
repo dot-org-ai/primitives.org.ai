@@ -522,7 +522,7 @@ export class BatchQueue {
 
     // Throws if the budget has nothing left
     const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
-    const budget = countGroup(model, () => getBatchAdapter(provider).pricing?.(model))
+    const budget = countGroup(model, provider, () => getBatchAdapter(provider).pricing?.(model))
     this.budget = budget
     this.submitted = true
 

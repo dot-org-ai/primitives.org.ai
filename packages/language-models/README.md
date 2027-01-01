@@ -105,24 +105,26 @@ Find models matching a search query across IDs and names.
 
 ## Supported Aliases
 
-| You type              | You get                                    |
-| --------------------- | ------------------------------------------ |
-| `opus`                | `anthropic/claude-opus-4.5`                |
-| `sonnet`              | `anthropic/claude-sonnet-4.5`              |
-| `haiku`               | `anthropic/claude-haiku-4.5`               |
-| `gpt`, `gpt-4o`, `4o` | `openai/gpt-4o`                            |
-| `o1`, `o3`, `o3-mini` | `openai/o1`, `openai/o3`, `openai/o3-mini` |
-| `gemini`, `flash`     | `google/gemini-2.5-flash`                  |
-| `gemini-pro`          | `google/gemini-2.5-pro`                    |
-| `llama`, `llama-4`    | `meta-llama/llama-4-maverick`              |
-| `llama-70b`           | `meta-llama/llama-3.3-70b-instruct`        |
-| `mistral`             | `mistralai/mistral-large-2411`             |
-| `codestral`           | `mistralai/codestral-2501`                 |
-| `deepseek`            | `deepseek/deepseek-chat`                   |
-| `r1`                  | `deepseek/deepseek-r1`                     |
-| `qwen`                | `qwen/qwen3-235b-a22b`                     |
-| `grok`                | `x-ai/grok-3`                              |
-| `sonar`               | `perplexity/sonar-pro`                     |
+| You type                          | You get                             |
+| --------------------------------- | ----------------------------------- |
+| `opus`                            | `anthropic/claude-opus-4.5`         |
+| `sonnet`                          | `anthropic/claude-sonnet-4.5`       |
+| `haiku`                           | `anthropic/claude-haiku-4.5`        |
+| `gpt`, `gpt-4o`, `4o`             | `openai/gpt-4o`                     |
+| `o1`, `o3`                        | `openai/gpt-6.2-sol`                |
+| `o3-mini`, `o4-mini`              | `openai/gpt-6.1-terra`              |
+| `gemini`, `flash`, `gemini-flash` | `google/gemini-3.5-flash-lite`      |
+| `gemini-pro`                      | `google/gemini-4-carbon`            |
+| `llama`, `llama-4`                | `meta-llama/llama-4-maverick`       |
+| `llama-70b`                       | `meta-llama/llama-3.3-70b-instruct` |
+| `mistral`, `codestral`            | `mistralai/mistral-large-4-0`       |
+| `deepseek`                        | `deepseek/deepseek-chat`            |
+| `r1`                              | `deepseek/deepseek-v4-pro-0813`     |
+| `qwen`                            | `qwen/qwen3-235b-a22b-2507`         |
+| `grok`                            | `x-ai/grok-4.7`                     |
+| `sonar`                           | `perplexity/sonar-pro`              |
+
+OpenRouter no longer has the models that `o1`, `o3`, `r1`, `codestral` and others were named after, so these names now give a newer model of the same company. For one certain model, use its full ID. In `ai-providers` and `ai-functions`, a name with the provider, such as `openai:o1`, and the `model` of a batch are no aliases: they ask the provider for the model of that name.
 
 ## Direct Provider Routing
 

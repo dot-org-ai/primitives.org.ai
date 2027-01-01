@@ -6,7 +6,7 @@ import { createLoaderBridge, type LoaderBridge } from './helpers/loader-bridge.j
 import { SCRIPT_RESULT_KEYS, TESTS_RESULT_KEYS, resultKeys } from './fixtures/result-shape.js'
 
 /**
- * The documented 3.0 runtime surface of `ai-evaluate` (the `.` export), as
+ * The documented 2.7.0 runtime surface of `ai-evaluate` (the `.` export), as
  * listed under "Exports" in README.md and in MIGRATION.md. Types are not
  * visible at runtime and are covered by the typecheck. A name added here is a
  * public commitment: add it to the README too.
@@ -77,7 +77,7 @@ const AI_EVALUATE_EXPORTS = [
   'containsJSX',
 ] as const
 
-/** Names 2.x callers could reach that 3.0 does not export anywhere */
+/** Names 2.4 callers could reach that 2.7.0 does not export anywhere */
 const REMOVED_IN_3_0 = [
   'configurePool',
   'getPoolConfig',
@@ -143,14 +143,14 @@ describe('index exports', () => {
 })
 
 describe('ai-evaluate (Workers entry) exports', () => {
-  it('src/index.ts exports exactly the documented 3.0 runtime surface', async () => {
+  it('src/index.ts exports exactly the documented 2.7.0 runtime surface', async () => {
     // `cloudflare:workers` is only imported lazily (facets, the gateway), so
     // the entry loads on Node. Order-insensitive; sorted for a readable diff.
     const entry = await import('../src/index.js')
     expect(Object.keys(entry).sort()).toEqual([...AI_EVALUATE_EXPORTS].sort())
   })
 
-  it('exports none of the 2.x symbols 3.0 removed, on any public subpath', async () => {
+  it('exports none of the 2.4 symbols 2.7.0 removed, on any public subpath', async () => {
     const surfaces = await Promise.all([
       import('../src/index.js'),
       import('../src/node.js'),
@@ -170,24 +170,11 @@ describe('ai-evaluate (Workers entry) exports', () => {
   })
 })
 
-describe('SandboxEnv (3.0: `loader` and `test` only)', () => {
-  it('has no LOADER / TEST aliases at the type level', () => {
-    expectTypeOf<SandboxEnv>().toHaveProperty('loader')
-    expectTypeOf<SandboxEnv>().toHaveProperty('test')
-    expectTypeOf<SandboxEnv>().not.toHaveProperty('LOADER')
-    expectTypeOf<SandboxEnv>().not.toHaveProperty('TEST')
-    expectTypeOf<keyof SandboxEnv>().toEqualTypeOf<'loader' | 'test'>()
-  })
-
-  it('declares exactly `loader` and `test` in src/types.ts (source witness)', async () => {
-    // `expectTypeOf` only bites under a typecheck that includes test files;
-    // this reads the interface as written so the Node pool fails on its own
-    // if an alias comes back.
-    const source = await readFile(resolve(import.meta.dirname, '..', 'src', 'types.ts'), 'utf8')
-    const match = source.match(/export interface SandboxEnv \{([^}]*)\}/)
-    expect(match).not.toBeNull()
-    const keys = [...match![1]!.matchAll(/^\s+(\w+)\??:/gm)].map((m) => m[1])
-    expect(keys).toEqual(['loader', 'test'])
+describe('SandboxEnv', () => {
+  it('has `loader` and `test`, and their names of 2.4', () => {
+    expectTypeOf<keyof SandboxEnv>().toEqualTypeOf<'loader' | 'test' | 'LOADER' | 'TEST'>()
+    expectTypeOf<SandboxEnv['LOADER']>().toEqualTypeOf<SandboxEnv['loader']>()
+    expectTypeOf<SandboxEnv['TEST']>().toEqualTypeOf<SandboxEnv['test']>()
   })
 })
 

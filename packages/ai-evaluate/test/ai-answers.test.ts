@@ -17,6 +17,53 @@ function sandboxAi(stopReason: string) {
   return { ai: make(fetch) as Record<string, Method>, fetch }
 }
 
+it('puts the name of a model into the address as one part, and refuses one that is a path', async () => {
+  const { ai, fetch } = sandboxAi('end_turn')
+  await ai['generate']!('Hi', { model: 'anthropic.claude-x-v1:0' })
+  await ai['generate']!('Hi', { model: 'arn:aws:bedrock:us-east-1:1:inference-profile/x' })
+  expect(fetch.mock.calls.map(([, endpoint]) => endpoint)).toEqual([
+    '/model/anthropic.claude-x-v1:0/converse',
+    '/model/arn:aws:bedrock:us-east-1:1:inference-profile%2Fx/converse',
+  ])
+  fetch.mockClear()
+  const encoded = ['x%2Fy', 'arn:x%2F..%2Fy', 'arn%3Ax%252Fy', 'arn:x/%2e%2e/y']
+  for (const model of [
+    '.',
+    '..',
+    '../x',
+    'x/../y',
+    'x\\..\\y',
+    'x/%2e%2e/y',
+    'x?y',
+    'x#y',
+    ...encoded,
+  ]) {
+    await expect(ai['generate']!('Hi', { model })).rejects.toThrow('is not the name of a model')
+  }
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('puts an ARN into the address as one part, also if it is encoded already', async () => {
+  const { ai, fetch } = sandboxAi('end_turn')
+  const arn = 'arn:aws:bedrock:us-east-1:1:inference-profile/us.amazon.nova-pro-v1:0'
+  for (const model of [
+    arn,
+    arn.replace('/', '%2F'),
+    arn.replace('/', '%2f'),
+    encodeURIComponent(arn),
+  ]) {
+    await ai['generate']!('Hi', { model })
+    expect(fetch.mock.lastCall![1]).toBe(`/model/${arn.replace('/', '%2F')}/converse`)
+  }
+})
+
+it('reads the name of a model once, so the checked text is the one in the address', async () => {
+  const { ai, fetch } = sandboxAi('end_turn')
+  const texts = ['x', '../y']
+  await ai['generate']!('Hi', { model: { toString: () => texts.shift() } })
+  expect(fetch.mock.lastCall![1]).toBe('/model/x/converse')
+})
+
 it.each([
   ['generate', ['Hi']],
   ['chat', [[{ role: 'user', content: 'Hi' }]]],

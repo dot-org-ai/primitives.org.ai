@@ -8,8 +8,8 @@
  */
 
 // Main public API - the one worker code generator. The former dev template
-// is `generateWorkerCode({ testRunner: 'embedded' })`; its 2.x alias is gone
-// in 3.0.
+// is `generateWorkerCode({ testRunner: 'embedded' })`; its 2.4 alias is gone
+// in 2.7.0.
 export { generateWorkerCode } from './core.js'
 export type { GenerateWorkerCodeOptions, TestRunner } from './core.js'
 

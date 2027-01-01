@@ -23,6 +23,14 @@
       "types": "./dist/utils/index.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",

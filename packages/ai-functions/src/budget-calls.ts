@@ -133,9 +133,14 @@ interface BatchAnswer {
  * Several requests that code of others can make, such as those of a batch. Throws if the budget has
  * nothing left.
  *
+ * @param provider - Who is asked for the model by this very name, so without its aliases
  * @param batchPrice - Gives the price of the model, if it is not the list price
  */
-export function countGroup(model?: string, batchPrice?: () => ModelPricing | undefined) {
+export function countGroup(
+  model?: string,
+  provider?: string,
+  batchPrice?: () => ModelPricing | undefined
+) {
   const tracker = currentBudget()
   tracker?.assertSomethingLeft()
   // Before anything is sent: an error of it afterwards would lose answers that are paid for
@@ -144,7 +149,7 @@ export function countGroup(model?: string, batchPrice?: () => ModelPricing | und
   tracker?.remember(group)
   let isDone = false
   const named = (usage: TokenUsage): TokenUsage =>
-    model === undefined ? usage : { ...usage, model }
+    model === undefined ? usage : { ...usage, model, provider }
   return {
     /** Runs what sends the requests */
     run: <T>(fn: () => T): T => (tracker ? runInCall(group, fn) : fn()),
@@ -258,7 +263,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
         if (usage) {
           counted.add(error as object)
           call.answer = error
-          const named = { ...usage, model: target.modelId }
+          const named = { ...usage, model: target.modelId, provider: target.provider }
           addStep(group, named)
           endRequest(tracker!, call, named, name)
         }
@@ -283,6 +288,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
       input === undefined || output === undefined ? estimated() : [0, 0]
     return {
       model: target.modelId,
+      provider: target.provider,
       inputTokens: input ?? estimatedInput,
       ...cacheTokens(answer, asked(options)),
       outputTokens: output ?? estimatedOutput,
@@ -315,6 +321,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     const current = (): TokenUsage =>
       final ?? {
         model: target.modelId,
+        provider: target.provider,
         inputTokens: input,
         outputTokens: Math.ceil(output),
         ...tier,

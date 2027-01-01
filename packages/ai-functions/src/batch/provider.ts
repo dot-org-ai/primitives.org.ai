@@ -16,6 +16,7 @@
  */
 
 import { zodSchema } from 'ai'
+import { changesAddress, checkModelName, isOfSameGateway } from 'language-models/addresses'
 import type { ZodTypeAny } from 'zod'
 import { blockedError } from '../blocked-answer.js'
 import { NO_ANSWER } from '../batch-queue.js'
@@ -263,6 +264,48 @@ export function checkAnswer(
   }
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
+}
+
+/** Gives back the ID of a batch, or throws if it is not one part of the address of a request */
+export function checkBatchId(id: string): string {
+  if (typeof id !== 'string' || id.includes('/') || changesAddress(id)) {
+    const shown = typeof id === 'string' ? JSON.stringify(id) : `A value of the type ${typeof id}`
+    throw new Error(`${shown} is not the ID of a batch, so no request was sent.`)
+  }
+  return id
+}
+
+/**
+ * The model of a batch, for a provider with the name in the address. Throws if the name could change
+ * this address.
+ */
+export const modelOf = (options: { model?: string | undefined }, fallback: string): string =>
+  checkModelName(options.model || fallback)
+
+/**
+ * The gateway of a batch: that of the settings, or else of the environment. Undefined without an
+ * address or a token. The token of the environment goes to no other owner than that of AI_GATEWAY_URL.
+ */
+export function gatewayOf(settings: {
+  gatewayUrl: string | undefined
+  gatewayToken: string | undefined
+}): { gatewayUrl: string; gatewayToken: string } | undefined {
+  const envUrl = process.env['AI_GATEWAY_URL']
+  const gatewayUrl = settings.gatewayUrl || envUrl
+  const gatewayToken = settings.gatewayToken || process.env['AI_GATEWAY_TOKEN']
+  if (!gatewayUrl || !gatewayToken) return undefined
+  if (!settings.gatewayToken && envUrl && !isOfSameGateway(gatewayUrl, envUrl)) {
+    // An address that is not complete is not even of its own gateway
+    if (!isOfSameGateway(envUrl, envUrl)) {
+      throw new Error(
+        'AI_GATEWAY_URL must be the complete address of a gateway that starts with https://, so no request was sent. At Cloudflare it has the account and the name of the gateway.'
+      )
+    }
+    throw new Error(
+      'AI_GATEWAY_TOKEN is for the gateway of AI_GATEWAY_URL, and `gatewayUrl` is another one, so no request was sent. Set `gatewayToken` too.'
+    )
+  }
+  return { gatewayUrl, gatewayToken }
 }
 
 /** Throws for a gateway token of only blanks, which ai-providers refuses too */

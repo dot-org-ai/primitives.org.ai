@@ -19,6 +19,7 @@
 import { schema as convertSchema } from '../schema.js'
 import {
   DEFAULT_BATCH_MODELS,
+  checkBatchId,
   failedResult,
   pollUntilComplete,
   processConcurrently,
@@ -325,7 +326,7 @@ const openaiAdapter: BatchAdapter = {
   },
 
   async getStatus(batchId: string): Promise<BatchJob> {
-    const batch = await openaiRequest<OpenAIBatch>('GET', `/batches/${batchId}`)
+    const batch = await openaiRequest<OpenAIBatch>('GET', `/batches/${checkBatchId(batchId)}`)
     return {
       id: batch.id,
       provider: 'openai',
@@ -344,11 +345,11 @@ const openaiAdapter: BatchAdapter = {
   },
 
   async cancel(batchId: string): Promise<void> {
-    await openaiRequest('POST', `/batches/${batchId}/cancel`)
+    await openaiRequest('POST', `/batches/${checkBatchId(batchId)}/cancel`)
   },
 
   async getResults(batchId: string): Promise<BatchResult[]> {
-    const batch = await openaiRequest<OpenAIBatch>('GET', `/batches/${batchId}`)
+    const batch = await openaiRequest<OpenAIBatch>('GET', `/batches/${checkBatchId(batchId)}`)
     const status = mapStatus(batch.status)
     if (!TERMINAL_FOR_OPENAI.has(status)) {
       throw new Error(`Batch not complete. Status: ${status}`)

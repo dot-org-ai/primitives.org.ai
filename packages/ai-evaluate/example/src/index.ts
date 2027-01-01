@@ -10,7 +10,7 @@
  * - GET /?script=... - Execute code via query params
  * - GET /health - Health check
  *
- * ai-evaluate 3.0: the host env carries exactly `loader` (worker_loaders), and
+ * ai-evaluate 2.7.0: the host env carries exactly `loader` (worker_loaders), and
  * every evaluation's trace events reach the TailLogger tail worker bound as
  * `env.TAIL`.
  *
@@ -189,7 +189,7 @@ export default {
       // If script or module provided, execute code
       if (script || module) {
         try {
-          // `imports` (deprecated in 3.0, kept for GET convenience): packages
+          // `imports` (deprecated in 2.7.0, kept for GET convenience): packages
           // as globals, comma-separated. POST bodies should use `dependencies`
           // with real import syntax instead.
           let imports: string[] | undefined

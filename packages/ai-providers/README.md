@@ -38,10 +38,10 @@ const { text } = await generateText({
 // Switch models in seconds
 await model('opus')        // Anthropic Claude Opus 4.5
 await model('gpt-4o')      // OpenAI GPT-4o
-await model('gemini')      // Google Gemini 2.5 Flash
+await model('gemini')      // Google Gemini 3.5 Flash-Lite
 await model('llama-70b')   // Meta Llama 3.3 70B
 await model('deepseek')    // DeepSeek Chat
-await model('mistral')     // Mistral Large
+await model('mistral')     // Mistral Large 4
 ```
 
 ## Quick Start
@@ -122,19 +122,23 @@ Simple names that just work:
 | `sonnet` | Claude Sonnet 4.5 |
 | `haiku` | Claude Haiku 4.5 |
 | `gpt-4o` | GPT-4o |
-| `o1`, `o3` | OpenAI o1, o3 |
-| `gemini` | Gemini 2.5 Flash |
+| `o1`, `o3` | GPT-6.2 Sol |
+| `o3-mini`, `o4-mini` | GPT-6.1 Terra |
+| `gemini`, `flash` | Gemini 3.5 Flash-Lite |
+| `gemini-pro` | Gemini 4 Carbon |
 | `llama` | Llama 4 Maverick |
-| `deepseek`, `r1` | DeepSeek Chat, R1 |
-| `mistral` | Mistral Large |
-| `qwen` | Qwen3 235B |
-| `grok` | Grok 3 |
+| `deepseek`, `r1` | DeepSeek Chat, DeepSeek V4 Pro |
+| `mistral`, `codestral` | Mistral Large 4 |
+| `qwen` | Qwen3 235B Instruct 2507 |
+| `grok` | Grok 4.7 |
+
+Aliases are bare names. `openai:o1` asks OpenAI for o1 itself.
 
 Or use full model IDs:
 
 ```typescript
 await model('anthropic/claude-opus-4.5')
-await model('mistralai/codestral-2501')
+await model('mistralai/mistral-large-4-0')
 await model('meta-llama/llama-3.3-70b-instruct')
 ```
 
@@ -177,7 +181,7 @@ await model('bedrock:us.anthropic.claude-3-5-sonnet-20241022-v2:0')
 // Direct provider routing
 await model('openai:gpt-4o')
 await model('anthropic:claude-sonnet-4-5-20251101')
-await model('google:gemini-2.5-flash')
+await model('google:gemini-3.5-flash-lite')
 ```
 
 ## Why Cloudflare AI Gateway?

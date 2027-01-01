@@ -9,7 +9,8 @@ import {
   createBedrockBatchJob,
 } from '../src/batch/bedrock.js'
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
-import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'
+import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
+import { configureOpenAI, openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
 import { LocalJobStore } from '../src/batch/provider.js'
 import type { BatchItem } from '../src/index.js'
 
@@ -49,6 +50,188 @@ it('Google gets the key in a header, and not in the address', async () => {
   const base = 'https://generativelanguage.googleapis.com/v1beta'
   expect(sent()).toEqual([[`${base}/models/some-model:generateContent`, true]])
   expect(new Headers(fetchMock.mock.calls[0]![1]!.headers).get('x-goog-api-key')).toBe(KEY)
+})
+
+describe('the token of AI_GATEWAY_URL', () => {
+  const HOST = 'https://gateway.ai.cloudflare.com/v1'
+
+  /** Asks both providers through a gateway from the settings, and gives their errors */
+  async function ask(gateway: { gatewayUrl?: string; gatewayToken?: string }) {
+    vi.resetModules() // the settings stay in the modules
+    const google = await import('../src/batch/google.js')
+    const bedrock = await import('../src/batch/bedrock.js')
+    google.configureGoogleGenAI({ apiKey: 'made-up-google', ...gateway })
+    bedrock.configureAWSBedrock({
+      accessKeyId: 'id',
+      secretAccessKey: 'made-up',
+      s3Bucket: 'made-up',
+      ...gateway,
+    })
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => new Response('stub', { status: 400 }))
+    const model = 'some-model'
+    // Google gives the error of each item, Bedrock throws one for all
+    return [
+      (await google.googleFlexAdapter.submitFlex(items, { model }))[0]?.error,
+      await bedrock.bedrockFlexAdapter.submitFlex(items, { model }).then(
+        ([result]) => result?.error,
+        (error: Error) => error.message
+      ),
+    ]
+  }
+  /** Whether each request had the token */
+  const withToken = () =>
+    fetchMock.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get('cf-aig-authorization')?.includes(KEY)
+    )
+
+  beforeEach(() => {
+    vi.stubEnv('AI_GATEWAY_URL', `${HOST}/account/name`)
+    vi.stubEnv('AI_GATEWAY_TOKEN', KEY)
+  })
+
+  it.each([`${HOST}/account-2/name`, 'https://gateway.test', `${HOST}/account/../account-2/name`])(
+    'does not go to the gateway %s of the settings',
+    async (gatewayUrl) => {
+      const message = 'AI_GATEWAY_TOKEN is for the gateway of AI_GATEWAY_URL'
+      const refused = expect.stringContaining(message)
+      expect(await ask({ gatewayUrl })).toEqual([refused, refused])
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      await ask({ gatewayUrl, gatewayToken: 'made-up-other' })
+      expect(withToken()).toEqual([false, false])
+    }
+  )
+
+  it.each(['gateway.test/v1', 'made-up-address', `${HOST}/`])(
+    'does not go anywhere if AI_GATEWAY_URL is only "%s"',
+    async (address) => {
+      vi.stubEnv('AI_GATEWAY_URL', address)
+      for (const settings of [{}, { gatewayUrl: 'https://gateway.test' }]) {
+        const errors = await ask(settings)
+        for (const error of errors) {
+          expect(error).toMatch(/^AI_GATEWAY_URL must be the complete address of a gateway/)
+          expect(error).not.toContain(address)
+        }
+      }
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it('goes to another gateway of the account, and to one of the settings if it is the only one', async () => {
+    await ask({ gatewayUrl: `${HOST}/account/other` })
+    expect(withToken()).toEqual([true, true])
+    vi.stubEnv('AI_GATEWAY_URL', '')
+    await ask({ gatewayUrl: 'https://gateway.test' })
+    expect(withToken()).toEqual([true, true])
+  })
+})
+
+it('a batch ID that is not one part of an address gets no request', async () => {
+  vi.stubEnv('OPENAI_API_KEY', KEY)
+  vi.stubEnv('ANTHROPIC_API_KEY', KEY)
+  configureAnthropic({ apiKey: KEY })
+  for (const adapter of [openaiAdapter, anthropicAdapter]) {
+    const noText = { includes: () => false, toString: () => 'x', size: 1n } as never
+    for (const id of [
+      '..',
+      '../x',
+      'x/y',
+      'x/../y',
+      'x\\y',
+      'x?y',
+      'x#y',
+      'x%2Fy',
+      'x\ny',
+      noText,
+    ]) {
+      const message = 'is not the ID of a batch'
+      await expect(adapter.getStatus(id)).rejects.toThrow(message)
+      await expect(adapter.cancel(id)).rejects.toThrow(message)
+      await expect(adapter.getResults(id)).rejects.toThrow(message)
+      await expect(adapter.waitForCompletion(id)).rejects.toThrow(message)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    fetchMock.mockImplementation(async () => new Response('stub', { status: 400 }))
+    for (const id of ['batch_68a1-x', 'msgbatch_01HkcTjaV5uDC8jWR4ZsDV8d']) {
+      await expect(adapter.getStatus(id)).rejects.toThrow('stub')
+      expect(fetchMock.mock.lastCall![0]).toMatch(new RegExp(`/batches/${id}$`))
+    }
+    fetchMock.mockReset()
+  }
+})
+
+it.each(['./models/llama', '../llama', 'C:\\models\\x.gguf', 'model#deployment', 'x?y%2F'])(
+  'OpenAI and Anthropic get %s only in the body, and unchanged',
+  async (model) => {
+    const base = 'https://models.test/v1'
+    configureOpenAI({ apiKey: KEY, baseUrl: base })
+    configureAnthropic({ apiKey: KEY, baseUrl: base })
+    const requests: [string, string][] = []
+    fetchMock.mockImplementation(async (url, init) => {
+      const { body } = init!
+      const text = body instanceof FormData ? (body.get('file') as File).text() : String(body)
+      requests.push([url, await text])
+      return url.endsWith('/files')
+        ? Response.json({ id: 'file' })
+        : new Response('', { status: 400 })
+    })
+    try {
+      await openaiAdapter.submit(items, { model }).catch(() => undefined)
+      await openaiFlexAdapter.submitFlex(items, { model })
+      await anthropicAdapter.submit(items, { model }).catch(() => undefined)
+    } finally {
+      configureOpenAI({ baseUrl: 'https://api.openai.com/v1' })
+    }
+    const [file, batch, flex, anthropic] = requests
+    expect(requests.map(([url]) => url.replace(base, ''))).toEqual([
+      '/files',
+      '/batches',
+      '/chat/completions',
+      '/messages/batches',
+    ])
+    expect(JSON.parse(file![1]).body.model).toBe(model)
+    expect(batch![1]).toContain('/v1/chat/completions')
+    expect(JSON.parse(flex![1]).model).toBe(model)
+    expect(JSON.parse(anthropic![1]).requests[0].params.model).toBe(model)
+  }
+)
+
+describe('a name that would change the address', () => {
+  const NAMES = [
+    '../../../other/name/x',
+    'x/../../y',
+    '..',
+    'x/%2e%2e/y',
+    'x%2Fy',
+    'x\\y',
+    'x?y',
+    'x#y',
+  ]
+
+  it.each(['', 'https://gateway.test/v1/account/name'])(
+    'with the gateway "%s"',
+    async (gateway) => {
+      vi.stubEnv('AI_GATEWAY_URL', gateway)
+      vi.stubEnv('AI_GATEWAY_TOKEN', gateway && KEY)
+      configureGoogleGenAI({ apiKey: KEY })
+      configureCloudflare({ accountId: 'account', gatewayId: 'name', apiToken: KEY })
+      configureAWSBedrock({ accessKeyId: 'id', secretAccessKey: 'made-up', s3Bucket: 'made-up' })
+      const noText = { toString: () => 'x' } as never
+      for (const model of [...NAMES, noText]) {
+        const message = 'is not the name of a model'
+        for (const adapter of [googleAdapter, bedrockAdapter, cloudflareAdapter]) {
+          await expect(adapter.submit(items, { model })).rejects.toThrow(message)
+        }
+        for (const adapter of [googleFlexAdapter, bedrockFlexAdapter]) {
+          await expect(adapter.submitFlex(items, { model })).rejects.toThrow(message)
+        }
+        const options = { jobName: 'job', roleArn: 'arn:role' }
+        await expect(createBedrockBatchJob(items, model, options)).rejects.toThrow(message)
+      }
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
 })
 
 // fetch() would send all headers but `authorization` on to the other host

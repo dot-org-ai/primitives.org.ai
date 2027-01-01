@@ -7,7 +7,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRegistry, type ProviderConfig, type ProviderId } from '../src/registry.js'
+import { createOpenAI } from '@ai-sdk/openai'
+import { cloudflareEmbedding, cloudflareLanguageModel } from '../src/providers/cloudflare.js'
+import { createRegistry, model, type ProviderConfig, type ProviderId } from '../src/registry.js'
+import { fetchUnder } from '../src/same-host-fetch.js'
+import { ProviderServiceCore } from '../src/worker.js'
 
 const KEYS = {
   OPENAI_API_KEY: 'made-up-openai',
@@ -126,6 +130,135 @@ async function call(provider: ProviderId, kind: Kind, config: ProviderConfig = {
   }
   throw new Error('The stub answers every call with an error')
 }
+
+// A caller of an app can often choose the model
+describe('a name that is only in the body is sent as it is', () => {
+  const base = 'https://models.test/v1'
+  const prompt = [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }]
+  const NAMES = ['./models/llama', '../llama', 'C:\\models\\x.gguf', 'model#deployment', 'x?y%2F']
+  let requests: [string, unknown][] = []
+
+  beforeEach(() => {
+    requests = []
+    vi.stubGlobal('fetch', async (url: string, { body }: { body: string | FormData }) => {
+      const name = typeof body === 'string' ? JSON.parse(body).model : body.get('model')
+      requests.push([url, name])
+      return Response.json({ error: { message: 'stub' } }, { status: 400 })
+    })
+  })
+
+  it.each(NAMES)('%s', async (name) => {
+    const baseUrls = { openai: base, anthropic: base, openrouter: base }
+    const registry = (await createRegistry({ baseUrls })) as any
+    const sdk = createOpenAI({ apiKey: 'made-up', baseURL: base }) as any
+    const image = { prompt: 'x', n: 1, providerOptions: {} }
+    const speech = { text: 'Hi', providerOptions: {} }
+    const audio = { audio: new Uint8Array(1), mediaType: 'audio/wav', providerOptions: {} }
+    const kinds = ['openai', 'openrouter'].flatMap((provider): [string, () => unknown][] => {
+      const id = `${provider}:${name}`
+      return [
+        ['/responses', () => registry.languageModel(id).doGenerate({ prompt })],
+        ['/embeddings', () => registry.textEmbeddingModel(id).doEmbed({ values: ['Hi'] })],
+        ['/images/generations', () => registry.imageModel(id).doGenerate(image)],
+        ['/audio/speech', () => registry.speechModel(id).doGenerate(speech)],
+        ['/audio/transcriptions', () => registry.transcriptionModel(id).doGenerate(audio)],
+      ]
+    })
+    kinds.push(
+      ['/messages', () => registry.languageModel(`anthropic:${name}`).doGenerate({ prompt })],
+      // The registry does not have these two kinds of the SDK
+      ['/chat/completions', () => sdk.chat(name).doGenerate({ prompt })],
+      ['/completions', () => sdk.completion(name).doGenerate({ prompt })]
+    )
+    for (const [path, ask] of kinds) {
+      requests = []
+      await expect(ask()).rejects.toThrow()
+      expect(requests).toEqual([[base + path, name]])
+    }
+  })
+
+  it.each(NAMES)('%s without the registry', async (name) => {
+    const service = new ProviderServiceCore({ ...KEYS } as never)
+    for (const id of [name, `openai/${name}`]) {
+      for (const from of [model, (id: string) => service.model(id)]) {
+        requests = []
+        await expect(((await from(id)) as any).doGenerate({ prompt })).rejects.toThrow()
+        expect(requests).toEqual([['https://openrouter.ai/api/v1/responses', id]])
+      }
+    }
+  })
+})
+
+describe('a name that would change the address', () => {
+  const NAMES = ['../../../other/name/x', 'x/../../y', 'x/%2e%2e/y', 'x%2Fy', 'x\\y', 'x?y', 'x#y']
+  /** The providers with the name in the address */
+  const PROVIDERS = ['google', 'cloudflare', 'bedrock'] as const
+  const GATEWAYS: Record<string, ProviderConfig> = {
+    'without a gateway': {},
+    'with a gateway': { gatewayUrl: GATEWAY, gatewayToken: GATEWAY_TOKEN },
+    'over llm.do': { useWebSocket: true, gatewayToken: GATEWAY_TOKEN },
+  }
+
+  for (const [title, config] of Object.entries(GATEWAYS)) {
+    it.each(PROVIDERS)(`sends nothing to %s ${title}`, async (provider) => {
+      vi.stubGlobal('WebSocket', StubWebSocket)
+      const registry = await createRegistry(config)
+      const prompt = [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }]
+      const calls: ((id: `${string}:${string}`) => unknown)[] = [
+        async (id) => ((await registry.languageModel(id)) as any).doGenerate({ prompt }),
+        async (id) => (registry.textEmbeddingModel(id) as any).doEmbed({ values: ['Hello'] }),
+        async (id) =>
+          (registry.imageModel(id) as any).doGenerate({ prompt: 'x', n: 1, providerOptions: {} }),
+      ]
+      for (const name of NAMES) {
+        for (const ask of calls) await expect(ask(`${provider}:${name}`)).rejects.toThrow()
+        await expect(calls[0]!(`${provider}:${name}`)).rejects.toThrow('is not the name of a model')
+      }
+      expect(sent).toEqual([])
+    })
+  }
+
+  it('sends nothing without the registry', async () => {
+    for (const name of NAMES) {
+      const message = 'is not the name of a model'
+      await expect(async () =>
+        (cloudflareEmbedding(name) as any).doEmbed({ values: ['Hello'] })
+      ).rejects.toThrow(message)
+      await expect(cloudflareLanguageModel(name)).rejects.toThrow(message)
+      for (const id of [`google:${name}`, `cloudflare:${name}`, `bedrock:${name}`, `@cf/${name}`]) {
+        await expect(model(id)).rejects.toThrow(message)
+        const service = new ProviderServiceCore({
+          ...KEYS,
+          CLOUDFLARE_ACCOUNT_ID: 'account',
+        } as never)
+        await expect(service.model(id)).rejects.toThrow(message)
+      }
+      for (const id of [`google:${name}`, `cloudflare:${name}`, `@cf/${name}`]) {
+        const run = vi.fn()
+        for (const AI of [undefined, { run }]) {
+          const service = new ProviderServiceCore({ ...KEYS, AI } as never)
+          await expect(service.embeddingModel(id)).rejects.toThrow(message)
+        }
+        expect(run).not.toHaveBeenCalled()
+      }
+    }
+    expect(sent).toEqual([])
+  })
+})
+
+it('sends no key to an address outside of the base address', async () => {
+  const base = 'https://gateway.test/v1/account/name/google'
+  const fetchUnderBase = fetchUnder(base)
+  await fetchUnderBase(`${base}/models/x`)
+  await fetchUnderBase(new Request(`${base}/models/x`))
+  expect(sent).toHaveLength(2)
+  for (const address of [`${base}/../../other/x`, 'https://other.test/v1/account/name/google/x']) {
+    for (const input of [address, new URL(address), new Request(address)]) {
+      await expect(fetchUnderBase(input)).rejects.toThrow('no request was sent')
+    }
+  }
+  expect(sent).toHaveLength(2)
+})
 
 describe('OpenRouter without its own key', () => {
   const missing = {
@@ -314,6 +447,47 @@ describe('with a gateway', () => {
         baseUrls: { openai: `${address}/openai` },
       })
       expect(destinations()).toEqual([expected])
+    })
+
+    // Other ways to write the same host
+    it.each([
+      'http://gateway.ai.cloudflare.com',
+      'https://gateway.ai.cloudflare.com.',
+      'https://gateway.ai.cloudflare.com:8443',
+      'https://GATEWAY.ai.cloudflare.com',
+    ])('the token stays in its account at %s', async (origin) => {
+      const { host } = new URL(origin)
+      const config = { gatewayUrl: `${origin}/v1/account-2/name`, gatewayToken: GATEWAY_TOKEN }
+      const ask = async (account: string) => {
+        sent = []
+        const openai = `${origin}/v1/${account}/other/openai`
+        await call('openai', 'chat', { ...config, baseUrls: { openai } })
+        return destinations()
+      }
+      expect(await ask('account-3')).toEqual([`OPENAI_API_KEY > ${host}`])
+      expect(await ask('account-2')).toEqual([`GATEWAY_TOKEN > ${host}`])
+
+      sent = []
+      await call('cloudflare', 'embedding', config)
+      expect(destinations()).toEqual(['CLOUDFLARE_API_TOKEN > api.cloudflare.com'])
+    })
+
+    it.each([
+      ['http://gateway.ai.cloudflare.com', 'https://gateway.ai.cloudflare.com'],
+      ['https://gateway.ai.cloudflare.com:8443', 'https://gateway.ai.cloudflare.com'],
+    ])('the token goes to no other port or scheme: %s', async (origin, gateway) => {
+      await call('openai', 'chat', {
+        gatewayUrl: `${gateway}/v1/account/name`,
+        gatewayToken: GATEWAY_TOKEN,
+        baseUrls: { openai: `${origin}/v1/account/name/openai` },
+      })
+      expect(destinations()).toEqual([`OPENAI_API_KEY > ${new URL(origin).host}`])
+    })
+
+    it('an embedding of Workers AI does not go to a gateway without a readable account', async () => {
+      const gatewayUrl = 'https://gateway.ai.cloudflare.com//v1/account-2/name'
+      await call('cloudflare', 'embedding', { gatewayUrl, gatewayToken: GATEWAY_TOKEN })
+      expect(destinations()).toEqual(['CLOUDFLARE_API_TOKEN > api.cloudflare.com'])
     })
 
     it('an embedding of Workers AI does not go to the gateway of another account', async () => {

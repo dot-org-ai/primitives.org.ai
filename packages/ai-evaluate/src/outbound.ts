@@ -22,13 +22,14 @@
  */
 
 import type { EvaluateOptions } from './types.js'
+import { sendForSdk, type SdkCredential } from './sdk-credential.js'
 import { isDomainAllowed } from './shared.js'
 import { loopbackExport } from './loopback.js'
 import { INVALID_FETCH_ERROR, isFetchConfig, ValidationError } from './validation.js'
 
 /**
  * Name of the entrypoint the host worker's main module must export for
- * `fetch: string[]` and `outboundRpc` to work: `ctx.exports.OutboundGateway`.
+ * `fetch: string[]`, `outboundRpc` and the tokens of `sdk` to work: `ctx.exports.OutboundGateway`.
  */
 export const OUTBOUND_GATEWAY_EXPORT = 'OutboundGateway'
 
@@ -45,7 +46,7 @@ export const OUTBOUND_JSON_MODULE = 'outbound.json'
  * export it (or runs on a compatibility date without `ctx.exports`).
  */
 export const OUTBOUND_GATEWAY_UNAVAILABLE_ERROR =
-  'fetch allowlist and outboundRpc need the OutboundGateway entrypoint of the host worker: ' +
+  'fetch allowlist, outboundRpc and the tokens in sdk need the OutboundGateway entrypoint of the host worker: ' +
   "add `export { OutboundGateway } from 'ai-evaluate/worker'` to the main module of the Worker " +
   'that calls evaluate() (compatibility date 2025-11-17 or later, for ctx.exports); ' +
   'the local host of ai-evaluate/node exports it already'
@@ -59,6 +60,11 @@ export const OUTBOUND_GATEWAY_UNAVAILABLE_ERROR =
 export const INTERCEPTOR_UNAVAILABLE_ERROR =
   'Network access blocked: the outboundRpc interceptor for this sandbox is not available in ' +
   'the isolate serving its outbound gateway'
+
+/** The same error for the request of a facet, which can also come after its evaluation */
+export const FACET_INTERCEPTOR_UNAVAILABLE_ERROR =
+  'Network access blocked: the outboundRpc of this facet is not available. The evaluation that set ' +
+  'it may be over, or the facet runs in another isolate than evaluate()'
 
 /**
  * Error `validateOptions` reports for `outboundRpc` with `isolation:
@@ -95,6 +101,12 @@ export interface OutboundGatewayProps {
   allowlist: string[] | null
   /** Registry id of the host-side `outboundRpc` interceptor, when one is set */
   interceptor?: string
+  /** Instead of `interceptor`, for a facet: the ID of `facetInterceptorId` */
+  facet?: string
+  /** `fetch: false`: only the interceptor can answer */
+  off?: true
+  /** The token of `sdk`: the gateway then takes only requests of the SDK, and adds it */
+  credential?: SdkCredential
 }
 
 /**
@@ -178,6 +190,39 @@ export function releaseInterceptor(id: string): void {
   interceptors.delete(id)
 }
 
+const functionIds = new WeakMap<OutboundInterceptor, string>()
+
+/**
+ * The ID under which a facet finds its interceptor. A facet stays loaded between evaluations, so
+ * this is not the ID of a registration. It differs for another function, because that is another
+ * network policy, and a facet must never use the one of another evaluation.
+ */
+export function facetInterceptorId(
+  sandboxId: string,
+  facet: string,
+  interceptor: OutboundInterceptor
+): string {
+  const id = functionIds.get(interceptor) ?? crypto.randomUUID()
+  functionIds.set(interceptor, id)
+  return JSON.stringify([facet, sandboxId, id])
+}
+
+/** The interceptors that facets can use now, and how many evaluations use each */
+const lent = new Map<string, { interceptor: OutboundInterceptor; evaluations: number }>()
+
+/** Let a facet use the interceptor until the returned function is called; a second call does nothing */
+export function lendInterceptor(facetId: string, interceptor: OutboundInterceptor): () => void {
+  const entry = lent.get(facetId) ?? { interceptor, evaluations: 0 }
+  entry.evaluations++
+  lent.set(facetId, entry)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    if (--entry.evaluations === 0) lent.delete(facetId)
+  }
+}
+
 /** Number of interceptors currently registered (test observability) */
 export function registeredInterceptorCount(): number {
   return interceptors.size
@@ -187,16 +232,33 @@ export function registeredInterceptorCount(): number {
  * The gateway for a set of `props`, as the `OutboundGateway` entrypoint
  * builds it per request.
  *
- * @throws Error (`INTERCEPTOR_UNAVAILABLE_ERROR`) when `props.interceptor`
- *   names an interceptor this isolate does not hold
+ * @throws Error (`INTERCEPTOR_UNAVAILABLE_ERROR`) when `props` name an
+ *   interceptor, or a facet with one, that this isolate does not hold
  */
 export function gatewayFromProps(props: OutboundGatewayProps): OutboundGateway {
   let interceptor: OutboundInterceptor | undefined
-  if (props.interceptor !== undefined) {
+  if (props.facet !== undefined) {
+    interceptor = lent.get(props.facet)?.interceptor
+    if (!interceptor) throw new Error(FACET_INTERCEPTOR_UNAVAILABLE_ERROR)
+  } else if (props.interceptor !== undefined) {
     interceptor = interceptors.get(props.interceptor)
     if (!interceptor) throw new Error(INTERCEPTOR_UNAVAILABLE_ERROR)
   }
-  return createOutboundGateway(props.allowlist, interceptor)
+  const gateway = props.off
+    ? createOutboundGateway(null, interceptor, async ({ url }) => {
+        throw new Error(
+          `Network access blocked: fetch is off for this evaluation. Attempted: ${
+            new URL(url).hostname
+          }`
+        )
+      })
+    : createOutboundGateway(props.allowlist, interceptor)
+  const { credential } = props
+  if (!credential) return gateway
+  return {
+    fetch: async (input, init) =>
+      sendForSdk(credential, new Request(input, init), (request) => gateway.fetch(request)),
+  }
 }
 
 /**

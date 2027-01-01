@@ -4,7 +4,7 @@ import type { GenerateWorkerCodeOptions } from '../src/worker-template/index.js'
 
 /**
  * The former dev template: the same generator with the embedded test runner.
- * 3.0 removed the `generateDevWorkerCode` alias (it was internal), so this is
+ * 2.7.0 removed the `generateDevWorkerCode` alias (it was internal), so this is
  * the spelling the tests below use for that variant.
  */
 const embeddedWorkerCode = (options: Omit<GenerateWorkerCodeOptions, 'testRunner'> = {}) =>
@@ -276,7 +276,7 @@ describe('generateWorkerCode testRunner option', () => {
   })
 
   it("never patches fetch inside the worker: network policy is the loader's globalOutbound", () => {
-    // 2.x accepted a `fetch` option here and rebound globalThis.fetch in the
+    // 2.4 accepted a `fetch` option here and rebound globalThis.fetch in the
     // template (keeping the original as __originalFetch__ in module scope,
     // within the user code's reach). A stale caller that still passes one
     // gets the same unpatched template as everyone else.
@@ -292,7 +292,7 @@ describe('generateWorkerCode testRunner option', () => {
     }
   })
 
-  it('the 3.0 generator has no dev-template alias', async () => {
+  it('the 2.7.0 generator has no dev-template alias', async () => {
     const template = await import('../src/worker-template/index.js')
     expect(Object.keys(template)).not.toContain('generateDevWorkerCode')
   })

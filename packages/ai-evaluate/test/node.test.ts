@@ -40,6 +40,22 @@ afterAll(async () => {
 })
 
 describe('ai-evaluate/node', () => {
+  describe('the examples of version 2.4', () => {
+    it.each([
+      ['1 + 1', 2],
+      ['const a = 1\na + 1', 2],
+      ['({ a: 1 })', { a: 1 }],
+      ['"a;b"', 'a;b'],
+    ])('gives the value of %s, as with sdk', async (script, value) => {
+      const { evaluate } = await import('../src/node.js')
+      for (const options of [{}, { sdk: true }]) {
+        const result = await evaluate({ script, ...options })
+        expect(result.error).toBeUndefined()
+        expect(result.value).toEqual(value)
+      }
+    })
+  })
+
   describe('import side effects', () => {
     it('importing src/node.js registers no process signal or exit listeners', async () => {
       // Callers own shutdown: the module must not install process.on('exit' |
@@ -591,7 +607,7 @@ describe('ai-evaluate/node', () => {
     it('the host worker builds sandbox code with generateWorkerCode; the dev alias is gone', async () => {
       // A Node-side spy cannot see code running inside workerd, so this is
       // asserted on the module text the Miniflare host actually loads: no
-      // module mentions `generateDevWorkerCode` (3.0 removed the alias).
+      // module mentions `generateDevWorkerCode` (2.7.0 removed the alias).
       // `evaluate.js` - which builds every WorkerCode - calls the production
       // generator and picks the test runner from the TEST binding.
       const { loadHostWorker } = await import('../src/host-modules.js')

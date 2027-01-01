@@ -8,6 +8,7 @@
  * @module
  */
 
+import { checkAddress, checkModelName } from 'language-models/addresses'
 import { getEnv } from './env.js'
 
 // ============================================================================
@@ -236,6 +237,8 @@ function buildMetadata(
  * Resolve the worker URL for video generation based on model
  */
 function resolveVideoWorkerUrl(model: string, gatewayUrl?: string): string {
+  checkModelName(model)
+
   // Map models to their respective endpoint paths on the gateway
   const modelPaths: Record<string, string> = {
     'runway-gen3': 'runway/gen3',
@@ -262,7 +265,9 @@ function resolveVideoWorkerUrl(model: string, gatewayUrl?: string): string {
     )
   }
 
-  return `${baseUrl}/${modelPaths[model] || model}`
+  const url = `${baseUrl}/${modelPaths[model] || model}`
+  checkAddress(baseUrl, url)
+  return url
 }
 
 // ============================================================================

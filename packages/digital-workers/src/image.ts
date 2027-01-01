@@ -17,6 +17,7 @@
  * @module
  */
 
+import { isOfSameGateway } from 'language-models/addresses'
 import { getEnv } from './env.js'
 
 /**
@@ -230,6 +231,11 @@ function parseGatewayUrl(setting: string, address: string): URL {
       `${setting} must be a complete address that starts with https://, so no request was sent.`
     )
   }
+  if (url.username || url.password) {
+    throw new Error(
+      `${setting} must not have a user name or password, which fetch() refuses, so no request was sent. A gateway can get a token from AI_GATEWAY_TOKEN.`
+    )
+  }
   return url
 }
 
@@ -239,7 +245,8 @@ function parseGatewayUrl(setting: string, address: string): URL {
  * @see https://developers.openai.com/api/docs/guides/data-residency
  */
 function isOpenAIHost(address: string): boolean {
-  return `.${new URL(address).hostname}`.endsWith('.api.openai.com')
+  // With a dot at its end it is the same host
+  return `.${new URL(address).hostname}`.replace(/\.$/, '').endsWith('.api.openai.com')
 }
 
 /**
@@ -300,7 +307,7 @@ function getImageEndpoint(model: string, gatewayUrl?: string): string {
  */
 function getAuthHeaders(endpoint: string): Record<string, string> {
   const headers: Record<string, string> = {}
-  const { origin, pathname } = new URL(endpoint)
+  const { pathname } = new URL(endpoint)
   const isOpenAI = isOpenAIHost(endpoint)
 
   const openaiKey = getEnv('OPENAI_API_KEY')
@@ -312,7 +319,8 @@ function getAuthHeaders(endpoint: string): Record<string, string> {
   const gatewayToken = getEnv('AI_GATEWAY_TOKEN')
   const gateway = getEnv('AI_GATEWAY_URL')
   if (gatewayToken && !isOpenAI) {
-    if (!gateway || parseGatewayUrl('AI_GATEWAY_URL', gateway).origin === origin) {
+    if (gateway) parseGatewayUrl('AI_GATEWAY_URL', gateway)
+    if (!gateway || isOfSameGateway(endpoint, gateway)) {
       headers['X-Gateway-Token'] = gatewayToken
     }
   }

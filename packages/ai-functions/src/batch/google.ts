@@ -10,8 +10,11 @@
  * @packageDocumentation
  */
 
+import { checkAddress } from 'language-models/addresses'
 import {
   DEFAULT_BATCH_MODELS,
+  modelOf,
+  gatewayOf,
   checkGatewayToken,
   LocalJobStore,
   processConcurrently,
@@ -96,17 +99,8 @@ interface GoogleConfig {
 }
 
 function getConfig(): GoogleConfig {
-  const gwUrl = gatewayUrl || process.env['AI_GATEWAY_URL']
-  const gwToken = gatewayToken || process.env['AI_GATEWAY_TOKEN']
-
-  if (gwUrl && gwToken) {
-    return {
-      apiKey: '',
-      baseUrl: googleBaseUrl,
-      gatewayUrl: gwUrl,
-      gatewayToken: gwToken,
-    }
-  }
+  const gateway = gatewayOf({ gatewayUrl, gatewayToken })
+  if (gateway) return { apiKey: '', baseUrl: googleBaseUrl, ...gateway }
 
   const key = googleApiKey || process.env['GOOGLE_API_KEY'] || process.env['GEMINI_API_KEY']
   if (!key) {
@@ -129,7 +123,7 @@ const jobs = new LocalJobStore('google_batch')
 
 const googleAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || DEFAULT_BATCH_MODELS.google
+    const model = modelOf(options, DEFAULT_BATCH_MODELS.google)
     const { id, state } = jobs.create(items, options)
 
     // Drive the job state machine in the background; `waitForCompletion`
@@ -187,7 +181,7 @@ const googleAdapter: BatchAdapter = {
 
 const googleFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || DEFAULT_BATCH_MODELS.google
+    const model = modelOf(options, DEFAULT_BATCH_MODELS.google)
     return processConcurrently(items, (item) => processGoogleItem(item, model), {
       concurrency: 10,
     })
@@ -206,6 +200,7 @@ async function processGoogleItem(item: BatchItem, model: string): Promise<BatchR
 
   const modelName = model.startsWith('models/') ? model : `models/${model}`
   const url = `${config.baseUrl}/${modelName}:generateContent`
+  checkAddress(config.baseUrl, url)
 
   const response = await fetch(url, {
     method: 'POST',
@@ -235,7 +230,9 @@ async function processGoogleItemViaGateway(
 ): Promise<BatchResult> {
   checkGatewayToken(config.gatewayToken)
   const modelName = model.startsWith('models/') ? model.replace('models/', '') : model
-  const url = `${config.gatewayUrl}/google-ai-studio/v1beta/models/${modelName}:generateContent`
+  const base = `${config.gatewayUrl}/google-ai-studio/v1beta/models`
+  const url = `${base}/${modelName}:generateContent`
+  checkAddress(base, url)
 
   const response = await fetch(url, {
     method: 'POST',

@@ -25349,11 +25349,11 @@ export default [
       "top_p": null,
       "frequency_penalty": null
     },
-    "provider_model_id": "us.amazon.nova-premier-v1:0\t",
+    "provider_model_id": "us.amazon.nova-premier-v1:0",
     "provider": "amazon-bedrock",
     "endpoint": {
       "baseUrl": "not_used",
-      "modelId": "us.amazon.nova-premier-v1:0\t"
+      "modelId": "us.amazon.nova-premier-v1:0"
     },
     "delisted": true
   },

@@ -303,6 +303,27 @@ describe('findModelPricing', () => {
   })
 
   it.each([
+    ['o1', 2, 10],
+    ['o3', 2, 10],
+    ['o3-mini', 1, 5],
+    ['o4-mini', 1, 5],
+    ['gemini', 0.3, 2.5],
+    ['flash', 0.3, 2.5],
+    ['gemini-flash', 0.3, 2.5],
+    ['gemini-pro', 4, 20],
+    ['r1', 0.66, 1.98],
+    ['mistral', 0.7, 2.1],
+    ['codestral', 0.7, 2.1],
+    ['qwen', 0.14, 0.8],
+    ['grok', 2, 6],
+  ])('gives %s the price of the model that it runs now', (alias, input, output) => {
+    expect(findModelPricing(alias)).toEqual(findModelPricing(ALIASES[alias]!))
+    expect(findModelPricing(alias)!.inputPricePerMillion).toBeCloseTo(input)
+    expect(findModelPricing(alias)!.outputPricePerMillion).toBeCloseTo(output)
+  })
+
+  it.each([
+    ['openai/o1', 15, 60],
     ['google/gemini-2.5-flash', 0.3, 2.5],
     ['google/gemini-2.5-pro', 1.25, 10],
     ['openai/o3', 2, 8],

@@ -36,10 +36,10 @@ import type {
 } from './types.js'
 import {
   channelToTransport,
+  printableAddress,
   resolveAddress,
   sendViaTransport,
   transportsOf,
-  type Address,
   type DeliveryOptions,
   type Transports,
 } from './transports.js'
@@ -475,7 +475,7 @@ async function sendToChannel(
   if (address) {
     // Shows in development what would be sent. A contact can hold a secret or a bot token.
     console.log(`[digital-workers] Notification not sent (${channel}):`, {
-      to: printableAddress(address),
+      to: printableAddress(address.transport, address.value),
       message,
       priority: options.priority || 'normal',
       metadata: options.metadata,
@@ -486,20 +486,6 @@ async function sendToChannel(
       ? `Not sent: no transport is registered for '${transport}'`
       : `Not sent: the ${channel} contact has no address`
   )
-}
-
-/**
- * An address for the console. Who knows the address of a webhook can often post to it, so of a
- * web address only the host is shown.
- */
-function printableAddress({ transport, value }: Address): string {
-  try {
-    const { protocol, origin } = new URL(value)
-    if (protocol === 'https:' || protocol === 'http:') return origin
-  } catch {
-    // Not a web address
-  }
-  return transport === 'webhook' ? '(not shown)' : value
 }
 
 /**

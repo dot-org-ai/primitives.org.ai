@@ -287,7 +287,7 @@ export {
   type RemainingBudget,
   type CheckBudgetOptions,
 } from './budget.js'
-export { findModelPricing } from './model-pricing.js'
+export { catalogName, findModelPricing } from './model-pricing.js'
 export { reportedCost } from './reported-cost.js'
 export { cacheTokens, type CacheTokens } from './cache-tokens.js'
 export { surcharge } from './surcharge.js'

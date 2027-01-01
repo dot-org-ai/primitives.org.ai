@@ -399,6 +399,103 @@ export function listTransports(...registry: [registry?: Transports]): Transport[
 // Default Transport Handlers (Stubs - implemented by providers)
 // =============================================================================
 
+const NOT_SHOWN = '(not shown)'
+
+/** The parsed address of a webhook, also if it was written without `https://` */
+function parseWebAddress(value: string): URL | undefined {
+  for (const address of [value, `https://${value.replace(/^\/+/, '')}`]) {
+    try {
+      const url = new URL(address)
+      if (url.protocol === 'https:' || url.protocol === 'http:') return url
+    } catch {
+      // Not a complete address
+    }
+  }
+  return undefined
+}
+
+/**
+ * An address for logs and errors. Who knows the address of a webhook can often post to it, so of a
+ * web address only the host is shown, and nothing of one that is not complete. The names of people
+ * and channels have no slash.
+ */
+export function printableAddress(transport: Transport, value: string): string {
+  if (/^https?:/i.test(value.trim())) return parseWebAddress(value)?.origin ?? NOT_SHOWN
+  return transport === 'webhook' || /[/\\%]/.test(value) ? NOT_SHOWN : value
+}
+
+/** A shorter value or part of a path, such as `production`, is hardly a secret, and an error can need it */
+const MIN_SECRET = 16
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text.replaceAll('+', ' '))
+  } catch {
+    return text
+  }
+}
+
+/** The path and query of an address and their parts, as they were written, encoded and decoded */
+function secretsOf(value: string, url: URL): string[] {
+  const [, path = '', query = ''] =
+    /^(?:https?:)?\/*[^/?#]*([^?#]*)\??([^#]*)/i.exec(value.trim()) ?? []
+  const queries = [query, url.search.slice(1)].filter(Boolean)
+  const pairs = queries.flatMap((text) => text.split('&'))
+  const values = pairs.map((pair) => pair.slice(pair.indexOf('=') + 1))
+  const segments = [path, url.pathname].flatMap((text) => text.split('/'))
+  const withDecoded = (texts: string[]) => [...texts, ...texts.map(decoded)]
+  return [
+    ...[path, url.pathname].filter((text) => text.length > 1),
+    ...[url.pathname + url.search, ...queries.map((text) => `?${text}`)].filter(
+      (text) => text !== '/'
+    ),
+    ...withDecoded([...queries, ...pairs]).filter((text) => text.includes('=')),
+    // The host is shown anyway
+    ...withDecoded([...values, ...segments]).filter(
+      (text) => text.length >= MIN_SECRET && !url.host.includes(text)
+    ),
+  ]
+}
+
+/**
+ * Finds a text in an error, with `%2f` like `%2F`. A short one such as `e=1` only at the start of a
+ * word, because it is also in `code=1`.
+ */
+function patternOf(text: string): RegExp {
+  const isShortPair = text.length < MIN_SECRET && /^[\p{L}\p{N}].*=/u.test(text)
+  const start = isShortPair ? '(?<![\\p{L}\\p{N}])' : ''
+  const pattern = text
+    .replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+    .replace(/%[\da-f]{2}/gi, (code) =>
+      code.replace(/[a-f]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`)
+    )
+  return new RegExp(start + pattern, 'gu')
+}
+
+/** The error of a transport without the addresses that can be a secret, such as in errors of fetch() */
+function withoutAddresses(
+  result: DeliveryResult,
+  transport: Transport,
+  { to }: MessagePayload
+): DeliveryResult {
+  let { error } = result
+  if (!error) return result
+  /** Each text to replace, with what is shown for it */
+  const shown = new Map<string, string>()
+  for (const value of [to].flat()) {
+    const printable = value && printableAddress(transport, value)
+    if (!printable || printable === value) continue
+    const url = parseWebAddress(value)
+    for (const text of url ? secretsOf(value, url) : []) shown.set(text, NOT_SHOWN)
+    for (const text of [value, url?.href]) if (text) shown.set(text, printable)
+  }
+  // The longest of all addresses first, so that no part of one stays
+  for (const [text, printable] of [...shown].sort(([a], [b]) => b.length - a.length)) {
+    error = error.replace(patternOf(text), () => printable)
+  }
+  return { ...result, error }
+}
+
 /**
  * Send via transport, from the given registry or else the one shared by the process
  */
@@ -418,13 +515,11 @@ export async function sendViaTransport(
   }
 
   try {
-    return await handler(payload, config || { transport })
+    const result = await handler(payload, config || { transport })
+    return withoutAddresses(result, transport, payload)
   } catch (error) {
-    return {
-      success: false,
-      transport,
-      error: error instanceof Error ? error.message : String(error),
-    }
+    const message = error instanceof Error ? error.message : String(error)
+    return withoutAddresses({ success: false, transport, error: message }, transport, payload)
   }
 }
 

@@ -1,5 +1,125 @@
 # Changelog
 
+## 1.3.0
+
+### Minor Changes
+
+- 4f6bba4: **Breaking:** `bind()` of a `DO()` definition returns a copy that keeps its records in that storage only. It returned the definition itself, which used the storage that was bound last. Several Durable Objects of one isolate share a definition in a module, so this could go wrong:
+
+  - With `ctx.storage` of a Durable Object, the first object failed with "Cannot perform I/O on behalf of a different Durable Object" as soon as a second one had started.
+  - With a storage that keeps records in memory, one object read and changed the records of the other.
+
+  Use what `bind()` returns:
+
+  ```ts
+  this.startups = Startup.bind(storage)
+  this.startups.create('acme', { name: 'Acme' })
+  ```
+
+  Code that uses the definition itself after `bind()` still works while there is only one storage. This also works after that object restarts, unless its `$bound` was lost: after `deleteAll()`, or if the constructor failed for another reason. The definition itself then throws. What `bind()` returns always works. After the definition is bound to a second storage, `create()`, `get()`, `put()`, `delete()`, `instances()` and `ready()` of the definition itself throw, also if you bind it again before each use.
+
+  To recognise an object after a restart, `bind()` stores a random ID under the key `$bound`. Do not copy that entry to another object. The `$` of an event handler or a migration also stays with its own storage. Records that you made before `bind()` stay in memory, and the definition does not show them after it. This is as before.
+
+  - What `bind()` returns is a copy, so assignments such as `Startup.$version = 5` after `bind()` do not reach it.
+  - What `bind()` returns can be called to extend it, as what `DO()` returns. The extension has no storage until you bind it too.
+  - A subclass of `DigitalObjectDefinition` with `#private` fields does not work with `bind()`, because the copy does not have them.
+  - Test suites that bind one definition of a module to a new storage for each test must use what `bind()` returns.
+
+- f4ce9bc: - The result of `restoreSnapshot()` of `digital-objects` has `newerVersion` if a newer version made the snapshot. Without `strict`, the counts looked like a full restore.
+  - A `StateMachineDurableObject` of `ai-workflows` refuses a stored state with the mark of a later form, and writes nothing. This is for later releases: what is stored now has no mark and does not change. Versions before this one do not know the mark: once a later release has stored a state in a later form, they start the machine again and overwrite that state.
+- 2bf251b: Security: a very long run of blanks no longer keeps the processor busy for many seconds in a script given to `evaluate()`, in a label in a chart given to `fromMermaid()`, or before the sign or type in a field of a digital object, as in `The age (number)`. A description with a dozen `|`, several blanks between them, and then a comma could take minutes. The results do not change.
+- db365a1: Security: long texts of an unusual form no longer keep the processor busy for seconds or minutes. The time now grows with the length of the text. This is about web pages read by the web tools, MDX, scripts for `evaluate()`, code for a REPL session, file lists of S3, mermaid labels, field definitions, Markdown tasks, objectives, templates, answers of a model, records that `$context` names, and texts in which `ContextSanitizer` hides email addresses. The results do not change, except that `list()` of the S3 provider now also has a file with a line break in its name.
+
+  One case is left: `renderMDXWithProps()`, `streamMDXWithProps()` and the function that `compileMDX()` gives read the text once for each different component name and each frontmatter field in it. A text of 200,000 characters with thousands of different names still takes seconds, so limit the length of MDX that you do not trust.
+
+- 5e169b0: **Breaking:** a negative `limit` or `offset` throws a `ValidationError` in every provider, as in ai-database. With `NS`, a negative `limit` gave every record, also above the highest limit. The memory provider left out records at the end, and with a negative `offset` it started from there.
+
+  The adapter for ai-database refuses the same in `list()` and `search()`, also without an `orderBy` and with `fields`. There, `offset: -1` gave the last record, `NaN` none and `1.5` a wrong page.
+
+- ffe2dd0: Results that nobody produced are no longer reported.
+
+  **Breaking:** in `services-as-software`, an agentic step with `mode: 'supervised'` emits no `evaluator-signoff` event with the verdict `advisory`, because no reviewer gave one. It asks a person for an approval instead. The verdict of an `EvaluatorPanel` has `estimated: true` if a model call reported neither its cost nor its tokens.
+
+  **Breaking:** `DO()` of `digital-objects` throws where it returned a stand-in or did only log:
+
+  - `call()` rejects for a generative function. It returned an object with `_generate: true`. Read the definition from `functions[name]` and give it to a model yourself.
+  - `$.cascade()` and `$.search()` reject, and `$.emit()` throws. An event handler runs after the record is stored. If it stops at one of these, `create()`, `put()` and `delete()` still succeed, and the console gets a warning. The rest of the handler does not run. The same holds for any other error of an async event handler, which was an unhandled rejection. A promise that a handler returns is now followed, so a lazy one starts. Any other error of a handler that is not async still reaches the caller, although the record is stored.
+  - A function that `DO.parse()` read from text throws when it is called. It returned an object with `_execute: true`. `bind()` throws for a parsed migration and does not record its version. If an earlier version bound a parsed definition, its migrations are recorded but never ran. Run them once yourself. A parsed event handler is skipped with a warning in the console.
+
+  `toJSON()` of a parsed definition gives the text of its functions again, and not the source of a wrapper.
+
+  **Breaking:** in the memory provider of `ai-database`, vectors from a word table no longer replace the embeddings of an `embeddingProvider`, or of ai-functions with `useAiFunctions`, when these fail. A semantic or hybrid search throws, and so does `create()` when it must search for a `~>` or `<~` field. A record is stored without an embedding, and the logger gets a warning. A semantic search does not find that record until you update it while the provider works. A hybrid search finds it only by its words.
+
+  **Breaking:** `db.generate()` of `ai-database` asks a model for the described fields and required relations that `data` leaves out, as `db.Post.create()` does, and throws if the model fails. Before, it stored only `data`. A field with only a type, such as `'string'`, stays empty. With a `count` above 1 it creates the records one after another and returns an array. If one fails, the earlier ones stay, and it throws a `PartialGenerationError` with them in `created`. It throws for a type that is not in the schema.
+
+  `language-models` has the list price of Gemini 3 Flash on Vertex: $0.50 and $3 for a million tokens, and half of that in a batch. It had the price of Gemini 3.1 Flash-Lite, which is half as much.
+
+- c803ffd: **Breaking:** `DO()` of `digital-objects` waits for each async migration before it starts the next one and records its version. It recorded the version at once, so a migration that failed later counted as done and never ran again. If that happened to you, run the migration again yourself.
+
+  - `bind()` still returns at once. With an async migration, wait for the new `ready()` before you use the object. It rejects if a migration fails. Without an async migration, nothing else changes: they are done when `bind()` returns, and it throws if one fails.
+  - The first migration that fails stops the others. The version of each finished one is recorded, also if none is async, so the next start goes on with the one that failed, and does not repeat those before it.
+  - A second start with the same `DOStorage` object waits for the migrations of the first, and does not run them again. If they fail, it fails too. With two adapters for one `ctx.storage`, each runs the migrations, so make one adapter for each instance of the Durable Object.
+  - A migration does not run in a transaction. If it fails or the object crashes, what it wrote until then can stay, and the next start runs it again from its beginning. Write migrations so that this is safe.
+  - There is no time limit. While a migration does not end, `ready()` waits and no version is recorded.
+
+- 1ee2a05: `where`, `orderBy` and `order` now work in `listActions()`, `related()` and `edges()`, in the memory provider, `NS` and `NSClient`. The types had them, and they were ignored, so that you got every record. `NSClient` also sends every status of `listActions({ status: [...] })`, not only the first, and `limit: 0`. An empty list of statuses finds nothing. Update the NS Worker first: an older one ignores the order and all statuses but the first. It also applies the limit before `where`, so a new client that gives both gets too few records.
+
+  **Breaking:** the types `SemanticSearchOptions` and `HybridSearchOptions` are gone. No method took them.
+
+- 9626891: **Breaking:** the memory provider, `NS` and `NSClient` refuse the same options of a list with a `ValidationError`. An `orderBy` that is not a plain name, such as `a.b`, threw in `NS` but had no effect in memory. A `limit` or `offset` that is no whole number, such as `2.5` or `NaN`, gave `SQLITE_MISMATCH` or a wrong part of the list. `null`, and a number as text such as `'10'` from a query string, worked and are refused now: leave the option out, or convert it with `Number()`. `limit: Infinity` still stands for the highest limit, now also through `NSClient`. Over HTTP, a `limit` such as `10abc` gets status 400 and is no longer read as 10.
+- c08769b: **Breaking:** `related(type, id, relation)` of `createDBProviderAdapter()` works as on every other provider of ai-database: `type` is the type of the record with this `id`, and the result has every record that it has the relation to, of any type. It took `type` as the type of the results and also followed a relation backwards, so a relation list of a `DB()` on `createDigitalObjectsProvider()` was empty unless both types were the same. Pass the type of the source, and filter by `$type` if you need one type only.
+
+  `unrelate()` of the memory provider of ai-database also deletes a relation if you name the wrong type of a union, as the other providers do. `hasRelation()` already found such a relation.
+
+- 883c48d: Hosts change nothing: no bindings, migrations or variables.
+
+  **A restore says what it skipped.** `importJSONL()`, `importFromR2()` and `restoreSnapshot()` skip
+  records of a type that this version does not know, such as those of a newer version. Until now they
+  did not say so. The result now has `skipped`, for example `{ later: 2 }`. It is absent if nothing was
+  skipped.
+
+  With the new option `strict: true`, they refuse such a backup before they write anything, and name the
+  line or the snapshot. They then also check first that each record has the fields that it needs, such as
+  the noun of a thing. `importJSONL()` checks that each line is valid, and `restoreSnapshot()` that no
+  newer version made the snapshot. An import of a stream holds its lines in memory, and stops reading at
+  the first bad one. The provider can still refuse a record later, for example because it is too large.
+  Then the records before it stay.
+
+  An unknown field of a snapshot counts its records if it is a list, and one if it is an object. A name
+  of more than 200 characters is cut. A snapshot without one of its four lists is now always refused
+  before anything is written. Until now the restore stopped halfway.
+
+  `restoreSnapshot()` now returns the numbers of nouns, verbs, things and actions, as `importJSONL()`
+  does. `replayWAL()` still stops at an entry of an unknown type.
+
+- efe8c41: `setProvider()` warns once in the console when it gets a second store after the first one was used. It sets one store for the whole process, so data of one customer can then go to the store of another. The warning names the safe form: `DB(schema, { provider })`, or `Noun(name, definition, { provider })`.
+
+  - A Durable Object that restarts also causes the warning, because its new store looks like another one.
+  - To replace the store on purpose, such as in a test, call `setProvider(null)` first. This is new in `digital-objects`.
+  - A second store that is set before the first was used gives no warning, although calls that overlap can mix then too.
+
+- eb479ad: `NSClient` throws the new `UnsupportedError` (`code: 'UNSUPPORTED'`) from `put()` and `exportPage()` if the NS Worker is too old for them. It was a `ServerError` with the code `SERVER_ERROR`, like any other failure. `UnsupportedError` extends `ServerError` and has the same message and status. It tells that nothing has changed, so that a caller can safely store the thing in another way.
+
+  For `put()`, only the answer that NS gives for an unknown route counts. For `exportPage()`, any answer with the status 404 counts, also one because `baseUrl` is wrong.
+
+  **Breaking:** `NSClient` refuses the ids and names `.` and `..` with a `ValidationError`, before it sends anything, because an address cannot have them. `create()` stored such a thing, but nothing could read, change or delete it by its ID. `put()` said that the NS Worker is too old.
+
+### Patch Changes
+
+- 9e74328: Documentation: `setProvider()` sets one store for the whole process, and the last call wins. If you call it for each request, or in the constructor of a Durable Object as the README of `ai-database` showed, records can go to the store of another customer. Pass the store to `DB(schema, { provider })` or `Noun(name, definition, { provider })` instead. `setProviderFactory()` does not separate customers either, because it gets no context. Nothing changes in what these functions do.
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- Updated dependencies [b4d8f2b]
+- Updated dependencies [16bb338]
+- Updated dependencies [1f33c19]
+- Updated dependencies [c0667d9]
+- Updated dependencies [df65609]
+- Updated dependencies [f2a9d3d]
+- Updated dependencies [e8d2db4]
+  - @org.ai/types@2.7.0
+
 ## 1.2.0
 
 ### Minor Changes

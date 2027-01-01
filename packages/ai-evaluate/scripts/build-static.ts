@@ -46,7 +46,6 @@ const shouldCode = generateShouldCode()
 const versionHeader = `/**
  * ai-evaluate v${version}
  * Static worker template for evaluate.workers.do
- * Generated: ${new Date().toISOString()}
  *
  * @license MIT
  */

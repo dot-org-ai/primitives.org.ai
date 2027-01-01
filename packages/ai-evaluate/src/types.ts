@@ -14,7 +14,10 @@ export interface SDKConfig {
   dbUrl?: string
   /** AI RPC URL (default: https://ai.do/rpc) */
   aiUrl?: string
-  /** Authentication token */
+  /**
+   * Authentication token of `rpcUrl`. The host adds it, so the code in the sandbox cannot read it, but
+   * it can do what the token allows. The host Worker must export `OutboundGateway`.
+   */
   token?: string
   /** Default namespace for database operations */
   ns?: string
@@ -23,7 +26,11 @@ export interface SDKConfig {
    * Without it, `ai` and semantic search of a local SDK throw.
    */
   aiGatewayUrl?: string
-  /** Cloudflare AI Gateway authentication token */
+  /**
+   * Cloudflare AI Gateway authentication token. The host adds it to the requests of `ai`, so the code
+   * in the sandbox cannot read it, but it can spend money with `ai`: set a limit for code of others.
+   * The host Worker must export `OutboundGateway`.
+   */
   aiGatewayToken?: string
 }
 
@@ -228,7 +235,7 @@ export interface EvaluateOptions {
    * and `import` syntax). Bare names (`lodash`, `dayjs@1.11.10`,
    * `@scope/pkg@1.0.0`) are treated as `dependencies` and resolved by the
    * bundler; http(s) URLs are fetched as-is. Each package is also aliased
-   * onto `globalThis` under its name (`lodash` -> `_`), which is the 2.x
+   * onto `globalThis` under its name (`lodash` -> `_`), which is the 2.4
    * behaviour this option keeps for compatibility.
    */
   imports?: string[] | undefined
@@ -507,13 +514,15 @@ export type TestServiceBinding =
 /**
  * The host Worker environment `evaluate()` runs against.
  *
- * Bindings are looked up by these exact (lowercase) names; the 2.x uppercase
- * aliases `LOADER` / `TEST` are gone in 3.0. Declare the loader in wrangler as
- * `worker_loaders: [{ binding: "loader" }]`.
+ * Declare the loader in wrangler as `worker_loaders: [{ binding: "loader" }]`.
  */
 export interface SandboxEnv {
   /** `worker_loaders` binding (Dynamic Workers) - required */
   loader?: WorkerLoader
   /** ai-tests service binding - optional; without it tests run on the embedded runner */
   test?: TestServiceBinding
+  /** @deprecated Rename the binding to `loader`. This one counts only without it. */
+  LOADER?: WorkerLoader
+  /** @deprecated Rename the binding to `test`. This one counts only without it. */
+  TEST?: TestServiceBinding
 }

@@ -1,6 +1,6 @@
 {
   "name": "digital-workers",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Common abstract interface over AI Agents and Humans",
   "type": "module",
   "main": "dist/index.js",
@@ -63,6 +63,7 @@
     "ai-functions": "workspace:*",
     "ai-workflows": "workspace:*",
     "digital-objects": "workspace:*",
+    "language-models": "workspace:*",
     "rpc.do": "*",
     "schema.org.ai": "^0.1.0",
     "zod": "^3.23.0"

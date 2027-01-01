@@ -103,6 +103,15 @@ test('every list ends with what is never published', () => {
   )
 })
 
+test('every list has the changelog, also before there is one', () => {
+  assert.deepEqual(
+    problems(({ manifest }) =>
+      manifest.files?.includes('CHANGELOG.md') ? [] : ['has no CHANGELOG.md in `files`']
+    ),
+    []
+  )
+})
+
 test('no test, log or local file is published', () => {
   assert.deepEqual(
     problems(({ packed }) =>

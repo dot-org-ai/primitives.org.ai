@@ -15,7 +15,6 @@
  */
 
 import { errorText } from './error-text.js'
-import { CLOUDFLARE_GATEWAY, cloudflareGateway, isOfSameGateway } from './gateway-address.js'
 import { BLANK_TOKEN, firstKey, firstToken, isBlankToken, NO_KEY_HINT } from './keys.js'
 import {
   createProviderRegistry,
@@ -25,9 +24,16 @@ import {
   type LanguageModel,
   type EmbeddingModel,
 } from 'ai'
+import {
+  checkAddress,
+  checkModelName,
+  cloudflareGateway,
+  isCloudflareGateway,
+  isOfSameGateway,
+} from 'language-models/addresses'
 import { workersAIName } from 'language-models/workers-ai'
 import { openRouterUsage } from './openrouter-usage.js'
-import { sameHostFetch } from './same-host-fetch.js'
+import { fetchUnder, sameHostFetch } from './same-host-fetch.js'
 import { wholeUsage } from './whole-usage.js'
 
 /**
@@ -105,6 +111,14 @@ const BASE_URL_VARIABLES: Partial<Record<ProviderId, string>> = {
   anthropic: 'ANTHROPIC_BASE_URL',
 }
 
+/** The addresses of the SDKs themselves */
+const SDK_URLS: Partial<Record<ProviderId, string>> = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  google: 'https://generativelanguage.googleapis.com/v1beta',
+  openrouter: 'https://openrouter.ai/api/v1',
+}
+
 /**
  * Get provider configuration from environment variables
  */
@@ -159,11 +173,18 @@ function getBaseUrl(
 /** One connection for each llm.do address and token, shared by the providers and registries */
 const llmFetches = new Map<string, typeof fetch>()
 
+/** The fetch of a provider, which attaches its keys only under the base address of the provider */
+function createGatewayFetch(providerId: ProviderId, config: ProviderConfig): typeof fetch {
+  const variable = typeof process !== 'undefined' && BASE_URL_VARIABLES[providerId]
+  const sdkUrl = (variable && process.env[variable]) || SDK_URLS[providerId]
+  return fetchUnder(getBaseUrl(providerId, config, sdkUrl)!, createAuthFetch(providerId, config))
+}
+
 /**
  * Create a custom fetch that handles gateway authentication
  * Supports both HTTP (Cloudflare AI Gateway) and WebSocket (llm.do) transports
  */
-function createGatewayFetch(providerId: ProviderId, config: ProviderConfig): typeof fetch {
+function createAuthFetch(providerId: ProviderId, config: ProviderConfig): typeof fetch {
   if (
     isBlankToken(config.gatewayToken) &&
     (usesWebSocket(config) || usesGatewaySecrets(providerId, config))
@@ -363,7 +384,7 @@ async function createOpenRouterProvider(config: ProviderConfig): Promise<unknown
   const provider = createOpenAI(
     buildProviderOptions(
       apiKey || 'missing',
-      getBaseUrl('openrouter', config, 'https://openrouter.ai/api/v1'),
+      getBaseUrl('openrouter', config, SDK_URLS.openrouter),
       apiKey
         ? createGatewayFetch('openrouter', config)
         : withoutKey(
@@ -392,12 +413,13 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
 
   const bearerToken = process.env['AWS_BEARER_TOKEN_BEDROCK']?.trim()
   const region = process.env['AWS_REGION'] || 'us-east-1'
+  const amazonUrl = `https://bedrock-runtime.${region}.amazonaws.com`
 
   // When using bearer token, go directly to AWS (skip gateway)
   // Gateway doesn't support bearer token auth for Bedrock
   if (bearerToken) {
     return withWholeUsage(
-      createAmazonBedrock({ region, apiKey: bearerToken, fetch: sameHostFetch }),
+      createAmazonBedrock({ region, apiKey: bearerToken, fetch: fetchUnder(amazonUrl) }),
       false
     )
   }
@@ -411,7 +433,7 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
     createAmazonBedrock({
       fetch: blank
         ? withoutKey(`${blank} is blank, so no request was sent. Set the credentials of AWS.`)
-        : sameHostFetch,
+        : fetchUnder(baseURL || amazonUrl),
       ...(baseURL && { baseURL }),
       region,
     }),
@@ -436,9 +458,8 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
     languageModel: async (modelId: string) => {
       // It goes through CLOUDFLARE_AI_GATEWAY, not `gatewayUrl`, whose token may be for another
       // host or account
-      const isSameAccount = config.gatewayUrl?.startsWith(
-        `${CLOUDFLARE_GATEWAY}/v1/${config.cloudflareAccountId}/`
-      )
+      const gateway = cloudflareGateway(config.gatewayUrl)
+      const isSameAccount = gateway && gateway.accountId === config.cloudflareAccountId
       return cloudflareLanguageModel(modelId, {
         ...cloudflareConfig,
         ...(isSameAccount && { gatewayToken: config.gatewayToken }),
@@ -446,10 +467,9 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
     },
     textEmbeddingModel: (modelId: string) => {
       // The gateway of another account must not get the token of this one
-      const gateway = cloudflareGateway(config.gatewayUrl)
       if (
-        gateway &&
-        gateway.accountId !== config.cloudflareAccountId &&
+        isCloudflareGateway(config.gatewayUrl) &&
+        cloudflareGateway(config.gatewayUrl)?.accountId !== config.cloudflareAccountId &&
         !config.baseUrls?.cloudflare
       ) {
         return cloudflare.embedding(modelId, cloudflareConfig)
@@ -458,9 +478,11 @@ async function createCloudflareProvider(config: ProviderConfig): Promise<unknown
       // A custom base URL is the whole address, but the gateway needs the model in it
       const isGateway = config.gatewayUrl && !config.baseUrls?.cloudflare
       const baseUrl = getBaseUrl('cloudflare', config)
+      const url = isGateway ? `${baseUrl}/${modelId}` : baseUrl
+      if (baseUrl && url) checkAddress(baseUrl, url)
       return cloudflare.embedding(modelId, {
         ...cloudflareConfig,
-        baseUrl: isGateway ? `${baseUrl}/${modelId}` : baseUrl,
+        baseUrl: url,
         ...(usesGatewaySecrets('cloudflare', config) && { gatewayToken: config.gatewayToken }),
       })
     },
@@ -477,6 +499,27 @@ const providerFactories: Record<ProviderId, (config: ProviderConfig) => Promise<
   openrouter: createOpenRouterProvider,
   cloudflare: createCloudflareProvider,
   bedrock: createBedrockProvider,
+}
+
+/** The others send the name only in the body, and a server of your own can have paths as names */
+const NAME_IN_ADDRESS: readonly ProviderId[] = ['google', 'cloudflare', 'bedrock']
+
+/** A provider that takes no name of a model with which a request could go to another address */
+function withCheckedNames(provider: object): object {
+  const checked: Record<string, unknown> = { ...provider }
+  for (const kind of [
+    'languageModel',
+    'textEmbeddingModel',
+    'imageModel',
+    'transcriptionModel',
+    'speechModel',
+  ]) {
+    const create = checked[kind]
+    if (typeof create === 'function') {
+      checked[kind] = (modelId: string) => create.call(provider, checkModelName(modelId))
+    }
+  }
+  return checked
 }
 
 /**
@@ -529,7 +572,8 @@ export async function createRegistry(
   await Promise.all(
     providerIds.map(async (id) => {
       try {
-        providers[id] = await providerFactories[id](mergedConfig)
+        const provider = (await providerFactories[id](mergedConfig)) as object
+        providers[id] = NAME_IN_ADDRESS.includes(id) ? withCheckedNames(provider) : provider
       } catch (error) {
         // Provider SDK not installed - skip silently
         if (process.env['DEBUG']) {
@@ -596,7 +640,7 @@ export async function configureRegistry(config: ProviderConfig): Promise<void> {
  *
  * // Full IDs also work
  * const claude = await model('anthropic/claude-sonnet-4.5')
- * const mistral = await model('mistralai/mistral-large-2411')
+ * const mistral = await model('mistralai/mistral-large-4-0')
  * ```
  */
 export async function model(id: string): Promise<LanguageModel> {

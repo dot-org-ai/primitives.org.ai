@@ -21,7 +21,7 @@ import {
   type CallGroup,
 } from './budget-context.js'
 import { getLogger } from './logger.js'
-import { findModelPricing, wholeTimesFactor } from './model-pricing.js'
+import { catalogName, findModelPricing, wholeTimesFactor } from './model-pricing.js'
 import { surcharge, type Surcharged } from './surcharge.js'
 
 // ============================================================================
@@ -43,6 +43,11 @@ export interface TokenUsage extends Surcharged {
   cacheWrite1hInputTokens?: number | undefined
   outputTokens: number
   model?: string
+  /**
+   * The provider of a model object that was called itself, such as `openai.responses`. Then `o1` has the price of
+   * `openai/o1`, and not that of the model that the alias gives.
+   */
+  provider?: string | undefined
   /**
    * The dollars that the provider charged, such as from `reportedCost()`. They count instead of any price, also
    * instead of `customPricing`. Only a positive amount counts.
@@ -419,14 +424,16 @@ export class BudgetTracker {
   addCall(usage: TokenUsage, alias?: string, pricing?: ModelPricing): void {
     const model = this.nameWithPrice(usage.model, alias)
     const price =
-      !this.customPrice(model) && pricing && wholeTimesFactor(pricing, surcharge(model, usage))
+      !this.customPrice(model) &&
+      pricing &&
+      wholeTimesFactor(pricing, this.surchargeOn(model, usage))
     this.add({ ...usage, model, ...(price && { pricing: price }) })
   }
 
   /** @internal Counts the usage of a stream as it is at each moment, until the returned function is called */
   addPending(usage: () => TokenUsage, alias?: string): () => void {
     const model = this.nameWithPrice(usage().model, alias)
-    const entry = { usage, model, pricing: this.getPricing(model) }
+    const entry = { usage, model, pricing: this.getPricing(model, usage().provider) }
     this.pending.add(entry)
     return () => this.pending.delete(entry)
   }
@@ -456,10 +463,12 @@ export class BudgetTracker {
   }
 
   /** Whether both can be the same model. A name can be an alias of the other. */
-  private hasSamePrice({ model: one }: TokenUsage, { model: other }: TokenUsage): boolean {
-    if (one === undefined || other === undefined || one === other) return true
+  private hasSamePrice(one: TokenUsage, other: TokenUsage): boolean {
+    if (one.model === undefined || other.model === undefined || one.model === other.model)
+      return true
     const [first, second] = [one, other].map(
-      (model) => this.customPrice(model) ?? findModelPricing(model)
+      ({ model = NO_MODEL, provider }) =>
+        this.customPrice(model) ?? findModelPricing(catalogName(model, provider))
     )
     if (!first || !second || first.assumedModel || second.assumedModel) return true
     return (
@@ -493,7 +502,7 @@ export class BudgetTracker {
     // Calculate cost for this usage
     const cost =
       chargedCost(reportedCost) ??
-      this.calculateCost(counted, given ?? this.getPricing(model)) *
+      this.calculateCost(counted, given ?? this.getPricing(model, usage.provider)) *
         (given ? 1 : this.surchargeOn(model, usage))
     this.usageByModel[model].cost += cost
   }
@@ -781,19 +790,19 @@ export class BudgetTracker {
   /**
    * Get pricing for a model
    */
-  private getPricing(model: string): ModelPricing {
+  private getPricing(model: string, provider?: string): ModelPricing {
     // Check custom pricing first
     const custom = this.customPrice(model)
     if (custom) return custom
 
-    const pricing = findModelPricing(model)
+    const pricing = findModelPricing(catalogName(model, provider))
     if (!pricing || pricing.assumedModel) warnUnknownModel(model, pricing)
     return pricing ?? DEFAULT_PRICING
   }
 
   /** A custom price counts as it is */
   private surchargeOn(model: string, usage: TokenUsage): number {
-    return this.customPrice(model) ? 1 : surcharge(model, usage)
+    return this.customPrice(model) ? 1 : surcharge(catalogName(model, usage.provider), usage)
   }
 
   private customPrice(model: string): ModelPricing | undefined {

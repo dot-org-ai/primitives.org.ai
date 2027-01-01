@@ -16,11 +16,22 @@
  *   `SandboxHost` loads the facet worker itself, from the spec `evaluate()`
  *   sends it (`attach`);
  * - a stub of a facet cannot be serialized at all, so the facet never leaves
- *   its `SandboxHost`: the loaded worker holds a stub of the `SandboxHost`
+ *   its `SandboxHost`: the loaded worker holds a stub of a `SandboxHost`
  *   (a regular Durable Object stub) under a reserved env key, and the
  *   generated worker turns it into the `env.<binding>` proxy whose method
  *   calls are `invoke(name, method, args)` RPCs and whose `fetch()` is
  *   `fetchFacet(name, request)`.
+ *
+ * The sandboxed code can get that stub: `import { env } from 'cloudflare:workers'`
+ * gives the whole env of the loaded worker. So it is not the stub of the
+ * object that owns the facets, but of a **door**: another instance of the same
+ * class, whose name says which facet of which sandbox it leads to, and which
+ * worker that facet must run (`facetDoorName`). A door passes on `invoke` and
+ * `fetchFacet` for that one facet and refuses the rest. The facet host refuses
+ * such a call when the facet now runs another worker, because that can have
+ * another network policy than the evaluation of the script. Only `evaluate()`, on the host, has the stub that
+ * takes `attach`, so it alone decides which code is loaded, and with which
+ * network policy.
  *
  * This module is the pure part: the facet host logic (`createFacetHost`,
  * what the `SandboxHost` class delegates to), the facet worker template, the
@@ -31,6 +42,7 @@
 import type { FacetOptions, WorkerCode, WorkerLoader } from './types.js'
 import { transformModuleCode } from './worker-template/code-transforms.js'
 import { loopbackExport } from './loopback.js'
+import { SDK_BINDING_KEY } from './shared.js'
 
 /**
  * Name of the Durable Object class the host worker's main module must export
@@ -40,15 +52,18 @@ export const SANDBOX_HOST_EXPORT = 'SandboxHost'
 
 /**
  * The reserved env key under which the loaded worker receives its
- * `SandboxHost` stub. The generated worker removes it from the `env` the
- * sandboxed code sees; neither `env` nor `bindings` may use it.
+ * `SandboxHost` stub, which is a door (`facetDoorName`). The generated worker
+ * removes it from the `env` it gives the script, to keep that tidy; neither
+ * `env` nor `bindings` may use it.
  */
 export const SANDBOX_HOST_BINDING_KEY = '__ai_evaluate_sandbox_host__'
 
 /**
  * The json module that carries the sandbox identity into the script worker's
  * content-addressed `WorkerCode` spec when a facet is configured (as
- * `outbound.json` does for the outbound policy): `{ sandboxId, facet }`.
+ * `outbound.json` does for the outbound policy): `{ sandboxId, facet, door }`.
+ * The facet worker has `{ sandboxId, facet, env }`, with a hash of its env and
+ * bindings, because the name of the door is made from the ID of that worker.
  *
  * The `SandboxHost` stub in the loader env is a binding, which `workerCodeId`
  * never hashes; without this module the same code under two `sandboxId`s is
@@ -84,6 +99,64 @@ export function facetNotAttachedError(name: string): Error {
   )
 }
 
+/** The start of the name of each door. No `sandboxId` may start with it (`validateOptions`). */
+export const FACET_DOOR_PREFIX = 'ai-evaluate:door:'
+
+/**
+ * The name of the `SandboxHost` that leads the script to one facet of one sandbox, as long as that
+ * runs the worker `codeId`
+ */
+export function facetDoorName(sandboxId: string, facet: string, codeId: string): string {
+  // Neither an ID nor a class name has a colon, so each name has one meaning
+  return `${FACET_DOOR_PREFIX}${codeId}:${facet}:${sandboxId}`
+}
+
+/** Error for a call to a facet that runs another worker than the evaluation of the script attached */
+export function facetChangedError(name: string): Error {
+  return new Error(
+    `another evaluation of this sandboxId changed the facet ${name}: evaluations that use one ` +
+      'facet at the same time need the same module, imports, env, bindings, limits, ' +
+      'compatibility settings, fetch policy and outboundRpc function'
+  )
+}
+
+/** Error for all that a door does not pass on */
+export const FACET_DOOR_ERROR = 'the sandbox may only call the facet of its evaluation'
+
+/**
+ * What the `SandboxHost` with this name does: a door passes the calls for its facet on to the
+ * object of the sandbox, and any other one is the facet host itself.
+ *
+ * Without a name (the runtime leaves it out over 1024 bytes) it could be either, so it refuses all.
+ */
+export function sandboxHostFor(
+  name: string | undefined,
+  createHost: () => SandboxHostStub,
+  sandbox: (sandboxId: string) => Promise<SandboxHostStub>
+): SandboxHostStub {
+  if (name !== undefined && !name.startsWith(FACET_DOOR_PREFIX)) return createHost()
+  const refuse = async (): Promise<never> => {
+    throw new Error(
+      name === undefined
+        ? 'SandboxHost does not know its name: sandboxId and facet.class are too long together'
+        : FACET_DOOR_ERROR
+    )
+  }
+  if (name === undefined) {
+    return { attach: refuse, detach: refuse, invoke: refuse, fetchFacet: refuse }
+  }
+  const [codeId = '', facet = '', ...rest] = name.slice(FACET_DOOR_PREFIX.length).split(':')
+  const sandboxId = rest.join(':')
+  return {
+    attach: refuse,
+    detach: refuse,
+    invoke: async (to, method, args) =>
+      to === facet ? (await sandbox(sandboxId)).invoke(facet, method, args, codeId) : refuse(),
+    fetchFacet: async (to, request) =>
+      to === facet ? (await sandbox(sandboxId)).fetchFacet(facet, request, codeId) : refuse(),
+  }
+}
+
 /** What `evaluate()` hands the `SandboxHost` for one facet (`attach`) */
 export interface FacetSpec {
   /** The facet worker: the sandbox module (and imports) exporting the class, no script */
@@ -104,10 +177,13 @@ export interface FacetSpec {
 export interface SandboxHostStub {
   /** Register (or re-register) the facet `name` with its worker spec */
   attach(name: string, spec: FacetSpec): Promise<void>
-  /** Call `method(...args)` on the facet (starting it on first use) */
-  invoke(name: string, method: string, args: unknown[]): Promise<unknown>
-  /** Send a request to the facet's `fetch` handler */
-  fetchFacet(name: string, request: Request): Promise<Response>
+  /**
+   * Call `method(...args)` on the facet (starting it on first use). With `codeId`, only if the
+   * facet has that worker.
+   */
+  invoke(name: string, method: string, args: unknown[], codeId?: string): Promise<unknown>
+  /** Send a request to the facet's `fetch` handler, with the same condition */
+  fetchFacet(name: string, request: Request, codeId?: string): Promise<Response>
   /** Stop the facet and delete its storage */
   detach(name: string): Promise<void>
 }
@@ -165,9 +241,12 @@ export function createFacetHost(
 ): FacetHost {
   const specs = new Map<string, FacetSpec>()
 
-  const facet = (name: string): FacetStub =>
-    ctx.facets.get(name, () => {
-      const spec = specs.get(name)
+  // The spec is read here, once: the runtime calls the startup function later, and by then another
+  // evaluation can have attached its own. Nothing may wait between this and the call of the facet.
+  const facet = (name: string, codeId?: string): FacetStub => {
+    const spec = specs.get(name)
+    if (codeId !== undefined && spec && spec.codeId !== codeId) throw facetChangedError(name)
+    return ctx.facets.get(name, () => {
       if (!spec) throw facetNotAttachedError(name)
       if (!loader) {
         throw new Error(
@@ -178,17 +257,18 @@ export function createFacetHost(
       const worker = loader.get(spec.codeId, () => spec.code)
       return { class: worker.getDurableObjectClass(spec.className), id: spec.id }
     })
+  }
 
   return {
     async attach(name, spec) {
       const current = specs.get(name)
       if (current && current.codeId !== spec.codeId) {
-        ctx.facets.abort(name, `facet ${name} re-attached with a different worker`)
+        ctx.facets.abort(name, facetChangedError(name))
       }
       specs.set(name, spec)
     },
-    async invoke(name, method, args) {
-      const stub = facet(name)
+    async invoke(name, method, args, codeId) {
+      const stub = facet(name, codeId)
       // Called as `stub.method(...)`, never through `Function.prototype.apply`
       // or `call`: on an RPC stub those are themselves property accesses
       // (`stub.method.apply` is a pipelined RPC), and the `this` argument -
@@ -199,8 +279,8 @@ export function createFacetHost(
       }
       return await (stub[method] as (...args: unknown[]) => unknown)(...args)
     },
-    async fetchFacet(name, request) {
-      return facet(name).fetch(request)
+    async fetchFacet(name, request, codeId) {
+      return facet(name, codeId).fetch(request)
     },
     async detach(name) {
       ctx.facets.delete(name)
@@ -326,33 +406,29 @@ export const SANDBOX_ENV_FUNCTION = '__sandboxEnv__'
  * the loader env with the reserved `SandboxHost` key removed and, when a
  * facet is configured, the facet proxy under its binding.
  *
- * The function is the only place in the generated worker that names the
- * loader env and the `SandboxHost` stub: the request handler calls it with
- * its env parameter and hands the result to a module-scope request function
- * that the user script is inlined into, so `__env__` and `__sandboxHost__`
- * are ReferenceErrors from the script and the stub - whose `attach` would
- * load an arbitrary worker through the host's loader, without the sandbox's
- * outbound policy - is out of its reach. `const` at module scope means a
- * script that breaks out of its function cannot redeclare or reassign it
- * (SyntaxError / TypeError, before or instead of running).
+ * This keeps the names `__env__` and `__sandboxHost__` out of the scope of the
+ * script. It does not keep the stub from it, because `cloudflare:workers`
+ * exports the whole env. What protects the host is that the stub is a door
+ * (`sandboxHostFor`).
  *
- * The proxy is the only thing the sandbox gets: a method call is
+ * The proxy is what the script gets: a method call is
  * `invoke(name, method, args)` on the `SandboxHost` stub, `fetch(input,
  * init)` is `fetchFacet(name, new Request(input, init))`. It is not thenable
  * (`then` is `undefined`), so `await env.STATE` is the proxy itself.
  */
 export function facetEnvSource(facet?: { binding: string; name: string } | undefined): string {
   const key = JSON.stringify(SANDBOX_HOST_BINDING_KEY)
+  const sdk = JSON.stringify(SDK_BINDING_KEY)
   if (!facet) {
     return `const ${SANDBOX_ENV_FUNCTION} = (__env__) => {
-  const { [${key}]: __sandboxHost__, ...__bindings__ } = __env__;
+  const { [${key}]: __sandboxHost__, [${sdk}]: __sdkHost__, ...__bindings__ } = __env__;
   return Object.freeze({ ...__bindings__ });
 };`
   }
   const binding = JSON.stringify(facet.binding)
   const name = JSON.stringify(facet.name)
   return `const ${SANDBOX_ENV_FUNCTION} = (__env__) => {
-  const { [${key}]: __sandboxHost__, ...__bindings__ } = __env__;
+  const { [${key}]: __sandboxHost__, [${sdk}]: __sdkHost__, ...__bindings__ } = __env__;
   const __facet__ = new Proxy(Object.freeze({}), {
     get(_, method) {
       if (typeof method !== 'string' || method === 'then') return undefined;

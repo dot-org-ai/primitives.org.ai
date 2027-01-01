@@ -39,6 +39,8 @@ declare module 'cloudflare:workers' {
 
   /** `ctx` of a `DurableObject`: the parts this package reads */
   export interface DurableObjectContext {
+    /** `name` is missing without one, and over 1024 bytes */
+    readonly id: { readonly name?: string }
     /** The object's facets (`ctx.facets`) */
     readonly facets: DurableObjectFacets
     /** Loopback bindings of the current worker's main-module exports */

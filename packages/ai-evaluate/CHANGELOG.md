@@ -1,8 +1,127 @@
 # ai-evaluate
 
-## 3.1.0
+## 2.7.0
+
+This is the first version on npm after 2.4.0. It has the changes of 3.0.0 and 3.1.0 below, which were never published.
 
 ### Minor Changes
+
+- Programs for version 2.4 need fewer changes:
+
+  - The bindings `LOADER` and `TEST` work again when `loader` or `test` is absent. They are deprecated.
+  - A `worker_loaders` binding that only has `get()` works with `isolation: 'fresh'`.
+  - A script whose last line is one expression, such as `1 + 1`, gives its value without `return`, also on Workers.
+  - A number or a boolean in `env` becomes text, and `undefined` is left out.
+  - Without `tests`, the script sees what `module` declares without `export`.
+  - `buildWorkerTemplate()` and `buildWorkerBundle()` throw for a `fetch` that is not `true`, because they no longer have this option. Load the worker with a `globalOutbound`.
+
+- 7b7138e: Warnings about packages hide two more forms of an address that can have a password in it: `file://` and `virtual://` with a user, and an address with a colon after the host and no port, such as `https://user:password`. They show `(address)`. An address of esm.sh or registry.npmjs.org with a line and column, such as `:10:5:`, is no longer hidden.
+- a7419a7: An error on the console no longer has all its fields. An HTTP client puts the headers of the request there.
+
+  - `human-in-the-loop` prints the name, message, stack, code, status and cause of what a channel, a handler or `onRequest` threw.
+  - The tracking backends of `ai-experiments`, and `createRegistry()` of `ai-providers` with `DEBUG`, print only the name and message, and the code and message of the cause.
+  - The sandbox of `ai-evaluate` passes an error that your code logs to the console of the host as its stack only, with the code and message of its cause. The `logs` of the result stay as they are.
+
+  The usual logins of addresses, such as `https://user:password@host`, are left out of these texts.
+
+  The console of the static templates of `ai-evaluate`, also of the files `ai-evaluate/static/*.mjs`, now works as that of `evaluate()`: an error in `logs` has its text and not `{}`, and a circular object does not throw.
+
+- 76829b8: **Security:** `outboundRpc` is also asked for the requests of a `facet`. They followed only `fetch`, and could go to the network without it.
+
+  - The requests of the facet fail between evaluations, and when the facet runs in another isolate than `evaluate()`.
+  - A facet restarts when `outboundRpc` is another function, and only its SQLite storage is kept. Pass the same function each time, in the same isolate, to keep it running.
+  - Evaluations of one `sandboxId` that run at the same time need the same `outboundRpc` function, as they need the same `fetch` policy. Otherwise calls of the facet fail. The error now also names `outboundRpc`, `limits` and the compatibility settings.
+
+- 2bf251b: Security: a very long run of blanks no longer keeps the processor busy for many seconds in a script given to `evaluate()`, in a label in a chart given to `fromMermaid()`, or before the sign or type in a field of a digital object, as in `The age (number)`. A description with a dozen `|`, several blanks between them, and then a comma could take minutes. The results do not change.
+- db365a1: Security: long texts of an unusual form no longer keep the processor busy for seconds or minutes. The time now grows with the length of the text. This is about web pages read by the web tools, MDX, scripts for `evaluate()`, code for a REPL session, file lists of S3, mermaid labels, field definitions, Markdown tasks, objectives, templates, answers of a model, records that `$context` names, and texts in which `ContextSanitizer` hides email addresses. The results do not change, except that `list()` of the S3 provider now also has a file with a line break in its name.
+
+  One case is left: `renderMDXWithProps()`, `streamMDXWithProps()` and the function that `compileMDX()` gives read the text once for each different component name and each frontmatter field in it. A text of 200,000 characters with thousands of different names still takes seconds, so limit the length of MDX that you do not trust.
+
+- c0667d9: An address in quotes or `<>` keeps its host in logs and in `thrownMessage()`. With an `@` later in the text, `{"url":"https://example.com","mail":"a@b.co"}` became `{"url":"https://b.co"}`, because all up to the `@` was taken for a login. The same holds for `git+ssh://git@host:org/repo.git`. If a password has the closing quote and then a comma, a bracket or the like in it, what follows can now be shown: encode it in the address. An address without a host in a list, as in `["https://","me@x.com"]`, does not become `https://x.com` either.
+- c5865a7: The sandbox passes an error inside an object or list, such as `console.error({ error })`, to the console of the host like an error on its own: as its stack, with the code and message of its cause. In a value that has such an error, what is more than 10 levels deep is left out.
+
+  If a handler of `on` or `every`, or a promise that nobody handles, throws an object that is not an `Error`, the console of the host gets only its message, code and status. The `logs` of the result stay as they are. An object without an error that your code logs itself still goes to the host whole.
+
+- 0239b6b: **Security, Breaking:** the clients of the SDK in the sandbox refuse a redirect to another host. The other host got the token of the gateway, and what the script sent.
+
+  - **`ai` and `db.search({ semantic: true })`:** set the final address as `aiGatewayUrl` if your gateway redirects to another host or port. If you do not trust that host, replace the `aiGatewayToken`.
+  - **With `context: 'remote'`:** the same holds for `rpcUrl`. Its `token` went along only with a `compatibilityDate` before `2025-09-01`.
+
+  Such a call now fails with an error that names both hosts. Redirects on the same host, and from http to https there, still work.
+
+- 6e15272: **Security, Breaking:** the code in the sandbox can no longer read the tokens in `sdk`. `aiGatewayToken` and `token` were in the code of the worker, next to the script. Now they stay on the host, which adds them to the requests of `ai` and of the RPC client.
+
+  What you must do:
+
+  - **Replace these tokens** if you ran code of others, or of a model, with one of them.
+  - **Export `OutboundGateway` from your Worker** if you call `evaluate()` there with a token, as for an allowlist: `export { OutboundGateway } from 'ai-evaluate/worker'`, with a compatibility date of `2025-11-17` or later. Without it, the evaluation fails with an error that says so. `ai-evaluate/node` needs no change.
+
+  What is different:
+
+  - A request that the script itself sends to the gateway with `fetch()` has no token.
+  - If a server repeats the token in its answer, the script gets `(token)` there.
+  - With a token, each request of the SDK can have up to 64 MB, and each answer up to 32 MB.
+  - `ai` refuses more names of models: with `?`, `#`, a control character, `//`, or a `/` at the start.
+  - `rpcUrl` must be an http(s) URL, and neither it nor `aiGatewayUrl` can have a `#` part.
+  - The script can still use `ai` and the RPC client, so it can spend money. Give it a token of its own with a limit.
+  - The builders of `ai-evaluate/static` have no host. A token that you give them is in the code, as before.
+
+### Patch Changes
+
+- 3f53039: `ai-evaluate/node` says which versions of Node it needs when `miniflare` is installed but cannot load on this one, such as 22.12 or 23.0. The error was `Cannot read properties of undefined (reading 'bind')`.
+
+  `ai-evaluate/node` refuses a `fetch` that is a function or a symbol, with the same error as for a string. It was lost on the way to the sandbox, and the script could reach the network.
+
+  The README and the types now say plainly that a script can reach the network, `localhost` too, unless you set `fetch: false` or a list. The README said that there was no network by default. The behavior is the same.
+
+- fd965fb: `evaluate()` and `createLocalRuntime()` read each option once, at the call, and no longer lose one that is inherited, comes from a getter of a class, or is not enumerable. Before, such a `fetch: false` was lost and the script could reach the network; `limits`, `outboundRpc`, `timeout` and the other options were lost in the same way. A list of hosts now counts as it was at the call, also when it has a `toJSON()`, is a Proxy, or changes afterwards. The `evaluate` options of `createExecutor()` in `ai-evaluate/codemode` are read in the same way.
+
+  `ai-evaluate/node` checks all options before it sends them to the sandbox. A function as `limits` is now an error there too; it was dropped, and there were no limits.
+
+  An entry of `dependencies` or `modules` that is `undefined`, as in `{ lodash: useIt ? '4' : undefined }`, is left out. In a Worker, it was an error.
+
+  `buildWorkerCode()` and `outboundPolicy()` refuse a `fetch` that is not `true`, `false`, `null` or a list of hosts. It left the network open.
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- fdbba62: `createReplSession()` and `quickEval()` refuse an `allowNetwork` that is not a boolean. From plain JavaScript, `0`, `null` or `'false'` left the network open.
+
+  `createExecutor()` of `ai-evaluate/codemode` throws when its `evaluate` option is not an object. Each execution failed with `options must be an object`.
+
+- 641791a: `$.error()` and `$.warn()` of the sandbox SDK now reach `logs`. They only wrote to the console of the runtime.
+
+  When the AI Gateway does not answer, the error says which address was asked. It said only `Network connection lost`. A login in `sdk.aiGatewayUrl` is now an error: it was left out of the request without a word.
+
+## 3.1.0
+
+Version 3.1.0 was never published to npm. Its changes first appear in version 2.7.0.
+
+### Minor Changes
+
+- **Security, Breaking:** the name of a model can no longer change the address of a request. `ai` in the sandbox asks
+  Bedrock, which has the name in the address. It refuses a name with `.` or `..` as a part, a control character, or one
+  of `\`, `?`, `#` and `%`, before any request. It also encodes the name, so the ARN of an inference profile works. An
+  ARN that you encoded yourself still works.
+
+  Before, the token of the gateway could go to another address. Update if others can choose the model, or the code that
+  you evaluate. If they could before, also replace this token.
+
+- **Security:** the `fetch` policy now holds for all code of a sandbox with a `facet`, and a sandbox can no longer affect
+  another `sandboxId`. This includes REPL sessions with `allowNetwork: false`, which use a facet. The code in the sandbox
+  now reaches only the facet of its own evaluation, and only the host decides what is loaded.
+
+  - `sandboxId` must not start with `ai-evaluate:door:`.
+  - Evaluations of one `sandboxId` that run at the same time need the same `module`, imports, `env`, `bindings` and
+    `fetch` policy. When one of them changes the facet, the calls of the others now fail with an error that says so.
+  - A facet restarts when `env` or a value in `bindings` changes. It kept the old ones. Its SQLite storage stays.
+  - Each call of a facet is two Durable Object requests, not one.
+  - `outboundRpc` is still not asked for the requests of a facet. The README now says what that means.
+
+- The README no longer promises more than the sandbox does. The network is open without `fetch: false` or an allowlist, and
+  the code in the sandbox can read what you pass to `evaluate()`, also `aiGatewayToken` and `token` in `sdk`. Leave these
+  out for code of others.
 
 - `ai-evaluate/node` uses exactly `miniflare@5.20261217.1`, the version that it is tested with. The range `^5.20260907.0-alpha` of 3.0 also allowed the stable versions of Miniflare 5, and these refuse the options of that alpha, so every local evaluation failed with `Unrecognized key: "type"`.
 
@@ -82,6 +201,8 @@
 - 6cfb42b: Make the ai-tests service work over RPC. The runner keeps callbacks that a caller passes over a service binding, and `describe()` waits for a suite whose callback is asynchronous. In `ai-evaluate`, sandboxed tests that run on the `test` binding keep their suite names and hooks, and an assertion fails its test even when the test does not await it.
 
 ## 3.0.0
+
+Version 3.0.0 was never published to npm. Its changes first appear in version 2.7.0.
 
 ### Major Changes
 

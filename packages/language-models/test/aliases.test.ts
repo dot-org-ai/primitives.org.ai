@@ -5,8 +5,10 @@
  * aliases are present and correctly mapped.
  */
 
+import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { ALIASES } from '../src/aliases.js'
+import { get } from '../src/index.js'
 
 describe('ALIASES', () => {
   it('is an object', () => {
@@ -79,22 +81,6 @@ describe('ALIASES', () => {
       expect(ALIASES['4o']).toBe('openai/gpt-4o')
     })
 
-    it('has o1 alias', () => {
-      expect(ALIASES['o1']).toBe('openai/o1')
-    })
-
-    it('has o3 alias', () => {
-      expect(ALIASES['o3']).toBe('openai/o3')
-    })
-
-    it('has o3-mini alias', () => {
-      expect(ALIASES['o3-mini']).toBe('openai/o3-mini')
-    })
-
-    it('has o4-mini alias', () => {
-      expect(ALIASES['o4-mini']).toBe('openai/o4-mini')
-    })
-
     it('openai aliases point to openai provider', () => {
       expect(ALIASES['gpt']).toContain('openai/')
       expect(ALIASES['gpt-4o']).toContain('openai/')
@@ -105,27 +91,36 @@ describe('ALIASES', () => {
   })
 
   describe('Gemini (Google) aliases', () => {
-    it('has gemini alias', () => {
-      expect(ALIASES['gemini']).toBe('google/gemini-2.5-flash')
-    })
-
-    it('has flash alias', () => {
-      expect(ALIASES['flash']).toBe('google/gemini-2.5-flash')
-    })
-
-    it('has gemini-flash alias', () => {
-      expect(ALIASES['gemini-flash']).toBe('google/gemini-2.5-flash')
-    })
-
-    it('has gemini-pro alias', () => {
-      expect(ALIASES['gemini-pro']).toBe('google/gemini-2.5-pro')
-    })
-
     it('google aliases point to google provider', () => {
       expect(ALIASES['gemini']).toContain('google/')
       expect(ALIASES['flash']).toContain('google/')
       expect(ALIASES['gemini-flash']).toContain('google/')
       expect(ALIASES['gemini-pro']).toContain('google/')
+    })
+  })
+
+  describe('aliases whose model OpenRouter dropped', () => {
+    it.each([
+      ['o1', 'openai/gpt-6.2-sol'],
+      ['o3', 'openai/gpt-6.2-sol'],
+      ['o3-mini', 'openai/gpt-6.1-terra'],
+      ['o4-mini', 'openai/gpt-6.1-terra'],
+      ['gemini', 'google/gemini-3.5-flash-lite'],
+      ['flash', 'google/gemini-3.5-flash-lite'],
+      ['gemini-flash', 'google/gemini-3.5-flash-lite'],
+      ['gemini-pro', 'google/gemini-4-carbon'],
+      ['r1', 'deepseek/deepseek-v4-pro-0813'],
+      ['mistral', 'mistralai/mistral-large-4-0'],
+      ['codestral', 'mistralai/mistral-large-4-0'],
+      ['qwen', 'qwen/qwen3-235b-a22b-2507'],
+      ['grok', 'x-ai/grok-4.7'],
+    ])('%s is now %s', (alias, id) => {
+      expect(ALIASES[alias]).toBe(id)
+    })
+
+    it.each(Object.entries(ALIASES))('%s is a model that the list still has', (_, id) => {
+      expect(get(id)).toBeDefined()
+      expect(get(id)!.delisted).toBeUndefined()
     })
   })
 
@@ -154,10 +149,6 @@ describe('ALIASES', () => {
       expect(ALIASES['deepseek']).toBe('deepseek/deepseek-chat')
     })
 
-    it('has r1 alias', () => {
-      expect(ALIASES['r1']).toBe('deepseek/deepseek-r1')
-    })
-
     it('deepseek aliases point to deepseek provider', () => {
       expect(ALIASES['deepseek']).toContain('deepseek/')
       expect(ALIASES['r1']).toContain('deepseek/')
@@ -165,14 +156,6 @@ describe('ALIASES', () => {
   })
 
   describe('Mistral aliases', () => {
-    it('has mistral alias', () => {
-      expect(ALIASES['mistral']).toBe('mistralai/mistral-large-2411')
-    })
-
-    it('has codestral alias', () => {
-      expect(ALIASES['codestral']).toBe('mistralai/codestral-2501')
-    })
-
     it('mistral aliases point to mistralai provider', () => {
       expect(ALIASES['mistral']).toContain('mistralai/')
       expect(ALIASES['codestral']).toContain('mistralai/')
@@ -180,20 +163,12 @@ describe('ALIASES', () => {
   })
 
   describe('Qwen aliases', () => {
-    it('has qwen alias', () => {
-      expect(ALIASES['qwen']).toBe('qwen/qwen3-235b-a22b')
-    })
-
     it('qwen alias points to qwen provider', () => {
       expect(ALIASES['qwen']).toContain('qwen/')
     })
   })
 
   describe('Grok (X.AI) aliases', () => {
-    it('has grok alias', () => {
-      expect(ALIASES['grok']).toBe('x-ai/grok-3')
-    })
-
     it('grok alias points to x-ai provider', () => {
       expect(ALIASES['grok']).toContain('x-ai/')
     })
@@ -273,37 +248,18 @@ describe('ALIASES', () => {
   })
 
   describe('README documentation alignment', () => {
-    it('matches all aliases documented in README', () => {
-      // These are the aliases listed in the README.md table
-      const documentedAliases = {
-        opus: 'anthropic/claude-opus-4.5',
-        sonnet: 'anthropic/claude-sonnet-4.5',
-        haiku: 'anthropic/claude-haiku-4.5',
-        claude: 'anthropic/claude-sonnet-4.5',
-        gpt: 'openai/gpt-4o',
-        'gpt-4o': 'openai/gpt-4o',
-        '4o': 'openai/gpt-4o',
-        o1: 'openai/o1',
-        o3: 'openai/o3',
-        'o3-mini': 'openai/o3-mini',
-        gemini: 'google/gemini-2.5-flash',
-        flash: 'google/gemini-2.5-flash',
-        'gemini-pro': 'google/gemini-2.5-pro',
-        llama: 'meta-llama/llama-4-maverick',
-        'llama-4': 'meta-llama/llama-4-maverick',
-        'llama-70b': 'meta-llama/llama-3.3-70b-instruct',
-        mistral: 'mistralai/mistral-large-2411',
-        codestral: 'mistralai/codestral-2501',
-        deepseek: 'deepseek/deepseek-chat',
-        r1: 'deepseek/deepseek-r1',
-        qwen: 'qwen/qwen3-235b-a22b',
-        grok: 'x-ai/grok-3',
-        sonar: 'perplexity/sonar-pro',
-      }
-
-      for (const [alias, expectedId] of Object.entries(documentedAliases)) {
-        expect(ALIASES[alias]).toBe(expectedId)
-      }
+    it('matches the table in the README', () => {
+      const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+      const [, table = ''] = /## Supported Aliases\n([^#]+)/.exec(readme) ?? []
+      const rows = table.split('\n').flatMap((line): Array<[string, string]> => {
+        const [names = [], [id] = []] = line
+          .split('|')
+          .slice(1, 3)
+          .map((cell) => [...cell.matchAll(/`([^`]+)`/g)].map(([, name]) => name!))
+        return id ? names.map((name) => [name, id]) : []
+      })
+      expect(rows.length).toBeGreaterThanOrEqual(20)
+      for (const [name, id] of rows) expect(ALIASES[name], name).toBe(id)
     })
   })
 

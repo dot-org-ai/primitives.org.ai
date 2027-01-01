@@ -663,6 +663,9 @@ importers:
       digital-objects:
         specifier: workspace:*
         version: link:../digital-objects
+      language-models:
+        specifier: workspace:*
+        version: link:../language-models
       rpc.do:
         specifier: '*'
         version: 0.1.4
