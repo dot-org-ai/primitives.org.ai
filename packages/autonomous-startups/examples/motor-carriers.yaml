@@ -28,7 +28,7 @@ product:
       dataset: https://datasets.do/MotorCarrier
       key: [usdotNumber]
       indexes: [registeredName, state]
-      refresh: 7 days
+      refresh: 8 days
       credit: FMCSA Company Census
       limits: Registration data as published. Fleet size is the published code. Nothing here shows operating authority.
   operations:

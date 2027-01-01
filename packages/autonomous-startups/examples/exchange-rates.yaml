@@ -25,7 +25,7 @@ product:
       dataset: https://datasets.do/FxRate
       key: [date, quoteCurrency]
       indexes: [date, quoteCurrency]
-      refresh: 1 day
+      refresh: 2 days
       credit: European Central Bank euro foreign exchange reference rates
       limits: Publication days only. A day without a rate stays missing. Rates are decimals as published, for reference only.
   operations:

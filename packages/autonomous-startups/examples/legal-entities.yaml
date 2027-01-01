@@ -26,7 +26,7 @@ product:
       dataset: https://datasets.do/LegalEntityRecord
       key: [lei]
       indexes: [legalName, jurisdiction, registrationStatus]
-      refresh: 7 days
+      refresh: 8 days
       credit: GLEIF LEI Golden Copy
       limits: All registration statuses, as published. A listing alone does not show that a company is active.
   operations:
