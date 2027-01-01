@@ -356,6 +356,14 @@ const refused: [string, (draft: Draft) => void, ...string[]][] = [
     'unknown-field product.sources.Post.dataset',
   ],
   [
+    'a live source, which is reserved, and nothing that uses it',
+    (d) => {
+      coded(d)
+      d.sources['Post'] = { live: 'https://api.example.com/posts', key: ['slug'] }
+    },
+    'reserved-source product.sources.Post.live',
+  ],
+  [
     'code without a digest',
     (d) => delete coded(d)['digest'],
     'missing-field product.sources.Post.digest',

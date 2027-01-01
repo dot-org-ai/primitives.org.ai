@@ -96,4 +96,5 @@ A host fails if, after the claim, verification of A's key returns B as the id, s
 ## What may still change
 
 `host`, `name`, prices and allowances in the examples are placeholders. Under review: what agents may do to operate a
-startup (`operate`), and search other than exact match. Everything else should stay unless a lane shows it does not fit.
+startup (`operate`), and search other than exact match. A third kind of source, `live`, for a proxy to another API, will be added
+later and leaves existing files valid; until then the name is reserved and refused. Everything else should stay unless a lane shows it does not fit.

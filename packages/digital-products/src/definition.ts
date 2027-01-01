@@ -147,8 +147,8 @@ export function checkProduct(product: unknown, types: unknown, path = 'product')
   })
 }
 
-const isCode = (source: unknown): boolean =>
-  source !== null && typeof source === 'object' && 'code' in source
+const has = (source: unknown, field: string): boolean =>
+  source !== null && typeof source === 'object' && Object.hasOwn(source, field)
 
 /** Each part starts with a letter or digit, so none is empty, hidden or `..`. */
 const CODE = /^\.(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)+$/
@@ -179,8 +179,15 @@ interface KnownSource {
 function checkSources(checker: Checker, value: unknown, path: string, graph: Graph) {
   const sources = new Map<string, KnownSource>()
   for (const [type, source, where] of checker.entries(value, path)) {
+    if (has(source, 'live')) {
+      const message = 'Use `dataset` or `code`. The name `live` is reserved and not supported yet.'
+      checker.add('reserved-source', `${where}.live`, message)
+      // Like code, so that its operations are not reported as well
+      sources.set(type, { byCode: true, key: [], indexes: [] })
+      continue
+    }
     const common = ['indexes', 'refresh', 'credit', 'limits'] as const
-    const byCode = isCode(source)
+    const byCode = has(source, 'code')
     const row: { readonly [key in keyof DatasetSource | keyof CodeSource]?: unknown } | undefined =
       byCode
         ? checker.fields(source, where, ['code', 'digest', 'key'], common)
