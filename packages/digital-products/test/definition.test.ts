@@ -333,6 +333,21 @@ const refused: [string, (draft: Draft) => void, ...string[]][] = [
     `wrong-type ${scene('Post.find', 'hit.expect')}`,
   ],
   [
+    'the reserved access internal, and nothing that uses it',
+    (d) => (d.operations['Author.get(id)']!['access'] = 'internal'),
+    `reserved-access ${op('Author.get(id)', '.access')}`,
+  ],
+  [
+    'a day that does not exist, as an input and in a result',
+    (d) => {
+      coded(d)
+      d.cases['Post.rank'].miss.with.day = '2026-02-30'
+      d.cases['Post.rank'].hit.expect = [{ day: 'yesterday' }]
+    },
+    `wrong-type ${scene('Post.rank', 'hit.expect[0].day')}`,
+    `wrong-type ${scene('Post.rank', 'miss.with.day')}`,
+  ],
+  [
     'an unknown access',
     (d) => (d.operations[GET]!['access'] = 'admin'),
     `wrong-value ${op(GET, '.access')}`,

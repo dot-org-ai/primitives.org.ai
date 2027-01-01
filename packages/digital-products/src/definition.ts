@@ -263,7 +263,10 @@ function checkOperations(
       signature ? [] : ['limit', 'steps']
     )
     checker.text(row?.description, `${where}.description`)
-    checker.oneOf(row?.access, `${where}.access`, ACCESS)
+    if (row?.access === 'internal') {
+      const message = 'Use "key". The name `internal` is reserved and not supported yet.'
+      checker.add('reserved-access', `${where}.access`, message)
+    } else checker.oneOf(row?.access, `${where}.access`, ACCESS)
     checker.whole(row?.limit, `${where}.limit`, 1, MOST_ROWS)
     const returns = checkResult(checker, row?.returns, `${where}.returns`, graph)
     if (!signature) continue
@@ -599,5 +602,7 @@ function checkExpected(
 function checkValue(checker: Checker, field: Field | undefined, value: unknown, path: string) {
   if (!field || fitsField(field, value)) return
   const type = `${field.type}${field.isArray ? '[]' : ''}`
-  checker.add('wrong-type', path, `Write a value of type ${type}.`)
+  const example = { date: '2026-01-31', datetime: '2026-01-31T09:30:00Z' }[field.type]
+  const form = example ? `, such as "${example}"` : ''
+  checker.add('wrong-type', path, `Write a value of type ${type}${form}.`)
 }
