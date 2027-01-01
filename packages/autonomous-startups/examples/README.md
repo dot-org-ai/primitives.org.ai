@@ -76,9 +76,9 @@ A change to a published file has rules too:
   total stays within the `ceiling`. Uses available = `includes` + floor((`ceiling` - `price`) / `over.amount`) * `over.for`.
   Example: `includes: 100`, `price` 900, `over: { amount: 100, for: 20 }`, `ceiling` 1250. The 101st use costs 100 more.
   Three bundles fit, so there are 160 uses and the buyer pays at most 1200.
-- **`every`.** `once` never renews. `month` charges the price again each month, at the revision that was bought, until the
-  buyer cancels; then it runs to the end of the paid month. Each month has fresh uses and a fresh ceiling, and nothing
-  carries over.
+- **`every`.** `once` never renews. `month` charges the price again each month, at the revision that was bought, until
+  the buyer cancels or the seller stops the renewals of an ended offer with notice; then it runs to the end of the paid
+  month. Each month has fresh uses and a fresh ceiling, and nothing carries over.
 - **`ended: true`** stops the sale: nobody new can buy the offer, and its buyers keep it, renewals included,
   until the seller stops those with notice.
 - **`terms`** describes the offer. If it disagrees with the fields, the fields win.
@@ -114,14 +114,19 @@ supported by id.org.ai.
 - **Order of spending.** First `free`. Then the included uses of every live purchase: the one that ends first before the
   others. Only then `over`, again the purchase that ends first before the others. So nobody pays extra while they hold
   uses they already paid for. A monthly purchase ends here with its current paid month. For equal times, the earlier
-  purchase goes first.
+  purchase goes first. A use held by a call that is still running counts as spent, so the next call may start `over`,
+  even if the running call later misses and gives its use back. The ceiling still holds.
 - **Retry.** A call is a retry only if it repeats an idempotency key from the same identity with the same operation and
-  input. It returns the original result and uses nothing. The same idempotency key with a different operation or input
-  is refused. Two calls without one are two uses. An idempotency key is remembered for at least 24 hours.
+  input. It returns the original result and uses nothing. Only a call that returned a result is stored: after a miss, a
+  refusal or an error, the same call with the same idempotency key runs again, and is one use if it now returns a
+  result. The same idempotency key with a different operation or input is refused, also after a miss, a refusal or an
+  error. Two calls without one are two uses. An idempotency key is remembered for at least 24 hours.
 - **Periods.** `free` counts by UTC calendar hour, day or month; `once` is for the life of the identity. An offer's
   `month` runs from the time of purchase to the same day and time in the next month, UTC, or that month's last day if it
-  is shorter, always counted from the original purchase day. If a monthly charge fails, no new month starts until it is
-  paid. `expires` also runs from the time of purchase.
+  is shorter, always counted from the original purchase day. A late payment never moves that day: due on the 1st and
+  paid on the 5th, the month still ends on the 1st of the next month, and from the 1st to the 5th the offer covers no
+  calls. A month that was never paid is never charged later. A purchase that stays unpaid for 30 days ends by itself.
+  `expires` also runs from the time of purchase.
 - **What a buyer keeps.** Every field of the offer stays as bought, and so do `business.seller` and `business.refunds`:
   a monthly purchase keeps being charged by the seller it was bought from. Operations follow the current release, so
   fixes reach everyone.
@@ -130,8 +135,10 @@ supported by id.org.ai.
   new input, removes one or changes its type; tightens access; or lowers `limit`. `takenAway(previous, next, covered)`
   names these. `covered` lists the operations that live purchases cover. Pass it, because a purchase keeps what it was
   bought with: without it, only what the offers in `previous` cover is checked. A change of source, code, steps or data
-  is not one. A monthly purchase is live until it is cancelled, or its
-  renewals are stopped, and its paid month ends.
+  is not one.
+- **Live purchases.** A `once` purchase is live until it expires or is refunded, even when its uses are spent. A monthly
+  one is live until the end of its last paid month once it is cancelled or its renewals are stopped, or until it ends
+  because it stayed unpaid for 30 days.
 - **Urgent withdrawal.** A rollback or an urgent withdrawal never waits. Record which live purchases lost something, and owe
   each the restored operation or a refund of the unused part.
 - **Rollback.** It makes an earlier release current again, with the same file and digest, so no number changes and
