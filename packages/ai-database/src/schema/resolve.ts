@@ -536,6 +536,44 @@ export async function resolveReferenceSpec(
 // =============================================================================
 
 /**
+ * List entities of `type` whose `backrefField` references `id`.
+ *
+ * Used to resolve backward array relations (`Author.posts`, `Tag.posts`,
+ * `Blog.posts: ['<-Post']`) — the referencing side stores the id, so the
+ * inverse is a lookup rather than an edge walk.
+ *
+ * - Single-valued backref (`Post.author: 'Author.posts'`): the stored value is
+ *   the id, so a `where` equality filter suffices.
+ * - Array-valued backref (`Post.tags: ['Tag.posts']`): the stored value is an
+ *   id array. Providers implement `where` as equality, so we list and filter
+ *   for membership instead.
+ */
+export async function listReferencing(
+  provider: DBProvider,
+  type: string,
+  backrefField: string,
+  backrefIsArray: boolean,
+  id: string
+): Promise<Record<string, unknown>[]> {
+  if (!backrefIsArray) {
+    return provider.list(type, { where: { [backrefField]: id } })
+  }
+  const candidates = await provider.list(type)
+  return candidates.filter((candidate) => {
+    const value = candidate[backrefField]
+    if (!Array.isArray(value)) return false
+    return value.some((ref) => {
+      if (typeof ref === 'string') return ref === id
+      if (ref && typeof ref === 'object') {
+        const refId = (ref as Record<string, unknown>)['$id'] ?? (ref as Record<string, unknown>)['id']
+        return refId === id
+      }
+      return false
+    })
+  })
+}
+
+/**
  * Hydrate an entity with lazy-loaded relations
  *
  * For backward edges (direction === 'backward'), we query for entities
@@ -843,9 +881,14 @@ export function hydrateEntity(
                 }
 
                 // Query the related type for entities that reference this entity
-                const results = await provider.list(searchType, {
-                  where: { [backrefField]: id },
-                })
+                const backrefIsArray = searchEntity.fields.get(backrefField)?.isArray === true
+                const results = await listReferencing(
+                  provider,
+                  searchType,
+                  backrefField,
+                  backrefIsArray,
+                  id
+                )
 
                 for (const r of results) {
                   const hydratedEntity = hydrateEntity(r, searchEntity, schema, resolveProvider)

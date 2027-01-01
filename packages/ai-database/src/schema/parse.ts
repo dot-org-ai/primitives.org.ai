@@ -1034,16 +1034,29 @@ export function parseSchema(schema: DatabaseSchema): ParsedSchema {
       if (field.isRelation && field.relatedType && field.backref) {
         const relatedEntity = entities.get(field.relatedType)
         if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
-          // Auto-create the inverse relation
-          // If Post.author -> Author.posts, then Author.posts -> Post[]
+          // Auto-create the inverse relation.
+          //
+          // The originating field stores the reference (Post.author holds the
+          // Author id, Post.tags holds Tag ids), so the inverse is a *backward*
+          // edge: it is resolved by looking up entities of the originating type
+          // whose `backref` field points at us (Author.posts -> Posts where
+          // post.author === author.$id). Without `direction: 'backward'`
+          // hydrateEntity treats the inverse as a forward array and asks the
+          // provider for edges that were never written, so it always resolves
+          // to [].
+          //
+          // If the originating field is itself backward (`['<-Post.author']`),
+          // the inverse is the forward single field that stores the id.
+          const originIsBackward = field.direction === 'backward'
           relatedEntity.fields.set(field.backref, {
             name: field.backref,
             type: entityName,
-            isArray: true, // Backref is always an array
+            isArray: !originIsBackward, // Inverse of a forward ref is always an array
             isOptional: false,
             isRelation: true,
             relatedType: entityName,
             backref: fieldName, // Points back to the original field
+            direction: originIsBackward ? 'forward' : 'backward',
           })
         }
       }
