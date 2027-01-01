@@ -20,7 +20,7 @@ product:
   sources:
     IdentifierCheck:
       code: ./identifier-check.mjs
-      digest: sha256:aaea69030803cd09b42ab500a2107bf3507c7793f4205f34c577a277d6b259c7
+      digest: sha256:254fc593789f990f56b62a4a41ae9450183447d933ed5c63740c53fedeadbbcb
       key: [lei]
   operations:
     IdentifierCheck.verify(lei):

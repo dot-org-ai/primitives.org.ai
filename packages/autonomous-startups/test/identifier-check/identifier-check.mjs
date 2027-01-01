@@ -1,5 +1,4 @@
-// The startup's whole program. It is given { operation, input, limit } and answers { rows }.
-// No key, identity, price or meter reaches it, and it has no network.
+// The check digits of an LEI (ISO 7064, MOD 97-10).
 const remainder = (text) => [...text].reduce((r, c) => Number(String(r) + parseInt(c, 36)) % 97, 0)
 
 export default {
