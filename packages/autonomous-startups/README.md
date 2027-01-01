@@ -30,6 +30,143 @@ startup. The host supplies trusted identifiers and retains authority over launch
 See [the support example](../../verification/business/README.md) for a shared
 capability with two different prices.
 
+### The startup definition format (experimental)
+
+`autonomous-startups/definition` reads a startup written as one YAML or JSON file. `parseDefinition` returns the
+definition or every problem, `checkChange` compares it with the published one, `takenAway` names what a release takes
+away from buyers, and `digest` gives a SHA-256 that does not depend on the order of fields. The command checks a file,
+and prints its digest if it is valid:
+
+```bash
+npx -p autonomous-startups check-startup startup.yaml --previous published.yaml
+```
+
+The format is experimental. It has not yet been shown to fit real startups, and it may change until then, also in ways
+that make existing files invalid.
+
+The file is data and holds no secrets. Every field is required unless marked optional, and an unknown field is an error.
+
+| Part | Says | Checked by |
+| --- | --- | --- |
+| `$context`, `$type`, `format` | Always `https://schema.org.ai`, `Startup` and `1`. | `autonomous-startups` |
+| `$id`, `name`, `description`, `host` | Which startup this is. `$id` never changes. `name` and `host` can. | `autonomous-startups` |
+| `business` | `customer`, whom it serves, and `seller`, an id. Optional: `support`, an email or https address, and `refunds`, one sentence. | `autonomous-startups` |
+| `types` | The records, in a small part of GraphDL | `@graphdl/core/definition` |
+| `product` | `name`, `version`, `release`, a source for each type, operations and cases | `digital-products/definition` |
+| `claim`, `free` | `claim.within`: how long a key works that no person has claimed. `free`, optional: what each identity can use without paying. | `autonomous-startups` |
+| `offers` | What is sold, at which price, up to which ceiling | `business-as-code/offer` |
+
+A type with its source, two operations and the cases of one of them:
+
+```yaml
+types:
+  Thing: { id: string, label: string, note: string? }
+product:
+  sources:
+    Thing:
+      dataset: https://example.com/things
+      key: [id]
+      indexes: [label]
+      refresh: 1 day
+      credit: Example
+      limits: None known.
+  operations:
+    Thing.get(id): { returns: Thing, description: One thing., access: key }
+    Thing.find(label): { returns: 'Thing[]', description: Things with this label., access: key, limit: 10 }
+  cases:
+    Thing.get:
+      hit: { with: { id: a }, expect: { label: First } }
+      miss: { with: { id: none } }
+```
+
+An offer that covers both:
+
+```yaml
+offers:
+  basic:
+    revision: 1
+    terms: 100 uses each month.
+    covers: [Thing.get, Thing.find]
+    includes: 100
+    price: { currency: USD, amount: 900 }
+    every: month
+    over: { amount: 100, for: 20 }
+    ceiling: { currency: USD, amount: 1250 }
+```
+
+#### What the validator checks
+
+- **Text.** At most 64,000 characters, without YAML anchors, aliases, tags, directives or repeated keys. Text fields are
+  one line, without control characters or marks that turn the direction of text. `$id` has at most 256 characters and no
+  `?`, `#`, `@` or `\`. The startup's `description` has at least 21 characters.
+- **Names.** Fields, verbs, steps and offers are written like `thingLabel`, without underscores, and types like
+  `OtherThing`. An offer's name has at most 64 characters. Two types cannot differ only in capitals.
+- **Durations** are whole minutes, hours or days: `1 day`, `24 hours`. `claim.within` is at most 30 days.
+- **Types.** A field is `string`, `int`, `number`, `boolean`, `date`, `datetime` or `url`, with `?` if it can be absent.
+  Everything else that GraphDL has is reserved. A `date` is a real day, `2026-01-31`. A `datetime` is UTC,
+  `2026-01-31T09:30:00Z`, with optional fractions of a second.
+- **Sources.** A source has either `dataset`, an address, or `code`, a file. With `dataset`, `key`, `indexes`, `refresh`,
+  `credit` and `limits` are required, and every field of the type is a `string`, `date`, `datetime` or `url`. With
+  `code`, only `key` and `digest` are required. `refresh` is how often the data is meant to be renewed, `credit` is who to
+  name as the source, and `limits` is what the data does not show.
+- **Operations.** An input is a `string` or `date` field of the type it is on, and `?` marks an optional one. `cursor`,
+  `scope` and `spend` are reserved. A result is a declared type, `T` or `T[]`. `get` takes the whole source key and
+  returns one record. `find` takes at least one input, all of them indexed, matches them exactly, and returns a page of at
+  most `limit`, which is 50 or less. Any other verb must list `steps`.
+- **Code.** Operations on a type whose source is `code` can have any verb, take any `string` or `date` fields and need no
+  `steps`. `limit` is required when they return a list. `code` is a `.mjs` or `.js` file in the folder of the definition
+  or below, such as `./code.mjs`, and `digest` is `sha256:` and the hash of that file. The command reads the file and
+  never runs it. It must be self-contained, so that the digest covers all of it: the word `import`, `require(` and
+  `export ... from` are refused, also in comments. So is the word `from` directly before a quote, as in `'copied from'`.
+  Code that is built at run time cannot be seen this way.
+- **Steps.** `steps` is an ordered list of `{ id, use, with }`. `with` maps an input to `input.<name>` or
+  `<earlier step id>.<field>` of the same type. A step that returns a list has no fields to use. Operations cannot use
+  each other in a circle. The result is the last step's. An optional input cannot feed a required one; an optional field
+  can.
+- **Access.** `anyone` needs nothing, `key` needs a key, and `account` needs a key whose identity a person has claimed. An
+  operation cannot have looser access than one that its steps use. An offer cannot cover an `anyone` operation. Every
+  other operation needs `free` or an offer that covers it.
+- **Cases.** Each operation has a `hit` and a `miss`. Values have their declared types, and an input is never empty.
+  `expect` is a subset: other fields may differ. It names at least one field, and never `null`. For a page, each listed
+  row must be on it.
+- **Free.** `uses`, at least 1, per `hour`, `day`, `month` or `once`.
+- **Money** is a whole number of the currency's minor units, at least 1, taxes included. All offers use one currency.
+  `offers` can be empty: `{}`.
+- **`terms`** describes the offer. If it disagrees with the fields, the fields win.
+- **`every`** is `once`, for one purchase that ends after `expires`, or `month`, for a purchase that renews each month with
+  fresh uses and a fresh ceiling. `expires` is required for `once` and not allowed for `month`.
+- **`over`** is optional: `amount` is the price of each further bundle of `for` uses that is started after `includes`.
+- **`ceiling`** is the most that one purchase can cost, for each period. Without `over` it equals the price. With `over`,
+  it allows at least one further bundle. In the example above three bundles fit, so there are 160 uses for at most 1200.
+- **`ended`** is optional, and only `true`: the offer is not sold to anyone new, and its buyers keep it. All other rules
+  still apply to it, and it still covers its operations.
+
+#### What a change needs
+
+`checkChange(previous, next)` refuses another `$id`, and checks three numbers of at most 1,000,000:
+
+- **`release`** rises with every change.
+- **`version`** rises when a change can break a caller: it removes an operation, removes or changes a field, removes an
+  input or requires a new one, changes a result or tightens access. It never goes down.
+- **`revision`** of an offer rises when its promise changes: a field of the offer, `business.seller`, `business.refunds`,
+  or for an operation it covers the steps, source, result, inputs, access or `limit`, also of the operations that its
+  steps use. New fields, new optional inputs, indexes, `credit`, descriptions, the order of `covers`, `ended`,
+  `business.support`, `free` and `claim.within` are no part of it. `168 hours` equals `7 days`. A higher revision is
+  allowed without a change, and a new offer can start at any. It never goes down.
+
+`takenAway(previous, next, covered)` names each covered operation that `next` removes, and each from which it removes a
+returned field, changes its type or makes it optional; requires a new input, removes one or changes its type; tightens
+access; or lowers `limit`. A change of source, code or steps is not one. Without `covered`, it looks at what the offers in
+`previous` cover.
+
+#### How the format may grow
+
+Once the format is no longer experimental, existing files stay valid and keep their meaning. New fields are then
+optional, and leaving one out means what it meant before. What is refused may be allowed later: a new value of a field, a
+higher limit, or what is reserved. Reserved are the source `live`, for a proxy to another API, the access `internal`, for
+an operation that is used only as a step, other field types, and the input names `cursor`, `scope` and `spend`. A change
+that makes an existing file invalid, or gives it another meaning, is then format 2.
+
 ### Running a franchise
 
 The optional `autonomous-startups/franchise` entry point composes

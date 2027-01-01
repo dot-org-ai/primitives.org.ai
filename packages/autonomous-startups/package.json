@@ -5,7 +5,14 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "check-startup": "./bin/check-startup.mjs"
+  },
   "exports": {
+    "./definition": {
+      "types": "./dist/definition.d.ts",
+      "default": "./dist/definition.js"
+    },
     "./franchise": {
       "types": "./dist/franchise/index.d.ts",
       "default": "./dist/franchise/index.js"
@@ -16,6 +23,7 @@
     }
   },
   "files": [
+    "bin",
     "dist",
     "src/**/*.ts",
     "README.md",
@@ -34,6 +42,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@graphdl/core": "workspace:*",
     "@org.ai/authority": "workspace:*",
     "@org.ai/types": "workspace:*",
     "business-as-code": "workspace:*",
@@ -41,7 +50,8 @@
     "digital-products": "workspace:*",
     "digital-tools": "workspace:*",
     "digital-workers": "workspace:*",
-    "services-as-software": "workspace:*"
+    "services-as-software": "workspace:*",
+    "yaml": "^2.8.0"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

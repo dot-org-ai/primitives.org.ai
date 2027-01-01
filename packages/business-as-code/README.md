@@ -625,6 +625,10 @@ A receipt can also pin how its price was set. `selectCatalog` applies a versione
 
 An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it. It refuses offers that resell each other in a circle, since none of them would deliver.
 
+### Offers in a startup definition
+
+`business-as-code/offer` checks an `Offer` of a [startup definition](../autonomous-startups/README.md#the-startup-definition-format-experimental). `checkOffer` lists everything wrong with one, `compareOffers` asks for a higher revision when its promise changes, and `offerMoney` gives an amount as exact `Money`. `finance` exports the same.
+
 ### Settlement
 
 `replaySettlement` follows each sale, supplier bill and sponsor credit from the accepted agreement to confirmed money. It records decisions and evidence but never moves funds.

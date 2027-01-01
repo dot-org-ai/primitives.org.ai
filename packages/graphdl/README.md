@@ -151,6 +151,12 @@ The host chooses the readers for each vocabulary. GraphDL has no runtime depende
 on the Gherkin parser, a business domain, MDX, or a verifier. Readers should only
 interpret data. A scenario illustrates a rule and cannot supply a metric observation.
 
+### Definitions written as data
+
+`@graphdl/core/definition` checks a block of types and operation signatures that come from a file.
+`parseTypes` returns the graph and every problem, `parseOperation('Post.find(author, tag?)')` reads a
+signature, and `parseResult('Post[]')` reads what it returns. No input makes them throw.
+
 ### Graph DSL
 
 The `Graph()` function is the primary way to define entity schemas.
