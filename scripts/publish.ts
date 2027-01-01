@@ -33,6 +33,7 @@ import {
   toPublishedManifest,
   type PackageJson,
 } from './packages.js'
+import { expectScript } from './npm-in-expect.js'
 import { npmVersion, refuseUnlessReady } from './publish-guard.js'
 
 function writePackageJson(pkgDir: string, pkg: PackageJson): void {
@@ -63,30 +64,6 @@ function hasExpect(): boolean {
   return spawnSync('which', ['expect'], { stdio: 'pipe' }).status === 0
 }
 
-/**
- * Tcl program that drives an interactive npm command on our behalf:
- *  - spawns the command with a PTY (so npm thinks it's interactive)
- *  - sends Enter when npm prompts "Press ENTER to open in the browser…"
- *  - waits up to 10 minutes for the user to authorize in the browser
- *  - inherits stdout so all npm output streams through
- */
-function expectScript(spawnLine: string): string {
-  return [
-    'set timeout 600',
-    'log_user 1',
-    spawnLine,
-    'expect {',
-    '  -re {Press \\[Enter\\] to open in the browser} { send "\\r"; exp_continue }',
-    '  -re {Press ENTER to open}                      { send "\\r"; exp_continue }',
-    '  -re {to open in the browser}                   { send "\\r"; exp_continue }',
-    '  timeout                                         { puts stderr "*** timeout ***"; exit 2 }',
-    '  eof',
-    '}',
-    'catch wait result',
-    'exit [lindex $result 3]',
-  ].join('\n')
-}
-
 /** The npm command that runs now, to stop it with this script */
 let running: ChildProcess | undefined
 
@@ -111,7 +88,8 @@ function run(command: string, args: string[], cwd: string): Promise<number> {
  * - Non-TTY mode (agent / pipe): wrap with `expect` so npm sees a PTY and we
  *   auto-feed Enter on "Press ENTER to open in the browser…". The browser
  *   opens via npm's own `open` call; the human authorizes once; publish
- *   proceeds. If `expect` isn't on PATH we fall back to inherit-stdio with a
+ *   proceeds. If a login stays open, the approval page is opened once more (see
+ *   npm-in-expect.ts). If `expect` isn't on PATH we fall back to inherit-stdio with a
  *   loud warning — the call will likely fail in non-TTY mode but at least
  *   the reason is visible.
  *
@@ -128,15 +106,7 @@ async function runNpmWithAutoAuth(args: string[], cwd: string): Promise<number> 
     )
     return run('npm', args, cwd)
   }
-  const spawnLine = ['spawn', 'npm', ...args].map(quoteForTcl).join(' ')
-  return run('expect', ['-c', expectScript(spawnLine)], cwd)
-}
-
-/** Minimal Tcl quoting: leave alphanum/safe punctuation alone, brace-wrap the rest. */
-function quoteForTcl(s: string): string {
-  if (/^[A-Za-z0-9._/@:=-]+$/.test(s)) return s
-  if (!/[{}\\]/.test(s)) return `{${s}}`
-  return `"${s.replace(/[\\$\[\]"]/g, (c) => `\\${c}`)}"`
+  return run('expect', ['-c', expectScript(args)], cwd)
 }
 
 /**
