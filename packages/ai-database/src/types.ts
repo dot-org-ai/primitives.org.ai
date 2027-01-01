@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { MDXLD } from 'mdxld'
+import type { MDXLDDocument } from 'mdxld'
 import type { ParsedFieldType, RelationshipOperatorType } from '@org.ai/types'
 import type {
   Verb,
@@ -73,7 +73,7 @@ export interface ThingFlat {
  * }
  * ```
  */
-export interface ThingExpanded extends MDXLD {
+export interface ThingExpanded extends MDXLDDocument {
   /** Unique identifier */
   id: string
   /** Entity type */

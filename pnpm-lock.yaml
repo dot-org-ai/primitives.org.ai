@@ -69,8 +69,8 @@ importers:
         specifier: ^0.12.0
         version: 0.12.0
       mdxld:
-        specifier: ^1.0.1
-        version: 1.0.1(@mdx-js/mdx@3.1.1)(web-streams-polyfill@4.0.0-beta.3)
+        specifier: ^1.9.1
+        version: 1.9.1(ai-database@2.4.0(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))(drizzle-orm@0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0))(hono@4.11.7)(jose@6.2.3)(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(react-dom@19.2.1(react@19.2.0))(react@19.2.0)(vitest@3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)))(ai-functions@packages+ai-functions)(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))
       rpc.do:
         specifier: ^0.2.3
         version: 0.2.3(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
@@ -835,6 +835,12 @@ packages:
     resolution: {integrity: sha512-30iZtAPgz+LTIYoeivqYo853f02jBYSd5uGnGpkFV0M3xOt9aN73erkgYAmZU43x4VfqcnLxW9Kpg3R5LC4YYw==}
     engines: {node: '>=6.0.0'}
 
+  '@ark/schema@0.56.2':
+    resolution: {integrity: sha512-Qx4D2JFbBWpntiHZaTv7bGG4H/M2rigiknezKg/WVyDSaLdE4YCcWAOoFB7pjjDqHbbV2OqRfntm1nnXvwMexg==}
+
+  '@ark/util@0.56.2':
+    resolution: {integrity: sha512-9kU2sUE38FZEGG7l3hamYMBieLYEJh2L1mrYD2eXpT+78EnQSV1bhjxJhnxGBMSTbtwpBSDNSK+K60WvaI/DTQ==}
+
   '@ast-grep/napi-darwin-arm64@0.40.0':
     resolution: {integrity: sha512-ZMjl5yLhKjxdwbqEEdMizgQdWH2NrWsM6Px+JuGErgCDe6Aedq9yurEPV7veybGdLVJQhOah6htlSflXxjHnYA==}
     engines: {node: '>= 10'}
@@ -1461,10 +1467,6 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
-
-  '@digitalbazaar/http-client@3.4.1':
-    resolution: {integrity: sha512-Ahk1N+s7urkgj7WvvUND5f8GiWEPfUw0D41hdElaqLgu8wZScI8gdI0q+qWw5N1d35x7GCRH2uk9mi+Uzo9M3g==}
-    engines: {node: '>=14.0'}
 
   '@dotenvx/dotenvx@1.31.0':
     resolution: {integrity: sha512-GeDxvtjiRuoyWVU9nQneId879zIyNdL05bS7RKiqMkfBSKpHMWHLoRyRqjYWLaXmX/llKO1hTlqHDmatkQAjPA==}
@@ -2305,6 +2307,10 @@ packages:
   '@formatjs/intl-localematcher@0.6.2':
     resolution: {integrity: sha512-XOMO2Hupl0wdd172Y06h6kLpBz6Dv+J4okPLl4LPtzbr8f66WbIoy4ev98EBuZ6ZK4h5ydTN6XneT4QVpD7cdA==}
 
+  '@graphdl/core@0.4.0':
+    resolution: {integrity: sha512-6bAkyN5+e6Kp4pcopas5GytkW66I0e9Hp+sBRKsuij1rkGsAMI+9mqKHrr3BCN5aZvfpHrPJgPSkDj21FvjD+w==}
+    engines: {node: '>=18'}
+
   '@humanfs/core@0.19.1':
     resolution: {integrity: sha512-5DyQ4+1JEUzejeK1JGICcideyfUbGixgS9jNgex5nqkW+cY7WZhxBigmieN5Qnw9ZosSNVC9KQKyb+GUaGyKUA==}
     engines: {node: '>=18.18.0'}
@@ -2730,6 +2736,9 @@ packages:
   '@orama/orama@3.1.16':
     resolution: {integrity: sha512-scSmQBD8eANlMUOglxHrN1JdSW8tDghsPuS83otqealBiIeMukCQMOf/wc0JJjDXomqwNdEQFLXLGHrU6PGxuA==}
     engines: {node: '>= 20.0.0'}
+
+  '@org.ai/types@2.4.0':
+    resolution: {integrity: sha512-hN75lnbQZgeTGa9hZu6fKW0lebofjZzlT3vh8TxJfixIP01h7o+yfOrJGCyYNByCBXlqeFP3gA4ruKz4OLl2sA==}
 
   '@peculiar/asn1-schema@2.7.0':
     resolution: {integrity: sha512-W8ZfWzLmQnrcky+eh3tni4IozMdqBDiHWU0N+vve/UGjMaUs8c0L7A2oEdkBXS8rTpWDpK/aoI3DG/L/hxmxPg==}
@@ -4053,6 +4062,29 @@ packages:
     resolution: {integrity: sha512-kja8j7PjmncONqaTsB8fQ+wE2mSU2DJ9D4XKoJ5PFWIdRMa6SLSN1ff4mOr4jCbfRSsxR4keIiySJU0N9T5hIQ==}
     engines: {node: '>= 8.0.0'}
 
+  ai-database@2.4.0:
+    resolution: {integrity: sha512-DYYs/djWKO+sX4EoItlE6w8bWhL3VJJ8Hl97srZ3VMVbwhwfkh9QAzzoQeGy4XL9r0HfPWCNsvVBx2WuEa1Nww==}
+    peerDependencies:
+      drizzle-orm: ^0.36.0
+      vitest: ^2.0.0
+    peerDependenciesMeta:
+      drizzle-orm:
+        optional: true
+      vitest:
+        optional: true
+
+  ai-evaluate@2.4.0:
+    resolution: {integrity: sha512-DssjJdthZT0ufrJYUTvWFDueybD9knbTY/62b0185/k+mMwKp4gL1tk6z/FhewpgVIkpQUdG+QFZJce4QrCVEA==}
+
+  ai-functions@2.4.0:
+    resolution: {integrity: sha512-gKcCikGLzriVxapIRwHmcWhFgswrYInMfAConTyzEtEcsjwlXXN8MCv+qRnK6BYfUbvOcSFjZgomwABHRGGfeQ==}
+
+  ai-providers@2.4.0:
+    resolution: {integrity: sha512-Z+WKwLeKx2bkSnKiDroh63KLU0k/f/Nd3/JW6LdjwEzzqoKMRUCzKvIv+IF0ZmVn8AeDnF6yVRtH99lsWNSEsw==}
+
+  ai-workflows@2.4.0:
+    resolution: {integrity: sha512-rOmlDKVGl1R4YUuJKHRqWd0gBR/gLdQ/4q19I+4uVh827m4Liy2agh/kXN+qerKgb3RD/6XOJBcqGg86TpxYcA==}
+
   ai@5.0.108:
     resolution: {integrity: sha512-Jex3Lb7V41NNpuqJHKgrwoU6BCLHdI1Pg4qb4GJH4jRIDRXUBySJErHjyN4oTCwbiYCeb/8II9EnqSRPq9EifA==}
     engines: {node: '>=18'}
@@ -4108,6 +4140,12 @@ packages:
   aria-hidden@1.2.6:
     resolution: {integrity: sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA==}
     engines: {node: '>=10'}
+
+  arkregex@0.0.8:
+    resolution: {integrity: sha512-PJcx6G1kQTgLKPUbeYlYecDRaKq15AMSGVajlKFYWlPeJRQL+j3dKE6tyMs40HZ99djS1l9Vhl3ezAHy9JBIqQ==}
+
+  arktype@2.2.3:
+    resolution: {integrity: sha512-7W+0RLTUNJiBFIIZXwOQxSR8Z273IAd6IvqBeG9+gHnQKFsIx2C0iOtGTmMrPnlX4qLXyc5+ll7A0BIj9WrbTg==}
 
   array-union@2.1.0:
     resolution: {integrity: sha512-HGyxoOTYUyCM6stUe6EJgnd4EoewAI7zMdfqO+kGjnlZmBDz/cR5pf8r/cR4Wq60sL/p0IkcjUEEPwS3GFrIyw==}
@@ -4225,9 +4263,6 @@ packages:
 
   caniuse-lite@1.0.30001759:
     resolution: {integrity: sha512-Pzfx9fOKoKvevQf8oCXoyNRQ5QyxJj+3O0Rqx2V5oxT61KGx8+n6hV/IUyJeifUci2clnmmKVpvtiqRzgiWjSw==}
-
-  canonicalize@1.0.8:
-    resolution: {integrity: sha512-0CNTVCLZggSh7bc5VkX5WWPWO+cyZbNd07IHIsSXLia/eAq+r836hgk+8BKoEh7949Mda87VUOitx5OddVj64A==}
 
   capnweb@0.1.0:
     resolution: {integrity: sha512-+pygKx1JFTZTRdd1hHgaBRg5BwULEDZq8ZoHXkYP2GXNV3lrjXLj5qzlGz+SgBCJjWUmNBtlh7JPWdr0wIbY8w==}
@@ -4389,10 +4424,6 @@ packages:
   data-uri-to-buffer@2.0.2:
     resolution: {integrity: sha512-ND9qDTLc6diwj+Xe5cdAgVTbLVdXbtxTJRXRhli8Mowuaan+0EJOtdqJ0QCHNSSPyoXGx9HX2/VMnKeC34AChA==}
 
-  data-uri-to-buffer@4.0.1:
-    resolution: {integrity: sha512-0R9ikRb668HB7QDxT1vkpuUBtqc53YyAwMwGeUFKRojY/NWKvdZ+9UYtRfGmhqNbRkTSVpMbmyhXipFFv2cb/A==}
-    engines: {node: '>= 12'}
-
   dataloader@1.4.0:
     resolution: {integrity: sha512-68s5jYdlvasItOJnCuI2Q9s4q98g0pCyL3HrcKJu8KNugUl8ahgmZYg38ysLTgQjjXX3H8CJLkAvWrclWfcalw==}
 
@@ -4466,6 +4497,9 @@ packages:
 
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
+
+  digital-objects@1.1.0:
+    resolution: {integrity: sha512-NOczRLUXxPJwdqxQyRpkaHY0Q+XXAvgE++lOPn2EOzSCAkRW/YYyM9h4qZLgEIcN3ElEDoilcU23GN3qoBzgkw==}
 
   dir-glob@3.0.1:
     resolution: {integrity: sha512-WkrWp9GR4KXfKGYzOLmTuGVi1UWFfws377n9cc55/tb6DuqyF6pcQ5AbiHEshaDpY9v6oaSr2XCDidGmMwdzIA==}
@@ -4848,9 +4882,6 @@ packages:
   fastq@1.19.1:
     resolution: {integrity: sha512-GwLTyxkCXjXbxqIhTsMI2Nui8huMPtnxg7krajPJAjnEG/iiOS7i+zCtWGZR9G0NBKbXKh6X9m9UIsYX/N6vvQ==}
 
-  fault@2.0.1:
-    resolution: {integrity: sha512-WtySTkS4OKev5JtpHXnib4Gxiurzh5NCGvWrFaZ34m6JehfTUhKZvn9njTfw48t6JumVQOmrKqpmGcdwxnhqBQ==}
-
   fdir@6.5.0:
     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
     engines: {node: '>=12.0.0'}
@@ -4859,10 +4890,6 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
-
-  fetch-blob@3.2.0:
-    resolution: {integrity: sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==}
-    engines: {node: ^12.20 || >= 14.13}
 
   file-entry-cache@8.0.0:
     resolution: {integrity: sha512-XXTUwCvisa5oacNGRP9SfNtYBNAMi+RPwBFmblZEF7N7swHYQS6/Zfk7SRwx4D5j3CH211YNRco1DEMNVfZCnQ==}
@@ -4913,17 +4940,9 @@ packages:
     resolution: {integrity: sha512-8RipRLol37bNs2bhoV67fiTEvdTrbMUYcFTiy3+wuuOnUog2QBHCZWXDRijWQfAkhBj2Uf5UnVaiWwA5vdd82w==}
     engines: {node: '>= 6'}
 
-  format@0.2.2:
-    resolution: {integrity: sha512-wzsgA6WOq+09wrU1tsJ09udeR/YZRaeArL9e1wPbFg3GG2yDnC2ldKpxs4xunpFF9DgqCqOIra3bc1HWrJ37Ww==}
-    engines: {node: '>=0.4.x'}
-
   formdata-node@4.4.1:
     resolution: {integrity: sha512-0iirZp3uVDjVGt9p49aTaqjk84TrglENEDuqfdlZQ1roC9CWlPk6Avf8EEnZNcAqPonwkG35x4n3ww/1THYAeQ==}
     engines: {node: '>= 12.20'}
-
-  formdata-polyfill@4.0.10:
-    resolution: {integrity: sha512-buewHzMvYL29jdeQTVILecSaZKnt/RJWjoZCF5OW60Z67/GmSLBkOFM7qh1PI3zFNtJbaZL5eQu1vLfazOwj4g==}
-    engines: {node: '>=12.20.0'}
 
   forwarded@0.2.0:
     resolution: {integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==}
@@ -5404,17 +5423,8 @@ packages:
   json-stable-stringify-without-jsonify@1.0.1:
     resolution: {integrity: sha512-Bdboy+l7tA3OGW6FjyFHWkP5LuByj1Tk33Ljyq0axyzdk9//JSi2u3fP1QSmd1KNwq6VOKYGlAu87CisVir6Pw==}
 
-  json5@2.2.3:
-    resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
-    engines: {node: '>=6'}
-    hasBin: true
-
   jsonfile@4.0.0:
     resolution: {integrity: sha512-m6F1R3z8jjlf2imQHS2Qez5sjKWQzbuuhuJ/FKYFRZvPE3PuHcSMVZzfsLhGVOkfd20obL5SWEBew5ShlquNxg==}
-
-  jsonld@8.3.3:
-    resolution: {integrity: sha512-9YcilrF+dLfg9NTEof/mJLMtbdX1RJ8dbWtJgE00cMOIohb1lIyJl710vFiTaiHTl6ZYODJuBd32xFvUhmv3kg==}
-    engines: {node: '>=14'}
 
   keytar@7.9.0:
     resolution: {integrity: sha512-VPD8mtVtm5JNtA2AErl6Chp06JBfy7diFQ7TQQhdpWOl6MrCRB+eRbvAZUsbGQS9kiMq0coJsy0W0vHpDCkWsQ==}
@@ -5426,19 +5436,8 @@ packages:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
 
-  ky-universal@0.11.0:
-    resolution: {integrity: sha512-65KyweaWvk+uKKkCrfAf+xqN2/epw1IJDtlyCPxYffFCMR8u1sp2U65NtWpnozYfZxQ6IUzIlvUcw+hQ82U2Xw==}
-    engines: {node: '>=14.16'}
-    peerDependencies:
-      ky: '>=0.31.4'
-      web-streams-polyfill: '>=3.2.1'
-    peerDependenciesMeta:
-      web-streams-polyfill:
-        optional: true
-
-  ky@0.33.3:
-    resolution: {integrity: sha512-CasD9OCEQSFIam2U8efFK81Yeg8vNMTBUqtMOHlrcWQHqUX3HeCl9Dr31u4toV7emlH8Mymk5+9p0lL6mKb/Xw==}
-    engines: {node: '>=14.16'}
+  language-models@2.4.0:
+    resolution: {integrity: sha512-bZdJ+RLkqeJjvTwMIWelRyamteayqiPlDii5MMT/m4XJj7jzwmkj7oV9cxzm5jdwBTrFvoLqFmtsWMvflsXidQ==}
 
   leb@1.0.0:
     resolution: {integrity: sha512-Y3c3QZfvKWHX60BVOQPhLCvVGmDYWyJEiINE3drOog6KCyN2AOwvuQQzlS3uJg1J85kzpILXIUwRXULWavir+w==}
@@ -5550,10 +5549,6 @@ packages:
     resolution: {integrity: sha512-B5Y16Jr9LB9dHVkh6ZevG+vAbOsNOYCX+sXvFWFu7B3Iz5mijW3zdbMyhsh8ANd2mSWBYdJgnqi+mL7/LrOPYg==}
     engines: {node: 20 || >=22}
 
-  lru-cache@6.0.0:
-    resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
-    engines: {node: '>=10'}
-
   lucide-react@0.552.0:
     resolution: {integrity: sha512-g9WCjmfwqbexSnZE+2cl21PCfXOcqnGeWeMTNAOGEfpPbm/ZF4YIq77Z8qWrxbu660EKuLB4nSLggoKnCb+isw==}
     peerDependencies:
@@ -5588,9 +5583,6 @@ packages:
 
   mdast-util-from-markdown@2.0.2:
     resolution: {integrity: sha512-uZhTV/8NBuw0WHkPTrCqDOl0zVe1BIng5ZtHoDk49ME1qqcjYmmLmOf0gELgcRMxN4w2iuIeVso5/6QymSrgmA==}
-
-  mdast-util-frontmatter@2.0.1:
-    resolution: {integrity: sha512-LRqI9+wdgC25P0URIJY9vwocIzCcksduHQ9OF2joxQoyTNVduwLAFUzjoopuRJbJAReaKrNQKAZKL3uCMugWJA==}
 
   mdast-util-gfm-autolink-literal@2.0.1:
     resolution: {integrity: sha512-5HVP2MKaP6L+G6YaxPNjuL0BPrq9orG3TsrZ9YXbA3vDw/ACI4MEsnoDpn6ZNm7GnZgtAcONJyPhOP8tNJQavQ==}
@@ -5634,8 +5626,20 @@ packages:
   mdast-util-to-string@4.0.0:
     resolution: {integrity: sha512-0H44vDimn51F0YwvxSJSm0eCDOJTRlmN0R1yBh4HLj9wiV1Dn0QoXGbvFAWj2hSItVTlCmBF1hqKlIyUBVFLPg==}
 
-  mdxld@1.0.1:
-    resolution: {integrity: sha512-qd6+k8TTuT/q3jOnuewtaCWwp+gY++ye4l/LXmxOkGOrV+XyLf4SIYw605TEbiKO3c0tJe/Beex6p3n55n52VQ==}
+  mdxld@1.9.1:
+    resolution: {integrity: sha512-Ec9yGhCSPU0Ek3TMsFCx2vJXSfoUI04kUEYwTFcdmgLrzlOc+wLOymm44dWldLjDzl82dzxeDs/+UXUMW9x/rA==}
+    hasBin: true
+    peerDependencies:
+      ai-database: '>=2.0.0'
+      ai-functions: '>=2.0.0'
+      ai-workflows: '>=2.0.0'
+    peerDependenciesMeta:
+      ai-database:
+        optional: true
+      ai-functions:
+        optional: true
+      ai-workflows:
+        optional: true
 
   media-typer@1.1.0:
     resolution: {integrity: sha512-aisnrDP4GNe06UcKFnV5bfMNPBUw4jsLGaWwWfnH3v02GnBuXX2MCVn5RbrWo0j3pczUilYblq7fQ7Nw2t5XKw==}
@@ -5654,9 +5658,6 @@ packages:
 
   micromark-core-commonmark@2.0.3:
     resolution: {integrity: sha512-RDBrHEMSxVFLg6xvnXmb1Ayr2WzLAWjeSATAoxwKYJV94TeNavgoIdA0a9ytzDSVzBy2YKFK+emCPOEibLeCrg==}
-
-  micromark-extension-frontmatter@2.0.0:
-    resolution: {integrity: sha512-C4AkuM3dA58cgZha7zVnuVxBhDsbttIMiytjgsM2XbHAB2faRVaHRle40558FBN+DJcrLNCoqG5mlrpdU4cRtg==}
 
   micromark-extension-gfm-autolink-literal@2.1.0:
     resolution: {integrity: sha512-oOg7knzhicgQ3t4QCjCWgTmfNhvQbDDnJeVu9v81r7NltNCVmhPy1fJRX27pISafdjL+SVc4d3l48Gb6pbRypw==}
@@ -5928,10 +5929,6 @@ packages:
     peerDependenciesMeta:
       encoding:
         optional: true
-
-  node-fetch@3.3.2:
-    resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
-    engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
   npm-run-path@4.0.1:
     resolution: {integrity: sha512-S48WzZW777zhNIrn7gxOlISNAqi9ZC/uQFnRdbeIHhZhCA6UqpkOT8T1G7BvfdgP4Er8gF4sUbaS0i7QvIfCWw==}
@@ -6231,10 +6228,6 @@ packages:
     resolution: {integrity: sha512-y3bGgqKj3QBdxLbLkomlohkvsA8gdAiUQlSBJnBhfn+BPxg4bc62d8TcBW15wavDfgexCgccckhcZvywyQYPOw==}
     hasBin: true
 
-  rdf-canonize@3.4.0:
-    resolution: {integrity: sha512-fUeWjrkOO0t1rg7B2fdyDTvngj+9RlUyL92vOdiB7c0FPguWVsniIMjEtHH+meLBO9rzkUlUzBVXgWrjI8P9LA==}
-    engines: {node: '>=12'}
-
   react-dom@19.2.1:
     resolution: {integrity: sha512-ibrK8llX2a4eOskq1mXKu/TGZj9qzomO+sNfO98M6d9zIPOEhlBkMkBUBLd1vgS0gQsLDBzA+8jJBVXDnfHmJg==}
     peerDependencies:
@@ -6322,19 +6315,11 @@ packages:
   rehype-recma@1.0.0:
     resolution: {integrity: sha512-lqA4rGUf1JmacCNWWZx0Wv1dHqMwxzsDWYMTowuplHF3xH0N/MmrZ/G3BDZnzAkRmxDadujCjaKM2hqYdCBOGw==}
 
-  remark-frontmatter@5.0.0:
-    resolution: {integrity: sha512-XTFYvNASMe5iPN0719nPrdItC9aU0ssC4v14mH1BCi1u0n1gAocqcujWUrByftZTbLhRtiKRyjYTSIOcr69UVQ==}
-
   remark-gfm@4.0.1:
     resolution: {integrity: sha512-1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg==}
 
   remark-mdx@3.1.1:
     resolution: {integrity: sha512-Pjj2IYlUY3+D8x00UJsIOg5BEvfMyeI+2uLPn9VO9Wg4MEtN/VTIq2NEJQfde9PnX15KgtHyl9S0BcTnWrIuWg==}
-
-  remark-mdxld@0.2.1:
-    resolution: {integrity: sha512-kpBRbca3zmq/md3POwLVxQHZhF7QLYVNJdp46xs8b1VlsH9GK2Pssg1HpMVkGetrngJjDLc7j4hyT7VAKyfY+A==}
-    peerDependencies:
-      '@mdx-js/mdx': ^3.0.0
 
   remark-parse@11.0.0:
     resolution: {integrity: sha512-FCxlKLNGknS5ba/1lmpYijMUzX2esxW5xQqjWxw2eHFfS2MSdaHVINFmhjo+qN1WhZhNimq0dZATN9pH0IDrpA==}
@@ -6461,9 +6446,6 @@ packages:
 
   set-cookie-parser@2.7.2:
     resolution: {integrity: sha512-oeM1lpU/UvhTxw+g3cIfxXHyJRc/uidd3yK1P242gzHds0udQBYzs3y8j4gCCW+ZJ7ad0yctld8RYO+bdurlvw==}
-
-  setimmediate@1.0.5:
-    resolution: {integrity: sha512-MATJdZp8sLqDl/68LfQmbP8zKPLQNV6BIZoIgrscFDQ+RsvK/BxeDQOgyxKKoh0y/8h3BqVFnCqQ/gd+reiIXA==}
 
   setprototypeof@1.2.0:
     resolution: {integrity: sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==}
@@ -7046,10 +7028,6 @@ packages:
       jsdom:
         optional: true
 
-  web-streams-polyfill@3.3.3:
-    resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
-    engines: {node: '>= 8'}
-
   web-streams-polyfill@4.0.0-beta.3:
     resolution: {integrity: sha512-QW95TCTaHmsYfHDybGMwO5IJIM93I/6vTRk+daHTWFPhwh+C8Cg7j7XyKrwrj8Ib6vYXe0ocYNrmzY4xAAN6ug==}
     engines: {node: '>= 14'}
@@ -7180,9 +7158,6 @@ packages:
     resolution: {integrity: sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==}
     engines: {node: '>=10'}
 
-  yallist@4.0.0:
-    resolution: {integrity: sha512-3wdGidZyq5PB084XLES5TpOSRA3wjXAlIWMhum2kRcv/41Sn2emQ0dycQW4uZXLejwKvg6EsvbdlVL+FYEct7A==}
-
   yaml@2.8.2:
     resolution: {integrity: sha512-mplynKqc1C2hTVYxd0PU2xQAc22TI1vShAYGksCCfxbn/dFwnHTNi1bvYsBTkhdUNtGIf5xNOg938rrSSYvS9A==}
     engines: {node: '>= 14.6'}
@@ -7262,6 +7237,14 @@ snapshots:
       zod: 4.1.13
     optional: true
 
+  '@ai-sdk/gateway@2.0.18(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 2.0.0
+      '@ai-sdk/provider-utils': 3.0.18(zod@3.25.76)
+      '@vercel/oidc': 3.0.5
+      zod: 3.25.76
+    optional: true
+
   '@ai-sdk/gateway@2.0.18(zod@4.1.13)':
     dependencies:
       '@ai-sdk/provider': 2.0.0
@@ -7276,11 +7259,25 @@ snapshots:
       '@vercel/oidc': 3.1.0
       zod: 3.25.76
 
+  '@ai-sdk/google@2.0.45(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 2.0.0
+      '@ai-sdk/provider-utils': 3.0.18(zod@3.25.76)
+      zod: 3.25.76
+    optional: true
+
   '@ai-sdk/google@2.0.45(zod@4.1.13)':
     dependencies:
       '@ai-sdk/provider': 2.0.0
       '@ai-sdk/provider-utils': 3.0.18(zod@4.1.13)
       zod: 4.1.13
+    optional: true
+
+  '@ai-sdk/openai@2.0.80(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 2.0.0
+      '@ai-sdk/provider-utils': 3.0.18(zod@3.25.76)
+      zod: 3.25.76
     optional: true
 
   '@ai-sdk/openai@2.0.80(zod@4.1.13)':
@@ -7325,6 +7322,12 @@ snapshots:
     dependencies:
       '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.31
+
+  '@ark/schema@0.56.2':
+    dependencies:
+      '@ark/util': 0.56.2
+
+  '@ark/util@0.56.2': {}
 
   '@ast-grep/napi-darwin-arm64@0.40.0':
     optional: true
@@ -8673,14 +8676,6 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
 
-  '@digitalbazaar/http-client@3.4.1(web-streams-polyfill@4.0.0-beta.3)':
-    dependencies:
-      ky: 0.33.3
-      ky-universal: 0.11.0(ky@0.33.3)(web-streams-polyfill@4.0.0-beta.3)
-      undici: 5.29.0
-    transitivePeerDependencies:
-      - web-streams-polyfill
-
   '@dotenvx/dotenvx@1.31.0':
     dependencies:
       commander: 11.1.0
@@ -9195,6 +9190,9 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
+  '@graphdl/core@0.4.0':
+    optional: true
+
   '@humanfs/core@0.19.1': {}
 
   '@humanfs/node@0.16.7':
@@ -9583,6 +9581,11 @@ snapshots:
   '@opentelemetry/api@1.9.0': {}
 
   '@orama/orama@3.1.16': {}
+
+  '@org.ai/types@2.4.0':
+    dependencies:
+      zod: 3.25.76
+    optional: true
 
   '@peculiar/asn1-schema@2.7.0':
     dependencies:
@@ -11184,6 +11187,106 @@ snapshots:
     dependencies:
       humanize-ms: 1.2.1
 
+  ai-database@2.4.0(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))(drizzle-orm@0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0))(hono@4.11.7)(jose@6.2.3)(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(react-dom@19.2.1(react@19.2.0))(react@19.2.0)(vitest@3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)):
+    dependencies:
+      '@graphdl/core': 0.4.0
+      '@org.ai/types': 2.4.0
+      ai-functions: 2.4.0(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)
+      digital-objects: 1.1.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
+      hyparquet: 1.24.1
+      hyparquet-writer: 0.12.0
+      mdxld: 1.9.1(ai-database@2.4.0(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))(drizzle-orm@0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0))(hono@4.11.7)(jose@6.2.3)(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(react-dom@19.2.1(react@19.2.0))(react@19.2.0)(vitest@3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)))(ai-functions@2.4.0(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))
+      rpc.do: 0.2.3(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
+    optionalDependencies:
+      drizzle-orm: 0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0)
+      vitest: 3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)
+    transitivePeerDependencies:
+      - '@dotdo/types'
+      - '@radix-ui/themes'
+      - '@tanstack/react-query'
+      - '@workos-inc/authkit-react'
+      - '@workos-inc/widgets'
+      - ai-workflows
+      - bufferutil
+      - hono
+      - jose
+      - oauth.do
+      - react
+      - react-dom
+      - utf-8-validate
+    optional: true
+
+  ai-evaluate@2.4.0:
+    dependencies:
+      capnweb: 0.2.0
+    optionalDependencies:
+      esbuild: 0.24.2
+      miniflare: 3.20250718.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+    optional: true
+
+  ai-functions@2.4.0(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0):
+    dependencies:
+      '@ai-sdk/amazon-bedrock': 3.0.68(zod@3.25.76)
+      '@ai-sdk/provider': 3.0.7
+      '@org.ai/types': 2.4.0
+      ai: 6.0.67(zod@3.25.76)
+      ai-evaluate: 2.4.0
+      ai-providers: 2.4.0(zod@3.25.76)
+      digital-objects: 1.1.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
+      language-models: 2.4.0
+      yaml: 2.8.2
+      zod: 3.25.76
+      zod-to-json-schema: 3.25.1(zod@3.25.76)
+    optionalDependencies:
+      oauth.do: 0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)
+    transitivePeerDependencies:
+      - '@dotdo/types'
+      - '@radix-ui/themes'
+      - '@tanstack/react-query'
+      - '@workos-inc/authkit-react'
+      - '@workos-inc/widgets'
+      - bufferutil
+      - hono
+      - jose
+      - react
+      - react-dom
+      - utf-8-validate
+    optional: true
+
+  ai-providers@2.4.0(zod@3.25.76):
+    dependencies:
+      ai: 5.0.108(zod@3.25.76)
+      language-models: 2.4.0
+    optionalDependencies:
+      '@ai-sdk/amazon-bedrock': 3.0.68(zod@3.25.76)
+      '@ai-sdk/anthropic': 2.0.54(zod@3.25.76)
+      '@ai-sdk/google': 2.0.45(zod@3.25.76)
+      '@ai-sdk/openai': 2.0.80(zod@3.25.76)
+    transitivePeerDependencies:
+      - zod
+    optional: true
+
+  ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)):
+    dependencies:
+      '@org.ai/types': 2.4.0
+      digital-objects: 1.1.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
+    transitivePeerDependencies:
+      - '@dotdo/types'
+      - oauth.do
+    optional: true
+
+  ai@5.0.108(zod@3.25.76):
+    dependencies:
+      '@ai-sdk/gateway': 2.0.18(zod@3.25.76)
+      '@ai-sdk/provider': 2.0.0
+      '@ai-sdk/provider-utils': 3.0.18(zod@3.25.76)
+      '@opentelemetry/api': 1.9.0
+      zod: 3.25.76
+    optional: true
+
   ai@5.0.108(zod@4.1.13):
     dependencies:
       '@ai-sdk/gateway': 2.0.18(zod@4.1.13)
@@ -11239,6 +11342,16 @@ snapshots:
   aria-hidden@1.2.6:
     dependencies:
       tslib: 2.8.1
+
+  arkregex@0.0.8:
+    dependencies:
+      '@ark/util': 0.56.2
+
+  arktype@2.2.3:
+    dependencies:
+      '@ark/schema': 0.56.2
+      '@ark/util': 0.56.2
+      arkregex: 0.0.8
 
   array-union@2.1.0: {}
 
@@ -11360,8 +11473,6 @@ snapshots:
   callsites@3.1.0: {}
 
   caniuse-lite@1.0.30001759: {}
-
-  canonicalize@1.0.8: {}
 
   capnweb@0.1.0:
     optional: true
@@ -11510,8 +11621,6 @@ snapshots:
 
   data-uri-to-buffer@2.0.2: {}
 
-  data-uri-to-buffer@4.0.1: {}
-
   dataloader@1.4.0: {}
 
   debug@4.4.3:
@@ -11560,6 +11669,15 @@ snapshots:
   devlop@1.1.0:
     dependencies:
       dequal: 2.0.3
+
+  digital-objects@1.1.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)):
+    dependencies:
+      rpc.do: 0.2.3(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
+      zod: 3.25.76
+    transitivePeerDependencies:
+      - '@dotdo/types'
+      - oauth.do
+    optional: true
 
   dir-glob@3.0.1:
     dependencies:
@@ -12059,18 +12177,9 @@ snapshots:
     dependencies:
       reusify: 1.1.0
 
-  fault@2.0.1:
-    dependencies:
-      format: 0.2.2
-
   fdir@6.5.0(picomatch@4.0.3):
     optionalDependencies:
       picomatch: 4.0.3
-
-  fetch-blob@3.2.0:
-    dependencies:
-      node-domexception: 1.0.0
-      web-streams-polyfill: 3.3.3
 
   file-entry-cache@8.0.0:
     dependencies:
@@ -12138,16 +12247,10 @@ snapshots:
       hasown: 2.0.2
       mime-types: 2.1.35
 
-  format@0.2.2: {}
-
   formdata-node@4.4.1:
     dependencies:
       node-domexception: 1.0.0
       web-streams-polyfill: 4.0.0-beta.3
-
-  formdata-polyfill@4.0.10:
-    dependencies:
-      fetch-blob: 3.2.0
 
   forwarded@0.2.0: {}
 
@@ -12676,20 +12779,9 @@ snapshots:
 
   json-stable-stringify-without-jsonify@1.0.1: {}
 
-  json5@2.2.3: {}
-
   jsonfile@4.0.0:
     optionalDependencies:
       graceful-fs: 4.2.11
-
-  jsonld@8.3.3(web-streams-polyfill@4.0.0-beta.3):
-    dependencies:
-      '@digitalbazaar/http-client': 3.4.1(web-streams-polyfill@4.0.0-beta.3)
-      canonicalize: 1.0.8
-      lru-cache: 6.0.0
-      rdf-canonize: 3.4.0
-    transitivePeerDependencies:
-      - web-streams-polyfill
 
   keytar@7.9.0:
     dependencies:
@@ -12703,15 +12795,8 @@ snapshots:
 
   kleur@4.1.5: {}
 
-  ky-universal@0.11.0(ky@0.33.3)(web-streams-polyfill@4.0.0-beta.3):
-    dependencies:
-      abort-controller: 3.0.0
-      ky: 0.33.3
-      node-fetch: 3.3.2
-    optionalDependencies:
-      web-streams-polyfill: 4.0.0-beta.3
-
-  ky@0.33.3: {}
+  language-models@2.4.0:
+    optional: true
 
   leb@1.0.0: {}
 
@@ -12797,10 +12882,6 @@ snapshots:
 
   lru-cache@11.2.4: {}
 
-  lru-cache@6.0.0:
-    dependencies:
-      yallist: 4.0.0
-
   lucide-react@0.552.0(react@19.2.0):
     dependencies:
       react: 19.2.0
@@ -12850,17 +12931,6 @@ snapshots:
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.2
       unist-util-stringify-position: 4.0.0
-    transitivePeerDependencies:
-      - supports-color
-
-  mdast-util-frontmatter@2.0.1:
-    dependencies:
-      '@types/mdast': 4.0.4
-      devlop: 1.1.0
-      escape-string-regexp: 5.0.0
-      mdast-util-from-markdown: 2.0.2
-      mdast-util-to-markdown: 2.1.2
-      micromark-extension-frontmatter: 2.0.0
     transitivePeerDependencies:
       - supports-color
 
@@ -13003,22 +13073,22 @@ snapshots:
     dependencies:
       '@types/mdast': 4.0.4
 
-  mdxld@1.0.1(@mdx-js/mdx@3.1.1)(web-streams-polyfill@4.0.0-beta.3):
+  mdxld@1.9.1(ai-database@2.4.0(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))(drizzle-orm@0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0))(hono@4.11.7)(jose@6.2.3)(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(react-dom@19.2.1(react@19.2.0))(react@19.2.0)(vitest@3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)))(ai-functions@2.4.0(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))):
     dependencies:
-      json5: 2.2.3
-      jsonld: 8.3.3(web-streams-polyfill@4.0.0-beta.3)
-      remark-frontmatter: 5.0.0
-      remark-gfm: 4.0.1
-      remark-mdx: 3.1.1
-      remark-mdxld: 0.2.1(@mdx-js/mdx@3.1.1)
-      remark-parse: 11.0.0
-      unified: 11.0.5
-      unist-util-visit: 5.0.0
-      yaml: 2.8.2
-    transitivePeerDependencies:
-      - '@mdx-js/mdx'
-      - supports-color
-      - web-streams-polyfill
+      arktype: 2.2.3
+    optionalDependencies:
+      ai-database: 2.4.0(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))(drizzle-orm@0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0))(hono@4.11.7)(jose@6.2.3)(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(react-dom@19.2.1(react@19.2.0))(react@19.2.0)(vitest@3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9))
+      ai-functions: 2.4.0(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)
+      ai-workflows: 2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
+    optional: true
+
+  mdxld@1.9.1(ai-database@2.4.0(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))(drizzle-orm@0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0))(hono@4.11.7)(jose@6.2.3)(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(react-dom@19.2.1(react@19.2.0))(react@19.2.0)(vitest@3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)))(ai-functions@packages+ai-functions)(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))):
+    dependencies:
+      arktype: 2.2.3
+    optionalDependencies:
+      ai-database: 2.4.0(ai-workflows@2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0)))(drizzle-orm@0.36.4(@cloudflare/workers-types@4.20251202.0)(@opentelemetry/api@1.9.0)(@types/react@19.2.7)(better-sqlite3@11.10.0)(react@19.2.0))(hono@4.11.7)(jose@6.2.3)(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))(react-dom@19.2.1(react@19.2.0))(react@19.2.0)(vitest@3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9))
+      ai-functions: link:packages/ai-functions
+      ai-workflows: 2.4.0(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
 
   media-typer@1.1.0: {}
 
@@ -13044,13 +13114,6 @@ snapshots:
       micromark-util-normalize-identifier: 2.0.1
       micromark-util-resolve-all: 2.0.1
       micromark-util-subtokenize: 2.1.0
-      micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
-
-  micromark-extension-frontmatter@2.0.0:
-    dependencies:
-      fault: 2.0.1
-      micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.2
 
@@ -13492,12 +13555,6 @@ snapshots:
     dependencies:
       whatwg-url: 5.0.0
 
-  node-fetch@3.3.2:
-    dependencies:
-      data-uri-to-buffer: 4.0.1
-      fetch-blob: 3.2.0
-      formdata-polyfill: 4.0.10
-
   npm-run-path@4.0.1:
     dependencies:
       path-key: 3.1.1
@@ -13775,10 +13832,6 @@ snapshots:
       minimist: 1.2.8
       strip-json-comments: 2.0.1
 
-  rdf-canonize@3.4.0:
-    dependencies:
-      setimmediate: 1.0.5
-
   react-dom@19.2.1(react@19.2.0):
     dependencies:
       react: 19.2.0
@@ -13882,15 +13935,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  remark-frontmatter@5.0.0:
-    dependencies:
-      '@types/mdast': 4.0.4
-      mdast-util-frontmatter: 2.0.1
-      micromark-extension-frontmatter: 2.0.0
-      unified: 11.0.5
-    transitivePeerDependencies:
-      - supports-color
-
   remark-gfm@4.0.1:
     dependencies:
       '@types/mdast': 4.0.4
@@ -13906,19 +13950,6 @@ snapshots:
     dependencies:
       mdast-util-mdx: 3.0.0
       micromark-extension-mdxjs: 3.0.0
-    transitivePeerDependencies:
-      - supports-color
-
-  remark-mdxld@0.2.1(@mdx-js/mdx@3.1.1):
-    dependencies:
-      '@mdx-js/mdx': 3.1.1
-      remark: 15.0.1
-      remark-frontmatter: 5.0.0
-      remark-gfm: 4.0.1
-      remark-mdx: 3.1.1
-      remark-stringify: 11.0.0
-      unified: 11.0.5
-      yaml: 2.8.2
     transitivePeerDependencies:
       - supports-color
 
@@ -14090,8 +14121,6 @@ snapshots:
       - supports-color
 
   set-cookie-parser@2.7.2: {}
-
-  setimmediate@1.0.5: {}
 
   setprototypeof@1.2.0: {}
 
@@ -14805,8 +14834,6 @@ snapshots:
       - supports-color
       - terser
 
-  web-streams-polyfill@3.3.3: {}
-
   web-streams-polyfill@4.0.0-beta.3: {}
 
   webcrypto-core@1.9.2:
@@ -14971,8 +14998,6 @@ snapshots:
   xstate@5.31.1: {}
 
   y18n@5.0.8: {}
-
-  yallist@4.0.0: {}
 
   yaml@2.8.2: {}
 
