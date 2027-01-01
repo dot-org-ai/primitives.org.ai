@@ -50,7 +50,7 @@ export function minutesOf(duration: string): number {
   return Number(count) * (unit.startsWith('day') ? 1440 : unit.startsWith('hour') ? 60 : 1)
 }
 
-/** A name such as `legalName`. Names that every object has, such as `constructor`, are refused. */
+/** A name such as `thingLabel`. Names that every object has, such as `constructor`, are refused. */
 export const isFieldName = (name: string): boolean =>
   FIELD_NAME.test(name) && !(name in Object.prototype)
 
@@ -360,13 +360,13 @@ export function parseTypes(
     const input: Record<string, Record<string, string | [string]>> = {}
     for (const [type, value, where] of checker.entries(data, path, 1)) {
       if (!TYPE_NAME.test(type)) {
-        checker.add('wrong-name', where, 'Start the name of a type with a capital: LegalEntity.')
+        checker.add('wrong-name', where, 'Start the name of a type with a capital: OtherThing.')
         continue
       }
       const fields: Record<string, string | [string]> = {}
       for (const [name, definition, field] of checker.entries(value, where, 1)) {
         if (!isFieldName(name)) {
-          checker.add('wrong-name', field, 'Use letters and digits for a field: legalName.')
+          checker.add('wrong-name', field, 'Use letters and digits for a field: thingLabel.')
           continue
         }
         const message = fieldError(name, definition)

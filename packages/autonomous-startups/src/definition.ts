@@ -1,6 +1,6 @@
 /**
  * A startup written as one file of data: how to read it, what is wrong with it, what is wrong with
- * a change to it, and its digest. The rules are in `examples/README.md` in the repository.
+ * a change to it, and its digest. The README has the rules. The format is experimental.
  *
  * Loads only the checks of the packages that own each part, so it runs in Node and in Workers.
  *
@@ -26,7 +26,7 @@ import { compareDefinitions, lossesOf, type Loss } from './definition-change.js'
 export type { Problem } from '@graphdl/core/definition'
 export type { Loss } from './definition-change.js'
 
-/** One startup, in format 1. */
+/** One startup, in format 1. Experimental: it may still change. */
 export interface StartupDefinition {
   readonly $context: 'https://schema.org.ai'
   readonly $type: 'Startup'
@@ -38,7 +38,7 @@ export interface StartupDefinition {
   readonly host: string
   readonly business: {
     readonly customer: string
-    /** An id that the host resolves to a legal seller. */
+    /** An id of who sells it, such as `example-seller`. */
     readonly seller: string
     /** Where a buyer gets help: an email or https address. */
     readonly support?: string
@@ -48,7 +48,7 @@ export interface StartupDefinition {
   /** Fields by type: `string`, `int`, `number`, `boolean`, `date`, `datetime` or `url`, and `?`. */
   readonly types: Readonly<Record<string, Readonly<Record<string, string>>>>
   readonly product: Product
-  /** How long an unclaimed key works, such as `24 hours`. At most 30 days. */
+  /** How long a key works that no person has claimed, such as `24 hours`. At most 30 days. */
   readonly claim: { readonly within: string }
   /** What each identity can use before it pays. */
   readonly free?: { readonly uses: number; readonly per: 'hour' | 'day' | 'month' | 'once' }
@@ -94,7 +94,7 @@ export function checkDefinition(definition: unknown): Problem[] {
     checker.text(row.name, 'name')
     checker.text(row.description, 'description', 21)
     if (!matches(row.host, HOST, 253)) {
-      checker.add('wrong-value', 'host', 'Write a host name such as "legal-entities.example".')
+      checker.add('wrong-value', 'host', 'Write a host name such as "name.example".')
     }
     if (row.business !== undefined) {
       const business = checker.fields(
@@ -107,7 +107,7 @@ export function checkDefinition(definition: unknown): Problem[] {
       checker.text(business?.refunds, 'business.refunds')
       checkSupport(checker, business?.support)
       if (!matches(business?.seller, ID, 100)) {
-        checker.add('wrong-value', 'business.seller', 'Write an id such as "startups-studio".')
+        checker.add('wrong-value', 'business.seller', 'Write an id such as "example-seller".')
       }
     }
     const types = checkTypes(checker, row.types)
@@ -196,7 +196,7 @@ function checkOffers(checker: Checker, offers: unknown, product: unknown, free: 
   let currency: unknown
   for (const [name, offer, path] of checker.entries(offers, 'offers')) {
     if (!NAME.test(name) || name in Object.prototype) {
-      const message = 'Use at most 64 letters and digits for an offer: lookups.'
+      const message = 'Use at most 64 letters and digits for an offer: basicPlan.'
       checker.add('wrong-name', path, message)
     }
     checker.problems.push(...checkOffer(offer, path))
@@ -309,10 +309,9 @@ export function checkChange(previous: unknown, next: unknown): Problem[] {
 }
 
 /**
- * Names the operations from which `next` takes something away that a buyer may use, and what. A host
- * publishes such a release only when no live purchase covers the operation. By default it looks at
- * what the offers of `previous` cover. Pass what live purchases cover if that is more, such as after
- * an offer was removed. Throws if either definition is not valid.
+ * Names the operations from which `next` takes something away, and what. By default it looks at what
+ * the offers of `previous` cover. Pass `covered` to look at other operations, such as those of an
+ * offer that `previous` no longer has. Throws if either definition is not valid.
  */
 export function takenAway(
   previous: StartupDefinition,

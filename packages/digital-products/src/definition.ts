@@ -108,7 +108,7 @@ interface Known {
   readonly steps: unknown
 }
 
-/** Names of inputs that a host adds itself. */
+/** Names that no input can have yet. */
 const RESERVED_INPUTS = ['cursor', 'scope', 'spend']
 
 /** `json` also passes. It stands for a field that is reported with the types. */
@@ -289,7 +289,7 @@ function checkOperations(
     for (const { name } of inputs) {
       const field = fields?.get(name)
       if (RESERVED_INPUTS.includes(name)) {
-        const message = `Use another name than "${name}". The host adds inputs of its own.`
+        const message = `Use another name than "${name}". That one is reserved.`
         checker.add('reserved-input', where, message)
       } else if (fields && !field) {
         const message = `${type} has no field "${name}". An input is a field of the type it is on.`
@@ -420,7 +420,7 @@ function checkSteps(
     const { id } = row
     const named = typeof id === 'string' && isFieldName(id) && id !== 'input'
     if (id !== undefined && !named) {
-      checker.add('wrong-name', `${place}.id`, 'Use letters and digits, and not "input": company.')
+      checker.add('wrong-name', `${place}.id`, 'Use letters and digits, and not "input": part.')
     }
     if (named && earlier.has(id)) checker.add('repeated', `${place}.id`, `Name one step "${id}".`)
 

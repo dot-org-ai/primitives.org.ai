@@ -3,7 +3,7 @@ import { checkOffer, compareOffers, offerMoney, type Offer } from '../src/financ
 
 const offer: Offer = {
   revision: 1,
-  terms: '1,000 calls, usable for one year.',
+  terms: 'Test terms.',
   covers: ['Post.get', 'Post.find'],
   includes: 1000,
   price: { currency: 'USD', amount: 500 },
@@ -86,7 +86,7 @@ describe('checkOffer', () => {
 describe('compareOffers', () => {
   const codes = (next: Offer, changed?: string[], previous = offer) =>
     compareOffers(previous, next, 'offer', changed).map(({ code }) => code)
-  const dearer = { ...offer, terms: '1,000 calls.' }
+  const dearer = { ...offer, terms: 'Other terms.' }
 
   it('needs a higher revision for a new promise', () => {
     expect(codes(offer)).toEqual([])
