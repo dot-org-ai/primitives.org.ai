@@ -1,6 +1,12 @@
 # autonomous-startups
 
-## 0.3.1
+## 0.4.0
+
+### Minor Changes
+
+- b816b65: You can now write a startup as one YAML or JSON file and check it. The format is experimental, and may change until it has been shown to fit real startups. `autonomous-startups/definition` has `parseDefinition`, `checkDefinition`, `checkChange`, which compares a file with the published one, and `digest`, which does not depend on the order of fields. `takenAway` names what a release takes away from buyers. The command `npx -p autonomous-startups check-startup FILE [--previous FILE]` checks files. Every check lists all problems and says what to write instead. The records of a startup come from a dataset or from its own code, whose digest the command checks.
+
+  Each part is also available alone, without the rest of its package: types and operation signatures in `@graphdl/core/definition`, offers in `business-as-code/offer`, and the product in `digital-products/definition`.
 
 ### Patch Changes
 
@@ -93,6 +99,7 @@
 - Updated dependencies [e8d2db4]
 - Updated dependencies [b3cfd42]
 - Updated dependencies [ea92d94]
+- Updated dependencies [b816b65]
   - services-as-software@2.7.0
   - digital-objects@1.3.0
   - digital-tools@2.7.0
@@ -100,6 +107,7 @@
   - @org.ai/types@2.7.0
   - business-as-code@2.7.0
   - digital-products@2.7.0
+  - @graphdl/core@0.6.0
 
 ## 0.3.0
 

@@ -371,7 +371,7 @@ The answer has `errors`, the number of records that still have no embedding. If 
 
 Many functions reported a success or an answer that did not exist. They now throw, or say so in the result.
 
-Version 2.6.0 has the changes without a mark (`digital-objects` 1.2.0, `autonomous-startups` 0.3.0). It was not published to npm, so version 2.7.0 is the first there with these changes. Those with **2.7.0** are new in it (`digital-objects` 1.3.0, `autonomous-startups` 0.3.1). The changelogs of the packages have the full list.
+Version 2.6.0 has the changes without a mark (`digital-objects` 1.2.0, `autonomous-startups` 0.3.0). It was not published to npm, so version 2.7.0 is the first there with these changes. Those with **2.7.0** are new in it (`digital-objects` 1.3.0, `autonomous-startups` 0.4.0). The changelogs of the packages have the full list.
 
 ### From 2.6.0 to 2.7.0
 
