@@ -67,6 +67,16 @@ describe('runInSandbox: env.loader routes to the Workers entry', () => {
     expect(processWideEvaluate).not.toHaveBeenCalled()
   })
 
+  it('does not take a variable named LOADER for a binding', async () => {
+    const { runInSandbox } = await loadSandbox()
+    const env = { LOADER: 'text' } as unknown as SandboxEnv
+
+    const result = await runInSandbox({ script: 'return 2' }, env)
+
+    expect(result.value).toBe('local:return 2')
+    expect(workersEvaluate).not.toHaveBeenCalled()
+  })
+
   it('takes the LOADER binding of 2.4 to the Workers entry too', async () => {
     const { runInSandbox } = await loadSandbox()
     const legacy: SandboxEnv = { LOADER: { get: vi.fn(), load: vi.fn() } }

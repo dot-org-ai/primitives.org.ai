@@ -55,7 +55,8 @@ import {
 import { CAPNWEB_SOURCE } from './capnweb-bundle.js'
 import { transformOptions } from './transform.js'
 import { hostBindings } from './host-env.js'
-import { declaredNames, splitStatements } from './statements.js'
+import { returnLastLine } from './return-last-line.js'
+import { declaredNames } from './statements.js'
 import { buildSandboxEnv, isRpcStubLike, validateOptions, TEST_BINDING_KEY } from './validation.js'
 import { readOptions } from './read-options.js'
 import { assertEvaluateResult } from './type-guards.js'
@@ -153,41 +154,6 @@ async function executeWithTimeout(
   const result: unknown = await response.json()
   assertEvaluateResult(result)
   return result
-}
-
-/** The start of a statement that is not an expression */
-const STATEMENT =
-  /^(?:(?:const|let|var|using|await\s+using|function|async\s+function|class|if|else|for|while|do|switch|try|throw|import|export|break|continue|debugger|with)\b|[@/]|[\w$]+\s*:)/
-
-/** A statement whose body can be the next line */
-const HEAD = /^(?:if|else|for|while|do|with)\b|^[\w$]+\s*:/
-
-/**
- * The script with `return` before its last line, if that is one expression, such as `1 + 1`. Its
- * value is then the result, as in Node with 2.4. `splitStatements` is no parser, so this leaves all
- * scripts alone where `return` could skip or change a statement.
- */
-function returnLastLine(script: string): string | null {
-  if (/\breturn\b/.test(script)) return null
-  const statements = splitStatements(script)
-  const last = statements.pop()
-  const text = last?.text.trim()
-  if (!last || !text || STATEMENT.test(text)) return null
-  // A block, and no object
-  if (text.startsWith('{') && !/^\{\s*(?:[\w$]+|"[^"]*"|'[^']*')\s*:[^]*\}$/.test(text)) return null
-  // Strings cannot hide the end of a statement. One with a slash could be part of an expression
-  // such as /"/, which `splitStatements` does not know.
-  if (/[;\n\r\u2028\u2029]/.test(text.replace(/"[^"\\/]*"|'[^'\\/]*'/g, ''))) return null
-  const start = last.end - last.text.trimStart().length
-  const before = script.slice(0, start)
-  if (before.trim() !== '') {
-    if (!/[\n\r]\s*$/.test(before)) return null
-    // Without a semicolon, such a line goes on with the one before
-    if (/^[([`]/.test(text) && !/[;}]\s*$/.test(before)) return null
-    const previous = statements.map((one) => one.text.trim()).filter((one) => !one.startsWith('/'))
-    if (HEAD.test(previous.at(-1) ?? '')) return null
-  }
-  return `${before}return ${script.slice(start)}`
 }
 
 /**

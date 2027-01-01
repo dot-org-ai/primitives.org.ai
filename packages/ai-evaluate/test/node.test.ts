@@ -44,7 +44,7 @@ describe('ai-evaluate/node', () => {
     it.each([
       ['1 + 1', 2],
       ['const a = 1\na + 1', 2],
-      ['{ a: 1 }', { a: 1 }],
+      ['({ a: 1 })', { a: 1 }],
       ['"a;b"', 'a;b'],
     ])('gives the value of %s, as with sdk', async (script, value) => {
       const { evaluate } = await import('../src/node.js')

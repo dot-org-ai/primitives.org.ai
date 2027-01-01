@@ -250,9 +250,18 @@ Because local and production now run the same bytes, three 2.4 local-only
 behaviours are gone: script/module evaluation without tests now declares
 `exports` (`exports.add = ...` + `script: 'return add(2, 3)'` works on both
 paths), the `fetch` option is honoured on the Workers path, and
-`console.debug` is captured. A script whose last line is one expression, such as
-`1 + 1`, gives its value on both paths, and not only in Node. Logs no longer leak between requests on a
-reused isolate.
+`console.debug` is captured. Logs no longer leak between requests on a reused
+isolate.
+
+A script whose last line is one expression, such as `1 + 1`, gives its value
+without `return`, on both paths and not only in Node. A promise in the last line
+is awaited, also on Workers. A script whose last line is not clearly one
+expression, such as `{ a: 1 }` or the body of a loop, gives no value: write
+`return`.
+
+Without `tests`, the script also sees what the module declares without `export`.
+It gets a copy of these values, taken after the module has run. A later change
+in the module does not reach it.
 
 ## New options
 

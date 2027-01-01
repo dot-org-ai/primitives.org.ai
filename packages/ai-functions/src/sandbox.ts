@@ -83,7 +83,8 @@ export async function runInSandbox(
   options: EvaluateOptions,
   env?: SandboxEnv
 ): Promise<EvaluateResult> {
-  if (env?.loader || env?.LOADER) {
+  // A variable of the Worker can have the name `LOADER` too: that is a string, and no binding
+  if (env?.loader || (env?.LOADER && typeof env.LOADER !== 'string')) {
     // Host Workers env present — use the Dynamic Workers loader entry.
     const { evaluate } = await import('ai-evaluate')
     return evaluate(options, env)

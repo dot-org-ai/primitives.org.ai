@@ -74,6 +74,7 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
       ['const a = [1];\n[...a, 2].length;\n', 2],
       ['// one\n1 + 1', 2],
       ['const f = () => "a;b"\n\nf()', 'a;b'],
+      ['const f = () => 1\nf()\n// done', 1],
     ])('gives the value of an expression on the last line: %s', async (script, value) => {
       const result = await evaluate({ script }, env)
       expect(result.error).toBeUndefined()
@@ -83,12 +84,20 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
     it.each([
       'const a = 1',
       'const a = 1; a',
-      'const f = () => 1\nf()\n// done',
       'const f = (x) => x\nconst g = f\n(1)',
       'if (true) { 1 }',
       '{ 1 }',
       '{ void 0 }',
       '{}',
+      '{ a: 1 }',
+      'function f()\n{ a: 1 }',
+      'const ok = {} instanceof\nMap',
+      'const t = typeof\nMap',
+      'const m = new\nMap',
+      'const v = void\nMap',
+      'const w = await\nMap',
+      'const i = "a"\nin {}',
+      'const o = {}\ninstanceof Map',
       'label: for (;;) break label',
       'const o = {}; o.o = o; o',
       '(() => { const o = {}\no.o = o\nreturn o })()',
@@ -135,6 +144,16 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
       'let i = 0\nwhile (i++ < 3)\nconsole.log(i)',
       '"(".replace(/\\(/, ""); console.log(1); console.log(2); console.log(3)',
       '"(".replace(/\\(/, "")\nconsole.log(1)\nconsole.log(2)\nconsole.log(3)',
+      '/* send all */\nfor (const i of [1, 2, 3])\n  console.log(i)',
+      '/** send all */\nfor (const i of [1, 2, 3])\n  console.log(i)',
+      '/* send all */ for (const i of [1, 2, 3])\n  console.log(i)',
+      'const xs = [1, 2, 3]\n/**\n * Send all\n */\nfor (const i of xs)\n  console.log(i)',
+      'let i = 3\n/* x */\nwhile (i--)\n  console.log(i)',
+      '/* x */\nfor await (const i of [1, 2, 3])\n  console.log(i)',
+      'const r = /}/\nfor (const i of [1, 2, 3])\n  console.log(i)',
+      'for (const i of [1, 2, 3])\n  /* each */\n  console.log(i)',
+      'console.log(1)\ntry {\n  console.log(2); throw 3\n}\ncatch (e) { console.log(e) }',
+      'console.log(1)\ntry {\n  console.log(2)\n}\nfinally { console.log(3) }',
     ])('still runs all of: %s', async (script) => {
       const { logs, error } = await evaluate({ script }, env)
       expect(error).toBeUndefined()
