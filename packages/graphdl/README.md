@@ -257,6 +257,10 @@ Four operators express different relationship semantics:
 | `<-` | backward | exact | Backlink/parent reference |
 | `<~` | backward | fuzzy | AI-matched backlink |
 
+The first dot separates a type from its backref. Both `User.feed.posts` and
+`->User.feed.posts` add one field named `feed.posts` to `User`. Additional dots
+are part of the field name.
+
 ```typescript
 import { parseOperator, hasOperator, isForwardOperator, isFuzzyOperator } from '@graphdl/core'
 

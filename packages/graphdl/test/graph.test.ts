@@ -158,6 +158,27 @@ describe('Graph', () => {
       expect(posts?.isArray).toBe(true)
     })
 
+    it.each([
+      ['User.posts', 'User', 'posts'],
+      ['User.feed.posts[]?', 'User', 'feed.posts'],
+      ['->User.feed.posts', 'User', 'feed.posts'],
+      ['HumanSupervised.Legal.Service', 'HumanSupervised', 'Legal.Service'],
+      ['Small.DentalPractices.in(California)', 'Small', 'DentalPractices.in(California)'],
+    ])('keeps the entire backref in %s', (target, type, backref) => {
+      const schema = Graph({ Review: { target }, [type]: {} })
+      expect(schema.entities.get('Review')!.fields.get('target')).toMatchObject({
+        relatedType: type,
+        backref,
+      })
+      const fields = schema.entities.get(type)!.fields
+      expect([...fields.keys()]).toEqual([backref])
+      expect(fields.get(backref)).toMatchObject({
+        relatedType: 'Review',
+        backref: 'target',
+        isArray: true,
+      })
+    })
+
     it('parses array relationships', () => {
       const schema = Graph({
         Post: {
