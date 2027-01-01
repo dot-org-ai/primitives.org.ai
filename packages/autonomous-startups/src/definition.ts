@@ -12,6 +12,7 @@ import {
   canonicalize,
   checkData,
   Checker,
+  minutesOf,
   parseOperation,
   parseTypes,
   readData,
@@ -47,7 +48,7 @@ export interface StartupDefinition {
   /** Fields by type: `string`, `int`, `number`, `boolean`, `date`, `datetime` or `url`, and `?`. */
   readonly types: Readonly<Record<string, Readonly<Record<string, string>>>>
   readonly product: Product
-  /** How long an unclaimed key works, such as `24 hours`. */
+  /** How long an unclaimed key works, such as `24 hours`. At most 30 days. */
   readonly claim: { readonly within: string }
   /** What each identity can use before it pays. */
   readonly free?: { readonly uses: number; readonly per: 'hour' | 'day' | 'month' | 'once' }
@@ -112,7 +113,11 @@ export function checkDefinition(definition: unknown): Problem[] {
     const types = checkTypes(checker, row.types)
     if (row.product !== undefined) checker.problems.push(...checkProduct(row.product, types))
     if (row.claim !== undefined) {
-      checker.duration(checker.fields(row.claim, 'claim', ['within'])?.within, 'claim.within')
+      const within = checker.fields(row.claim, 'claim', ['within'])?.within
+      checker.duration(within, 'claim.within')
+      if (typeof within === 'string' && minutesOf(within) > minutesOf('30 days')) {
+        checker.add('too-long', 'claim.within', 'Write at most 30 days.')
+      }
     }
     if (row.free !== undefined) {
       const free = checker.fields(row.free, 'free', ['uses', 'per'])

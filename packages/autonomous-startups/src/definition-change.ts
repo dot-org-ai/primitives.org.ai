@@ -103,10 +103,6 @@ export function compareDefinitions(
   }
 
   const changed = changedPromises(previous, next, before, after)
-  for (const [name, { revision }] of Object.entries(next.offers)) {
-    if (Object.hasOwn(previous.offers, name) || revision === 1) continue
-    add('revision-skipped', `${at('offers', name)}.revision`, 'Write 1, the first of a new offer.')
-  }
   for (const [name, offer] of Object.entries(previous.offers)) {
     const successor = Object.hasOwn(next.offers, name) ? next.offers[name] : undefined
     if (!successor) continue

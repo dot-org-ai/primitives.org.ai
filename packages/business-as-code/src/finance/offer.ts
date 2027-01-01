@@ -7,7 +7,7 @@ type Amount = { readonly currency: string; readonly amount: number }
 
 /** What is sold, at which price and up to which ceiling, as a startup definition writes it. */
 export interface Offer {
-  /** Rises by one with every change to what the offer promises. */
+  /** Rises with every change to what the offer promises. */
   readonly revision: number
   readonly terms: string
   /** Operations such as `Post.get`. */
@@ -135,15 +135,11 @@ export function compareOffers(
   if (invalid.length) return invalid
 
   const where = `${path}.revision`
-  const expected = previous.revision + 1
   if (next.revision < previous.revision) {
-    const message = `Write ${previous.revision} or, for a new promise, ${expected}. It never goes down.`
+    const message = `Write ${previous.revision} or higher. It never goes down.`
     return [{ code: 'revision-down', path: where, message }]
   }
-  if (next.revision > expected) {
-    return [{ code: 'revision-skipped', path: where, message: `Write ${expected}, the next one.` }]
-  }
-  if (next.revision === expected) return []
+  if (next.revision > previous.revision) return []
 
   const [before, after] = [promise(previous), promise(next)]
   const differs = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
@@ -151,7 +147,9 @@ export function compareOffers(
   )
   const reasons = [...differs, ...changed]
   if (!reasons.length) return []
-  const message = `Write ${expected}. The promise changed: ${reasons.join(', ')}.`
+  const message = `Write ${previous.revision + 1} or higher. The promise changed: ${reasons.join(
+    ', '
+  )}.`
   return [{ code: 'revision-needed', path: where, message }]
 }
 

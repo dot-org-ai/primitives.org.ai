@@ -88,16 +88,16 @@ describe('compareOffers', () => {
     compareOffers(previous, next, 'offer', changed).map(({ code }) => code)
   const dearer = { ...offer, terms: '1,000 calls.' }
 
-  it('needs the next revision for a new promise', () => {
+  it('needs a higher revision for a new promise', () => {
     expect(codes(offer)).toEqual([])
     expect(codes(dearer)).toEqual(['revision-needed'])
     expect(codes({ ...dearer, revision: 2 })).toEqual([])
+    expect(codes({ ...dearer, revision: 3 })).toEqual([])
     expect(codes(offer, ['Post.get'])).toEqual(['revision-needed'])
     expect(codes(monthly)).toEqual(['revision-needed'])
   })
 
-  it('refuses a revision that goes down or skips one', () => {
-    expect(codes({ ...dearer, revision: 3 })).toEqual(['revision-skipped'])
+  it('refuses a revision that goes down', () => {
     expect(codes(dearer, [], { ...offer, revision: 2 })).toEqual(['revision-down'])
   })
 

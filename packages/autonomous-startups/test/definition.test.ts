@@ -107,6 +107,8 @@ describe('checkDefinition refuses', () => {
     ['another format', (d) => (d.format = 2), 'wrong-value format'],
     ['another type', (d) => (d.$type = 'Company'), 'wrong-value $type'],
     ['a missing part', (d) => delete d.claim, 'missing-field claim'],
+    ['a claim of 31 days', (d) => (d.claim.within = '31 days'), 'too-long claim.within'],
+    ['a claim of 721 hours', (d) => (d.claim.within = '721 hours'), 'too-long claim.within'],
     ['a vague claim', (d) => (d.claim.within = 'a day'), 'wrong-value claim.within'],
     ['free without uses', (d) => (d.free.uses = 0), 'wrong-type free.uses'],
     ['another period', (d) => (d.free.per = 'week'), 'wrong-value free.per'],
@@ -311,7 +313,7 @@ describe('checkChange', () => {
     ['limits of a source', (d) => (d.product.sources.Website.limits = 'Only some.')],
     ['refresh of a source', (d) => (d.product.sources.Website.refresh = '30 days')],
   ]
-  it.each(promises)('needs the next revision for a change of the %s', (_name, change) => {
+  it.each(promises)('needs a higher revision for a change of the %s', (_name, change) => {
     expect(found(next(change))).toEqual(needsRevision)
     const revised = (revision: number) =>
       next((d) => {
@@ -319,7 +321,7 @@ describe('checkChange', () => {
         d.offers.checks.revision = revision
       })
     expect(found(revised(2))).toEqual([])
-    expect(found(revised(3))).toEqual(['revision-skipped offers.checks.revision'])
+    expect(found(revised(3))).toEqual([])
     const second = edited((d) => (d.offers.checks.revision = 2))
     expect(found(next(change), second)).toEqual(['revision-down offers.checks.revision'])
   })
@@ -432,11 +434,44 @@ describe('checkChange', () => {
     expect(takenAway(ended(2), without)).toMatchObject([{ operation: 'LegalEntityRecord.find' }])
   })
 
-  it('starts a new offer at revision 1, and lets an offer go', () => {
+  it.each(['30 days', '720 hours', '43200 minutes'])('takes a claim of %s', (within) => {
+    expect(checkDefinition(edited((d) => (d.claim.within = within)))).toEqual([])
+  })
+
+  it('starts a new offer at any revision, and lets an offer go', () => {
     const renamed = (revision: number) =>
       next((d) => (d.offers = { more: { ...d.offers.checks, revision } }))
     expect(found(renamed(1))).toEqual([])
-    expect(found(renamed(2))).toEqual(['revision-skipped offers.more.revision'])
+    expect(found(renamed(2))).toEqual([])
+  })
+
+  it('accepts the revisions that a rollback leaves, against each earlier release', () => {
+    const release = (number: number, change: Change) =>
+      edited((d) => {
+        d.product.release = number
+        d.offers = { a: d.offers.checks, b: structuredClone(d.offers.checks) }
+        change(d.offers)
+      })
+    const dearer = (offer: any, by: number, revision: number) => {
+      offer.price.amount += by
+      offer.ceiling.amount += by
+      offer.revision = revision
+    }
+    const first = release(1, () => {})
+    const second = release(2, (offers) => {
+      dearer(offers.a, 100, 2)
+      delete offers.b
+    })
+    const third = (a: number, b: number) =>
+      release(3, (offers) => {
+        dearer(offers.a, 200, a)
+        dearer(offers.b, 200, b)
+      })
+    expect(found(second, first)).toEqual([])
+    expect(found(third(3, 2), first)).toEqual([])
+    expect(found(third(3, 2), second)).toEqual([])
+    expect(found(third(2, 2), second)).toEqual(['revision-needed offers.a.revision'])
+    expect(found(third(1, 2), second)).toEqual(['revision-down offers.a.revision'])
   })
 
   it('does not count a change of an operation that is not covered', () => {
