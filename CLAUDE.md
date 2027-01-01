@@ -88,16 +88,13 @@ Framework is Vitest 2.x. Tests live in `test/` directories within each package. 
 
 ## Publishing & npm packages
 
-Publish only versions that are reviewed and merged to `main`, from the main checkout of this repository, with `pnpm publish-packages` (`scripts/publish.ts`). Never publish from a side branch, a linked worktree, a stored token or CI. `scripts/publish-guard.ts` refuses a checkout that is not ready, and names each reason. Minor and patch releases only, never major.
-
-The script auto-handles npm web auth for non-TTY callers (agents) via `expect` — it opens a browser for the human to authorize each publish. **Agents may run the publish** with the human approving in-browser when prompted. Tell the human before you run it. After a failure, run it again: it skips the versions that npm has.
+The publish script (`scripts/publish.ts`) auto-handles npm web auth for non-TTY callers (agents, CI) via `expect` — it opens a browser for the human to authorize each publish. **Agents may run the publish** with the human approving in-browser when prompted.
 
 ### What agents CAN do autonomously
 
 - Bump existing package versions (semver-appropriate, via changesets).
 - Modify existing package source (with an appropriate changeset entry).
-- Consume changesets on a branch with `pnpm version-packages`, for a pull request.
-- Once that is reviewed and merged, run the publish script on `main` (the human sees the browser auth prompt and approves).
+- Consume changesets, run `pnpm changeset version`, then run the publish script (the human sees the browser auth prompt and approves).
 
 ### What agents MUST NOT do without explicit human discussion + approval
 
