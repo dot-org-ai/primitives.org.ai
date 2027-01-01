@@ -33,6 +33,11 @@
  * ORDER BY (tenant, archetype, category, popularity_score DESC)
  * ```
  *
+ * The view holds one row per audience, expanded from each listing's audiences
+ * (`listingAudiences`), so an audience filter is a plain equality. A query
+ * without an audience filter must select one row per `service_id` before it
+ * applies the keyset cursor.
+ *
  * Secondary indexes on `lineage_cell_id` and `lineage_icp_id` per ADR-0005
  * support the reverse-lookup queries ("every Service for occupation X" /
  * "every Service in cell Y"). Free-text `query` filtering delegates to the

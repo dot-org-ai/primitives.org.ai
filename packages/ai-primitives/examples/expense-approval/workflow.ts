@@ -44,8 +44,10 @@ import type {
   DeliveryResult,
 } from './types.js'
 import { DEFAULT_EXPENSE_POLICY } from './types.js'
-import { ExpenseAnalyzer, createExpenseAnalyzer } from './analyzer.js'
-import { ApprovalRouter, createApprovalRouter } from './router.js'
+import type { ExpenseAnalyzer } from './analyzer.js'
+import { createExpenseAnalyzer } from './analyzer.js'
+import type { ApprovalRouter } from './router.js'
+import { createApprovalRouter } from './router.js'
 
 // =============================================================================
 // Workflow Types

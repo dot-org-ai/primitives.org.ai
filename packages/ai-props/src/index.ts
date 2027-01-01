@@ -40,6 +40,7 @@ export {
   configureCache,
   clearCache,
   DEFAULT_CACHE_TTL,
+  type PropsCacheKeyOptions,
 } from './cache.js'
 
 // Export HOC and enhancers
@@ -89,7 +90,6 @@ export {
   type CompiledMDXFunction,
   type MDXCacheEntry,
   type MDXParseError,
-  type CacheInvalidationStrategy,
   type MDXCacheOptions,
   type MDXCacheStats,
   type ParseMDXOptions,

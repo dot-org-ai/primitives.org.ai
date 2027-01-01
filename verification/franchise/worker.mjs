@@ -4,6 +4,7 @@ import { DurableObject } from 'cloudflare:workers'
 import {
   openOrganization,
   sqliteJournal,
+  verifyOrganization,
 } from '../../packages/autonomous-startups/dist/franchise/index.js'
 import {
   acceptance,
@@ -62,7 +63,19 @@ export class Desk extends DurableObject {
         return receipt
       },
     })
-    const org = openOrganization(sqliteJournal(this.ctx.storage.sql), owner(n), host)
+    // Count the events that a new process reads. A short interval exercises snapshots here.
+    let reads = 0
+    const { sql } = this.ctx.storage
+    const counted = {
+      exec(query, ...args) {
+        const rows = sql.exec(query, ...args).toArray()
+        reads += rows.filter((row) => 'event' in row).length
+        return rows
+      },
+    }
+    const journal = sqliteJournal(counted, { every: 4 })
+    const org = openOrganization(journal, owner(n), host)
+    const opened = reads
     const id = 'order-1'
     if (phase === 'interrupt') {
       org.deploy(deployment(n))
@@ -79,7 +92,8 @@ export class Desk extends DurableObject {
     } else if ((await org.run(id)) !== 'complete') {
       throw Error('Order was not completed')
     }
-    return { state: org.inspect(), score: org.score('v1').total }
+    const history = verifyOrganization(journal, owner(n))
+    return { state: org.inspect(), score: org.score('v1').total, opened, history }
   }
 }
 

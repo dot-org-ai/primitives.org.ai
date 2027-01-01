@@ -86,6 +86,29 @@ export {
   type OperationStatus,
 } from './operations.js'
 
+// Change, Decision and Setting
+export {
+  CHANGE_STATUSES,
+  decideChange,
+  openChange,
+  type Change,
+  type ChangeEdit,
+  type ChangeStatus,
+  type DecideChangeInput,
+  type DecideChangeResult,
+  type Decision,
+  type OpenChangeInput,
+  type Version,
+  type Versions,
+} from './changes.js'
+export {
+  resolveSetting,
+  type ResolvedSetting,
+  type Setting,
+  type SettingDefault,
+  type SettingSources,
+} from './settings.js'
+
 // Export all types
 export type {
   Currency,
@@ -143,12 +166,12 @@ export {
   hasCircularDependencies,
   sortByDependencies,
   validateGoals,
-  // org.ai conversions
+  // @org.ai/types conversions
   toOrgGoal,
   fromOrgGoal,
 } from './goals.js'
 
-// Re-export org.ai goal types
+// Re-export @org.ai/types goal types
 export type {
   OrgGoal,
   OrgGoals,
@@ -160,6 +183,16 @@ export type {
   GoalCategory as OrgGoalCategory,
   GoalPriority as OrgGoalPriority,
 } from './goals.js'
+
+// The schema.org.ai entities, which have a `$id` and a `$type`
+export type {
+  CustomerEntityType,
+  EmployeeType,
+  GoalEntityType,
+  // Short names
+  CustomerEntityType as Customer,
+  EmployeeType as Employee,
+} from '@org.ai/types'
 
 // Export product functions
 export {
@@ -241,12 +274,12 @@ export {
   formatValue,
   comparePerformance,
   validateKPIs,
-  // org.ai conversions
+  // @org.ai/types conversions
   toOrgKPI,
   fromOrgKPI,
 } from './kpis.js'
 
-// Re-export org.ai KPI types
+// Re-export @org.ai/types KPI types
 export type { OrgKPI, KPICategory, KPITrend, KPIFrequency, KPIHistoryEntry } from './kpis.js'
 
 // Export OKR functions
@@ -268,14 +301,14 @@ export {
   formatKeyResult,
   compareOKRPerformance,
   validateOKRs,
-  // org.ai conversions
+  // @org.ai/types conversions
   toOrgOKR,
   fromOrgOKR,
   toOrgKeyResult,
   fromOrgKeyResult,
 } from './okrs.js'
 
-// Re-export org.ai OKR types
+// Re-export @org.ai/types OKR types
 export type { OrgOKR, OrgKeyResult, OKRStatus, KeyResultStatus } from './okrs.js'
 
 // Export financial functions
@@ -308,8 +341,26 @@ export {
   validateFinancials,
 } from './financials.js'
 
-// Export $ helper and context management
-export { $, createBusinessOperations, updateContext, getContext, resetContext } from './dollar.js'
+// Export $, its extension point and context management
+export {
+  $,
+  createDollar,
+  createBusinessOperations,
+  updateContext,
+  getContext,
+  resetContext,
+} from './dollar.js'
+export type {
+  Dollar,
+  DollarExtension,
+  DollarOn,
+  DollarOptions,
+  DollarWorkflow,
+  RemoteActions,
+  RemotePath,
+  UntypedRemote,
+  WorkflowDollar,
+} from './dollar.js'
 
 // Export SaaS metrics
 export type {
@@ -450,7 +501,7 @@ export type {
   AssigneeRef,
   TaskRoutingRule,
   WorkflowRole,
-  // Re-exported from org.ai and digital-workers
+  // Re-exported from @org.ai/types and digital-workers
   OrgRole,
   OrgRoleType,
   RoleWorkerType,
@@ -477,6 +528,8 @@ export {
 // Export organization (full hierarchy to FGA/RBAC)
 export type {
   Organization,
+  Company,
+  Org,
   OrganizationSettings,
   Address,
   Department as OrgDepartment,
@@ -546,6 +599,8 @@ export {
   WorkflowAction as WorkflowActionEntity,
   WorkflowRun as WorkflowRunEntity,
   Policy as PolicyEntity,
+  Change as ChangeEntity,
+  Setting as SettingEntity,
   OperationsEntities,
   OperationsCategories,
 
@@ -558,6 +613,9 @@ export {
   Forecast as ForecastEntity,
   FinancialEntities,
   FinancialCategories,
+
+  // Communication
+  Decision as DecisionEntity,
 
   // All
   AllBusinessEntities,

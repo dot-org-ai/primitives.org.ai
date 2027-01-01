@@ -8,7 +8,7 @@
  * - Best variant selection
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import {
   Experiment,
   createVariantsFromGrid,

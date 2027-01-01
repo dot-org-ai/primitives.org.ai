@@ -1,8 +1,8 @@
 /**
- * Tests for Forward Exact (->) with Real AI Generation
+ * Tests for Forward Exact (->) with Model Generation
  *
- * TDD tests for verifying that the forward exact operator works with
- * real LLM generation through ai-functions generateObject.
+ * The deterministic model in ./utils/fixture-model.ts answers in place of ai-functions, and each
+ * answer repeats the prompt, so the tests check both what was stored and what the model was told.
  *
  * These tests verify:
  * - AI-generated child entity content
@@ -14,20 +14,24 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 // TODO: Advanced feature tests - needs investigation
-describe('Forward Exact with Real AI Generation', () => {
+describe('Forward Exact with Model Generation', () => {
   beforeEach(() => {
     setProvider(createMemoryProvider())
-    // Enable AI generation - this uses ai-functions generateObject
     configureAIGeneration({ enabled: true, model: 'sonnet' })
+    generateObject.mockClear()
   })
 
   describe('Generate child entity with AI content', () => {
     it('should generate child entity with AI-generated fields', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           name: 'string',
           idea: 'What problem does this solve? ->Idea',
@@ -36,7 +40,7 @@ describe('Forward Exact with Real AI Generation', () => {
       })
 
       const startup = await db.Startup.create({ name: 'DevFlow' })
-      const idea = await startup.idea
+      const idea = (await startup.idea) as DynamicEntity
 
       // Verify the Idea was generated
       expect(idea).toBeDefined()
@@ -44,14 +48,13 @@ describe('Forward Exact with Real AI Generation', () => {
       expect(idea.$id).toBeTruthy()
 
       // AI-generated fields should have real content
-      expect(idea.problem).toBeTruthy()
-      expect(idea.problem.length).toBeGreaterThan(20) // Real content, not placeholder
-      expect(idea.solution).toBeTruthy()
-      expect(idea.solution.length).toBeGreaterThan(20) // Real content, not placeholder
+      expect(idea['problem']).toContain(FIXTURE_MARK)
+      expect(idea['solution']).toContain(FIXTURE_MARK)
+      expectGenerated(idea, 'Idea')
     }, 30000)
 
     it('should generate content influenced by parent entity data', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           name: 'string',
           industry: 'string',
@@ -65,22 +68,23 @@ describe('Forward Exact with Real AI Generation', () => {
         industry: 'Healthcare',
       })
 
-      const product = await company.product
+      const product = (await company.product) as DynamicEntity
 
       expect(product).toBeDefined()
       expect(product.$type).toBe('Product')
-      expect(product.name).toBeTruthy()
-      expect(product.description).toBeTruthy()
+      expect(product['name']).toContain(FIXTURE_MARK)
+      expect(product['description']).toContain(FIXTURE_MARK)
+      expectGenerated(product, 'Product')
+      expect(callsFor('Product')[0]?.prompt).toContain('HealthTech Solutions')
+      expect(callsFor('Product')[0]?.prompt).toContain('Healthcare')
 
       // Product name and description should have meaningful content
-      expect(product.name.length).toBeGreaterThan(2)
-      expect(product.description.length).toBeGreaterThan(20)
     }, 30000)
   })
 
   describe('Prompt text for generation context', () => {
     it('should use prompt text (before ->) as generation context', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Blog: {
           name: 'string',
           topic: 'Generate a technology topic for this blog ->Topic',
@@ -89,20 +93,20 @@ describe('Forward Exact with Real AI Generation', () => {
       })
 
       const blog = await db.Blog.create({ name: 'Tech Insights' })
-      const topic = await blog.topic
+      const topic = (await blog.topic) as DynamicEntity
 
       expect(topic).toBeDefined()
       expect(topic.$type).toBe('Topic')
 
       // Topic should be generated with meaningful content
-      expect(topic.name).toBeTruthy()
-      expect(topic.name.length).toBeGreaterThan(2)
-      expect(topic.description).toBeTruthy()
-      expect(topic.description.length).toBeGreaterThan(10)
+      expect(topic['name']).toContain(FIXTURE_MARK)
+      expect(topic['description']).toContain(FIXTURE_MARK)
+      expectGenerated(topic, 'Topic')
+      expect(callsFor('Topic')[0]?.prompt).toContain('Generate a technology topic for this blog')
     }, 30000)
 
     it('should incorporate $instructions in generation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           $instructions: 'This is a B2B SaaS startup targeting enterprise customers',
           name: 'string',
@@ -112,22 +116,24 @@ describe('Forward Exact with Real AI Generation', () => {
       })
 
       const startup = await db.Startup.create({ name: 'EnterpriseCo' })
-      const pitch = await startup.pitch
+      const pitch = (await startup.pitch) as DynamicEntity
 
       expect(pitch).toBeDefined()
       expect(pitch.$type).toBe('Pitch')
-      expect(pitch.headline).toBeTruthy()
-      expect(pitch.value_prop).toBeTruthy()
+      expect(pitch['headline']).toContain(FIXTURE_MARK)
+      expect(pitch['value_prop']).toContain(FIXTURE_MARK)
+      expectGenerated(pitch, 'Pitch')
+      expect(callsFor('Pitch')[0]?.prompt).toContain(
+        'This is a B2B SaaS startup targeting enterprise customers'
+      )
 
       // AI should generate meaningful content influenced by $instructions
-      expect(pitch.headline.length).toBeGreaterThan(5)
-      expect(pitch.value_prop.length).toBeGreaterThan(10)
     }, 30000)
   })
 
   describe('Array generation', () => {
     it('should generate array of entities for -> array fields with prompt', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Team: {
           name: 'string',
           members: ['Who are the team members? ->Member'],
@@ -136,7 +142,7 @@ describe('Forward Exact with Real AI Generation', () => {
       })
 
       const team = await db.Team.create({ name: 'Engineering Team' }, { cascade: true })
-      const members = await team.members
+      const members = (await team.members) as DynamicEntity[]
 
       // Should generate at least one member when prompt is provided
       expect(members).toBeDefined()
@@ -146,13 +152,14 @@ describe('Forward Exact with Real AI Generation', () => {
       // Each member should have AI-generated content
       for (const member of members) {
         expect(member.$type).toBe('Member')
-        expect(member.name).toBeTruthy()
-        expect(member.role).toBeTruthy()
+        expect(member['name']).toContain(FIXTURE_MARK)
+        expect(member['role']).toContain(FIXTURE_MARK)
+        expectGenerated(member, 'Member')
       }
     }, 30000)
 
     it('should not generate array without prompt when cascade is disabled', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Team: {
           name: 'string',
           members: ['->Member'], // No prompt
@@ -162,7 +169,7 @@ describe('Forward Exact with Real AI Generation', () => {
 
       // Without cascade enabled and no prompt, array should be empty
       const team = await db.Team.create({ name: 'Empty Team' }, { cascade: false })
-      const members = await team.members
+      const members = (await team.members) as DynamicEntity[]
 
       // Should be empty array when no prompt and cascade is disabled
       expect(Array.isArray(members)).toBe(true)
@@ -170,7 +177,7 @@ describe('Forward Exact with Real AI Generation', () => {
     }, 30000)
 
     it('should generate array with prompt-guided content', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           name: 'string',
           founders: ['Who are the key founders? ->Founder'],
@@ -179,14 +186,15 @@ describe('Forward Exact with Real AI Generation', () => {
       })
 
       const startup = await db.Startup.create({ name: 'InnovateCo' }, { cascade: true })
-      const founders = await startup.founders
+      const founders = (await startup.founders) as DynamicEntity[]
 
       expect(founders.length).toBeGreaterThan(0)
       for (const founder of founders) {
         expect(founder.$type).toBe('Founder')
-        expect(founder.name).toBeTruthy()
-        expect(founder.title).toBeTruthy()
-        expect(founder.background).toBeTruthy()
+        expect(founder['name']).toContain(FIXTURE_MARK)
+        expect(founder['title']).toContain(FIXTURE_MARK)
+        expect(founder['background']).toContain(FIXTURE_MARK)
+        expectGenerated(founder, 'Founder')
       }
     }, 30000)
   })
@@ -213,11 +221,12 @@ describe('Forward Exact with Real AI Generation', () => {
         idea: existingIdea.$id,
       })
 
-      const idea = await startup.idea
+      const idea = (await startup.idea) as DynamicEntity
 
       // The manually created values should be preserved, not AI-generated
-      expect(idea.problem).toBe('Manual problem text')
-      expect(idea.solution).toBe('Manual solution text')
+      expect(idea['problem']).toBe('Manual problem text')
+      expect(idea['solution']).toBe('Manual solution text')
+      expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
 
     it('should not generate array when array values provided', async () => {
@@ -239,17 +248,18 @@ describe('Forward Exact with Real AI Generation', () => {
         members: [member1.$id, member2.$id],
       })
 
-      const members = await team.members
+      const members = (await team.members) as DynamicEntity[]
 
       // Should use existing members, not generate new ones
       expect(members).toHaveLength(2)
-      expect(members.map((m: { name: string }) => m.name).sort()).toEqual(['Alice', 'Bob'])
+      expect(members.map((m) => m['name']).sort()).toEqual(['Alice', 'Bob'])
+      expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
   })
 
   describe('Optional fields (->Type?)', () => {
     it('should not generate for optional fields when not provided', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: {
           title: 'string',
           category: '->Category?', // Optional forward exact
@@ -263,10 +273,11 @@ describe('Forward Exact with Real AI Generation', () => {
 
       // Optional field should be null/undefined when not provided
       expect(category == null).toBe(true)
+      expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
 
     it('should generate for optional fields when cascade is enabled', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Article: {
           title: 'string',
           summary: 'Generate a summary ->Summary?',
@@ -282,7 +293,7 @@ describe('Forward Exact with Real AI Generation', () => {
 
       // The behavior depends on implementation - optional fields may or may not be generated
       // This test documents the expected behavior
-      const summary = await article.summary
+      const summary = (await article.summary) as DynamicEntity | null | undefined
       // Optional fields should be null when cascade doesn't force them
       expect(summary == null || summary.$type === 'Summary').toBe(true)
     }, 30000)
@@ -290,7 +301,7 @@ describe('Forward Exact with Real AI Generation', () => {
 
   describe('Nested forward exact chains', () => {
     it('should generate nested entities with forward exact', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           name: 'string',
           ceo: 'Who is the CEO? ->Person',
@@ -303,24 +314,25 @@ describe('Forward Exact with Real AI Generation', () => {
       })
 
       const company = await db.Company.create({ name: 'TechGiant' })
-      const ceo = await company.ceo
+      const ceo = (await company.ceo) as DynamicEntity
 
       expect(ceo).toBeDefined()
       expect(ceo.$type).toBe('Person')
-      expect(ceo.name).toBeTruthy()
+      expect(ceo['name']).toContain(FIXTURE_MARK)
+      expectGenerated(ceo, 'Person')
 
       // The nested forward exact should also be generated
-      const bio = await ceo.bio
+      const bio = (await ceo['bio']) as DynamicEntity
       expect(bio).toBeDefined()
       expect(bio.$type).toBe('Bio')
-      expect(bio.content).toBeTruthy()
-      expect(bio.content.length).toBeGreaterThan(20) // Real AI content
+      expect(bio['content']).toContain(FIXTURE_MARK)
+      expectGenerated(bio, 'Bio')
     }, 30000)
   })
 
   describe('Complex schema generation', () => {
     it('should generate entities with multiple AI-generated fields', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           name: 'string',
           profile: 'Generate a company profile ->Profile',
@@ -334,20 +346,17 @@ describe('Forward Exact with Real AI Generation', () => {
       })
 
       const company = await db.Company.create({ name: 'InnovateTech' })
-      const profile = await company.profile
+      const profile = (await company.profile) as DynamicEntity
 
       // All fields should be generated with proper types
       expect(profile.$type).toBe('Profile')
-      expect(typeof profile.mission).toBe('string')
-      expect(typeof profile.vision).toBe('string')
-      expect(typeof profile.values).toBe('string')
-      expect(typeof profile.tagline).toBe('string')
+      expect(profile['mission']).toContain(FIXTURE_MARK)
+      expect(profile['vision']).toContain(FIXTURE_MARK)
+      expect(profile['values']).toContain(FIXTURE_MARK)
+      expect(profile['tagline']).toContain(FIXTURE_MARK)
+      expectGenerated(profile, 'Profile')
 
       // All fields should have meaningful content
-      expect(profile.mission.length).toBeGreaterThan(10)
-      expect(profile.vision.length).toBeGreaterThan(10)
-      expect(profile.values.length).toBeGreaterThan(5)
-      expect(profile.tagline.length).toBeGreaterThan(5)
     }, 30000)
   })
 })

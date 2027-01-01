@@ -9,7 +9,7 @@
  * Tests are skipped if AI_GATEWAY_URL is not configured.
  */
 
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { do as doTask } from '../src/index.js'
 import type {
   Worker,
@@ -18,9 +18,7 @@ import type {
   WorkerDoOutput,
   RoleTarget,
 } from '../src/types.js'
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+import { hasGateway } from './support/live.js'
 
 describe('do() - Task Execution Primitive', () => {
   describe('Unit Tests (no AI)', () => {
@@ -137,7 +135,7 @@ describe('do() - Task Execution Primitive', () => {
       expect(result.success).toBeDefined()
     })
 
-    it('should support background execution option', async () => {
+    it('waits for the result with the deprecated background option', async () => {
       const result = await doTask('Generate a random number', {
         background: true,
         timeout: 30000,
@@ -252,5 +250,36 @@ describe('do() - Task Execution Primitive', () => {
       expect(result.success).toBe(false)
       expect(result.error).toBe('dispatcher boom')
     })
+  })
+})
+
+describe('retries of do()', () => {
+  const failing = (properties: object) => {
+    const generateObject = vi.fn(async () => {
+      throw Object.assign(new Error('No answer'), properties)
+    })
+    vi.doMock('ai-functions/generate', () => ({ generateObject }))
+    return generateObject
+  }
+  // No waiting between the tries
+  beforeEach(() => {
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((done: () => void) => {
+      queueMicrotask(done)
+    }) as never)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.doUnmock('ai-functions/generate')
+  })
+
+  it.each([
+    ['none for an error that says so, such as a blocked answer', { retryable: false }, 1],
+    ['all for another error', {}, 3],
+    ['all for an error that is worth a new try', { retryable: true }, 3],
+  ])('makes %s', async (_, properties, calls) => {
+    const generateObject = failing(properties)
+    const result = await doTask('A task', { maxRetries: 2 })
+    expect(result).toMatchObject({ success: false, error: 'No answer' })
+    expect(generateObject).toHaveBeenCalledTimes(calls)
   })
 })

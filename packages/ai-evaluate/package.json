@@ -1,6 +1,6 @@
 {
   "name": "ai-evaluate",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Runtime sandboxed execution of AI-generated code in V8 isolates",
   "type": "module",
   "main": "dist/index.js",
@@ -36,7 +36,14 @@
   },
   "files": [
     "dist",
-    "public"
+    "src/**/*.ts",
+    "public/*.mjs",
+    "README.md",
+    "CHANGELOG.md",
+    "MIGRATION.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "scripts": {
     "build": "npm run sync:version && tsc -p tsconfig.json && npm run build:host-worker && npm run build:static",
@@ -49,6 +56,7 @@
     "clean": "rm -rf dist public",
     "test:node": "vitest run",
     "test:workers": "vitest run --config vitest.workers.config.ts",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "build:transform": "npx tsx scripts/build-transform-bundle.ts",
     "sync:version": "npx tsx scripts/sync-static-version.ts"
   },
@@ -75,7 +83,7 @@
     "wrangler": "^4.39.0"
   },
   "optionalDependencies": {
-    "miniflare": "^5.20260907.0-alpha"
+    "miniflare": "5.20261217.1"
   },
   "engines": {
     "node": ">=22"

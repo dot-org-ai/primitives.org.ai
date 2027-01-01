@@ -15,8 +15,7 @@ import { diagram } from 'ai-functions'
 
 ```typescript
 diagram`description`
-diagram`description`(options)
-diagram(description: string, options?: DiagramOptions)
+diagram(description: string, options?: FunctionOptions)
 ```
 
 ## Examples
@@ -28,10 +27,13 @@ const erd = await diagram`e-commerce database schema`
 const arch = await diagram`microservices architecture`
 
 // With options
-const architecture = await diagram('system architecture', {
-  format: 'mermaid',
-  type: 'flowchart',
-  services: ['auth', 'users', 'orders', 'payments'],
+const architecture = await diagram('flowchart of the services auth, users, orders and payments', {
+  model: 'claude-opus-4-5',
+})
+
+// Another format than Mermaid
+const plantuml = await diagram('order state machine', {
+  system: 'Generate a PlantUML diagram.',
 })
 ```
 
@@ -58,16 +60,19 @@ const state = await diagram`order state machine`
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `format` | `'mermaid'` \| `'plantuml'` \| `'d2'` | Output format |
-| `type` | string | Diagram type |
-| `style` | string | Visual style |
+| `model` | string | Model to use |
+| `temperature` | number | Randomness (0-2) |
+| `maxTokens` | number | Max output tokens |
+| `system` | string | System prompt |
+
+Say the type and the style of the diagram in the prompt. `system` replaces the instruction to use Mermaid.
 
 ## Output
 
 Returns diagram code as string:
 
 ```typescript
-const diagram = await diagram`authentication flow`
+const authentication = await diagram`authentication flow`
 // ```mermaid
 // flowchart TD
 //   A[Login Page] --> B{Valid Credentials?}

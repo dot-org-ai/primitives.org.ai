@@ -10,9 +10,12 @@
  * These tests focus on the RED phase for the `->` (forward exact) operator.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { parseSchema, DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { parseSchema, setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/schema.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 // TODO: Advanced feature tests - needs investigation
 describe('Schema Operator Parsing', () => {
@@ -330,7 +333,7 @@ describe('Schema Operator Parsing', () => {
     })
 
     it('should use field threshold over entity threshold', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         ICP: {
           $fuzzyThreshold: 0.7,
           occupation: '~>Occupation(0.95)', // Field overrides entity threshold
@@ -347,12 +350,12 @@ describe('Schema Operator Parsing', () => {
 
       // With high field-level threshold (0.95), should generate instead of match
       // because 0.895 similarity < 0.95 threshold
-      const occ = await icp.occupation
-      expect(occ.$generated).toBe(true) // 0.95 threshold not met
+      const occ = (await icp.occupation) as DynamicEntity
+      expect(occ['$generated']).toBe(true) // 0.95 threshold not met
     })
 
     it('should use entity threshold when field threshold not specified', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         ICP: {
           $fuzzyThreshold: 0.3, // Very low threshold
           occupation: '~>Occupation', // No field-level threshold
@@ -370,7 +373,7 @@ describe('Schema Operator Parsing', () => {
       const icp = await db.ICP.create({ occupationHint: 'Programmer' })
 
       // With low entity threshold (0.3), should match existing
-      const occ = await icp.occupation
+      const occ = (await icp.occupation) as DynamicEntity
       expect(occ.$id).toBe(existingOcc.$id) // Low threshold met, reused existing
     })
   })

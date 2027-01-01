@@ -14,6 +14,11 @@
  * billing nouns live in services-as-software; these entities exist to
  * bind that canon to Stripe's surface.
  *
+ * Every amount is a whole number in the minor unit of its currency, as Stripe takes and gives it:
+ * 1099 for 10.99 USD, 10 for 10 JPY, 10990 for 10.990 KWD. The Stripe provider converts, so its
+ * methods take and return 10.99 and not 1099.
+ * See https://docs.stripe.com/currencies for the currencies without decimals and the special cases.
+ *
  * @packageDocumentation
  */
 
@@ -78,7 +83,8 @@ export const Customer: Noun = {
     balance: {
       type: 'number',
       optional: true,
-      description: 'Current balance in cents (positive = customer owes, negative = credit)',
+      description:
+        'Current balance in the minor unit of the currency (positive = customer owes, negative = credit)',
     },
     currency: {
       type: 'string',
@@ -177,12 +183,7 @@ export const Customer: Noun = {
     'updateBalance',
   ],
 
-  events: [
-    'customer.created',
-    'customer.updated',
-    'customer.deleted',
-    'customer.balance.updated',
-  ],
+  events: ['customer.created', 'customer.updated', 'customer.deleted', 'customer.balance.updated'],
 }
 
 /**
@@ -290,20 +291,9 @@ export const Product: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-    'search',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve', 'search'],
 
-  events: [
-    'product.created',
-    'product.updated',
-    'product.deleted',
-  ],
+  events: ['product.created', 'product.updated', 'product.deleted'],
 }
 
 /**
@@ -345,7 +335,7 @@ export const Price: Noun = {
     unitAmount: {
       type: 'number',
       optional: true,
-      description: 'Unit price in cents',
+      description: 'Unit price in the minor unit of the currency',
     },
     unitAmountDecimal: {
       type: 'string',
@@ -382,7 +372,8 @@ export const Price: Noun = {
     recurring: {
       type: 'json',
       optional: true,
-      description: 'Recurring pricing details (interval, interval_count, usage_type, aggregate_usage)',
+      description:
+        'Recurring pricing details (interval, interval_count, usage_type, aggregate_usage)',
     },
 
     // Transform Quantity
@@ -422,19 +413,9 @@ export const Price: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'list',
-    'retrieve',
-    'search',
-  ],
+  actions: ['create', 'update', 'list', 'retrieve', 'search'],
 
-  events: [
-    'price.created',
-    'price.updated',
-    'price.deleted',
-  ],
+  events: ['price.created', 'price.updated', 'price.deleted'],
 }
 
 // =============================================================================
@@ -513,14 +494,7 @@ export const PaymentMethod: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'attach',
-    'detach',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'attach', 'detach', 'list', 'retrieve'],
 
   events: [
     'payment_method.attached',
@@ -555,17 +529,17 @@ export const PaymentIntent: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Amount in cents',
+      description: 'Amount in the minor unit of the currency',
     },
     amountCapturable: {
       type: 'number',
       optional: true,
-      description: 'Amount capturable in cents',
+      description: 'Amount capturable in the minor unit of the currency',
     },
     amountReceived: {
       type: 'number',
       optional: true,
-      description: 'Amount received in cents',
+      description: 'Amount received in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -576,8 +550,16 @@ export const PaymentIntent: Noun = {
     // Status
     status: {
       type: 'string',
-      description: 'Status: requires_payment_method, requires_confirmation, requires_action, processing, succeeded, canceled',
-      examples: ['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing', 'succeeded', 'canceled'],
+      description:
+        'Status: requires_payment_method, requires_confirmation, requires_action, processing, succeeded, canceled',
+      examples: [
+        'requires_payment_method',
+        'requires_confirmation',
+        'requires_action',
+        'processing',
+        'succeeded',
+        'canceled',
+      ],
     },
     cancellationReason: {
       type: 'string',
@@ -669,15 +651,7 @@ export const PaymentIntent: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'confirm',
-    'capture',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'confirm', 'capture', 'cancel', 'list', 'retrieve'],
 
   events: [
     'payment_intent.created',
@@ -709,17 +683,17 @@ export const Charge: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Amount charged in cents',
+      description: 'Amount charged in the minor unit of the currency',
     },
     amountCaptured: {
       type: 'number',
       optional: true,
-      description: 'Amount captured in cents',
+      description: 'Amount captured in the minor unit of the currency',
     },
     amountRefunded: {
       type: 'number',
       optional: true,
-      description: 'Amount refunded in cents',
+      description: 'Amount refunded in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -850,13 +824,7 @@ export const Charge: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'capture',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'capture', 'list', 'retrieve'],
 
   events: [
     'charge.succeeded',
@@ -891,7 +859,7 @@ export const Refund: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Amount refunded in cents',
+      description: 'Amount refunded in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -961,17 +929,9 @@ export const Refund: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'cancel', 'list', 'retrieve'],
 
-  events: [
-    'charge.refund.updated',
-  ],
+  events: ['charge.refund.updated'],
 }
 
 // =============================================================================
@@ -1012,17 +972,17 @@ export const Invoice: Noun = {
     amountDue: {
       type: 'number',
       optional: true,
-      description: 'Amount due in cents',
+      description: 'Amount due in the minor unit of the currency',
     },
     amountPaid: {
       type: 'number',
       optional: true,
-      description: 'Amount paid in cents',
+      description: 'Amount paid in the minor unit of the currency',
     },
     amountRemaining: {
       type: 'number',
       optional: true,
-      description: 'Amount remaining in cents',
+      description: 'Amount remaining in the minor unit of the currency',
     },
     subtotal: {
       type: 'number',
@@ -1229,7 +1189,7 @@ export const InvoiceLineItem: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Amount in cents',
+      description: 'Amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -1255,7 +1215,7 @@ export const InvoiceLineItem: Noun = {
     unitAmount: {
       type: 'number',
       optional: true,
-      description: 'Unit amount in cents',
+      description: 'Unit amount in the minor unit of the currency',
     },
     unitAmountExcludingTax: {
       type: 'number',
@@ -1308,13 +1268,7 @@ export const InvoiceLineItem: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve'],
 
   events: [],
 }
@@ -1339,8 +1293,18 @@ export const Subscription: Noun = {
     // Status
     status: {
       type: 'string',
-      description: 'Status: incomplete, incomplete_expired, trialing, active, past_due, canceled, unpaid, paused',
-      examples: ['incomplete', 'incomplete_expired', 'trialing', 'active', 'past_due', 'canceled', 'unpaid', 'paused'],
+      description:
+        'Status: incomplete, incomplete_expired, trialing, active, past_due, canceled, unpaid, paused',
+      examples: [
+        'incomplete',
+        'incomplete_expired',
+        'trialing',
+        'active',
+        'past_due',
+        'canceled',
+        'unpaid',
+        'paused',
+      ],
     },
 
     // Collection
@@ -1465,16 +1429,7 @@ export const Subscription: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'resume',
-    'pause',
-    'list',
-    'retrieve',
-    'search',
-  ],
+  actions: ['create', 'update', 'cancel', 'resume', 'pause', 'list', 'retrieve', 'search'],
 
   events: [
     'customer.subscription.created',
@@ -1551,13 +1506,7 @@ export const SubscriptionItem: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve'],
 
   events: [],
 }
@@ -1595,12 +1544,12 @@ export const Quote: Noun = {
     amountSubtotal: {
       type: 'number',
       optional: true,
-      description: 'Subtotal amount in cents',
+      description: 'Subtotal amount in the minor unit of the currency',
     },
     amountTotal: {
       type: 'number',
       optional: true,
-      description: 'Total amount in cents',
+      description: 'Total amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -1671,23 +1620,9 @@ export const Quote: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'finalize',
-    'accept',
-    'cancel',
-    'list',
-    'retrieve',
-    'pdf',
-  ],
+  actions: ['create', 'update', 'finalize', 'accept', 'cancel', 'list', 'retrieve', 'pdf'],
 
-  events: [
-    'quote.created',
-    'quote.finalized',
-    'quote.accepted',
-    'quote.canceled',
-  ],
+  events: ['quote.created', 'quote.finalized', 'quote.accepted', 'quote.canceled'],
 }
 
 // =============================================================================
@@ -1728,9 +1663,7 @@ export const Balance: Noun = {
 
   relationships: {},
 
-  actions: [
-    'retrieve',
-  ],
+  actions: ['retrieve'],
 
   events: [],
 }
@@ -1755,16 +1688,16 @@ export const BalanceTransaction: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Gross amount in cents',
+      description: 'Gross amount in the minor unit of the currency',
     },
     net: {
       type: 'number',
-      description: 'Net amount in cents',
+      description: 'Net amount in the minor unit of the currency',
     },
     fee: {
       type: 'number',
       optional: true,
-      description: 'Fee amount in cents',
+      description: 'Fee amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -1776,7 +1709,16 @@ export const BalanceTransaction: Noun = {
     type: {
       type: 'string',
       description: 'Transaction type: charge, refund, adjustment, application_fee, etc.',
-      examples: ['charge', 'refund', 'adjustment', 'application_fee', 'application_fee_refund', 'transfer', 'payment', 'payout'],
+      examples: [
+        'charge',
+        'refund',
+        'adjustment',
+        'application_fee',
+        'application_fee_refund',
+        'transfer',
+        'payment',
+        'payout',
+      ],
     },
 
     // Description
@@ -1828,10 +1770,7 @@ export const BalanceTransaction: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
   events: [],
 }
@@ -1964,14 +1903,7 @@ export const Account: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'reject',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'reject', 'list', 'retrieve'],
 
   events: [
     'account.updated',
@@ -2020,9 +1952,7 @@ export const AccountLink: Noun = {
     },
   },
 
-  actions: [
-    'create',
-  ],
+  actions: ['create'],
 
   events: [],
 }
@@ -2047,12 +1977,12 @@ export const Transfer: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Amount transferred in cents',
+      description: 'Amount transferred in the minor unit of the currency',
     },
     amountReversed: {
       type: 'number',
       optional: true,
-      description: 'Amount reversed in cents',
+      description: 'Amount reversed in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2116,19 +2046,9 @@ export const Transfer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'list',
-    'retrieve',
-    'reverse',
-  ],
+  actions: ['create', 'update', 'list', 'retrieve', 'reverse'],
 
-  events: [
-    'transfer.created',
-    'transfer.updated',
-    'transfer.reversed',
-  ],
+  events: ['transfer.created', 'transfer.updated', 'transfer.reversed'],
 }
 
 /**
@@ -2151,7 +2071,7 @@ export const Payout: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Amount paid out in cents',
+      description: 'Amount paid out in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2236,22 +2156,9 @@ export const Payout: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'reverse',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'cancel', 'reverse', 'list', 'retrieve'],
 
-  events: [
-    'payout.created',
-    'payout.updated',
-    'payout.canceled',
-    'payout.failed',
-    'payout.paid',
-  ],
+  events: ['payout.created', 'payout.updated', 'payout.canceled', 'payout.failed', 'payout.paid'],
 }
 
 /**
@@ -2274,12 +2181,12 @@ export const ApplicationFee: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Fee amount in cents',
+      description: 'Fee amount in the minor unit of the currency',
     },
     amountRefunded: {
       type: 'number',
       optional: true,
-      description: 'Amount refunded in cents',
+      description: 'Amount refunded in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2323,16 +2230,9 @@ export const ApplicationFee: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-    'refund',
-  ],
+  actions: ['list', 'retrieve', 'refund'],
 
-  events: [
-    'application_fee.created',
-    'application_fee.refunded',
-  ],
+  events: ['application_fee.created', 'application_fee.refunded'],
 }
 
 // =============================================================================
@@ -2407,12 +2307,7 @@ export const FinancialAccount: Noun = {
 
   relationships: {},
 
-  actions: [
-    'create',
-    'update',
-    'retrieve',
-    'list',
-  ],
+  actions: ['create', 'update', 'retrieve', 'list'],
 
   events: [
     'treasury.financial_account.created',
@@ -2441,7 +2336,7 @@ export const TreasuryTransaction: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Transaction amount in cents',
+      description: 'Transaction amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2459,8 +2354,15 @@ export const TreasuryTransaction: Noun = {
     // Flow
     flowType: {
       type: 'string',
-      description: 'Flow type: inbound_transfer, outbound_transfer, outbound_payment, received_credit, received_debit',
-      examples: ['inbound_transfer', 'outbound_transfer', 'outbound_payment', 'received_credit', 'received_debit'],
+      description:
+        'Flow type: inbound_transfer, outbound_transfer, outbound_payment, received_credit, received_debit',
+      examples: [
+        'inbound_transfer',
+        'outbound_transfer',
+        'outbound_payment',
+        'received_credit',
+        'received_debit',
+      ],
     },
 
     // Status
@@ -2496,14 +2398,9 @@ export const TreasuryTransaction: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
-  events: [
-    'treasury.transaction_entry.created',
-  ],
+  events: ['treasury.transaction_entry.created'],
 }
 
 /**
@@ -2526,7 +2423,7 @@ export const InboundTransfer: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Transfer amount in cents',
+      description: 'Transfer amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2588,12 +2485,7 @@ export const InboundTransfer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'cancel', 'list', 'retrieve'],
 
   events: [
     'treasury.inbound_transfer.created',
@@ -2623,7 +2515,7 @@ export const OutboundTransfer: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Transfer amount in cents',
+      description: 'Transfer amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2697,12 +2589,7 @@ export const OutboundTransfer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'cancel', 'list', 'retrieve'],
 
   events: [
     'treasury.outbound_transfer.created',
@@ -2733,7 +2620,7 @@ export const OutboundPayment: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Payment amount in cents',
+      description: 'Payment amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2800,12 +2687,7 @@ export const OutboundPayment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'cancel', 'list', 'retrieve'],
 
   events: [
     'treasury.outbound_payment.created',
@@ -2836,7 +2718,7 @@ export const ReceivedCredit: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Credit amount in cents',
+      description: 'Credit amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2893,10 +2775,7 @@ export const ReceivedCredit: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
   events: [
     'treasury.received_credit.created',
@@ -2925,7 +2804,7 @@ export const ReceivedDebit: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Debit amount in cents',
+      description: 'Debit amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -2982,14 +2861,9 @@ export const ReceivedDebit: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
-  events: [
-    'treasury.received_debit.created',
-  ],
+  events: ['treasury.received_debit.created'],
 }
 
 // =============================================================================
@@ -3110,18 +2984,9 @@ export const IssuingCard: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'cancel', 'list', 'retrieve'],
 
-  events: [
-    'issuing_card.created',
-    'issuing_card.updated',
-  ],
+  events: ['issuing_card.created', 'issuing_card.updated'],
 }
 
 /**
@@ -3225,17 +3090,9 @@ export const IssuingCardholder: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'list', 'retrieve'],
 
-  events: [
-    'issuing_cardholder.created',
-    'issuing_cardholder.updated',
-  ],
+  events: ['issuing_cardholder.created', 'issuing_cardholder.updated'],
 }
 
 /**
@@ -3258,7 +3115,7 @@ export const IssuingAuthorization: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Authorization amount in cents',
+      description: 'Authorization amount in the minor unit of the currency',
     },
     amountDetails: {
       type: 'json',
@@ -3344,13 +3201,7 @@ export const IssuingAuthorization: Noun = {
     },
   },
 
-  actions: [
-    'approve',
-    'decline',
-    'list',
-    'retrieve',
-    'update',
-  ],
+  actions: ['approve', 'decline', 'list', 'retrieve', 'update'],
 
   events: [
     'issuing_authorization.created',
@@ -3379,7 +3230,7 @@ export const IssuingTransaction: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Transaction amount in cents',
+      description: 'Transaction amount in the minor unit of the currency',
     },
     amountDetails: {
       type: 'json',
@@ -3459,16 +3310,9 @@ export const IssuingTransaction: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-    'update',
-  ],
+  actions: ['list', 'retrieve', 'update'],
 
-  events: [
-    'issuing_transaction.created',
-    'issuing_transaction.updated',
-  ],
+  events: ['issuing_transaction.created', 'issuing_transaction.updated'],
 }
 
 /**
@@ -3491,7 +3335,7 @@ export const IssuingDispute: Noun = {
     // Amount
     amount: {
       type: 'number',
-      description: 'Disputed amount in cents',
+      description: 'Disputed amount in the minor unit of the currency',
     },
     currency: {
       type: 'string',
@@ -3534,13 +3378,7 @@ export const IssuingDispute: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'submit',
-    'list',
-    'retrieve',
-    'update',
-  ],
+  actions: ['create', 'submit', 'list', 'retrieve', 'update'],
 
   events: [
     'issuing_dispute.created',
@@ -3646,14 +3484,7 @@ export const BankAccount: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'verify',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'verify', 'list', 'retrieve'],
 
   events: [],
 }
@@ -3737,13 +3568,7 @@ export const WebhookEndpoint: Noun = {
 
   relationships: {},
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve'],
 
   events: [],
 }
@@ -3813,10 +3638,7 @@ export const Event: Noun = {
 
   relationships: {},
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
   events: [],
 }

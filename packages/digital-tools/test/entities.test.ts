@@ -621,3 +621,10 @@ describe('Entity Collections', () => {
     })
   })
 })
+
+it('names no unit of an amount that only some currencies have', async () => {
+  const finance = await import('../src/entities/finance.js')
+  const descriptions = JSON.stringify(finance)
+  expect(descriptions).toContain('Amount in the minor unit of the currency')
+  expect(descriptions).not.toMatch(/\bcents\b/)
+})

@@ -30,7 +30,7 @@
  * ```
  */
 
-import type { LifecycleChannelAdapter } from '../lifecycle-channel-adapter.js'
+import type { LifecycleChannelAdapter, NotDelivered } from '../lifecycle-channel-adapter.js'
 import type { LifecycleItem } from '../request-lifecycle.js'
 import type { LifecycleStore, LifecycleResponse } from '../lifecycle-store.js'
 
@@ -38,18 +38,19 @@ import type { LifecycleStore, LifecycleResponse } from '../lifecycle-store.js'
  * Stub Slack ChannelAdapter.
  *
  * deliver:  logs the Human Function title + assignee to console.
- *           No Slack message is actually sent.
+ *           No Slack message is actually sent, and the result says so.
  * respond:  routes the response through store.complete() — real lifecycle
  *           transition enforced (claimed | in_progress → completed).
  */
 export const slackAdapter: LifecycleChannelAdapter = {
   kind: 'slack' as const,
 
-  async deliver(item: LifecycleItem, _store: LifecycleStore): Promise<void> {
+  async deliver(item: LifecycleItem, _store: LifecycleStore): Promise<NotDelivered> {
     // STUB: replace with real Slack delivery (Block Kit postMessage, etc.)
     console.log(
       `[slack-adapter] STUB deliver — would message "${item.assignee}" on Slack about: "${item.title}" (id=${item.id}, kind=${item.kind}, priority=${item.priority})`
     )
+    return { delivered: false, notes: 'slackAdapter is a stub that only logs' }
   },
 
   async respond(

@@ -14,7 +14,7 @@ export interface Env {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(_request: Request, _env: Env): Promise<Response> {
     return new Response('E2E test worker', { status: 200 })
   },
 }

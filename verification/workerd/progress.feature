@@ -25,6 +25,12 @@ Feature: Primitive contracts
     When both proofs arrive in either order followed by stale acknowledgements and a fence request
     Then the slower proof determines outstanding work and only an empty backlog permits retirement
 
+  @model(30d66bfadb335e7d8842dcd62a324cbe128e6e61755da1cf344d1b117c9d829c)
+  Scenario: digital-objects/effect-recovery
+    Given one reserved Action whose process stopped before, during or after an outside provider call
+    When a new process retries under a new release, with other arguments, with a fresh key or after a revoked grant
+    Then the key has one effect, one outcome and one settlement, and an ambiguous call that cannot be repeated waits for evidence
+
   @model(3bef3c6cbfa4fb5ee18747e20478e0360d045010a5cc2fda6e05a12d2ff7a6e7)
   Scenario: ai-primitives/lost-owner-reply
     Given one workflow step writes an order, event, meter and audit entry in one SQLite owner

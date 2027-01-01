@@ -70,7 +70,7 @@ describe('Human-in-the-loop', () => {
 
   describe('Approval Requests', () => {
     it('should create an approval request', async () => {
-      const requestPromise = human.approve({
+      human.approve({
         title: 'Test Approval',
         description: 'Test approval request',
         subject: 'Test',
@@ -128,7 +128,7 @@ describe('Human-in-the-loop', () => {
 
   describe('Question Requests', () => {
     it('should create a question request', async () => {
-      const requestPromise = human.ask({
+      human.ask({
         title: 'Test Question',
         question: 'What is the answer?',
         context: { topic: 'testing' },
@@ -143,7 +143,7 @@ describe('Human-in-the-loop', () => {
 
   describe('Decision Requests', () => {
     it('should create a decision request', async () => {
-      const requestPromise = human.decide({
+      human.decide({
         title: 'Test Decision',
         options: ['option1', 'option2', 'option3'],
         context: { info: 'test' },
@@ -158,7 +158,7 @@ describe('Human-in-the-loop', () => {
 
   describe('Review Requests', () => {
     it('should create a review request', async () => {
-      const requestPromise = human.review({
+      human.review({
         title: 'Test Review',
         content: { code: 'console.log("test")' },
         reviewType: 'code',
@@ -195,7 +195,7 @@ describe('Human-in-the-loop', () => {
   })
 
   describe('Notifications', () => {
-    it('should send a notification', async () => {
+    it('should record a notification, and say that it was not sent', async () => {
       const notification = await human.notify({
         type: 'info',
         title: 'Test Notification',
@@ -208,6 +208,7 @@ describe('Human-in-the-loop', () => {
       expect(notification.id).toBeDefined()
       expect(notification.type).toBe('info')
       expect(notification.title).toBe('Test Notification')
+      expect(notification.sent).toBe(false)
     })
   })
 

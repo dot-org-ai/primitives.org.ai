@@ -4,7 +4,8 @@ This directory contains comprehensive tests for the ai-database package.
 
 ## Test Coverage
 
-### Schema Tests (`src/schema.test.ts`)
+### Schema Tests (`test/schema.test.ts`)
+
 - **Primitive fields**: All basic types (string, number, boolean, date, datetime, json, markdown, url)
 - **Optional fields**: Fields with `?` modifier
 - **Array fields**: Both `[]` syntax and `[type]` literal syntax
@@ -13,7 +14,8 @@ This directory contains comprehensive tests for the ai-database package.
 - **Complex schemas**: Multi-entity schemas with various field combinations
 - **Type inference**: TypeScript type safety verification
 
-### Memory Provider Tests (`src/memory-provider.test.ts`)
+### Memory Provider Tests (`test/memory-provider.test.ts`)
+
 - **CRUD operations**: Create, read, update, delete
 - **List and query**: Filtering, sorting, pagination
 - **Search**: Full-text search with scoring
@@ -21,7 +23,8 @@ This directory contains comprehensive tests for the ai-database package.
 - **Concurrency**: Multiple simultaneous operations
 - **Utility methods**: `clear()` and `stats()`
 
-### Integration Tests (`src/index.test.ts`)
+### Integration Tests (`test/index.test.ts`)
+
 - **DB factory**: Creating typed database instances
 - **Entity operations**: All CRUD methods on typed entities
 - **List and pagination**: Query options and result limiting
@@ -32,6 +35,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Complex scenarios**: Multi-entity operations and self-referential relations
 
 ### Provider Resolution Tests (`test/provider-resolution.test.ts`)
+
 - **URL parsing**: All DATABASE_URL formats
   - In-memory: `:memory:`
   - Filesystem: `./content`
@@ -44,6 +48,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Error handling**: Invalid URLs and missing dependencies
 
 ### Edge Cases Tests (`test/edge-cases.test.ts`)
+
 - **Empty schemas**: Handling minimal configurations
 - **Special characters**: IDs and data with unicode, symbols, paths
 - **Large data**: Big strings, many entities, large result sets
@@ -60,26 +65,15 @@ This directory contains comprehensive tests for the ai-database package.
 # Run all tests
 pnpm test
 
-# Run tests once (no watch)
-pnpm test run
+# Run the tests in worker/
+pnpm test:workers
 
 # Run specific test file
-pnpm test src/schema.test.ts
+pnpm test test/schema.test.ts
 
 # Run with coverage
-pnpm test --coverage
+pnpm test:coverage
 ```
-
-## Test Statistics
-
-- **Total test files**: 5
-- **Total tests**: 174
-- **Coverage areas**:
-  - Schema parsing and validation
-  - In-memory database operations
-  - Provider interface compliance
-  - Database URL parsing
-  - Edge cases and error handling
 
 ## Test Patterns
 
@@ -89,9 +83,12 @@ pnpm test --coverage
 import { setProvider, createMemoryProvider } from './index.js'
 
 beforeEach(() => {
+  setProvider(null)
   setProvider(createMemoryProvider())
 })
 ```
+
+`setProvider(null)` clears the store of the last test. Without it, `setProvider()` warns once about a second store. In this package `setup.ts` does it after each test.
 
 ### Testing Schemas
 
@@ -147,7 +144,7 @@ Potential areas for additional testing:
 
 ## Notes
 
-- All tests use the in-memory provider for speed and isolation
+- The tests in `worker/` use a real Durable Object. Most others use the in-memory provider
 - Tests are designed to run in parallel safely
 - Each test suite is independent and resets state in `beforeEach`
 - TypeScript type inference is tested at compile time and runtime

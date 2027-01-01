@@ -9,12 +9,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import type {
-  AgentInfo,
-  TaskRequest,
-  RoutingMetrics,
-  MetricsCollector,
-} from '../src/load-balancing.js'
+import type { AgentInfo, TaskRequest } from '../src/load-balancing.js'
 import {
   createRoundRobinBalancer,
   createLeastBusyBalancer,

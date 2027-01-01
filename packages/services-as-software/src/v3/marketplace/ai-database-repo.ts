@@ -67,6 +67,11 @@ export const MarketplaceListingNoun = defineNoun({
       description:
         'Denormalized primary Service audience; first entry when Service.audience is an array.',
     },
+    audiences: {
+      type: 'string',
+      array: true,
+      description: 'Every Service audience, primary first; absent when there is only one.',
+    },
     archetype: { type: 'string', description: 'Originating Service archetype ref.' },
     visibility: { type: 'string', description: "'public' | 'tenant' | tenant-id list (JSON)." },
     tenantRef: { type: 'string', description: 'Owning tenant; required when visibility=tenant.' },
@@ -129,6 +134,7 @@ export const MarketplaceRepoSchema = {
     promise: 'string',
     description: 'string?',
     audience: 'string',
+    audiences: 'string[]?',
     archetype: 'string',
     visibility: 'string',
     tenantRef: 'string?',

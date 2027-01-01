@@ -6,6 +6,8 @@
 
 import type {
   DigitalObjectsProvider,
+  ExportPage,
+  ExportFilter,
   Noun,
   NounDefinition,
   Verb,
@@ -13,6 +15,7 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   ValidationOptions,
   Direction,
@@ -23,21 +26,52 @@ import type {
   ThingRef,
 } from './types.js'
 import {
-  DEFAULT_LIMIT,
+  validateExportKind,
   MAX_LIMIT,
+  EXPORT_PAGE_SIZE,
   MAX_BATCH_SIZE,
   validateDirection,
   ActionStatus,
 } from './types.js'
 import { deriveNoun, deriveVerb } from './linguistic.js'
-import { validateData } from './schema-validation.js'
-import { NotFoundError, ValidationError, TokenStratumViolation } from './errors.js'
+import { requireThingId, validateData } from './schema-validation.js'
+import { sortByField } from './sort-order.js'
+import { effectiveLimit, validateListOptions } from './list-options.js'
+import { CreationTimes } from './creation-times.js'
+import { ConflictError, NotFoundError, ValidationError, TokenStratumViolation } from './errors.js'
 
-/**
- * Calculate effective limit with safety bounds
- */
-function effectiveLimit(requestedLimit?: number): number {
-  return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
+/** The things or actions whose fields equal those in `where` */
+function matchingWhere<Item extends { data?: unknown }>(
+  items: Item[],
+  where?: Record<string, unknown>
+): Item[] {
+  if (!where) return items
+  // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.keys
+  const keys = Object.getOwnPropertyNames(where)
+  // Validate all field names before filtering
+  for (const key of keys) validateWhereField(key)
+  return items.filter(({ data }) => {
+    const fields = (data ?? {}) as Record<string, unknown>
+    return keys.every(
+      (key) => (Object.hasOwn(fields, key) ? fields[key] : undefined) === where[key]
+    )
+  })
+}
+
+/** The records from the offset to the limit, with safety bounds */
+function paged<Item>(items: Item[], options?: ListOptions): Item[] {
+  const offset = Math.max(0, options?.offset ?? 0)
+  return items.slice(offset, offset + effectiveLimit(options?.limit))
+}
+
+/** Applies `where`, then the order, the offset and the limit */
+function selected<Item extends { data?: unknown }>(items: Item[], options?: ListOptions): Item[] {
+  validateListOptions(options)
+  const results = matchingWhere(items, options?.where)
+  return paged(
+    options?.orderBy ? sortByField(results, options.orderBy, options.order) : results,
+    options
+  )
 }
 
 function generateId(): string {
@@ -124,6 +158,11 @@ export class MemoryProvider implements DigitalObjectsProvider {
   private verbs = new Map<string, Verb>()
   private things = new Map<string, Thing>()
   private actions = new Map<string, Action>()
+  private creationTimes = new CreationTimes()
+  /** Where each record is in an export. A thing that is replaced keeps its place. */
+  private thingPositions = new Map<string, number>()
+  private actionPositions = new Map<string, number>()
+  private lastPosition = 0
 
   // ==================== Nouns ====================
 
@@ -165,7 +204,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
       activity: def.activity ?? derived.activity,
       event: def.event ?? derived.event,
       reverseBy: def.reverseBy ?? derived.reverseBy,
-      reverseAt: derived.reverseAt,
+      reverseAt: def.reverseAt ?? derived.reverseAt,
       reverseIn: def.reverseIn ?? derived.reverseIn,
       inverse: def.inverse,
       description: def.description,
@@ -200,14 +239,37 @@ export class MemoryProvider implements DigitalObjectsProvider {
       validateData(data as Record<string, unknown>, nounDef?.schema, options)
     }
 
+    const thingId = id ?? generateId()
+    requireThingId(thingId)
+    if (this.things.has(thingId)) {
+      throw new ConflictError(`create ${noun}/${thingId}: Entity already exists`)
+    }
+
+    return this.insert(noun, data, thingId)
+  }
+
+  async put<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>> {
+    requireThingId(id)
+    if (options?.validate) {
+      validateData(data as Record<string, unknown>, this.nouns.get(noun)?.schema, options)
+    }
+
+    const existing = this.things.get(id)
+    if (existing) this.creationTimes.deleted(id, existing.createdAt)
+    return this.insert(noun, data, id)
+  }
+
+  private insert<T>(noun: string, data: T, id: string): Thing<T> {
+    const now = this.creationTimes.next(id)
     const thing: Thing<T> = {
-      id: id ?? generateId(),
+      id,
       noun,
       data,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
     }
-    this.things.set(thing.id, thing as Thing)
+    this.things.set(id, thing as Thing)
+    if (!this.thingPositions.has(id)) this.thingPositions.set(id, ++this.lastPosition)
     return thing
   }
 
@@ -233,64 +295,13 @@ export class MemoryProvider implements DigitalObjectsProvider {
   }
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
-    let results = Array.from(this.things.values()).filter((t) => t.noun === noun) as Thing<T>[]
-
-    if (options?.where) {
-      // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.keys
-      const whereKeys = Object.getOwnPropertyNames(options.where)
-      // Validate all field names before filtering
-      for (const key of whereKeys) {
-        validateWhereField(key)
-      }
-      results = results.filter((t) => {
-        for (const key of whereKeys) {
-          const value = (options.where as Record<string, unknown>)[key]
-          if ((t.data as Record<string, unknown>)[key] !== value) {
-            return false
-          }
-        }
-        return true
-      })
-    }
-
-    if (options?.orderBy) {
-      const key = options.orderBy
-      const dir = options.order === 'desc' ? -1 : 1
-      results.sort((a, b) => {
-        const aVal = (a.data as Record<string, unknown>)[key] as
-          | string
-          | number
-          | boolean
-          | null
-          | undefined
-        const bVal = (b.data as Record<string, unknown>)[key] as
-          | string
-          | number
-          | boolean
-          | null
-          | undefined
-        if (aVal == null && bVal == null) return 0
-        if (aVal == null) return 1 * dir
-        if (bVal == null) return -1 * dir
-        if (aVal < bVal) return -1 * dir
-        if (aVal > bVal) return 1 * dir
-        return 0
-      })
-    }
-
-    if (options?.offset) {
-      results = results.slice(options.offset)
-    }
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    const results = Array.from(this.things.values()).filter((t) => t.noun === noun) as Thing<T>[]
+    return selected(results, options)
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
-    return this.list<T>(noun, { where: where as Record<string, unknown> })
+    const things = Array.from(this.things.values()).filter((t) => t.noun === noun) as Thing<T>[]
+    return matchingWhere(things, where as Record<string, unknown>)
   }
 
   async update<T>(id: string, data: Partial<T>, options?: ValidationOptions): Promise<Thing<T>> {
@@ -373,20 +384,21 @@ export class MemoryProvider implements DigitalObjectsProvider {
   }
 
   async delete(id: string): Promise<boolean> {
+    const thing = this.things.get(id)
+    if (!thing) return false
+    this.creationTimes.deleted(id, thing.createdAt)
+    this.thingPositions.delete(id)
     return this.things.delete(id)
   }
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
     const q = query.toLowerCase()
-    let results = Array.from(this.things.values()).filter((t) =>
-      JSON.stringify(t.data).toLowerCase().includes(q)
+    const noun = options?.noun
+    const results = Array.from(this.things.values()).filter(
+      (t) =>
+        (noun === undefined || t.noun === noun) && JSON.stringify(t.data).toLowerCase().includes(q)
     ) as Thing<T>[]
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    return selected(results, options)
   }
 
   // ==================== Actions ====================
@@ -403,6 +415,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
       completedAt: new Date(),
     }
     this.actions.set(action.id, action as Action)
+    this.actionPositions.set(action.id, ++this.lastPosition)
     return action
   }
 
@@ -430,11 +443,11 @@ export class MemoryProvider implements DigitalObjectsProvider {
       results = results.filter((a) => statuses.includes(a.status))
     }
 
-    const offset = Math.max(0, options?.offset ?? 0)
-    return results.slice(offset, offset + effectiveLimit(options?.limit))
+    return selected(results, options)
   }
 
   async deleteAction(id: string): Promise<boolean> {
+    this.actionPositions.delete(id)
     return this.actions.delete(id)
   }
 
@@ -447,7 +460,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Thing<T>[]> {
     const validDirection = validateDirection(direction)
-    const edgesList = await this.edges(id, verb, validDirection)
+    const edgesList = this.matchingEdges(id, verb, validDirection)
     const relatedIds = new Set<string>()
 
     for (const edge of edgesList) {
@@ -464,13 +477,16 @@ export class MemoryProvider implements DigitalObjectsProvider {
     }
 
     // Use batch query instead of N individual get() calls (fixes N+1 pattern)
-    let results = await this.getMany<T>([...relatedIds])
+    return selected(await this.getMany<T>([...relatedIds]), options)
+  }
 
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+  private matchingEdges(id: string, verb: string | undefined, direction: Direction): Action[] {
+    return Array.from(this.actions.values()).filter((a) => {
+      if (verb && a.verb !== verb) return false
+      if (direction === 'out') return a.subject === id
+      if (direction === 'in') return a.object === id
+      return a.subject === id || a.object === id
+    })
   }
 
   async edges<T>(
@@ -480,23 +496,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Action<T>[]> {
     const validDirection = validateDirection(direction)
-    let results = Array.from(this.actions.values()) as Action<T>[]
-
-    if (verb) {
-      results = results.filter((a) => a.verb === verb)
-    }
-
-    results = results.filter((a) => {
-      if (validDirection === 'out') return a.subject === id
-      if (validDirection === 'in') return a.object === id
-      return a.subject === id || a.object === id
-    })
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    return selected(this.matchingEdges(id, verb, validDirection) as Action<T>[], options)
   }
 
   // ==================== Batch Operations ====================
@@ -539,6 +539,40 @@ export class MemoryProvider implements DigitalObjectsProvider {
       )
     }
     return Promise.all(actions.map((a) => this.perform(a.verb, a.subject, a.object, a.data)))
+  }
+
+  // ==================== Export ====================
+
+  async exportPage(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after = 0,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    validateExportKind(kind, filter)
+    const query = filter?.query?.toLowerCase()
+    const records: Map<string, Thing | Action> = kind === 'things' ? this.things : this.actions
+    const positions = kind === 'things' ? this.thingPositions : this.actionPositions
+    const items: (Thing | Action)[] = []
+    let size = 0
+    // Both maps keep the order in which records were added
+    for (const [id, item] of records) {
+      const position = positions.get(id)!
+      if (position <= after) continue
+      const data = JSON.stringify(item.data)
+      if (filter?.noun !== undefined && (item as Thing).noun !== filter.noun) continue
+      if (query !== undefined && !data.toLowerCase().includes(query)) continue
+      if (filter?.where && !matchingWhere([item as Thing], filter.where).length) continue
+      items.push(item)
+      size += data?.length ?? 0
+      if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE) return { items, next: position }
+    }
+    return { items }
   }
 
   // ==================== Token Strata ====================
@@ -625,6 +659,8 @@ export class MemoryProvider implements DigitalObjectsProvider {
     this.verbs.clear()
     this.things.clear()
     this.actions.clear()
+    this.thingPositions.clear()
+    this.actionPositions.clear()
   }
 }
 

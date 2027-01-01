@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe('semantic search infrastructure', () => {
   beforeEach(() => {
@@ -26,7 +27,7 @@ describe('semantic search infrastructure', () => {
     } as const satisfies DatabaseSchema
 
     it('generates embedding artifact when entity is created', async () => {
-      const { db, artifacts } = DB(schema)
+      const { db, artifacts } = dynamicDB(schema)
 
       // Create an article with content that should be embedded
       const article = await db.Article.create('article-1', {
@@ -58,12 +59,12 @@ describe('semantic search infrastructure', () => {
 
       expect(embedding).not.toBeNull()
       // The embedding should have metadata about which fields were embedded
-      expect(embedding?.metadata?.fields).toContain('title')
-      expect(embedding?.metadata?.fields).toContain('content')
+      expect(embedding?.metadata?.['fields']).toContain('title')
+      expect(embedding?.metadata?.['fields']).toContain('content')
     })
 
     it('regenerates embedding when entity is updated', async () => {
-      const { db, artifacts } = DB(schema)
+      const { db, artifacts } = dynamicDB(schema)
 
       const article = await db.Article.create('article-3', {
         title: 'Original Title',
@@ -86,7 +87,7 @@ describe('semantic search infrastructure', () => {
     })
 
     it('stores embedding vector dimensions in metadata', async () => {
-      const { db, artifacts } = DB(schema)
+      const { db, artifacts } = dynamicDB(schema)
 
       await db.Article.create('article-4', {
         title: 'Test Article',
@@ -95,10 +96,10 @@ describe('semantic search infrastructure', () => {
 
       const embedding = await artifacts.get('Article/article-4', 'embedding')
 
-      expect(embedding?.metadata?.dimensions).toBeDefined()
-      expect(typeof embedding?.metadata?.dimensions).toBe('number')
+      expect(embedding?.metadata?.['dimensions']).toBeDefined()
+      expect(typeof embedding?.metadata?.['dimensions']).toBe('number')
       // Common embedding dimensions: 384, 768, 1024, 1536
-      expect([384, 768, 1024, 1536]).toContain(embedding?.metadata?.dimensions)
+      expect([384, 768, 1024, 1536]).toContain(embedding?.metadata?.['dimensions'])
     })
   })
 
@@ -145,7 +146,7 @@ describe('semantic search infrastructure', () => {
     })
 
     it('returns entities with $score field', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Document.create('doc-1', {
         title: 'TypeScript Handbook',
@@ -162,7 +163,7 @@ describe('semantic search infrastructure', () => {
     })
 
     it('respects similarity threshold', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Document.create('doc-relevant', {
         title: 'Database Optimization',
@@ -186,7 +187,7 @@ describe('semantic search infrastructure', () => {
     })
 
     it('limits number of results', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create many documents
       for (let i = 0; i < 20; i++) {
@@ -204,7 +205,7 @@ describe('semantic search infrastructure', () => {
     })
 
     it('sorts results by similarity score descending', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Document.create('doc-a', {
         title: 'Python Programming',
@@ -354,7 +355,7 @@ describe('semantic search infrastructure', () => {
       const query = 'neural networks machine learning'
 
       // Weight towards FTS - should favor posts with exact keyword matches
-      const ftsWeighted = await db.Post.hybridSearch(query, {
+      await db.Post.hybridSearch(query, {
         ftsWeight: 0.9,
         semanticWeight: 0.1,
       })
@@ -477,9 +478,9 @@ describe('semantic search infrastructure', () => {
 
       const embedding = await artifacts.get('Product/prod-1', 'embedding')
 
-      expect(embedding?.metadata?.fields).toEqual(['name', 'description'])
-      expect(embedding?.metadata?.fields).not.toContain('sku')
-      expect(embedding?.metadata?.fields).not.toContain('price')
+      expect(embedding?.metadata?.['fields']).toEqual(['name', 'description'])
+      expect(embedding?.metadata?.['fields']).not.toContain('sku')
+      expect(embedding?.metadata?.['fields']).not.toContain('price')
     })
 
     it('allows disabling embedding for specific types', async () => {

@@ -479,28 +479,28 @@ export interface Service extends ServiceClient {
     context?: ServiceContext
   ): RpcPromise<TOutput>
 
-  /** Register an event handler */
+  /** Register an event handler. It is only stored: nothing runs it yet. */
   on<TPayload>(
     event: string,
     handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>
   ): void
 
-  /** Schedule a recurring task */
+  /** Schedule a recurring task. It is only stored: nothing runs it yet. */
   every(
     schedule: string,
     handler: (context?: ServiceContext) => void | Promise<void>
   ): void
 
-  /** Add a queue processor */
+  /** Add a queue processor. It is only stored: nothing runs it yet. */
   queue<TJob>(
     name: string,
     handler: (job: TJob, context?: ServiceContext) => void | Promise<void>
   ): void
 
-  /** Get service as RPC target */
+  /** Not supported yet: always throws */
   asRPC(): unknown
 
-  /** Get service as API routes */
+  /** Get the `method`, `path` and `handler` of each endpoint, for the router of the host */
   asAPI(): unknown
 }
 

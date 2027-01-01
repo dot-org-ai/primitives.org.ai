@@ -26,5 +26,32 @@ export { InvocationHandleImpl } from './handle.js'
 // InvokeOpts + WorkerRef
 export type { InvokeOpts, WorkerRef } from './invoke-opts.js'
 
+// Dispute resolution
+export {
+  DisputeError,
+  loadDispute,
+  escalateDispute,
+  decideDispute,
+  completeDisputeRemedy,
+  getDisputeRepo,
+  configureDisputeRepo,
+  configureDisputeAuthority,
+  __resetDisputesForTests,
+} from './dispute.js'
+export type { DisputeCase, DisputeErrorCode, DisputeAuthority } from './dispute.js'
+export { InMemoryDisputeRepo, AiDatabaseDisputeRepo, DisputeRepoSchema } from './dispute-repo.js'
+export type {
+  DisputeRepo,
+  DisputeRecord,
+  DisputeTerms,
+  ServiceDispute,
+  DisputeReview,
+  DisputeRemedy,
+  DisputeDecisionInput,
+  DisputeDecision,
+  DisputeReceipt,
+  DisputeReceiptClaim,
+} from './dispute-repo.js'
+
 // Runtime factory
 export { createInvocationHandle } from './runtime.js'

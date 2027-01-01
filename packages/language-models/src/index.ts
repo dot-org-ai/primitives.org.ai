@@ -8,17 +8,20 @@
 
 export {
   resolve,
+  modelsFor,
   resolveWithProvider,
   list,
   get,
   search,
   DIRECT_PROVIDERS,
   type ModelInfo,
+  type PriceOverride,
   type ProviderEndpoint,
   type ResolvedModel,
   type DirectProvider,
 } from './models.js'
 export { ALIASES } from './aliases.js'
+export { workersAIName } from './workers-ai.js'
 
 // Per-model resilience and tier policy data.
 // The runtime *machinery* (RetryPolicy, CircuitBreaker, FallbackChain) lives

@@ -7,22 +7,20 @@
  * @packageDocumentation
  */
 
-import {
-  generateObject,
-  type AIGenerateOptions,
-  type SimpleSchema,
-  type JSONSchema,
-} from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
+import type { AIGenerateOptions, SimpleSchema, JSONSchema } from 'ai-functions'
 import { ask as askWorker } from 'digital-workers'
-import type { Worker, WorkerDispatcher, WorkerAskInput, WorkerAskOutput } from 'digital-workers'
-import { warnDeprecatedOnce, resetDeprecationTelemetry } from 'digital-workers/deprecation'
 import type {
-  ApprovalRequest,
-  ApprovalResult,
-  ApprovalStatus,
-  NotificationOptions,
-} from './types.js'
+  Worker,
+  WorkerDispatcher,
+  WorkerAskInput,
+  WorkerAskOutput,
+  WorkerNotifyOutput,
+} from 'digital-workers'
+import { warnDeprecatedOnce, resetDeprecationTelemetry } from 'digital-workers/deprecation'
+import type { ApprovalRequest, ApprovalResult, NotificationOptions } from './types.js'
 import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
+import { ONLY_LOGGED } from './only-logged.js'
 
 // Re-export the shared telemetry surface so existing callers
 // (`import { warnDeprecatedOnce } from '../src/actions.js'`) keep working.
@@ -174,6 +172,8 @@ export async function decide<T extends string>(
  * ```ts
  * import { approve } from 'autonomous-agents'
  *
+ * // Open a request. It returns `pending` and tells nobody, whatever the approver and channel are.
+ * // To deliver it and collect the decision, use `approve` from `digital-workers`.
  * const approval = await approve({
  *   title: 'Budget Request',
  *   description: 'Request $50k for marketing campaign',
@@ -207,79 +207,17 @@ export async function approve<TResult = unknown>(
 }
 
 /**
- * Execute approval request (internal implementation)
+ * Open an approval request (internal implementation).
+ *
+ * The result is always `pending`: nothing is delivered and nobody has decided.
+ * Only a person, or an agent acting under an explicit `approvePolicy`, may
+ * decide, so this never asks a model. To deliver the request and collect the
+ * decision, use `approve` from `digital-workers`.
  */
 export async function executeApproval<TResult = unknown>(
-  request: ApprovalRequest
+  _request: ApprovalRequest
 ): Promise<ApprovalResult<TResult>> {
-  // Generate approval UI based on channel
-  const uiSchema = getApprovalUISchema(request.channel || 'web')
-
-  const result = await generateObject({
-    model: 'sonnet',
-    schema: uiSchema,
-    system: `Generate ${request.channel || 'web'} UI/content for an approval request.`,
-    prompt: `Approval Request: ${request.title}
-
-Description: ${request.description}
-
-Data to be approved:
-${JSON.stringify(request.data, null, 2)}
-
-Priority: ${request.priority || 'medium'}
-Approver: ${request.approver || 'any authorized approver'}
-
-${
-  request.responseSchema
-    ? `Expected response format:\n${JSON.stringify(request.responseSchema)}`
-    : ''
-}
-
-Generate the appropriate UI/content to collect approval or rejection with optional notes.`,
-  })
-
-  // In a real implementation, this would:
-  // 1. Send the generated UI to the specified channel
-  // 2. Wait for human response (with timeout)
-  // 3. Return the validated response
-
-  // For now, return a pending approval with generated artifacts
-  return {
-    status: 'pending' as ApprovalStatus,
-    response: undefined,
-    timestamp: new Date(),
-  } as ApprovalResult<TResult>
-}
-
-/**
- * Get approval UI schema based on channel
- */
-function getApprovalUISchema(channel: string): SimpleSchema {
-  const schemas: Record<string, SimpleSchema> = {
-    slack: {
-      blocks: ['Slack BlockKit blocks as JSON array'],
-      text: 'Plain text fallback',
-    },
-    email: {
-      subject: 'Email subject line',
-      html: 'Email HTML body with approval buttons',
-      text: 'Plain text fallback',
-    },
-    web: {
-      component: 'React component code for approval form',
-      schema: 'JSON schema for the form fields',
-    },
-    sms: {
-      text: 'SMS message text (max 160 chars)',
-      responseFormat: 'Expected response format',
-    },
-    custom: {
-      data: 'Structured data for custom implementation',
-      instructions: 'Instructions for the approver',
-    },
-  }
-
-  return schemas[channel] || schemas['custom']!
+  return { status: 'pending', timestamp: new Date() }
 }
 
 /**
@@ -336,30 +274,15 @@ export async function is(value: unknown, type: string | SimpleSchema): Promise<b
 }
 
 /**
- * Send a notification
- *
- * @example
- * ```ts
- * import { notify } from 'autonomous-agents'
- *
- * await notify({
- *   message: 'Task completed successfully!',
- *   channel: 'slack',
- *   recipients: ['#general'],
- *   priority: 'high',
- *   data: { taskId: '123', duration: '5 minutes' },
- * })
- * ```
- */
-/**
- * Send a notification.
+ * Let the model format a notification, and write it to the console. This delivers
+ * nothing, and says so in its result.
  *
  * @deprecated Import `notify` from `digital-workers` instead. The action verbs
  * are dispatched through the unified Worker port; for an Agent target, the
  * dispatcher logs via console (or a custom `notifyHandler`). PRD: route
  * Layer 5 through digital-workers (aip-qozi, slice aip-9l4r).
  */
-export async function notify(options: NotificationOptions): Promise<void> {
+export async function notify(options: NotificationOptions): Promise<WorkerNotifyOutput> {
   warnDeprecatedOnce(
     'autonomous-agents.notify',
     "[autonomous-agents] DEPRECATED: `notify` is now dispatched through the unified Worker port. Import `notify` from 'digital-workers' (e.g. `notify(agentAsWorker(agent), message)`). This re-export will be removed in the next minor release."
@@ -384,8 +307,8 @@ ${JSON.stringify(data, null, 2)}
 Generate the appropriate ${channel} notification format.`,
   })
 
-  // In a real implementation, this would send via the specified channel
   console.log(`[Notification] [${channel}] ${message}`, result.object)
+  return ONLY_LOGGED
 }
 
 /**

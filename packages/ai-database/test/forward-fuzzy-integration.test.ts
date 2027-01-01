@@ -14,15 +14,25 @@
  *
  * Tests are split into:
  * 1. Unit tests using memory provider for data storage
- * 2. Integration tests using real AI Gateway (skipIf no gateway)
+ * 2. Integration tests using real models (skipped without its keys)
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
-// Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+// Embeddings of Cloudflare, and `sonnet` for a record without a match
+const { skipReason } = await vi.hoisted(async () => {
+  const keys = await import('../../ai-functions/test/support/model-environment.js')
+  return { skipReason: keys.liveProviderSkipReason('cloudflare', 'openrouter') }
+})
+
+// The real module only if the live suite runs
+vi.mock('ai-functions', (importOriginal) =>
+  skipReason ? import('./utils/fixture-model.js') : importOriginal()
+)
 
 describe('Forward Fuzzy (~>) Semantic Search', () => {
   beforeEach(() => {
@@ -42,7 +52,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create existing audiences
       await db.Audience.create('aud-1', {
@@ -61,7 +71,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // Verify an audience was matched (mock embeddings may not match semantically)
-      const audience = await campaign.audience
+      const audience = (await campaign.audience) as DynamicEntity
       expect(audience).toBeDefined()
       // The audience should be one of the existing ones
       expect(['aud-1', 'aud-2']).toContain(audience.$id)
@@ -78,7 +88,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         Category: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // No categories exist initially
       const product = await db.Product.create('prod-1', {
@@ -87,9 +97,9 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // Should have a category (it's generated since no match was found)
-      const category = await product.category
+      const category = (await product.category) as DynamicEntity
       expect(category).toBeDefined()
-      expect(category.$generated).toBe(true)
+      expect(category['$generated']).toBe(true)
     })
   })
 
@@ -106,7 +116,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const existingAudience = await db.Audience.create('aud-1', {
         name: 'Enterprise',
@@ -119,7 +129,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // The audience should be the matched one
-      const audience = await campaign.audience
+      const audience = (await campaign.audience) as DynamicEntity
       expect(audience.$id).toBe(existingAudience.$id)
     })
 
@@ -135,7 +145,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // No existing audiences
       const campaign = await db.Campaign.create('camp-1', {
@@ -144,9 +154,9 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // The generated audience should exist and have $generated flag
-      const audience = await campaign.audience
+      const audience = (await campaign.audience) as DynamicEntity
       expect(audience).toBeDefined()
-      expect(audience.$generated).toBe(true)
+      expect(audience['$generated']).toBe(true)
     })
   })
 
@@ -160,7 +170,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         Author: { name: 'string', bio: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const existingAuthor = await db.Author.create('auth-1', {
         name: 'Jane Doe',
@@ -173,7 +183,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // Should have matched the existing author
-      const author = await article.author
+      const author = (await article.author) as DynamicEntity
       expect(author.$id).toBe(existingAuthor.$id)
     })
   })
@@ -187,9 +197,9 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
           target: '~>Target',
         },
         Target: { name: 'string' },
-      } as const satisfies DatabaseSchema
+      } as const
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Target.create('tgt-1', { name: 'Test Target' })
 
@@ -215,7 +225,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         Person: { name: 'string', role: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Person.create('person1', { name: 'Alice', role: 'Developer' })
       await db.Person.create('person2', { name: 'Bob', role: 'Designer' })
@@ -227,7 +237,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
 
       // Should have matched existing members
       expect(Array.isArray(team.members)).toBe(true)
-      const members = await team.members
+      const members = (await team.members) as DynamicEntity[]
       expect(members.length).toBeGreaterThan(0)
     })
   })
@@ -243,7 +253,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         VirtualSpace: { name: 'string', platform: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Venue.create('ven-1', { name: 'Convention Center', address: '123 Main St' })
       await db.VirtualSpace.create('vs-1', { name: 'Zoom Room', platform: 'Zoom' })
@@ -264,75 +274,78 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
  * Real AI Gateway Integration Tests for Forward Fuzzy
  *
  * These tests use actual AI Gateway calls for semantic matching.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
-describe.skipIf(!hasGateway)('Forward Fuzzy (~>) with Real AI Gateway', () => {
-  beforeEach(() => {
-    setProvider(createMemoryProvider({ useAiFunctions: true }))
-  })
-
-  it('should perform real semantic matching', async () => {
-    const schema = {
-      Campaign: {
-        name: 'string',
-        audience: '~>Audience',
-      },
-      Audience: {
-        name: 'string',
-        description: 'string',
-      },
-    } as const satisfies DatabaseSchema
-
-    const { db } = DB(schema)
-
-    // Create semantically distinct audiences
-    await db.Audience.create('aud-enterprise', {
-      name: 'Enterprise',
-      description: 'Large corporations with thousands of employees and complex IT infrastructure',
-    })
-    await db.Audience.create('aud-startup', {
-      name: 'Startup',
-      description: 'Small early-stage companies with limited resources',
+describe.skipIf(skipReason)(
+  liveTitle('Forward Fuzzy (~>) with Real AI Gateway', skipReason),
+  () => {
+    beforeEach(() => {
+      setProvider(createMemoryProvider({ useAiFunctions: true }))
     })
 
-    // Create campaign with hint that should match enterprise
-    const campaign = await db.Campaign.create('camp-1', {
-      name: 'Big Business Campaign',
-      audienceHint: 'Large organizations with big IT departments',
+    it('should perform real semantic matching', async () => {
+      const schema = {
+        Campaign: {
+          name: 'string',
+          audience: '~>Audience',
+        },
+        Audience: {
+          name: 'string',
+          description: 'string',
+        },
+      } as const satisfies DatabaseSchema
+
+      const { db } = dynamicDB(schema)
+
+      // Create semantically distinct audiences
+      await db.Audience.create('aud-enterprise', {
+        name: 'Enterprise',
+        description: 'Large corporations with thousands of employees and complex IT infrastructure',
+      })
+      await db.Audience.create('aud-startup', {
+        name: 'Startup',
+        description: 'Small early-stage companies with limited resources',
+      })
+
+      // Create campaign with hint that should match enterprise
+      const campaign = await db.Campaign.create('camp-1', {
+        name: 'Big Business Campaign',
+        audienceHint: 'Large organizations with big IT departments',
+      })
+
+      const audience = await campaign.audience
+      // Should match one of the audiences (or generate if no match)
+      expect(audience).toBeDefined()
+      // The match score should be tracked
+      if (campaign['audience$matched']) {
+        expect(campaign['audience$score']).toBeGreaterThan(0)
+      }
     })
 
-    const audience = await campaign.audience
-    // Should match one of the audiences (or generate if no match)
-    expect(audience).toBeDefined()
-    // The match score should be tracked
-    if (campaign['audience$matched']) {
-      expect(campaign['audience$score']).toBeGreaterThan(0)
-    }
-  })
+    it('should generate entities when no semantic match found', async () => {
+      const schema = {
+        Product: {
+          name: 'string',
+          category: '~>Category',
+        },
+        Category: { name: 'string' },
+      } as const satisfies DatabaseSchema
 
-  it('should generate entities when no semantic match found', async () => {
-    const schema = {
-      Product: {
-        name: 'string',
-        category: '~>Category',
-      },
-      Category: { name: 'string' },
-    } as const satisfies DatabaseSchema
+      const { db } = dynamicDB(schema)
 
-    const { db } = DB(schema)
+      // Create categories that won't match
+      await db.Category.create('cat-1', { name: 'Electronics' })
+      await db.Category.create('cat-2', { name: 'Clothing' })
 
-    // Create categories that won't match
-    await db.Category.create('cat-1', { name: 'Electronics' })
-    await db.Category.create('cat-2', { name: 'Clothing' })
+      // Create product with completely unrelated hint
+      const product = await db.Product.create('prod-1', {
+        name: 'Quantum Processor',
+        categoryHint: 'Interdimensional computing devices',
+      })
 
-    // Create product with completely unrelated hint
-    const product = await db.Product.create('prod-1', {
-      name: 'Quantum Processor',
-      categoryHint: 'Interdimensional computing devices',
+      const category = await product.category
+      // Should have a category (either matched or generated)
+      expect(category).toBeDefined()
     })
-
-    const category = await product.category
-    // Should have a category (either matched or generated)
-    expect(category).toBeDefined()
-  })
-})
+  }
+)

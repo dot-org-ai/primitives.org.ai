@@ -103,6 +103,13 @@
  * @packageDocumentation
  */
 
+import {
+  isTerminalActionStatus,
+  normalizeActionStatus,
+  actionStatusOf,
+  storedActionStatuses,
+} from 'digital-objects/action-status'
+import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import type {
@@ -124,9 +131,17 @@ import {
   validateRelationName,
   validateSearchQuery,
   validateListOptions,
+  vectorSearchLimit,
   validateSearchOptions,
+  isDangerousField,
+  rejectPrototypeKeys,
+  validateBatch,
+  validateSqlIdentifier,
+  validateVectorDimensions,
 } from './validation.js'
-import { EntityNotFoundError } from './errors.js'
+import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
+import { stampEntity, updateEntity } from './merge-entity.js'
+import { uniqueTimestamp } from './unique-timestamp.js'
 
 // =============================================================================
 // Executor shape — driver-agnostic
@@ -138,6 +153,9 @@ import { EntityNotFoundError } from './errors.js'
  * Returns rows as plain objects. Both `@neondatabase/serverless`'s `neon()`
  * function and `postgres.js`'s `sql.unsafe()` (used through
  * {@link createPgClientExecutor}) match this signature.
+ *
+ * Must return the rows of `INSERT ... RETURNING` too. create() reads them to tell whether the id
+ * was free, and reports a conflict when there are none.
  *
  * @param sql - Parameterised SQL with `$1`, `$2`, ... placeholders.
  * @param params - Positional parameter values. May be `undefined` for queries
@@ -367,6 +385,70 @@ function embeddingLiteral(embedding: ReadonlyArray<number>): string {
   return `[${parts.join(',')}]`
 }
 
+/** Adds a query parameter and returns its placeholder */
+type Bind = (value: unknown) => string
+
+/** Conditions that match as `entity[key] === value` does, or undefined when nothing can match */
+function whereConditions(where: ListOptions['where'], bind: Bind): string[] | undefined {
+  const conditions: string[] = []
+  for (const [key, value] of Object.entries(where ?? {})) {
+    if (key === '$id' || key === '$type') {
+      if (typeof value !== 'string') return undefined
+      conditions.push(`${key === '$id' ? 'id' : 'type'} = ${bind(value)}`)
+    } else if (value === undefined) {
+      conditions.push(`NOT (data ? ${bind(key)})`)
+    } else if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      Number.isFinite(value)
+    ) {
+      // Containment keeps scalar types distinct and can use the things_data_gin_idx index
+      conditions.push(`data @> ${bind(JSON.stringify({ [key]: value }))}::jsonb`)
+    } else {
+      // Objects cannot be reference-equal to a deserialized field
+      return undefined
+    }
+  }
+  return conditions
+}
+
+function fieldText(field: string, bind: Bind): string {
+  if (field === '$id' || field === '$type') return field.slice(1)
+  return `(data->>${bind(field)}::text)`
+}
+
+/**
+ * Sorts as DatabaseDO does: numbers by value, with true and false as 1 and 0, then text by code
+ * point, whatever the collation of the database. A missing or null field comes last. Descending is
+ * the reverse.
+ */
+function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[] {
+  if (!orderBy) return []
+  const direction = order === 'desc' ? 'DESC' : 'ASC'
+  const text = fieldText(orderBy, bind)
+  if (orderBy === '$id' || orderBy === '$type') return [`${text} COLLATE "C" ${direction}`]
+  const kind = `COALESCE(jsonb_typeof(data->${bind(orderBy)}::text), 'null')`
+  const number = `CASE ${kind} WHEN 'number' THEN ${text}::numeric WHEN 'boolean' THEN ${text}::boolean::int END`
+  return [
+    `(${text} IS NULL) ${direction}`,
+    `(${kind} NOT IN ('number', 'boolean')) ${direction}`,
+    `${number} ${direction}`,
+    `CASE WHEN ${kind} NOT IN ('number', 'boolean') THEN ${text} END COLLATE "C" ${direction}`,
+  ]
+}
+
+function pageClause({ limit, offset }: ListOptions = {}, bind: Bind): string {
+  return [
+    ...(limit !== undefined && limit !== Infinity ? [`LIMIT ${bind(limit)}`] : []),
+    ...(offset ? [`OFFSET ${bind(offset)}`] : []),
+  ].join(' ')
+}
+
+function toEntity(type: string, row: Record<string, unknown>): Record<string, unknown> {
+  return { ...asJsonb(row['data']), $id: String(row['id']), $type: type }
+}
+
 // =============================================================================
 // PostgresProvider
 // =============================================================================
@@ -382,11 +464,13 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   private readonly vectorDimensions: number
   private readonly _shardingModel: 'partitioned-by-tenant' | 'unsharded'
   private readonly driver: string
+  private lacksCase: Promise<boolean> | undefined
 
   constructor(options: PostgresProviderOptions) {
     this.executor = options.executor
     this.namespace = options.namespace ?? DEFAULT_NAMESPACE
     this.schema = options.schema ?? DEFAULT_SCHEMA
+    validateSqlIdentifier(this.schema, 'schema')
     this.vectorDimensions = options.vectorDimensions ?? DEFAULT_VECTOR_DIMS
     this._shardingModel = options.shardingModel ?? 'partitioned-by-tenant'
     this.driver = options.driver ?? 'pg'
@@ -435,57 +519,36 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     return { ...data, $id: id, $type: type }
   }
 
+  /**
+   * List entities, ordered by id unless `orderBy` is given. Returns every match unless `limit` is
+   * given, so pass `limit` and `offset` to read a large type in pages.
+   */
   async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
     validateTypeName(type)
     validateListOptions(options)
-    const limit = options?.limit ?? 1000
-    const offset = options?.offset ?? 0
-    const params: unknown[] = [this.namespace, type, limit, offset]
-    const conditions = ['ns = $1', 'type = $2']
+    const params: unknown[] = [this.namespace, type]
+    const bind: Bind = (value) => `$${params.push(value)}`
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
 
-    // Page matching entities only. JSONB containment keeps scalar types distinct
-    // and can use the things_data_gin_idx index.
-    for (const [key, value] of Object.entries(options?.where ?? {})) {
-      const param = `$${params.length + 1}`
-      if (key === '$id' || key === '$type') {
-        if (typeof value !== 'string') return []
-        conditions.push(`${key === '$id' ? 'id' : 'type'} = ${param}`)
-        params.push(value)
-      } else if (value === undefined) {
-        conditions.push(`NOT (data ? ${param})`)
-        params.push(key)
-      } else if (
-        value === null ||
-        typeof value === 'string' ||
-        typeof value === 'boolean' ||
-        Number.isFinite(value)
-      ) {
-        conditions.push(`data @> ${param}::jsonb`)
-        params.push(JSON.stringify({ [key]: value }))
-      } else {
-        // Objects cannot be reference-equal to a deserialized field.
-        return []
-      }
-    }
-
-    // We ORDER BY id by default — adapters can layer richer ordering on
-    // top via $.data->>'field' if needed. Field-level orderBy is left to
-    // a future bead because it requires query-builder logic.
     const rows = await this.executor(
       `SELECT id, data FROM ${this.schema}.things
-       WHERE ${conditions.join(' AND ')}
-       ORDER BY id
-       LIMIT $3 OFFSET $4`,
+       WHERE ${['ns = $1', 'type = $2', ...conditions].join(' AND ')}
+       ORDER BY ${[...orderByTerms(options, bind), 'id'].join(', ')}
+       ${pageClause(options, bind)}`,
       params
     )
-
-    return rows.map((row) => ({
-      ...asJsonb(row['data']),
-      $id: String(row['id']),
-      $type: type,
-    }))
+    return rows.map((row) => toEntity(type, row))
   }
 
+  /**
+   * Find entities whose stored text, or `options.fields`, contains `query`, ignoring case. The
+   * earlier the match, the higher the score; best first, then `orderBy`, then id. Returns every
+   * match unless `limit` is given.
+   *
+   * In the locale `C` or `POSIX`, PostgreSQL ignores case only for the letters A to Z. There, a query
+   * with other letters uses a collation of ICU. Without ICU, `É` does not find `é` in such a database.
+   */
   async search(
     type: string,
     query: string,
@@ -494,23 +557,31 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     validateTypeName(type)
     validateSearchQuery(query)
     validateSearchOptions(options)
-    const limit = options?.limit ?? 100
+    const fields = (options?.fields ?? ['$all']).filter((field) => !isDangerousField(field))
+    if (fields.length === 0) return []
 
-    // Use to_tsvector over the jsonb-as-text representation for a simple
-    // full-text path; richer search lands later. ILIKE fallback ensures
-    // tests work without `pg_trgm` / `tsvector` configuration.
+    const params: unknown[] = [this.namespace, type, `%${query.replace(/[\\%_]/g, '\\$&')}%`]
+    const bind: Bind = (value) => `$${params.push(value)}`
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
+
+    const content = fields.includes('$all')
+      ? 'data::text'
+      : `concat_ws(' ', ${fields.map((f) => `coalesce(${fieldText(f, bind)}, '')`).join(', ')})`
+    const collation = (await this.needsIcu(query)) ? ' COLLATE "und-x-icu"' : ''
+    const text = `${content}${collation}`
+    const position = `position(lower(${bind(query)}::text${collation}) in lower(${text}))`
+    const score = `(1 - (${position} - 1)::float8 / greatest(length(${text}), 1))`
+    if (options?.minScore) conditions.push(`${score} >= ${bind(options.minScore)}::float8`)
+
     const rows = await this.executor(
       `SELECT id, data FROM ${this.schema}.things
-       WHERE ns = $1 AND type = $2 AND data::text ILIKE $3
-       ORDER BY id
-       LIMIT $4`,
-      [this.namespace, type, `%${query}%`, limit]
+       WHERE ${['ns = $1', 'type = $2', `${text} ILIKE $3`, ...conditions].join(' AND ')}
+       ORDER BY ${[`${score} DESC`, ...orderByTerms(options, bind), 'id'].join(', ')}
+       ${pageClause(options, bind)}`,
+      params
     )
-
-    return rows.map((row) => {
-      const data = asJsonb(row['data'])
-      return { ...data, $id: String(row['id']), $type: type }
-    })
+    return rows.map((row) => toEntity(type, row))
   }
 
   async create(
@@ -523,14 +594,22 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     validateEntityData(data)
 
     const entityId = id ?? genId()
-    const now = new Date().toISOString()
-    const payload = { ...data, createdAt: now, updatedAt: now }
+    const now = new Date()
+    const payload = { ...data, createdAt: uniqueTimestamp(now), updatedAt: now.toISOString() }
 
-    await this.executor(
+    // An id is unique in its namespace, whatever its type
+    const inserted = await this.executor(
       `INSERT INTO ${this.schema}.things (ns, id, type, data) VALUES ($1, $2, $3, $4::jsonb)
-       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING`,
+       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING
+       RETURNING id`,
       [this.namespace, entityId, type, JSON.stringify(payload)]
     )
+    if (inserted.length === 0) {
+      const error = new EntityAlreadyExistsError(type, entityId, 'create')
+      error.message +=
+        '. A PgExecutor that returns no rows for INSERT ... RETURNING also causes this'
+      throw error
+    }
 
     return { ...payload, $id: entityId, $type: type }
   }
@@ -547,7 +626,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const existing = await this.get(type, id)
     if (!existing) throw new EntityNotFoundError(type, id, 'update')
     const { $id: _id, $type: _type, ...rest } = existing as Record<string, unknown>
-    const merged = { ...rest, ...data, updatedAt: new Date().toISOString() }
+    const merged = updateEntity(rest, data)
 
     await this.executor(
       `UPDATE ${this.schema}.things SET data = $1::jsonb, updated_at = now()
@@ -567,10 +646,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const existing = await this.get(type, id)
     if (!existing) return false
 
-    await this.executor(
-      `DELETE FROM ${this.schema}.things WHERE ns = $1 AND type = $2 AND id = $3`,
-      [this.namespace, type, id]
-    )
+    await this.deleteThing('ns = $1 AND type = $2 AND id = $3', [this.namespace, type, id])
     // Cascade-delete actions where this thing is subject or object.
     await this.executor(
       `DELETE FROM ${this.schema}.actions
@@ -578,6 +654,55 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       [this.namespace, id]
     )
     return true
+  }
+
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.deleteThing(`ns = $1 AND type = $2 AND id = $3 AND data->>'createdAt' = $4`, [
+      this.namespace,
+      type,
+      id,
+      created['createdAt'],
+    ])
+  }
+
+  /** Whether only ICU ignores the case of a letter in the query. The database is asked once. */
+  private async needsIcu(query: string): Promise<boolean> {
+    // eslint-disable-next-line no-control-regex
+    if (/^[\x00-\x7f]*$/.test(query)) return false
+    this.lacksCase ??= this.executor(
+      // Only ASCII, because a database with another encoding refuses a letter that it does not have
+      `SELECT getdatabaseencoding() = 'UTF8' AND datctype IN ('C', 'POSIX') AND EXISTS (
+         SELECT 1 FROM pg_catalog.pg_collation WHERE collname = 'und-x-icu'
+       ) AS needs_icu
+       FROM pg_catalog.pg_database WHERE datname = current_database()`,
+      []
+    )
+      .then((rows) => rows[0]?.['needs_icu'] === true)
+      .catch((error: unknown) => {
+        this.lacksCase = undefined
+        throw error
+      })
+    return this.lacksCase
+  }
+
+  /** Delete a record and its embedding in one statement */
+  private async deleteThing(where: string, params: unknown[]): Promise<void> {
+    const sql = `DELETE FROM ${this.schema}.things WHERE ${where}`
+    // Without pgvector there is no table of embeddings, or one of yours has the name. An error would
+    // end a transaction, so ask. Each time, because the table can come and go.
+    const [embeddings] = await this.executor(
+      `SELECT count(*) = 2 AS found FROM pg_catalog.pg_attribute
+       WHERE attrelid = to_regclass($1::text) AND attname IN ('ns', 'thing_id') AND NOT attisdropped`,
+      [`${this.schema}.embeddings`]
+    )
+    await this.executor(
+      embeddings?.['found']
+        ? `WITH gone AS (${sql} RETURNING ns, id)
+           DELETE FROM ${this.schema}.embeddings e USING gone
+           WHERE e.ns = gone.ns AND e.thing_id = gone.id`
+        : sql,
+      params
+    )
   }
 
   // ===========================================================================
@@ -662,17 +787,15 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   // ===========================================================================
 
   async recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
-    input: Omit<SVOAction<T>, 'id' | 'createdAt' | 'status'> & {
+    input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>> {
+    rejectPrototypeKeys([input.roles, input.data], 'action')
     const id = genId()
     const status = input.status ?? 'pending'
     const createdAt = new Date()
-    const completedAt =
-      status === 'completed' || status === 'failed' || status === 'cancelled'
-        ? createdAt
-        : undefined
+    const completedAt = isTerminalActionStatus(status) ? createdAt : undefined
 
     await this.executor(
       `INSERT INTO ${this.schema}.actions
@@ -706,9 +829,14 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     return action
   }
 
+  /**
+   * Find actions, oldest first. Returns every match unless `limit` is given, so pass `limit` and
+   * `offset` to read a long history in pages.
+   */
   async queryActions<T extends Record<string, unknown> = Record<string, unknown>>(
     query: ActionQuery = {}
   ): Promise<SVOAction<T>[]> {
+    validateListOptions(query)
     const conditions: string[] = ['ns = $1']
     const params: unknown[] = [this.namespace]
     let n = 2
@@ -727,16 +855,21 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     }
     if (query.role) {
       for (const [role, value] of Object.entries(query.role)) {
+        // PostgreSQL would compare a number as text
+        if (typeof value !== 'string') return []
         if (role === 'subject' || role === 'object') {
           conditions.push(`${role} = $${n++}`)
         } else {
-          conditions.push(`roles->>'${role}' = $${n++}`)
+          conditions.push(`roles->>$${n++}::text = $${n++}`)
+          params.push(role)
         }
         params.push(value)
       }
     }
-    if (query.status) {
-      const statuses = Array.isArray(query.status) ? query.status : [query.status]
+    if (query.status !== undefined) {
+      const wanted = [query.status].flat().map(actionStatusOf)
+      if (wanted.length === 0) return []
+      const statuses = wanted.flatMap(storedActionStatuses)
       const placeholders = statuses.map(() => `$${n++}`).join(', ')
       conditions.push(`status IN (${placeholders})`)
       for (const s of statuses) params.push(s)
@@ -750,16 +883,12 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       params.push(query.until.toISOString())
     }
 
-    const limit = query.limit ?? 1000
-    const offset = query.offset ?? 0
-    params.push(limit, offset)
-
     const rows = await this.executor(
       `SELECT id, verb, subject, object, roles, data, status, created_at, completed_at
        FROM ${this.schema}.actions
        WHERE ${conditions.join(' AND ')}
-       ORDER BY created_at ASC
-       LIMIT $${n++} OFFSET $${n++}`,
+       ORDER BY created_at ASC, id
+       ${pageClause(query, (value) => `$${params.push(value)}`)}`,
       params
     )
 
@@ -767,7 +896,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       const action: SVOAction<T> = {
         id: String(row['id']),
         verb: String(row['verb']),
-        status: (row['status'] as SVOAction['status']) ?? 'pending',
+        ...normalizeActionStatus(row['status'] ?? 'pending'),
         createdAt: asDate(row['created_at']) ?? new Date(0),
       }
       const subject = asString(row['subject'])
@@ -793,6 +922,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   // ===========================================================================
 
   async defineVerb(def: VerbDefinitionInput): Promise<VerbRecord> {
+    rejectPrototypeKeys(def, 'verb')
     const verb: VerbRecord = {
       name: def.name,
       action: def.action ?? def.name,
@@ -887,6 +1017,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     if (things.length === 0 && actions.length === 0) {
       return { thingsInserted: 0, actionsInserted: 0 }
     }
+    validateBatch(input)
 
     // Things take 4 columns: ns, id, type, data
     const thingCols = 4
@@ -914,14 +1045,12 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const now = new Date()
     const params: unknown[] = []
     for (const t of things) {
-      params.push(this.namespace, t.id, t.type, JSON.stringify(t.data))
+      const data = stampEntity(t.data, now.toISOString())
+      params.push(this.namespace, t.id, t.type, JSON.stringify(data))
     }
     for (const a of actions) {
       const status = a.status ?? 'pending'
-      const completedAt =
-        status === 'completed' || status === 'failed' || status === 'cancelled'
-          ? now.toISOString()
-          : null
+      const completedAt = isTerminalActionStatus(status) ? now.toISOString() : null
       params.push(
         this.namespace,
         a.id ?? genId(),
@@ -1079,7 +1208,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     }
 
     const metric: VectorSimilarityMetric = options?.metric ?? 'cosine'
-    const limit = Math.max(1, options?.limit ?? 10)
+    const limit = vectorSearchLimit(options?.limit)
+    if (limit === 0) return []
 
     // Operator + score expression per metric. pgvector convention: all
     // operators return "distance" where smaller is more similar; we wrap
@@ -1170,6 +1300,8 @@ export async function bootstrapSchema(
   const schema = options.schema ?? DEFAULT_SCHEMA
   const withVector = options.withVector ?? true
   const dims = options.vectorDimensions ?? DEFAULT_VECTOR_DIMS
+  validateSqlIdentifier(schema, 'schema')
+  validateVectorDimensions(dims)
 
   if (withVector) {
     try {

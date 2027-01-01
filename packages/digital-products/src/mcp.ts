@@ -59,6 +59,9 @@ export function MCP(config: Omit<MCPDefinition, 'type'>): MCPDefinition {
 /**
  * Helper to create an MCP tool
  *
+ * The definition keeps `inputSchema` as it is given. An MCP server needs a JSON Schema of an object
+ * there. For the short form below, `convertArgsToJSONSchema()` of `ai-functions` gives it.
+ *
  * @example
  * ```ts
  * const tool = Tool(

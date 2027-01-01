@@ -9,7 +9,7 @@
  * `gatewayFromProps` - the same function the real `OutboundGateway`
  * entrypoint delegates to.
  */
-import { describe, it, expect, expectTypeOf, afterAll, vi } from 'vitest'
+import { describe, it, expect, expectTypeOf, afterAll, beforeAll, vi } from 'vitest'
 import type { Executor, ExecuteResult } from '@cloudflare/codemode'
 import { runCode } from '@cloudflare/codemode'
 import {
@@ -118,6 +118,7 @@ describe('createExecutor', () => {
 
   describe('in a real isolate (loader bridge, no tools)', () => {
     const bridge = createLoaderBridge()
+    beforeAll(() => bridge.start(), 60_000)
     afterAll(() => bridge.dispose())
 
     it('runs a bare body: return 1 + 1 -> { result: 2 }', async () => {
@@ -221,6 +222,13 @@ describe('createExecutor', () => {
       expect(fake.loaded[0]?.compatibilityFlags).toEqual(['nodejs_compat'])
     })
 
+    it('evaluate options pass through when they are inherited', async () => {
+      const fake = returning(1)
+      const evaluate = Object.create({ limits: { subRequests: 5 } }) as CodemodeEvaluateOptions
+      await createExecutor({ loader: fake.loader, evaluate }).execute('return 1', {})
+      expect(fake.loaded[0]?.limits).toEqual({ subRequests: 5 })
+    })
+
     it('every call loads a fresh isolate: two identical tool-bearing calls are two workers', async () => {
       // A tool call goes through `outboundRpc`, whose interceptor is
       // registered per evaluation: there is no spec two calls could share,
@@ -235,6 +243,13 @@ describe('createExecutor', () => {
         (code.modules[OUTBOUND_JSON_MODULE] as { json: OutboundGatewayProps }).json.interceptor
       expect(interceptorOf(first)).toBeDefined()
       expect(interceptorOf(second)).not.toBe(interceptorOf(first))
+    })
+
+    it.each(['x', 5, true, '', [[]]])('evaluate: %j is rejected at construction', (value) => {
+      const evaluate = value as unknown as CodemodeEvaluateOptions
+      expect(() => createExecutor({ loader: returning(1).loader, evaluate })).toThrow(
+        'the evaluate option of createExecutor() must be an object'
+      )
     })
 
     it("evaluate.isolation: 'cached' is rejected at construction, not silently made fresh", () => {

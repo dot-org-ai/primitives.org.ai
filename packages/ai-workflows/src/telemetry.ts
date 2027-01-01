@@ -4,21 +4,7 @@
  * Provides instrumented wrappers and telemetry utilities for workflow execution.
  * Integrates with cascade-context for distributed tracing support.
  *
- * @example
- * ```ts
- * import { Workflow } from 'ai-workflows'
- * import { withWorkflowTelemetry, instrumentWorkflow } from 'ai-workflows/telemetry'
- *
- * // Enable telemetry globally
- * withWorkflowTelemetry({ provider: createConsoleTelemetryProvider() }, async () => {
- *   const workflow = Workflow($ => {
- *     $.on.Customer.created(async (customer) => {
- *       // Traced automatically
- *     })
- *   })
- *   await workflow.start()
- * })
- * ```
+ * `ai-workflows` does not export this module, nothing uses it yet, and it has no tests.
  *
  * @packageDocumentation
  */
@@ -29,13 +15,8 @@ import {
   getLogger,
   setTelemetryProvider,
   getTelemetryProvider,
-  createHandlerMetrics,
   SemanticAttributes,
   MetricNames,
-  createTraceparent,
-  parseTraceparent,
-  generateTraceId,
-  generateSpanId,
   type Tracer,
   type Meter,
   type Logger,
@@ -43,8 +24,6 @@ import {
   type SpanAttributes,
   type TelemetryProvider,
   type TraceContext,
-  type Counter,
-  type Histogram,
 } from '@org.ai/types'
 
 import type { CascadeContext, CascadeStep } from './cascade-context.js'
@@ -154,8 +133,6 @@ export function resetTelemetry(): void {
 export interface WithWorkflowTelemetryOptions {
   /** Telemetry provider to use */
   provider?: TelemetryProvider
-  /** Workflow name for labeling */
-  workflowName?: string
 }
 
 /**

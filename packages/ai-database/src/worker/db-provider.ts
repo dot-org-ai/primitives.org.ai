@@ -14,7 +14,7 @@
  *
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const provider = createWorkerProvider(env.AI_DATABASE.connect('my-ns'))
+ *     const provider = createWorkerProvider(env.AI_DATABASE.open())
  *     const posts = await provider.list('Post')
  *     return Response.json(posts)
  *   }
@@ -27,7 +27,7 @@
  * import { DB } from 'ai-database'
  * import { createWorkerProvider } from 'ai-database/worker'
  *
- * const provider = createWorkerProvider(env.AI_DATABASE.connect('my-ns'))
+ * const provider = createWorkerProvider(env.AI_DATABASE.open())
  * const { Post } = DB(schema, { provider })
  *
  * const posts = await Post.list()
@@ -36,6 +36,8 @@
  * @packageDocumentation
  */
 
+import { thrownError } from '@org.ai/types'
+import { logError } from '../logger.js'
 import type {
   DBProvider,
   DBProviderExtended,
@@ -54,17 +56,18 @@ import type {
   CreateActionOptions,
   EmbeddingsConfig,
 } from '../schema/types.js'
+import { validateEventPattern } from '../validation.js'
 
 /**
  * Interface for the DatabaseServiceCore methods exposed via RPC.
  *
  * This matches the methods available on DatabaseServiceCore from ../worker.ts.
- * When using Cloudflare Workers service bindings, the worker.connect() method
+ * When using Cloudflare Workers service bindings, the worker.open() method
  * returns an object with these RPC methods.
  */
 export interface DatabaseWorkerService {
   // Configuration
-  setEmbeddingsConfig(config: EmbeddingsConfig): void
+  setEmbeddingsConfig(config: EmbeddingsConfig): void | Promise<void>
 
   // CRUD Operations
   get(type: string, id: string): Promise<Record<string, unknown> | null>
@@ -72,6 +75,7 @@ export interface DatabaseWorkerService {
   create(type: string, data: Record<string, unknown>, id?: string): Promise<Record<string, unknown>>
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
   delete(type: string, id: string): Promise<boolean>
+  undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
   // Search Operations
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
@@ -105,8 +109,8 @@ export interface DatabaseWorkerService {
   ): Promise<void>
 
   // Events API
-  on(pattern: string, handler: (event: unknown) => void): string
-  unsubscribe(handlerId: string): void
+  on(pattern: string, handler: (event: unknown) => void): string | Promise<string>
+  unsubscribe(handlerId: string): void | Promise<void>
   emit(
     eventOrOptions: string | { event: string; actor: string; object?: string; data?: unknown },
     data?: unknown
@@ -154,7 +158,7 @@ export interface DatabaseWorkerService {
   listArtifacts(url: string): Promise<unknown[]>
 
   // Utility
-  clear(): void
+  clear(): void | Promise<void>
 }
 
 /**
@@ -162,10 +166,17 @@ export interface DatabaseWorkerService {
  */
 export interface WorkerProviderOptions {
   /**
-   * Namespace for scoping database operations.
-   * When provided, operations are scoped to this namespace.
+   * Not supported, and throws. `open()` or the grant of a `DatabaseServiceCore` fixes the namespace
+   * of a service, so open one service for each namespace.
    */
-  namespace?: string
+  namespace?: never
+
+  /**
+   * Called when the worker refuses or fails a call whose provider method returns no promise.
+   * For `on`, the handler will never receive events. By default
+   * the logger gets it as an error (see `setLogger()`).
+   */
+  onError?: (error: unknown, method: 'on' | 'unsubscribe' | 'setEmbeddingsConfig') => void
 }
 
 /**
@@ -174,7 +185,10 @@ export interface WorkerProviderOptions {
  * This adapter bridges the gap between the Cloudflare Worker RPC interface
  * and the DBProvider interface used by ai-database's DB() factory.
  *
- * @param worker - The worker service binding (from env.AI_DATABASE.connect())
+ * The provider reads and writes the namespace that `worker` was opened for. To isolate tenants, open a
+ * service for each one, as "/worker Export" in the README describes.
+ *
+ * @param worker - The worker service binding (from env.AI_DATABASE.open())
  * @param options - Optional configuration
  * @returns A DBProviderExtended that delegates to the worker service
  *
@@ -184,7 +198,7 @@ export interface WorkerProviderOptions {
  * export default {
  *   async fetch(request: Request, env: Env) {
  *     // Connect to the ai-database worker service
- *     const service = env.AI_DATABASE.connect('my-namespace')
+ *     const service = env.AI_DATABASE.open()
  *
  *     // Create a provider from the service
  *     const provider = createWorkerProvider(service)
@@ -205,10 +219,25 @@ export function createWorkerProvider(
   worker: DatabaseWorkerService,
   options: WorkerProviderOptions = {}
 ): DBProviderExtended {
-  const { namespace } = options
+  // Refused even when undefined, as from an unset variable: the caller expects isolation
+  if ('namespace' in options) {
+    throw new Error(
+      'createWorkerProvider() cannot select a namespace. Remove the option, and open the service ' +
+        "for that namespace: env.AI_DATABASE.open('name') refuses any but the configured one, and " +
+        'new DatabaseServiceCore({ namespace, authorize }) grants one to each caller'
+    )
+  }
 
-  // Track event subscriptions for cleanup
-  const subscriptionHandlers = new Map<() => void, string>()
+  const log: NonNullable<WorkerProviderOptions['onError']> = (error, method) =>
+    logError(`${method}() failed on the worker`, thrownError(error, 'The worker'))
+
+  const report = async (...[error, method]: Parameters<typeof log>): Promise<void> => {
+    try {
+      await (options.onError ?? log)(error, method)
+    } catch {
+      log(error, method)
+    }
+  }
 
   return {
     // ===========================================================================
@@ -216,7 +245,9 @@ export function createWorkerProvider(
     // ===========================================================================
 
     setEmbeddingsConfig(config: EmbeddingsConfig): void {
-      worker.setEmbeddingsConfig(config)
+      void (async () => worker.setEmbeddingsConfig(config))().catch((error) =>
+        report(error, 'setEmbeddingsConfig')
+      )
     },
 
     // ===========================================================================
@@ -225,10 +256,7 @@ export function createWorkerProvider(
 
     async get(type: string, id: string): Promise<Record<string, unknown> | null> {
       const result = await worker.get(type, id)
-      if (!result) return null
-      // Worker returns EntityResult with $id/$type, extract data
-      const { $id, $type, ...data } = result as { $id?: string; $type?: string }
-      return { $id: $id ?? id, ...data }
+      return result && { $id: id, $type: type, ...result }
     },
 
     async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
@@ -263,6 +291,10 @@ export function createWorkerProvider(
 
     async delete(type: string, id: string): Promise<boolean> {
       return worker.delete(type, id)
+    },
+
+    async undoCreate(type, id, created) {
+      return worker.undoCreate(type, id, created)
     },
 
     async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
@@ -315,20 +347,20 @@ export function createWorkerProvider(
     // ===========================================================================
 
     on(pattern: string, handler: (event: DBEvent) => void | Promise<void>): () => void {
-      // Worker returns a handler ID, we need to wrap the handler and store the ID
-      // for later unsubscription
-      const handlerId = worker.on(pattern, (event: unknown) => {
-        handler(event as DBEvent)
+      validateEventPattern(pattern)
+      // Return the handler's promise, so that its failure reaches the emitter
+      const subscribed = (async () =>
+        worker.on(pattern, (event: unknown) => handler(event as DBEvent)))()
+      // Reported once, here. unsubscribe() then has nothing to remove
+      const handlerId = subscribed.catch((error) => {
+        report(error, 'on')
+        return undefined
       })
-
-      // Create unsubscribe function
-      const unsubscribe = () => {
-        worker.unsubscribe(handlerId)
-        subscriptionHandlers.delete(unsubscribe)
+      return () => {
+        void handlerId
+          .then((id) => (id === undefined ? undefined : worker.unsubscribe(id)))
+          .catch((error) => report(error, 'unsubscribe'))
       }
-
-      subscriptionHandlers.set(unsubscribe, handlerId)
-      return unsubscribe
     },
 
     emit: (async (optionsOrType: CreateEventOptions | string, data?: unknown): Promise<DBEvent> => {
@@ -538,6 +570,7 @@ export function createBasicWorkerProvider(
     create: full.create,
     update: full.update,
     delete: full.delete,
+    ...(full.undoCreate && { undoCreate: full.undoCreate }),
     related: full.related,
     relate: full.relate,
     unrelate: full.unrelate,

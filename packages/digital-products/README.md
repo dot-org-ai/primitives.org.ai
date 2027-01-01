@@ -278,6 +278,18 @@ const mcpServer = MCP({
 })
 ```
 
+`MCP()` only defines the server. A tool keeps its input as you wrote it, and the protocol needs a JSON Schema there. So convert the short form when you answer `tools/list`:
+
+```typescript
+import { convertArgsToJSONSchema } from 'ai-functions'
+
+const tools = mcpServer.tools?.map(({ name, description, inputSchema }) => ({
+  name,
+  description,
+  inputSchema: convertArgsToJSONSchema(inputSchema),
+}))
+```
+
 ### Define an SDK
 
 ```typescript
@@ -350,6 +362,24 @@ registry.remove('my-app')
 // Clear all products
 registry.clear()
 ```
+
+### On one `$`
+
+The registry above is shared by the whole process. To give products to one `$` only, extend it:
+
+```typescript
+import { $ } from 'business-as-code'
+import { products } from 'digital-products'
+
+const shop = $.extend(
+  products([
+    { type: 'app', id: 'editor', name: 'Editor', description: 'Edits text', version: '1.0.0' },
+  ])
+)
+shop.products.listByType('app')
+```
+
+`App()`, `API()` and the other typed builders also add what they build to the shared registry. Pass plain definitions, as here, to keep them out of it.
 
 ## Product Types
 
@@ -530,6 +560,41 @@ schema: {
     email: 'Email address',
   },
 }
+```
+
+## Product worker
+
+`digital-products/worker` stores products, features, versions and bundles in a
+`ProductCatalogDO` Durable Object. Each tenant, environment, namespace, branch and
+variant has its own object, so identical IDs never meet.
+
+`ProductService` serves one scope, read from the `PRODUCT_SCOPE` variable. It refuses
+connections until both the scope and the binding are configured. Callers cannot choose
+a scope.
+
+```jsonc
+// wrangler.jsonc
+"durable_objects": {
+  "bindings": [{ "name": "PRODUCT_CATALOG", "class_name": "ProductCatalogDO" }]
+},
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProductCatalogDO"] }],
+"vars": {
+  "PRODUCT_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+A host with several tenants authenticates each caller and constructs the service with
+that caller's grant. The scope is fixed for the connection. `authorize` runs before
+every operation, so revoking access also stops connections that are already open.
+
+```ts
+import { ProductServiceCore } from 'digital-products/worker'
+
+const session = await authenticate(request)
+const products = new ProductServiceCore(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
 ```
 
 ## License

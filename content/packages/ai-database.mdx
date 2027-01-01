@@ -13,9 +13,9 @@ Chain operations. Batch relationships. Ask questions.
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Lead: { name: 'string', company: 'Company.leads' },
+  Lead: { name: 'string', score: 'number', company: 'Company.leads' },
   Company: { name: 'string' }
-})
+} as const)  // So that TypeScript knows that `score` is a number
 
 // Chain without await
 const leads = db.Lead.list()

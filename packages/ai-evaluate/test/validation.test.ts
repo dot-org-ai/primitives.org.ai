@@ -112,7 +112,13 @@ describe('validation', () => {
       })
 
       it('rejects a string, an object, or a list with a non-host entry (fail closed, not open)', () => {
-        for (const fetch of ['a.com', {}, [''], ['a.com', 1], ['a b.com']]) {
+        const lostInJson = [
+          () => null,
+          Symbol('a.com'),
+          [() => 'a.com'],
+          { toJSON: () => undefined },
+        ]
+        for (const fetch of ['a.com', 0, {}, [''], ['a.com', 1], ['a b.com'], ...lostInJson]) {
           expect(() =>
             validateOptions({ script: 'return 1', fetch: fetch as unknown as string[] })
           ).toThrow('fetch must be true, false, null or an array of host patterns')
@@ -547,4 +553,36 @@ describe('validation', () => {
       expect(error.message).toBe('test message')
     })
   })
+})
+
+describe('sdk.aiGatewayUrl', () => {
+  const check = (aiGatewayUrl: unknown) => () =>
+    validateOptions({ script: 'return 1', sdk: { aiGatewayUrl } } as never)
+
+  it.each([
+    'user:s3cret@gateway.test',
+    'ftp://user:s3cret@gateway.test',
+    'https://user:s3cret@',
+    ' https://user:s3cret@gateway.test',
+    'https://gateway.test/s3cret\n',
+    { url: 's3cret' },
+    5,
+  ])('refuses %j, and does not repeat it', (url) => {
+    expect(check(url)).toThrow(ValidationError)
+    expect(check(url)).toThrow(/^sdk\.aiGatewayUrl must be an http\(s\) URL$/)
+  })
+
+  it.each(['https://user:s3cret@gateway.test/v1', 'https://s3cret@gateway.test'])(
+    'refuses the login in %j, which is not sent, and does not repeat it',
+    (url) => {
+      expect(check(url)).toThrow(/^sdk\.aiGatewayUrl must not have a login.*aiGatewayToken$/)
+    }
+  )
+
+  it.each(['https://gateway.test/v1/a/b', "http://127.0.0.1:80/it's", '', undefined])(
+    'accepts %j',
+    (url) => {
+      expect(check(url)).not.toThrow()
+    }
+  )
 })

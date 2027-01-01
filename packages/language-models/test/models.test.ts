@@ -12,8 +12,8 @@ import {
   resolve,
   resolveWithProvider,
   DIRECT_PROVIDERS,
-  type ModelInfo,
   type ResolvedModel,
+  modelsFor,
 } from '../src/models.js'
 import { ALIASES } from '../src/aliases.js'
 
@@ -41,12 +41,6 @@ describe('list', () => {
     const models2 = list()
     expect(models1).toBe(models2) // Same reference
   })
-
-  it('returns empty array if models.json does not exist', () => {
-    // This test verifies graceful handling of missing data file
-    const models = list()
-    expect(Array.isArray(models)).toBe(true)
-  })
 })
 
 describe('get', () => {
@@ -64,6 +58,10 @@ describe('get', () => {
       expect(retrieved?.id).toBe(firstModel.id)
       expect(retrieved?.name).toBe(firstModel.name)
     }
+  })
+
+  it.each(Object.keys(ALIASES))('has the model of the alias %s', (alias) => {
+    expect(get(ALIASES[alias]!)).toBeDefined()
   })
 
   it('performs exact match only', () => {
@@ -250,10 +248,95 @@ describe('resolve', () => {
       expect(typeof result).toBe('string')
     })
 
+    // What these names ran before the list grew on 2026-12-22. A name that moves changes what people pay.
+    it.each([
+      ['claude-opus', 'anthropic/claude-opus-4.5'],
+      ['claude-sonnet', 'anthropic/claude-sonnet-4.5'],
+      ['claude-haiku', 'anthropic/claude-haiku-4.5'],
+      ['claude-opus-4', 'anthropic/claude-opus-4.5'],
+      ['gpt-5', 'openai/gpt-5.1'],
+      ['gpt-5.1', 'openai/gpt-5.1'],
+      ['gemini-3', 'google/gemini-3-pro-image-preview'],
+      ['grok-4', 'x-ai/grok-4.1-fast:free'],
+      ['kimi', 'moonshotai/kimi-linear-48b-a3b-instruct'],
+      ['ministral-8b', 'mistralai/ministral-8b'],
+      ['command-a', 'cohere/command-a'],
+    ])('keeps %s at %s', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
+    it.each([
+      ['claude-opus-5.6', 'anthropic/claude-opus-5.6'],
+      ['gpt-6.2-sol', 'openai/gpt-6.2-sol'], // not gpt-6.2-sol-pro
+      ['claude-sonnet-5', 'anthropic/claude-sonnet-5'], // not claude-sonnet-5.6
+      ['claude-opus-5.6:batch', 'anthropic/claude-opus-5.6:batch'],
+    ])('finds the newer model %s by its whole name', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
+    // The makers say so on their pages, 2026-12-22
+    it.each([
+      ['gpt-5.6', 'openai/gpt-5.6-sol'],
+      ['deepseek-flash', 'deepseek/deepseek-v4.1-flash-1214'],
+      ['mistral-medium-latest', 'mistralai/mistral-medium-3-5'],
+      ['codestral-latest', 'mistralai/codestral-2508'],
+      ['grok-4.7-latest', 'x-ai/grok-4.7'],
+      ['gemini-flash-latest', '~google/gemini-flash-latest'],
+    ])('knows the name %s of the maker for %s', (name, id) => {
+      expect(resolve(name)).toBe(id)
+      expect(get(id)).toBeDefined()
+    })
+
+    it.each([
+      ['gemini-3.8', 'google/gemini-3.8-flash'],
+      ['gemini-hel', 'google/gemini-helium'],
+      ['mistral-large-4', 'mistralai/mistral-large-4-0'],
+    ])('finds the only new model that fits %s: %s', (name, id) => {
+      expect(resolve(name)).toBe(id)
+    })
+
+    it.each([
+      ...['gpt-6', 'gpt-6.1', 'gpt-6.2', 'claude-fable', 'gemini-4', 'claude-sonnet-5.'], // several sizes or versions
+      ...['gpt-6.2-cy', 'claude-mythos', 'lyria-4-'], // only special models
+      'elium', // not the start of a word
+    ])('passes on the new name %s, which does not say which model', (name) => {
+      expect(resolve(name)).toBe(name)
+    })
+
+    it.each(['constructor', '__proto__'])('returns %s as it is', (name) => {
+      expect(resolve(name)).toBe(name)
+    })
+
     it('returns input as-is if no matches found', () => {
       const input = 'unknown-model-xyz'
       const result = resolve(input)
       expect(result).toBe(input)
+    })
+  })
+
+  describe('modelsFor', () => {
+    const ids = (name: string) => modelsFor(name).map(({ id }) => id)
+
+    it('has the model that a short name runs', () => {
+      expect(ids('claude-opus')).toEqual(['anthropic/claude-opus-4.5'])
+      expect(ids(' Gemini-3.8 ')).toEqual(['google/gemini-3.8-flash'])
+    })
+
+    it('has all normal models that fit a name which runs none', () => {
+      expect(ids('gpt-6.2').sort()).toEqual([
+        'openai/gpt-6.2-astra',
+        'openai/gpt-6.2-astra-pro',
+        'openai/gpt-6.2-sol',
+        'openai/gpt-6.2-sol-pro',
+      ])
+    })
+
+    it('has special models only if no other fits', () => {
+      expect(ids('gpt-6.2-cy')).toEqual(['openai/gpt-6.2-cyber'])
+    })
+
+    it.each(['', 'atest', 'unheard-of', 'openai/gpt-6'])('has none for %j', (name) => {
+      expect(modelsFor(name)).toEqual([])
     })
   })
 
@@ -327,6 +410,49 @@ describe('resolveWithProvider', () => {
       expect(result.providerModelId).toBeDefined()
       expect(typeof result.providerModelId).toBe('string')
     }
+  })
+
+  it.each([
+    ['opus', 'claude-opus-4-5-20251101'],
+    ['haiku', 'claude-haiku-4-5-20251001'],
+  ])('still calls Anthropic directly for %s', (alias, nativeId) => {
+    const { model, providerModelId } = resolveWithProvider(alias)
+    expect(model?.provider).toBe('anthropic')
+    expect(providerModelId).toBe(nativeId)
+  })
+
+  it('routes gpt-4o to the standard model, not to the 64k output alpha', () => {
+    expect(resolveWithProvider('openai/gpt-4o').providerModelId).toBe('gpt-4o')
+  })
+
+  it.each([
+    'openai/gpt-5-image', // had the ID of gpt-5
+    'openai/gpt-5-image-mini', // had the ID of gpt-5-mini
+    'openai/o3-mini-high', // had the ID of o3-mini, without the high effort
+    'openai/o4-mini-high',
+    'openai/gpt-3.5-turbo-0613', // had the name of an Azure deployment
+    'openai/gpt-4o-2024-08-06', // had the name of an Azure deployment
+    'perplexity/sonar-pro-search', // had the ID of sonar-pro
+  ])('has no native ID for %s, so that it goes through the gateway', (id) => {
+    const { model, providerModelId } = resolveWithProvider(id)
+    expect(model?.id).toBe(id)
+    expect(providerModelId).toBeUndefined()
+    expect(model?.endpoint).toBeUndefined()
+  })
+
+  it('has no native ID that two models with different prices share', () => {
+    const owners = new Map<string, { id: string; price: string }>()
+    const shared: string[] = []
+    for (const { id, provider, provider_model_id, pricing } of list()) {
+      if (!provider_model_id) continue
+      // `openai/default` is a tier of `openai`
+      const key = `${provider?.split('/')[0]} ${provider_model_id}`
+      const price = `${pricing.prompt} ${pricing.completion}`
+      const owner = owners.get(key)
+      if (owner && owner.price !== price) shared.push(`${key}: ${owner.id}, ${id}`)
+      owners.set(key, { id, price })
+    }
+    expect(shared).toEqual([])
   })
 
   it('handles unknown models gracefully', () => {

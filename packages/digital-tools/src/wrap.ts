@@ -49,6 +49,7 @@ import type {
 } from 'id.org.ai'
 import { denialResponse } from 'id.org.ai'
 import type { AuthRequirement, PaymentRequired, Tool, ToolHandlerContext } from './types.js'
+import { errorMessage } from './error-message.js'
 
 /**
  * Translate the local MDXLD-shaped `AuthRequirement` (scopes + required
@@ -240,8 +241,7 @@ export function wrapTool<TInput, TOutput>(
       const result = await tool.handler(input, ctx)
       return jsonOk(result, receipt)
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      return jsonError(500, 'execution_error', message)
+      return jsonError(500, 'execution_error', errorMessage(err))
     }
   }
 }

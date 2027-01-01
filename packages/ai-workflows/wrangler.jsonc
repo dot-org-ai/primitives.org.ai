@@ -18,5 +18,18 @@
       "binding": "WORKFLOW",
       "class_name": "TestWorkflow"
     }
-  ]
+  ],
+
+  // WorkflowStateDO hosts the workflows of one scope.
+  "durable_objects": {
+    "bindings": [{ "name": "WORKFLOW_STATE", "class_name": "WorkflowStateDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkflowStateDO"] }],
+
+  "vars": {
+    // Required. The worker refuses connections until its single scope is set.
+    // "WORKFLOW_SCOPE": {
+    //   "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control"
+    // }
+  }
 }

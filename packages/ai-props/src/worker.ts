@@ -24,7 +24,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.AI_PROPS.connect()
+ *     const service = env.AI_PROPS.open()
  *     const result = await service.generate({
  *       schema: { title: 'Page title', description: 'Page description' },
  *       context: { topic: 'AI' }
@@ -52,7 +52,7 @@
  *     throw new Error('No template available')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: `Generate content about: ${input.topic}` }]
  *     })
  *     return { content: result.response }
@@ -73,8 +73,8 @@ import type {
   GeneratePropsOptions,
   GeneratePropsResult,
   AIPropsConfig,
-  PropsCache,
   PropsCacheEntry,
+  ValidationError,
   ValidationResult,
 } from './types.js'
 import {
@@ -87,14 +87,8 @@ import {
   getConfig,
   resetConfig,
 } from './generate.js'
-import {
-  MemoryPropsCache,
-  LRUPropsCache,
-  createCacheKey,
-  getDefaultCache,
-  configureCache,
-  clearCache,
-} from './cache.js'
+import type { MemoryPropsCache, PropsCacheKeyOptions } from './cache.js'
+import { createCacheKey, getDefaultCache, configureCache, clearCache } from './cache.js'
 import {
   validateProps,
   hasRequiredProps,
@@ -110,6 +104,15 @@ import {
 export interface Env {
   AI?: unknown
 }
+
+/**
+ * What `unknown` is in the result of a method, because `Service<PropsService>` makes a method
+ * `never` if its result has `unknown` in it. It takes the last signature of a method, so that is
+ * the one with this type.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+type Unknown = {} | null | undefined
+type SentProps = Record<string, Unknown>
 
 /**
  * PropsServiceCore - RpcTarget wrapper for AI props functionality
@@ -141,6 +144,10 @@ export class PropsServiceCore extends RpcTarget {
    * })
    * ```
    */
+  generate<T = Record<string, unknown>>(
+    options: GeneratePropsOptions
+  ): Promise<GeneratePropsResult<T>>
+  generate(options: GeneratePropsOptions): Promise<GeneratePropsResult<SentProps>>
   async generate<T = Record<string, unknown>>(
     options: GeneratePropsOptions
   ): Promise<GeneratePropsResult<T>> {
@@ -152,8 +159,22 @@ export class PropsServiceCore extends RpcTarget {
    *
    * @throws {Error} If props are not in cache
    */
-  getSync<T = Record<string, unknown>>(schema: PropSchema, context?: Record<string, unknown>): T {
-    return getPropsSync<T>(schema, context)
+  getSync<T = Record<string, unknown>>(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): T
+  getSync(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): SentProps
+  getSync<T = Record<string, unknown>>(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): T {
+    return getPropsSync<T>(schema, context, options)
   }
 
   /**
@@ -166,6 +187,10 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Generate multiple prop sets in parallel
    */
+  generateMany<T = Record<string, unknown>>(
+    requests: GeneratePropsOptions[]
+  ): Promise<GeneratePropsResult<T>[]>
+  generateMany(requests: GeneratePropsOptions[]): Promise<GeneratePropsResult<SentProps>[]>
   async generateMany<T = Record<string, unknown>>(
     requests: GeneratePropsOptions[]
   ): Promise<GeneratePropsResult<T>[]> {
@@ -177,6 +202,16 @@ export class PropsServiceCore extends RpcTarget {
    *
    * Generates only the missing props, keeping provided ones.
    */
+  mergeWithGenerated<T extends Record<string, unknown>>(
+    schema: PropSchema,
+    partialProps: Partial<T>,
+    options?: Omit<GeneratePropsOptions, 'schema' | 'context'>
+  ): Promise<T>
+  mergeWithGenerated(
+    schema: PropSchema,
+    partialProps: Record<string, unknown>,
+    options?: Omit<GeneratePropsOptions, 'schema' | 'context'>
+  ): Promise<SentProps>
   async mergeWithGenerated<T extends Record<string, unknown>>(
     schema: PropSchema,
     partialProps: Partial<T>,
@@ -213,6 +248,8 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Get cached props by key
    */
+  getCached<T>(key: string): PropsCacheEntry<T> | undefined
+  getCached(key: string): PropsCacheEntry<SentProps> | undefined
   getCached<T>(key: string): PropsCacheEntry<T> | undefined {
     return this.cache.get<T>(key)
   }
@@ -246,10 +283,14 @@ export class PropsServiceCore extends RpcTarget {
   }
 
   /**
-   * Create a cache key from schema and context
+   * Create a cache key from the schema, the context, and what else goes to the model
    */
-  createCacheKey(schema: PropSchema, context?: Record<string, unknown>): string {
-    return createCacheKey(schema, context)
+  createCacheKey(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): string {
+    return createCacheKey(schema, context, options)
   }
 
   /**
@@ -265,6 +306,11 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Validate props against a schema
    */
+  validate(props: Record<string, unknown>, schema: PropSchema): ValidationResult
+  validate(
+    props: Record<string, unknown>,
+    schema: PropSchema
+  ): { valid: boolean; errors: Array<Omit<ValidationError, 'received'> & { received?: Unknown }> }
   validate(props: Record<string, unknown>, schema: PropSchema): ValidationResult {
     return validateProps(props, schema)
   }
@@ -293,6 +339,8 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Sanitize props by removing unknown keys
    */
+  sanitize<T extends Record<string, unknown>>(props: T, schema: PropSchema): Partial<T>
+  sanitize(props: Record<string, unknown>, schema: PropSchema): SentProps
   sanitize<T extends Record<string, unknown>>(props: T, schema: PropSchema): Partial<T> {
     return sanitizeProps(props, schema)
   }
@@ -300,6 +348,16 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Merge props with default values
    */
+  mergeDefaults<T extends Record<string, unknown>>(
+    props: Partial<T>,
+    defaults: Partial<T>,
+    schema: PropSchema
+  ): Partial<T>
+  mergeDefaults(
+    props: Record<string, unknown>,
+    defaults: Record<string, unknown>,
+    schema: PropSchema
+  ): SentProps
   mergeDefaults<T extends Record<string, unknown>>(
     props: Partial<T>,
     defaults: Partial<T>,
@@ -312,14 +370,14 @@ export class PropsServiceCore extends RpcTarget {
 /**
  * PropsService - WorkerEntrypoint for RPC access
  *
- * Provides `connect()` method that returns an RpcTarget service
+ * Provides `open()` method that returns an RpcTarget service
  * with all AI props methods. Also handles HTTP endpoints for
  * direct JSON-RPC access.
  *
  * @example
  * ```typescript
  * // In consuming worker
- * const service = env.AI_PROPS.connect()
+ * const service = env.AI_PROPS.open()
  * const result = await service.generate({
  *   schema: { title: 'Page title' }
  * })
@@ -339,27 +397,32 @@ export class PropsService extends WorkerEntrypoint<Env> {
   }
 
   /**
-   * Get a connected service instance for RPC calls
-   *
-   * Note: Named 'getService' instead of 'connect' because 'connect'
-   * is a reserved method name in Cloudflare Workers RPC (used for sockets).
+   * Open the props service and get an RPC-enabled service
    *
    * @returns PropsServiceCore instance for RPC calls
    */
-  getService(): PropsServiceCore {
+  open(): PropsServiceCore {
     return this.getServiceCore()
   }
 
   /**
-   * Alias for getService() - provides the connect() interface
-   * Note: This may conflict with the Fetcher's connect() for sockets
-   * when accessed via service bindings. Use getService() instead.
+   * Alias of {@link open}, the name that the other services in this repository use
    *
-   * @deprecated Use getService() instead
    * @returns PropsServiceCore instance for RPC calls
    */
+  getService(): PropsServiceCore {
+    return this.open()
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
   connect(): PropsServiceCore {
-    return this.getServiceCore()
+    return this.open()
   }
 
   /**
@@ -374,7 +437,6 @@ export class PropsService extends WorkerEntrypoint<Env> {
 
     // GET / - Service info
     if (request.method === 'GET' && url.pathname === '/') {
-      const service = this.getServiceCore()
       return Response.json({
         name: 'ai-props',
         version: '1.0.0',

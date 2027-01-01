@@ -15,18 +15,8 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
-import type {
-  DBClient,
-  DBClientExtended,
-  Thing,
-  Relationship,
-  QueryOptions,
-  CreateOptions,
-  Event,
-  Action,
-  Artifact,
-} from './types.js'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import type { DBClient, DBClientExtended } from './types.js'
 
 // =============================================================================
 // Test Fixtures

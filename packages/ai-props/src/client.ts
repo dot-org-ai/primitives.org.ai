@@ -35,14 +35,13 @@ export type {
   PropsCacheEntry,
   ValidationResult,
   ValidationError,
-  UseAIPropsResult,
-  UseAIPropsOptions,
+  AIComponentConfig,
   AIComponentOptions,
   AIComponent,
   InferProps,
 } from './types.js'
 
-// Re-export RPC types from rpc.ts
+// Re-export RPC types
 export type {
   PropsServiceCoreInterface,
   PropsClientOptions,
@@ -53,9 +52,14 @@ export type {
   RetryBackoff,
   PropsServiceBinding,
   ExtractService,
-} from './rpc.js'
+} from './rpc-client.js'
 
-export { isPropsRPCError, withRetry, calculateRetryDelay, DEFAULT_RETRY_CONFIG } from './rpc.js'
+export {
+  isPropsRPCError,
+  withRetry,
+  calculateRetryDelay,
+  DEFAULT_RETRY_CONFIG,
+} from './rpc-client.js'
 
 // ==================== HTTP Client Types ====================
 
@@ -75,6 +79,7 @@ export interface PropsHttpClientConfig {
 
 // ==================== Client API Interface ====================
 
+import type { PropsCacheKeyOptions } from './cache.js'
 import type {
   PropSchema,
   GeneratePropsOptions,
@@ -106,7 +111,8 @@ export interface PropsClientAPI {
    */
   getSync<T = Record<string, unknown>>(
     schema: PropSchema,
-    context?: Record<string, unknown>
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
   ): Promise<T>
 
   /**
@@ -175,9 +181,13 @@ export interface PropsClientAPI {
   getCacheSize(): Promise<number>
 
   /**
-   * Create a cache key from schema and context
+   * Create a cache key from the schema, the context, and what else goes to the model
    */
-  createCacheKey(schema: PropSchema, context?: Record<string, unknown>): Promise<string>
+  createCacheKey(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): Promise<string>
 
   /**
    * Configure cache TTL
@@ -316,8 +326,11 @@ export function createPropsClient(config: PropsHttpClientConfig = {}): PropsClie
     generate: <T>(options: GeneratePropsOptions) =>
       rpc<GeneratePropsResult<T>>('generate', [options]),
 
-    getSync: <T>(schema: PropSchema, context?: Record<string, unknown>) =>
-      rpc<T>('getSync', [schema, context]),
+    getSync: <T>(
+      schema: PropSchema,
+      context?: Record<string, unknown>,
+      options?: PropsCacheKeyOptions
+    ) => rpc<T>('getSync', [schema, context, ...(options ? [options] : [])]),
 
     prefetch: (requests: GeneratePropsOptions[]) => rpc<void>('prefetch', [requests]),
 
@@ -348,8 +361,11 @@ export function createPropsClient(config: PropsHttpClientConfig = {}): PropsClie
 
     getCacheSize: () => rpc<number>('getCacheSize'),
 
-    createCacheKey: (schema: PropSchema, context?: Record<string, unknown>) =>
-      rpc<string>('createCacheKey', [schema, context]),
+    createCacheKey: (
+      schema: PropSchema,
+      context?: Record<string, unknown>,
+      options?: PropsCacheKeyOptions
+    ) => rpc<string>('createCacheKey', [schema, context, ...(options ? [options] : [])]),
 
     configureCache: (ttl: number) => rpc<void>('configureCache', [ttl]),
 

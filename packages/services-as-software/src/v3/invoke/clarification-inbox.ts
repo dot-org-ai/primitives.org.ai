@@ -15,12 +15,13 @@
  * workflow-signal park/resume mechanism (CF Workflows + ai-workflows
  * `DurableExecutionAdapter`), so the dwell timer becomes the configured
  * NEEDS_CLARIFICATION cap (per ADR-0008: 30 days). The 30-second cap below
- * is a *mock* tunable suited to the in-memory walker only; production code
- * paths must NOT use this cap.
+ * is only the default for the in-memory walker. A caller that asks a person
+ * must set `clarificationTimeout` in `InvokeOpts`.
  *
  * @packageDocumentation
  */
 
+import { MAX_DELAY_MS, startTimer } from 'digital-workers/delay'
 import type { ClarificationResponse } from './invocation-event.js'
 
 // ============================================================================
@@ -32,8 +33,7 @@ import type { ClarificationResponse } from './invocation-event.js'
  * production NEEDS_CLARIFICATION at 30 *days*; this short cap exists so
  * test runs and developer ergonomics don't block on a missing reply.
  *
- * TODO(round 9): make this a per-invocation tunable read from
- * {@link InvokeOpts}, with the production default = 30 days.
+ * `clarificationTimeout` in `InvokeOpts` sets another one.
  */
 export const MOCK_CLARIFICATION_DWELL_MS = 30_000
 
@@ -81,34 +81,46 @@ export class ClarificationInbox {
   /**
    * Walker side: register a request id and receive a Promise that resolves
    * when the matching {@link ClarificationResponse} arrives via
-   * {@link deliver}, or rejects when the dwell timer expires.
+   * {@link deliver}, or rejects when the dwell timer expires or `signal` aborts.
+   * A `dwellMs` of 0 or `Infinity` means no limit.
    *
    * Caller is responsible for cleaning up via {@link forget} on resume or
    * timeout — `await` semantics make this easy with a `try/finally`.
    */
   register(
     requestId: string,
-    dwellMs: number = MOCK_CLARIFICATION_DWELL_MS
+    dwellMs: number = MOCK_CLARIFICATION_DWELL_MS,
+    signal?: AbortSignal
   ): Promise<ClarificationResponse> {
     const d = deferred<ClarificationResponse>()
     this.pending.set(requestId, d)
 
     // Race the response against the dwell timer. On timeout, reject with a
     // sentinel error the walker translates to a typed `'failed'` event.
-    const timer = setTimeout(() => {
+    const timer = startTimer(() => {
       // Only reject if the request is still pending (not already resolved).
       const still = this.pending.get(requestId)
       if (still === d) {
         this.pending.delete(requestId)
         d.reject(new ClarificationTimeoutError(requestId, dwellMs))
       }
-    }, dwellMs)
+    }, dwellMs || Infinity)
+
+    const onAbort = () => {
+      this.pending.delete(requestId)
+      d.reject(signal!.reason)
+    }
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
 
     // Best-effort cleanup of the timer when the Promise settles either way.
     d.promise
-      .finally(() => clearTimeout(timer))
+      .finally(() => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+      })
       .catch(() => {
-        // swallowed — we're only here to clear the timer
+        // swallowed — we're only here to clean up
       })
 
     return d.promise
@@ -127,12 +139,27 @@ export class ClarificationInbox {
     return true
   }
 
+  /** End the wait for this request, because nobody can answer it: {@link NoReaderError}. */
+  rejectUnread(requestId: string): void {
+    const d = this.pending.get(requestId)
+    this.pending.delete(requestId)
+    d?.reject(new NoReaderError())
+  }
+
   /**
    * Drop a pending registration without resolving. Used by the walker on
    * its own timeout/resume path so a late `deliver` becomes a no-op.
    */
   forget(requestId: string): void {
     this.pending.delete(requestId)
+  }
+}
+
+/** Nobody read the events, so nobody knows the question */
+export class NoReaderError extends Error {
+  constructor() {
+    super('nobody read handle.events')
+    this.name = 'NoReaderError'
   }
 }
 
@@ -145,7 +172,9 @@ export class ClarificationTimeoutError extends Error {
   readonly requestId: string
   readonly dwellMs: number
   constructor(requestId: string, dwellMs: number) {
-    super(`Clarification dwell exceeded ${dwellMs}ms — caller did not respond`)
+    const waited = Math.min(dwellMs, MAX_DELAY_MS)
+    const cut = waited < dwellMs ? ` (the longest possible wait, in place of ${dwellMs}ms)` : ''
+    super(`Clarification dwell exceeded ${waited}ms${cut} — caller did not respond`)
     this.name = 'ClarificationTimeoutError'
     this.requestId = requestId
     this.dwellMs = dwellMs

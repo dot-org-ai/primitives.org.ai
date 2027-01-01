@@ -16,10 +16,11 @@ import type {
   MeetingData,
   MeetingListOptions,
   PaginatedResult,
-  ParticipantData,
-  MeetingRecordingData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
+import { readJson } from '../read-json.js'
 
 const CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -166,14 +167,16 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        `Google Calendar API error: ${response.status} - ${
-          (errorData as any)?.error?.message || response.statusText
-        }`
-      )
+      const message = `Google Calendar API error: ${response.status} - ${
+        (errorData as any)?.error?.message || response.statusText
+      }`
+      // Google answers with 410 for an event that is deleted
+      throw response.status === 404 || response.status === 410
+        ? new NotFoundError(message)
+        : new Error(message)
     }
 
-    return response.json() as Promise<T>
+    return readJson<T>(response)
   }
 
   /**
@@ -183,25 +186,30 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     const startTime = new Date(event.start.dateTime)
     const endTime = new Date(event.end.dateTime)
     const duration = Math.round((endTime.getTime() - startTime.getTime()) / 60000) // minutes
+    const joinUrl = event.hangoutLink || event.conferenceData?.entryPoints?.[0]?.uri
+    const hostId = event.creator?.id || event.creator?.email
 
     return {
       id: event.id,
       topic: event.summary,
       startTime,
       duration,
-      ...(event.start.timeZone !== undefined && { timezone: event.start.timeZone }),
-      ...(event.description !== undefined && { agenda: event.description }),
-      joinUrl: event.hangoutLink || event.conferenceData?.entryPoints?.[0]?.uri || '',
-      hostId: event.creator?.id || event.creator?.email || '',
+      ...(event.start.timeZone != null && { timezone: event.start.timeZone }),
+      ...(event.description != null && { agenda: event.description }),
+      ...(joinUrl && { joinUrl }),
+      ...(hostId && { hostId }),
       status: event.status === 'confirmed' ? 'waiting' : 'finished',
       createdAt: new Date(event.created),
     }
   }
 
+  // The Calendar API cannot end a live meeting or read participants and recordings,
+  // so those optional operations are absent. Use deleteMeeting to cancel an event.
   return {
     info: googleMeetInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       clientId = cfg['clientId'] as string | undefined
       clientSecret = cfg['clientSecret'] as string | undefined
@@ -246,20 +254,24 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     },
 
     async createMeeting(meeting: CreateMeetingOptions): Promise<MeetingData> {
+      refuseOptions('google-meet.createMeeting', meeting, ['password', 'settings'])
       const endTime = meeting.startTime
         ? new Date(meeting.startTime.getTime() + (meeting.duration || 60) * 60000)
         : new Date(Date.now() + (meeting.duration || 60) * 60000)
+
+      // Without one, the times still say their offset, and the calendar has a zone of its own
+      const zone = meeting.timezone ? { timeZone: meeting.timezone } : {}
 
       const body = {
         summary: meeting.topic,
         description: meeting.agenda,
         start: {
           dateTime: (meeting.startTime || new Date()).toISOString(),
-          timeZone: meeting.timezone || 'UTC',
+          ...zone,
         },
         end: {
           dateTime: endTime.toISOString(),
-          timeZone: meeting.timezone || 'UTC',
+          ...zone,
         },
         conferenceData: {
           createRequest: {
@@ -283,23 +295,19 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     },
 
     async getMeeting(meetingId: string): Promise<MeetingData | null> {
-      try {
+      return orNull(async () => {
         const response = await apiRequest<GoogleCalendarEvent>(
           `/calendars/${calendarId}/events/${meetingId}`
         )
         return convertEvent(response)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async updateMeeting(
       meetingId: string,
       updates: Partial<CreateMeetingOptions>
     ): Promise<MeetingData> {
+      refuseOptions('google-meet.updateMeeting', updates, ['password', 'settings'])
       // First get the current event
       const current = await this.getMeeting(meetingId)
       if (!current) {
@@ -311,17 +319,22 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
       if (updates.topic) body['summary'] = updates.topic
       if (updates.agenda !== undefined) body['description'] = updates.agenda
 
-      if (updates.startTime) {
+      // The end and the time zone are stored with the start
+      const startTime =
+        updates.startTime ?? (updates.duration || updates.timezone ? current.startTime : undefined)
+      if (startTime) {
         const endTime = new Date(
-          updates.startTime.getTime() + (updates.duration || current.duration || 60) * 60000
+          startTime.getTime() + (updates.duration || current.duration || 60) * 60000
         )
+        const timeZone = updates.timezone || current.timezone
+        const zone = timeZone ? { timeZone } : {}
         body['start'] = {
-          dateTime: updates.startTime.toISOString(),
-          timeZone: updates.timezone || current.timezone || 'UTC',
+          dateTime: startTime.toISOString(),
+          ...zone,
         }
         body['end'] = {
           dateTime: endTime.toISOString(),
-          timeZone: updates.timezone || current.timezone || 'UTC',
+          ...zone,
         }
       }
 
@@ -337,20 +350,15 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     },
 
     async deleteMeeting(meetingId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await apiRequest(`/calendars/${calendarId}/events/${meetingId}`, {
           method: 'DELETE',
         })
-        return true
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return false
-        }
-        throw error
-      }
+      })
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {
+      refuseOptions('google-meet.listMeetings', options, ['offset'])
       const params = new URLSearchParams()
 
       // Set time range based on type
@@ -377,26 +385,8 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
       return {
         items: meetEvents.map(convertEvent),
         hasMore: !!response.nextPageToken,
-        ...(response.nextPageToken !== undefined && { nextCursor: response.nextPageToken }),
+        ...(response.nextPageToken != null && { nextCursor: response.nextPageToken }),
       }
-    },
-
-    endMeeting: async function (meetingId: string): Promise<boolean> {
-      // Google Meet doesn't support programmatically ending meetings
-      // We can delete the calendar event instead
-      return await this.deleteMeeting!(meetingId)
-    },
-
-    async getParticipants(meetingId: string): Promise<ParticipantData[]> {
-      // Google Calendar API doesn't provide participant data for past meetings
-      // This would require Google Meet API access which is more restricted
-      return []
-    },
-
-    async getRecordings(meetingId: string): Promise<MeetingRecordingData[]> {
-      // Google Meet recordings are stored in Google Drive
-      // This would require Google Drive API access
-      return []
     },
   }
 }

@@ -24,6 +24,7 @@
 import type { EvaluateOptions } from './types.js'
 import { isDomainAllowed } from './shared.js'
 import { loopbackExport } from './loopback.js'
+import { INVALID_FETCH_ERROR, isFetchConfig, ValidationError } from './validation.js'
 
 /**
  * Name of the entrypoint the host worker's main module must export for
@@ -209,11 +210,16 @@ export function gatewayFromProps(props: OutboundGatewayProps): OutboundGateway {
  *   which case the gateway intercepts and forwards everything else (`null`).
  *
  * Returns `null` when no gateway is needed.
+ *
+ * @throws ValidationError if `fetch` is not a `FetchConfig`: anything else would open the network
  */
 export function outboundPolicy(
   options: Pick<EvaluateOptions, 'fetch' | 'outboundRpc'>
 ): { allowlist: string[] | null } | null {
   const { fetch: fetchOption, outboundRpc } = options
+  if (fetchOption !== undefined && !isFetchConfig(fetchOption)) {
+    throw new ValidationError(INVALID_FETCH_ERROR)
+  }
   if (Array.isArray(fetchOption)) return { allowlist: [...fetchOption] }
   if (!outboundRpc) return null
   return { allowlist: fetchOption === false || fetchOption === null ? [] : null }

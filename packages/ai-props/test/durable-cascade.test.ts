@@ -7,11 +7,11 @@ import {
   DurableCascadeExecutor,
   createDurableCascadeStep,
   createAIGatewayConfig,
+  type AiTierHandler,
   type WorkflowStep,
-  type DurableCascadeTierContext,
   type FiveWHEvent,
 } from '../src/durable-cascade.js'
-import { AllTiersFailedError, CascadeTimeoutError } from '../src/cascade.js'
+import { AllTiersFailedError } from '../src/cascade.js'
 
 /**
  * Create a mock workflow step for testing
@@ -29,7 +29,49 @@ function createMockWorkflowStep(): WorkflowStep {
   }
 }
 
+/** Like Workflows, it tries a failing step again: 5 times, unless `retries` says otherwise */
+function createRetryingStep(): WorkflowStep {
+  return {
+    ...createMockWorkflowStep(),
+    async do<T>(_name: string, ...args: unknown[]): Promise<T> {
+      const run = args.pop() as () => Promise<T>
+      const { retries } = (args[0] ?? {}) as { retries?: { limit: number } }
+      for (let left = retries?.limit ?? 5; ; left--) {
+        try {
+          return await run()
+        } catch (error) {
+          if (left === 0) throw error
+        }
+      }
+    },
+  }
+}
+
 describe('DurableCascadeExecutor', () => {
+  it('calls a tier once, and again only for its own retries', async () => {
+    const calls = { code: 0, generative: 0 }
+    const { tier, history } = await new DurableCascadeExecutor('calls', {
+      code: async () => {
+        calls.code++
+        throw new Error('Not here')
+      },
+      generative: async () => {
+        calls.generative++
+        throw new Error('Nor here')
+      },
+      human: async () => 'done',
+      tierConfig: { generative: { retries: { limit: 2 } } },
+    }).run(createRetryingStep(), {})
+
+    expect(calls).toEqual({ code: 1, generative: 3 })
+    expect(tier).toBe('human')
+    expect(history.map((result) => [result.tier, result.attempts])).toEqual([
+      ['code', 1],
+      ['generative', 3],
+      ['human', 1],
+    ])
+  })
+
   describe('basic execution', () => {
     it('should execute code tier successfully', async () => {
       const step = createMockWorkflowStep()
@@ -84,7 +126,7 @@ describe('DurableCascadeExecutor', () => {
 
       const executor = new DurableCascadeExecutor<{ prompt: string }, { content: string }>('test', {
         generative: async (input, ctx) => {
-          const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
             messages: [{ role: 'user', content: input.prompt }],
           })
           return { content: result.response ?? '' }
@@ -105,7 +147,7 @@ describe('DurableCascadeExecutor', () => {
 
       const executor = new DurableCascadeExecutor<{ prompt: string }, { content: string }>('test', {
         generative: async (input, ctx) => {
-          const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+          const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
             messages: [{ role: 'user', content: input.prompt }],
           })
           return { content: result.response ?? '' }
@@ -263,19 +305,16 @@ describe('createAIGatewayConfig', () => {
   it('should create gateway configuration', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'my-gateway',
-      accountId: 'account-123',
       cacheTtl: 3600,
     })
 
     expect(config.config.gatewayId).toBe('my-gateway')
-    expect(config.config.accountId).toBe('account-123')
     expect(config.config.cacheTtl).toBe(3600)
   })
 
   it('should generate request options', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'my-gateway',
-      accountId: 'account-123',
       cacheTtl: 3600,
       skipCache: false,
       metadata: { key: 'value' },
@@ -296,24 +335,53 @@ describe('createAIGatewayConfig', () => {
   it('should generate cache key', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'my-gateway',
-      accountId: 'account-123',
     })
 
     const key = config.getCacheKey({ prompt: 'test' })
 
     expect(key).toContain('my-gateway:')
     expect(key).toContain('prompt')
+    // Different only at the end, as for two users with the same instructions
+    const [one, two] = ['Ann', 'Bob'].map((user) => ({ prompt: 'x'.repeat(200), user }))
+    expect(config.getCacheKey(one)).not.toBe(config.getCacheKey(two))
   })
 
   it('should use default values', () => {
     const config = createAIGatewayConfig({
       gatewayId: 'gateway',
-      accountId: 'account',
     })
 
     const options = config.toRequestOptions()
 
     expect((options.gateway as { cacheTtl: number }).cacheTtl).toBe(0)
     expect((options.gateway as { skipCache: boolean }).skipCache).toBe(false)
+  })
+})
+
+describe('without a binding or a handler', () => {
+  const failure = async (tier: 'generative' | 'human', handler: AiTierHandler<string, unknown>) => {
+    const executor = new DurableCascadeExecutor<string, unknown>('test', { [tier]: handler })
+    const error = await executor.run(createMockWorkflowStep(), 'x').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(AllTiersFailedError)
+    return (error as AllTiersFailedError).history[0]?.error?.message
+  }
+
+  it('fails a tier that uses the AI, and invents no response', async () => {
+    const use: AiTierHandler<string, unknown> = async (_input, { ai }) =>
+      ai.run('model', { messages: [] })
+    expect(await failure('generative', use)).toMatch(/no AI binding.*setAi/)
+  })
+
+  it('fails a tier that requests a review, and invents no ID', async () => {
+    const review: AiTierHandler<string, unknown> = async (_input, { requestHumanReview }) =>
+      requestHumanReview({ type: 'approval', data: 1 })
+    expect(await failure('human', review)).toMatch(/nobody can review.*setHumanReviewHandler/i)
+  })
+
+  it('runs a tier that uses neither', async () => {
+    const executor = new DurableCascadeExecutor<string, string>('test', {
+      generative: async (input) => `${input}!`,
+    })
+    expect((await executor.run(createMockWorkflowStep(), 'x')).value).toBe('x!')
   })
 })

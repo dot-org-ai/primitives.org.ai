@@ -1,6 +1,6 @@
 {
   "name": "@org.ai/config",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "type": "module",
   "exports": {
     "./typescript": "./typescript/base.json",
@@ -18,8 +18,17 @@
   "files": [
     "typescript/*.json",
     "eslint/*.js",
-    "mocks/*.ts"
+    "mocks/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.mjs",
+    "lint": "eslint ."
+  },
   "dependencies": {
     "@eslint/js": "^9.16.0",
     "typescript-eslint": "^8.17.0"

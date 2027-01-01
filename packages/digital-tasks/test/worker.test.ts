@@ -20,9 +20,12 @@ import DefaultTaskService, {
   TaskStateDO,
   type TaskData,
 } from '../src/worker.js'
+import { scopeName } from 'digital-objects/scope'
+
+const scope = { tenant: 'one', env: 'test', ns: 'shop', branch: 'main', variant: 'control' }
 
 function reload(taskId: string): Promise<TaskData | null> {
-  const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+  const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName(scopeName(scope)))
   return runInDurableObject(stub, (_, state) => new TaskStateDO(state, env).getTask(taskId))
 }
 
@@ -45,7 +48,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
   let service: TaskServiceCore
 
   beforeEach(() => {
-    service = new TaskServiceCore(env)
+    service = new TaskServiceCore(env, { scope })
   })
 
   describe('create()', () => {
@@ -340,7 +343,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
         allowRefusal(caller.complete(id, output), 'Cannot complete completed task')
       const attempts = await Promise.all([
         submit(service, 'first'),
-        submit(new TaskServiceCore(env), 'second'),
+        submit(new TaskServiceCore(env, { scope }), 'second'),
       ])
       const winners = attempts.filter(Boolean)
       expect(winners).toHaveLength(1)
@@ -357,7 +360,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
       await service.execute(id)
       const [result, cancelled] = await Promise.all([
         allowRefusal(service.complete(id, 'draft'), 'Cannot complete cancelled task'),
-        new TaskServiceCore(env).cancel(id),
+        new TaskServiceCore(env, { scope }).cancel(id),
       ])
       const completed = result !== null
       expect(cancelled).toBe(!completed)
@@ -799,7 +802,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
       await service.fail(task.id, 'Transient')
       const retry = () =>
         allowRefusal(
-          new TaskServiceCore(env).retry(task.id),
+          new TaskServiceCore(env, { scope }).retry(task.id),
           'Cannot retry task that is not failed'
         )
       const attempts = await Promise.all([retry(), retry()])
@@ -879,7 +882,7 @@ describe('Task Dependencies and Workflows', () => {
   let service: TaskServiceCore
 
   beforeEach(() => {
-    service = new TaskServiceCore(env)
+    service = new TaskServiceCore(env, { scope })
   })
 
   describe('dependency resolution', () => {
@@ -1105,7 +1108,7 @@ describe('Task Dependencies and Workflows', () => {
 
 it('exposes a working task RPC target from the default worker entrypoint', async () => {
   expect(DefaultTaskService).toBe(TaskService)
-  const worker = new DefaultTaskService(createExecutionContext(), env)
+  const worker = new DefaultTaskService(createExecutionContext(), { ...env, TASK_SCOPE: scope })
   expect(worker).toBeInstanceOf(WorkerEntrypoint)
 
   const service = worker.connect()
@@ -1119,7 +1122,7 @@ describe('Queue Integration', () => {
   let service: TaskServiceCore
 
   beforeEach(() => {
-    service = new TaskServiceCore(env)
+    service = new TaskServiceCore(env, { scope })
   })
 
   describe('enqueue()', () => {
@@ -1224,7 +1227,7 @@ describe('Queue Integration', () => {
       await service.enqueue('second')
       await service.enqueue('first')
 
-      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName(scopeName(scope)))
       const results = await runInDurableObject(stub, async (_, state) => {
         const refreshed = new TaskStateDO(state, env)
         return [await refreshed.dequeue(), await refreshed.dequeue(), await refreshed.dequeue()]
@@ -1241,7 +1244,7 @@ describe('Queue Integration', () => {
       ])
       expect([dequeued, direct]).toContain(null)
       expect((dequeued ?? direct)?.id).toBe(id)
-      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName(scopeName(scope)))
       const stored = await runInDurableObject(stub, async (_, state) => ({
         task: await state.storage.get<TaskData>(`task:${id}`),
         queue: await state.storage.get<string[]>('queue'),
@@ -1291,14 +1294,14 @@ describe('Queue Integration', () => {
 
 describe('Persistence and Durability', () => {
   it('persists a parent and more dependants than fit in a single storage put', async () => {
-    const service = new TaskServiceCore(env)
+    const service = new TaskServiceCore(env, { scope })
     const { id } = await service.create({ name: 'Draft', description: 'Large review' })
     for (let i = 0; i < 128; i++) {
       await service.create({ name: 'Review', description: String(i), dependencies: [id] })
     }
     await service.execute(id)
     await service.complete(id, 'ready')
-    const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+    const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName(scopeName(scope)))
     const stored = await runInDurableObject(stub, async (_, state) =>
       state.storage.list<TaskData>({ prefix: 'task:' })
     )
@@ -1310,7 +1313,7 @@ describe('Persistence and Durability', () => {
   })
 
   it('repairs missed dependency updates and queue membership when the owner restarts', async () => {
-    const service = new TaskServiceCore(env)
+    const service = new TaskServiceCore(env, { scope })
     const draft = await service.create({ name: 'Draft', description: 'Done' })
     const proof = await service.create({ name: 'Proof', description: 'Failed' })
     const review = await service.create({
@@ -1326,7 +1329,7 @@ describe('Persistence and Durability', () => {
     })
     await service.enqueue(publish.id)
     await service.enqueue(review.id)
-    const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+    const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName(scopeName(scope)))
     const restored = await runInDurableObject(stub, async (_, state) => {
       // Old owners could stop after recording outcomes, before notifying dependants.
       await state.storage.put({
@@ -1348,7 +1351,7 @@ describe('Persistence and Durability', () => {
   })
 
   it('restores the running task and its progress when the owner restarts', async () => {
-    const service = new TaskServiceCore(env)
+    const service = new TaskServiceCore(env, { scope })
     const { id } = await service.create({ name: 'Review', description: 'Review the draft' })
     await service.execute(id)
     await service.updateProgress(id, 50, 'Halfway')
@@ -1364,8 +1367,11 @@ describe('Persistence and Durability', () => {
 
 describe('AI-Powered Task Execution', () => {
   // Use real task storage, with only an explicitly supplied local provider.
-  function localService(run?: (model: string, input: unknown) => Promise<unknown>) {
-    return new TaskServiceCore({ TASK_STATE: env.TASK_STATE, ...(run && { AI: { run } }) })
+  function localService(run?: (model: string, input: unknown) => Promise<unknown>, vars = {}) {
+    return new TaskServiceCore(
+      { TASK_STATE: env.TASK_STATE, ...vars, ...(run && { AI: { run } }) },
+      { scope }
+    )
   }
 
   async function workflow(service: TaskServiceCore, input: { text?: string; prompt?: string }) {
@@ -1382,6 +1388,43 @@ describe('AI-Powered Task Execution', () => {
     })
     return { task, review }
   }
+
+  it.each([
+    [{}, '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
+    [{ WORKERS_AI_MODEL: '@cf/own/model' }, '@cf/own/model'],
+  ])('executeWithAI with the variables %j asks %s', async (vars, model) => {
+    const run = vi.fn(async () => ({ response: 'Hello' }))
+    const service = localService(run, vars)
+    const { task } = await workflow(service, { prompt: 'Say hello' })
+    await service.executeWithAI(task.id)
+    expect(run).toHaveBeenCalledWith(model, expect.anything())
+  })
+
+  it('executeWithAI uses the context window of the chosen model', async () => {
+    const usage = { completion_tokens: 100, total_tokens: 40_100 }
+    const run = vi.fn(async () => ({ response: 'Yes.', usage }))
+    const WORKERS_AI_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'
+    const service = localService(run, { WORKERS_AI_MODEL })
+    const { task } = await workflow(service, { prompt: 'word '.repeat(12_000) })
+    expect(await service.executeWithAI(task.id)).toMatchObject({
+      status: 'completed',
+      output: 'Yes.',
+    })
+    expect(run).toHaveBeenCalledWith(
+      WORKERS_AI_MODEL,
+      expect.objectContaining({ max_tokens: 2048 })
+    )
+  })
+
+  it('executeWithAI names the model and the variable when the request fails, and nothing of the AI error', async () => {
+    const run = async () => Promise.reject(new Error('5007: private detail'))
+    const service = localService(run, { WORKERS_AI_MODEL: '@cf/own/model' })
+    const { task } = await workflow(service, { prompt: 'Say hello' })
+    const { status, error } = await service.executeWithAI(task.id)
+    expect(status).toBe('failed')
+    expect(error).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
+    expect(error).not.toContain('private')
+  })
 
   it.each([
     { input: { text: 'Summarize the report' }, prompt: 'Summarize the report', output: 'Summary' },
@@ -1404,7 +1447,7 @@ describe('AI-Powered Task Execution', () => {
     }
   )
 
-  it.each(['missing', 'throw', 'empty'])(
+  it.each(['missing', 'throw', 'empty', 'cut off', 'cut off without usage'])(
     'executeWithAI fails on a %s provider result and keeps review blocked',
     async (failure) => {
       const service = localService(
@@ -1412,6 +1455,9 @@ describe('AI-Powered Task Execution', () => {
           ? undefined
           : async () => {
               if (failure === 'throw') throw new Error('Provider unavailable')
+              if (failure === 'cut off')
+                return { response: 'Dear', usage: { completion_tokens: 2048 } }
+              if (failure === 'cut off without usage') return { response: 'word '.repeat(2000) }
               return { response: '' }
             }
       )

@@ -17,7 +17,7 @@ from source. The owner checks exercise the real runtime on loopback.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types build
+pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types --filter language-models build
 pnpm --filter digital-specs test
 pnpm verify:primitives
 pnpm verify:business
@@ -33,6 +33,27 @@ The [franchise example](./franchise/README.md) runs one approved desk across
 2,048 isolated startups, replaces every agent after a lost payment reply and
 checks the ledger against provider records. It also reopens real Durable Objects
 across four local workerd processes.
+
+After `pnpm build`, `pnpm verify:entrypoints` loads every built
+`WorkerEntrypoint` in local workerd and calls it over a service binding. It
+finds the classes itself, and fails for a new one until it has a probe.
+
+Also after `pnpm build`, `pnpm verify:installable` packs every public package with the manifest that
+`scripts/publish.ts` would send, installs each one with npm in an empty folder outside the workspace
+and imports its entry points. A registry on loopback serves the packed files; all other packages come
+from npm, so it needs a network. It publishes nothing. It fails on a `workspace:`, `link:` or `file:`
+range, on a dependency on a package that is not published from here, on a missing file and on an entry
+point that does not load. `notForNode` in [its source](./installable/check.mjs) lists the entry points
+that Node cannot load, most of them because they need Workers: for those it only checks the files. It
+does not run install scripts.
+
+This install gets the newest versions that our ranges allow, and the lockfile can have older ones. So
+it also runs `installable/<package>.mjs`, if there is one, which uses the package: `ai-evaluate` runs
+a script in its sandbox, and `ai-functions` asks a made-up model for an object.
+
+It also type-checks a program that imports every entry point, with `skipLibCheck` off. Entry points
+that need Workers are checked with the types of Workers, and there only errors in our own packages
+count. `brokenDeclarations` lists the packages of others whose declarations have errors of their own.
 
 To record and replay package comparisons without rerunning observers, use
 
@@ -90,6 +111,16 @@ Changing the buyer, units, scope, generation or current grant prevents replay.
 The driver simulates the Workflows binding and step acknowledgement. SQLite
 and process restarts are real. No outside payment occurs in this transaction.
 
+The [effect fixture](./workerd/effects.mjs) adds 24 cases. The first process
+stops before the provider is called, after it acted, or after a lost reply. The
+provider keeps its own SQLite file and either deduplicates keys or repeats them.
+A second process retries under a new release, with other arguments, with a fresh
+key or after the grant is revoked. Each history is then compared with the
+provider's statement. The [fault tests](../packages/digital-objects/test/effects.integration.ts)
+in `test:owner` stop the runner at every call it makes, and again at every call
+of the recovery. The provider is a local double. No real provider's
+deduplication is tested.
+
 These are exhaustive checks over the named finite models. They cover selected
 behavior per package. They leave arbitrary payloads, longer histories, hidden
 state, scheduling, production infrastructure and scale outside the claim.
@@ -131,10 +162,9 @@ tool settlement, service disputes and verification of evidence. A passing
 scenario covers only its stated domain. A type-only check can establish what
 a TypeScript consumer may declare. Runtime enforcement needs its own observer.
 
-Important outstanding checks include concurrent reservations across processes,
-the outcome of a crash between an outside effect and its receipt, independent
-proof that a later projection contains an earlier write, and the custody of
-the approved profile and collected evidence.
+Important outstanding checks include the behavior of real providers after a lost
+reply, independent proof that a later projection contains an earlier write, and
+the custody of the approved profile and collected evidence.
 
 ## Journal compatibility
 

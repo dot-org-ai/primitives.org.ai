@@ -15,7 +15,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 
 ## 1. digital-workers
 
-**Description:** Abstract interface for organizing digital work, enabling workers (AI agents or humans) to be used interchangeably.
+**Description:** Abstract interface for organizing digital work, enabling workers (code, generative models, AI agents or humans) to be used interchangeably.
 
 ### Implemented Features
 
@@ -23,7 +23,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 |---------|--------|-------|
 | `Worker` interface | Implemented | Core abstraction for workers |
 | `Team` type | Implemented | Team composition with contacts |
-| `approve()` | Implemented | Routes approval requests with AI fallback |
+| `approve()` | Implemented | Sends approval requests, and returns `pending` if nobody has decided yet. A worker with its own `approve` decides directly |
 | `approve.any()` / `approve.all()` | Implemented | Multi-approver workflows |
 | `ask()` | Implemented | Question routing with channels |
 | `decide()` | Implemented | Multi-criteria decision framework |
@@ -31,7 +31,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 | `notify()` | Implemented | Notification delivery |
 | `generate()` | Implemented | Content generation with metadata |
 | `is()` | Implemented | Type/schema validation |
-| `browse()` | Implemented | Browser automation types |
+| `browse()` | Types only | Throws: there is no browser |
 | `image()` | Implemented | Image generation types |
 | `video()` | Implemented | Video generation types |
 | Capability Tiers | Implemented | `code`, `generative`, `agentic`, `human` |
@@ -51,11 +51,11 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 | SMS Transport | Not implemented | Medium |
 | Web Transport (WebSocket) | Not implemented | Medium |
 | Worker registry/discovery | Not implemented | Medium |
-| Workflow integration (`withWorkers`) | Implemented but basic | Medium |
+| Workflow integration (`$.extend(workers)`) | Implemented but basic | Medium |
 
 ### Technical Debt
 
-1. **AI Fallback in approve.ts:** When no transport is registered, falls back to AI simulation. Should fail explicitly or require transport registration.
+1. **No transport:** When none is registered for the channel, `approve()` returns `pending` with a note that says so. Nobody is told, and the AI never decides in place of a person.
 2. **Webhook completion loop:** `sendApprovalRequest` returns pending state but doesn't integrate with response callback system.
 3. **Transport registration:** No automatic transport discovery or configuration.
 
@@ -117,7 +117,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 | `agent.do()` | Implemented | Task execution with agentic loop |
 | `agent.ask()` | Implemented | Question answering |
 | `agent.decide()` | Implemented | Decision making |
-| `agent.approve()` | Implemented | Approval requests |
+| `agent.approve()` | Implemented | Approval requests (returns `pending`, tells nobody) |
 | `agent.generate()` | Implemented | Content generation |
 | `agent.is()` | Implemented | Type validation |
 | `agent.notify()` | Implemented | Notifications (console only) |
@@ -216,10 +216,10 @@ digital-workers -----> autonomous-agents
 
 | Package | Depends On | Notes |
 |---------|------------|-------|
-| `digital-workers` | `ai-functions`, `ai-workflows`, `org.ai`, `zod` | Core dependency |
+| `digital-workers` | `ai-functions`, `ai-workflows`, `@org.ai/types`, `zod` | Core dependency |
 | `ai-workflows` | `@org.ai/types` | Minimal dependencies |
-| `autonomous-agents` | `ai-functions`, `digital-workers`, `org.ai`, `zod` | Full integration |
-| `human-in-the-loop` | `ai-functions`, `digital-workers`, `org.ai` | Full integration |
+| `autonomous-agents` | `ai-functions`, `digital-workers`, `@org.ai/types`, `zod` | Full integration |
+| `human-in-the-loop` | `ai-functions`, `digital-workers`, `@org.ai/types` | Full integration |
 
 ---
 

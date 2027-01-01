@@ -1,4 +1,12 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { configDefaults } from 'vitest/config'
+import { nodeTests } from './vitest.node.config'
+import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
+
+endWorkerdOnExit()
 
 export default defineWorkersConfig({
   test: {
@@ -15,13 +23,25 @@ export default defineWorkersConfig({
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
           durableObjects: {
-            HUMAN_REVIEW_STATE: 'HumanReviewWorker',
+            HUMAN_REVIEW_STATE: 'HumanReviewStateDO',
+          },
+          // The one scope that open() serves
+          bindings: {
+            HUMAN_REVIEW_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
           },
         },
       },
     },
 
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    setupFiles: ['./test/support/offline.ts'],
+    include: ['test/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, ...nodeTests],
     testTimeout: 60000, // Human review operations can take time
     hookTimeout: 30000,
 

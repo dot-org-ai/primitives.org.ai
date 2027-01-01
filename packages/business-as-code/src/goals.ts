@@ -1,7 +1,7 @@
 /**
  * Business goals definition and tracking
  *
- * Uses org.ai Goal types for standardized goal definitions across the ecosystem.
+ * Uses @org.ai/types Goal types for standardized goal definitions across the ecosystem.
  */
 
 import type { GoalDefinition } from './types.js'
@@ -11,17 +11,17 @@ import type {
   GoalStatus,
   GoalCategory,
   GoalPriority,
-} from 'org.ai'
+} from '@org.ai/types'
 
-// Re-export org.ai goal types for convenience
+// Re-export @org.ai/types goal types for convenience
 export type { OrgGoal, OrgGoals, GoalStatus, GoalCategory, GoalPriority }
 
 /**
- * Convert a business-as-code GoalDefinition to an org.ai Goal
+ * Convert a business-as-code GoalDefinition to an @org.ai/types Goal
  *
  * @param definition - Business goal definition
  * @param id - Unique identifier for the goal
- * @returns org.ai Goal object
+ * @returns @org.ai/types Goal object
  */
 export function toOrgGoal(definition: GoalDefinition, id: string): OrgGoal {
   const result: OrgGoal = {
@@ -45,9 +45,9 @@ export function toOrgGoal(definition: GoalDefinition, id: string): OrgGoal {
 }
 
 /**
- * Convert an org.ai Goal to a business-as-code GoalDefinition
+ * Convert an @org.ai/types Goal to a business-as-code GoalDefinition
  *
- * @param goal - org.ai Goal object
+ * @param goal - @org.ai/types Goal object
  * @returns Business goal definition
  */
 export function fromOrgGoal(goal: OrgGoal): GoalDefinition {
@@ -68,6 +68,9 @@ export function fromOrgGoal(goal: OrgGoal): GoalDefinition {
   if (goal.metadata) result.metadata = goal.metadata
   return result
 }
+
+/** A list of goals, as {@link Goals | `Goals()`} returns it */
+export type Goals = GoalDefinition[]
 
 /**
  * Define a business goal with metrics and tracking
@@ -131,6 +134,9 @@ function validateAndNormalizeGoal(goal: GoalDefinition): GoalDefinition {
 
 /**
  * Update goal progress
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It derives status from evidence.
  */
 export function updateProgress(goal: GoalDefinition, progress: number): GoalDefinition {
   if (progress < 0 || progress > 100) {
@@ -157,6 +163,9 @@ export function updateProgress(goal: GoalDefinition, progress: number): GoalDefi
 
 /**
  * Mark goal as at-risk
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It derives status from evidence.
  */
 export function markAtRisk(goal: GoalDefinition): GoalDefinition {
   return {
@@ -167,6 +176,9 @@ export function markAtRisk(goal: GoalDefinition): GoalDefinition {
 
 /**
  * Mark goal as completed
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It derives status from evidence.
  */
 export function complete(goal: GoalDefinition): GoalDefinition {
   return {
@@ -223,6 +235,8 @@ export function calculateOverallProgress(goals: GoalDefinition[]): number {
 
 /**
  * Check for circular dependencies
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function hasCircularDependencies(goals: GoalDefinition[]): boolean {
   const goalMap = new Map(goals.map((g) => [g.name, g]))
@@ -282,6 +296,8 @@ export function sortByDependencies(goals: GoalDefinition[]): GoalDefinition[] {
 
 /**
  * Validate goals
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function validateGoals(goals: GoalDefinition[]): { valid: boolean; errors: string[] } {
   const errors: string[] = []

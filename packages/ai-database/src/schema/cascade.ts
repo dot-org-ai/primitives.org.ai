@@ -1,24 +1,19 @@
 /**
  * Cascade Generation Logic
  *
- * Contains context-aware value generation, entity generation,
- * and forward exact/fuzzy resolution functions.
+ * Contains context-aware value generation and entity generation.
  *
  * @packageDocumentation
  */
 
-import type { ParsedEntity, ParsedSchema } from '../types.js'
+import type { ParsedEntity, ParsedField, ParsedSchema } from '../types.js'
 import { AIGenerationError } from '../errors.js'
 
 import type { DBProvider } from './provider.js'
-import type { AIGenerationConfig, GenerationDetails } from './types.js'
-import { isPrimitiveType } from './parse.js'
-import {
-  resolveNestedPending,
-  prefetchContext,
-  resolveInstructions,
-  isPromptField,
-} from './resolve.js'
+import { refuseRequiredCycle } from './required-cycle.js'
+import type { AIGenerationConfig } from './types.js'
+import { contextText, withoutLogins } from './context-text.js'
+import { isPromptField, knownKey, loadContext, resolveInstructions } from './resolve.js'
 import { PlaceholderValueGenerator } from './value-generators/index.js'
 import type { ValueGenerator } from './value-generators/types.js'
 
@@ -26,7 +21,7 @@ import type { ValueGenerator } from './value-generators/types.js'
 export type { AIGenerationConfig, GenerationDetails } from './types.js'
 
 /**
- * Hard safety limit for cascade/entity generation recursion depth.
+ * Hard safety limit for the depth of a cascade.
  * Applied even when maxDepth is not explicitly configured to prevent
  * infinite recursion with circular schemas.
  */
@@ -89,6 +84,90 @@ export function getAIGenerationConfig(): AIGenerationConfig {
   return { ...aiConfig }
 }
 
+/** AI SDK errors that mean the call was never made */
+const CONFIGURATION_ERRORS = [
+  'AI_LoadAPIKeyError',
+  'AI_LoadSettingError',
+  'AI_NoSuchModelError',
+  'AI_NoSuchProviderError',
+]
+
+/**
+ * Turn whatever a model call threw into an AIGenerationError that says whether a model was
+ * missing or a call failed.
+ */
+export function generationFailure(error: unknown, entityType: string): AIGenerationError {
+  if (error instanceof AIGenerationError) return error
+  const cause = error instanceof Error ? error : new Error(String(error))
+  const missing =
+    CONFIGURATION_ERRORS.includes(cause.name) ||
+    (cause as { code?: string }).code === 'ERR_MODULE_NOT_FOUND' ||
+    /api[ _-]?key is missing/i.test(cause.message)
+  return new AIGenerationError(
+    missing
+      ? `No model configured: ${cause.message} Provide credentials for a model, or set ` +
+        `aiGeneration to { enabled: false } to store marked placeholder values`
+      : `Model call failed: ${cause.message}`,
+    entityType,
+    undefined,
+    cause
+  )
+}
+
+/** Reject an answer that leaves out required fields, rather than invent them */
+function assertAnswered(
+  answer: Record<string, unknown>,
+  requested: Iterable<string>,
+  entity: ParsedEntity,
+  entityType: string
+): void {
+  const missing = [...requested].filter(
+    (name) => answer[name] == null && !entity.fields.get(name)?.isOptional
+  )
+  if (missing.length > 0) {
+    throw new AIGenerationError(
+      `The model returned no value for ${missing.join(', ')}`,
+      entityType,
+      missing.length === 1 ? missing[0] : undefined
+    )
+  }
+}
+
+/**
+ * Record which fields hold placeholder values instead of generated or supplied ones, as
+ * `$placeholderFields`. The list describes the record as it was created. Updates do not change it.
+ */
+export function markPlaceholders(data: Record<string, unknown>, fields: string[]): void {
+  if (fields.length === 0) return
+  const marked = (data['$placeholderFields'] as string[] | undefined) ?? []
+  data['$placeholderFields'] = [...new Set([...marked, ...fields])]
+}
+
+/** Remove fields and their `$placeholderFields` entries, so that they are generated again */
+export function dropFields(data: Record<string, unknown>, fields: string[]): void {
+  for (const name of fields) delete data[name]
+  const marked = data['$placeholderFields'] as string[] | undefined
+  if (!marked) return
+  const remaining = marked.filter((name) => !fields.includes(name))
+  if (remaining.length > 0) data['$placeholderFields'] = remaining
+  else delete data['$placeholderFields']
+}
+
+/**
+ * Remove the text that draft() invented, so that it reaches neither the model as context nor the
+ * stored record. Generation and reference resolution fill these fields.
+ */
+export function dropDraftText(
+  draft: Record<string, unknown>,
+  supplied: Record<string, unknown>,
+  entity: ParsedEntity
+): void {
+  dropFields(
+    draft,
+    [...entity.fields.keys()].filter((name) => supplied[name] == null)
+  )
+}
+
 // =============================================================================
 // AI-Powered Entity Generation
 // =============================================================================
@@ -99,8 +178,8 @@ export function getAIGenerationConfig(): AIGenerationConfig {
  * @param entity - The parsed entity definition
  * @returns A simple schema object mapping field names to type descriptions
  */
-function buildSchemaForEntity(entity: ParsedEntity): Record<string, string> {
-  const schema: Record<string, string> = {}
+function buildSchemaForEntity(entity: ParsedEntity): Record<string, string | [string]> {
+  const schema: Record<string, string | [string]> = {}
 
   for (const [fieldName, field] of entity.fields) {
     // Only include non-relation scalar fields
@@ -118,7 +197,8 @@ function buildSchemaForEntity(entity: ParsedEntity): Record<string, string> {
       } else if (field.type === 'boolean') {
         schema[fieldName] = `boolean`
       }
-      // Note: Arrays handled separately for now
+      const description = schema[fieldName]
+      if (field.isArray && typeof description === 'string') schema[fieldName] = [description]
     }
   }
 
@@ -133,7 +213,8 @@ function buildSchemaForEntity(entity: ParsedEntity): Record<string, string> {
  * @param prompt - The generation prompt (from field definition)
  * @param context - Context from parent entity for informed generation
  * @param injectedConfig - Optional AI config to use instead of module-level config (for DI)
- * @returns Generated entity data, or null if AI generation failed/unavailable
+ * @returns Generated entity data, or null if generation is off or no field needs it
+ * @throws AIGenerationError if the model call fails or leaves out a required field
  */
 async function generateEntityDataWithAI(
   type: string,
@@ -142,6 +223,9 @@ async function generateEntityDataWithAI(
   context: {
     parentData: Record<string, unknown>
     instructions?: string
+    /** $instructions of the entity being generated */
+    ownInstructions?: string
+    /** The text of $context, or the records that it names */
     schemaContext?: string
   },
   injectedConfig?: AIGenerationConfig
@@ -170,12 +254,17 @@ async function generateEntityDataWithAI(
 
     // Add the field prompt (e.g., "What problem does this solve?")
     if (prompt && prompt.trim()) {
-      promptParts.push(prompt)
+      // Can be a hint from the data
+      promptParts.push(withoutLogins(prompt))
     }
 
     // Add $instructions if available
     if (context.instructions) {
       promptParts.push(`Context: ${context.instructions}`)
+    }
+
+    if (context.ownInstructions && context.ownInstructions !== context.instructions) {
+      promptParts.push(context.ownInstructions)
     }
 
     // Add $context if available
@@ -187,7 +276,7 @@ async function generateEntityDataWithAI(
     const parentContextEntries: string[] = []
     for (const [key, value] of Object.entries(context.parentData)) {
       if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-        parentContextEntries.push(`${key}: ${value}`)
+        parentContextEntries.push(`${key}: ${withoutLogins(value)}`)
       }
     }
     if (parentContextEntries.length > 0) {
@@ -207,6 +296,8 @@ async function generateEntityDataWithAI(
       prompt: fullPrompt,
     })
     const latencyMs = Date.now() - startTime
+    const answer = result.object as Record<string, unknown>
+    assertAnswered(answer, Object.keys(schema), entity, type)
 
     // Call onGenerate callback if configured
     if (config.onGenerate) {
@@ -220,7 +311,7 @@ async function generateEntityDataWithAI(
       })
     }
 
-    return result.object as Record<string, unknown>
+    return answer
   } catch (error) {
     // Call onGenerate callback with error if configured
     if (config.onGenerate) {
@@ -235,14 +326,7 @@ async function generateEntityDataWithAI(
       })
     }
 
-    // Throw AIGenerationError - don't silently fall back to placeholder
-    const cause = error instanceof Error ? error : undefined
-    throw new AIGenerationError(
-      cause?.message || 'Unknown AI generation failure',
-      type,
-      undefined,
-      cause
-    )
+    throw generationFailure(error, type)
   }
 }
 
@@ -322,7 +406,8 @@ export function generateContextAwareValue(
 
 /**
  * Build a combined entity object with pre-fetched context data merged in.
- * This replaces UUID references with actual entity objects for template resolution.
+ * This replaces related record IDs with actual entity objects for template resolution.
+ * Every context path starts at a declared relation, so its value is always a reference.
  */
 function buildCombinedEntityWithContext(
   entityData: Record<string, unknown>,
@@ -339,12 +424,8 @@ function buildCombinedEntityWithContext(
     const pathParts = key.split('.')
 
     if (pathParts.length === 1) {
-      // Simple path like 'project' - set at top level if currently a UUID
-      const currentValue = combined[key]
-      const isCurrentUUID = typeof currentValue === 'string' && currentValue.includes('-')
-      if (!combined[key] || isCurrentUUID) {
-        combined[key] = { ...value }
-      }
+      // Simple path like 'project' - replace the ID with a copy of the entity
+      combined[key] = { ...value }
     } else {
       // Nested path like 'project.lead' - traverse and set nested value
       let current = combined
@@ -362,10 +443,11 @@ function buildCombinedEntityWithContext(
       }
     }
 
-    // Add leaf entity at top level for direct access (e.g., {lead.name})
+    // Add leaf entity at top level for direct access (e.g., {lead.name}),
+    // unless the entity already has its own value under that name
     if (pathParts.length > 1 && typeof value === 'object' && value !== null) {
       const leafKey = pathParts[pathParts.length - 1]!
-      if (!combined[leafKey]) {
+      if (combined[leafKey] === undefined || combined[leafKey] === null) {
         combined[leafKey] = value
       }
     }
@@ -426,6 +508,7 @@ function buildContextString(
  * @param provider - The database provider
  * @param injectedConfig - Optional AI config to use instead of module-level config (for DI)
  * @param options - Preserve populated fields when the caller already removed draft placeholders.
+ *   `known` gets the records that $context reads, for the children of this one.
  * @returns The data with AI-generated fields populated
  */
 export async function generateAIFields(
@@ -435,7 +518,7 @@ export async function generateAIFields(
   schema: ParsedSchema,
   provider: DBProvider,
   injectedConfig?: AIGenerationConfig,
-  options?: { preserveProvided: boolean }
+  options?: { preserveProvided: boolean; known?: KnownRecords }
 ): Promise<Record<string, unknown>> {
   const config = injectedConfig ?? aiConfig
   const result = { ...data }
@@ -444,10 +527,14 @@ export async function generateAIFields(
   const contextDeps = entitySchema['$context'] as string[] | undefined
 
   // Pre-fetch context dependencies if declared
-  let contextData = new Map<string, Record<string, unknown>>()
-  if (contextDeps && Array.isArray(contextDeps)) {
-    contextData = await prefetchContext(contextDeps, result, typeName, schema, provider)
-  }
+  const { loaded: contextData, named } = await loadContext(
+    Array.isArray(contextDeps) ? contextDeps : [],
+    result,
+    typeName,
+    schema,
+    options?.known ?? new Map(),
+    provider
+  )
 
   // Resolve instructions template variables
   let resolvedInstructions = instructions
@@ -506,9 +593,11 @@ export async function generateAIFields(
       const { generateObject } = await import('ai-functions')
 
       // Build a schema for all fields to generate
-      const fieldsSchema: Record<string, string> = {}
+      const fieldsSchema: Record<string, string | [string]> = {}
       for (const { fieldName, prompt } of fieldsToGenerate) {
-        fieldsSchema[fieldName] = prompt || `Generate a ${fieldName}`
+        const description = prompt || `Generate a ${fieldName}`
+        const isArray = entityDef.fields.get(fieldName)?.isArray
+        fieldsSchema[fieldName] = isArray ? [description] : description
       }
 
       // Build prompt with resolved instructions
@@ -516,6 +605,8 @@ export async function generateAIFields(
       if (resolvedInstructions) {
         promptParts.push(resolvedInstructions)
       }
+      const records = contextText(named, schema)
+      if (records) promptParts.push(records)
       promptParts.push(`Generate a ${typeName} with the following fields.`)
       const aiPrompt = promptParts.join('\n')
 
@@ -532,20 +623,14 @@ export async function generateAIFields(
           result[fieldName] = generated[fieldName]
         }
       }
+      assertAnswered(result, Object.keys(fieldsSchema), entityDef, typeName)
     } catch (error) {
-      // Throw AIGenerationError - don't silently fall back to placeholder
-      const cause = error instanceof Error ? error : undefined
-      throw new AIGenerationError(
-        cause?.message || 'Unknown AI field generation failure',
-        typeName,
-        undefined,
-        cause
-      )
+      throw generationFailure(error, typeName)
     }
   }
 
-  // Fill in any remaining fields with placeholder values
-  for (const { fieldName, prompt } of fieldsToGenerate) {
+  // With generation off, fill the fields with placeholder values
+  for (const { fieldName, prompt } of config.enabled ? [] : fieldsToGenerate) {
     if (result[fieldName] === undefined || result[fieldName] === null) {
       result[fieldName] = generateContextAwareValue(
         fieldName,
@@ -554,6 +639,7 @@ export async function generateAIFields(
         prompt,
         result
       )
+      markPlaceholders(result, [fieldName])
     }
   }
 
@@ -578,16 +664,22 @@ export async function generateAIFields(
 // Entity Generation
 // =============================================================================
 
-/**
- * Check if a field is a backward relation to a specific parent type
- */
-function isBackwardRelationToParent(
-  field: { operator?: string; direction?: string; relatedType?: string },
-  parentType: string
-): boolean {
-  return (
-    field.operator === '<-' && field.direction === 'backward' && field.relatedType === parentType
-  )
+/** What a backward relation holds if it can point to the parent. Undefined if it cannot. */
+function referenceToParent(
+  name: string,
+  field: ParsedField,
+  parent: string,
+  parentId: string
+): Record<string, unknown> | undefined {
+  if (field.operator !== '<-' || field.direction !== 'backward') return undefined
+  // A list finds its records by their own reference, so it needs no type
+  if (field.isArray || !field.unionTypes?.length) {
+    return field.relatedType === parent ? { [name]: parentId } : undefined
+  }
+  // Records of several types can have the same id
+  return field.unionTypes.includes(parent)
+    ? { [name]: parentId, [`${name}$matchedType`]: parent }
+    : undefined
 }
 
 /**
@@ -604,17 +696,55 @@ function isRequiredForwardSingleRelation(field: {
   )
 }
 
+/** Records that were read already, by knownKey() */
+export type KnownRecords = Map<string, Record<string, unknown>>
+
+/** The record that a generated one belongs to */
+export interface ParentContext {
+  /** Its type */
+  parent: string
+  parentData: Record<string, unknown>
+  parentId?: string
+  /** What $context may name in the prompt. It reads no others. */
+  known?: KnownRecords
+}
+
+/**
+ * The records that the $context of the parent names, and that of the generated record itself.
+ * Only the parent and the known records are there, because this reads nothing from the store.
+ */
+async function contextOfChild(
+  entity: ParsedEntity,
+  { parent, parentData, parentId = '', known }: ParentContext,
+  schema: ParsedSchema
+): Promise<string | undefined> {
+  const records: KnownRecords = new Map(known).set(knownKey(parent, parentId), parentData)
+  const ofParent = schema.entities.get(parent)?.schema?.['$context']
+  const own = entity.schema?.['$context']
+
+  // The new record refers to its parent only
+  const references: Record<string, unknown> = {}
+  for (const [name, field] of entity.fields) {
+    Object.assign(references, referenceToParent(name, field, parent, parentId))
+  }
+  const [first, second] = await Promise.all([
+    loadContext(Array.isArray(ofParent) ? ofParent : [], parentData, parent, schema, records),
+    loadContext(Array.isArray(own) ? own : [], references, entity.name, schema, records),
+  ])
+  const text = contextText([...first.named, ...second.named], schema)
+  return [ofParent, text].filter((part) => typeof part === 'string' && part).join('\n') || undefined
+}
+
 /**
  * Process relation fields and populate data with backward refs and pending forward relations
  *
- * This shared helper handles relations consistently whether AI generation succeeded
- * or fell back to placeholder generation.
+ * This shared helper handles relations consistently for generated and placeholder entities.
  */
 async function processRelationFields(
   data: Record<string, unknown>,
   entity: ParsedEntity,
   type: string,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
+  context: ParentContext,
   schema: ParsedSchema,
   _depth: number,
   injectedConfig?: AIGenerationConfig
@@ -622,12 +752,15 @@ async function processRelationFields(
   for (const [fieldName, field] of entity.fields) {
     if (!field.isRelation) continue
 
-    if (isBackwardRelationToParent(field, context.parent) && context.parentId) {
-      data[fieldName] = context.parentId
+    const toParent =
+      context.parentId && referenceToParent(fieldName, field, context.parent, context.parentId)
+    if (toParent) {
+      Object.assign(data, toParent)
     } else if (isRequiredForwardSingleRelation(field)) {
       const nestedGenerated = await generateEntity(
         field.relatedType!,
         field.prompt,
+        // Without the known records, as for one that create() generates
         { parent: type, parentData: data },
         schema,
         _depth + 1,
@@ -641,12 +774,13 @@ async function processRelationFields(
 /**
  * Generate an entity based on its type and context
  *
- * Uses AI generation via generateObject from ai-functions when available,
- * falling back to deterministic placeholder values for testing or when AI fails.
+ * Calls generateObject from ai-functions, and rejects with AIGenerationError if that fails.
+ * With generation off (`enabled: false`), returns deterministic placeholder values and lists
+ * them in `$placeholderFields`.
  *
  * @param type - The type of entity to generate
  * @param prompt - Optional prompt for generation context
- * @param context - Parent context information (parent type name, parentData, and optional parentId)
+ * @param context - Parent context information, see {@link ParentContext}
  * @param schema - The parsed schema
  * @param _depth - Current recursion depth (internal)
  * @param injectedConfig - Optional AI config to use instead of module-level config (for DI)
@@ -654,15 +788,13 @@ async function processRelationFields(
 export async function generateEntity(
   type: string,
   prompt: string | undefined,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
+  context: ParentContext,
   schema: ParsedSchema,
   _depth: number = 0,
   injectedConfig?: AIGenerationConfig
 ): Promise<Record<string, unknown>> {
-  // Hard recursion guard to prevent infinite recursion with circular schemas
-  if (_depth >= DEFAULT_MAX_DEPTH) {
-    return {}
-  }
+  // The records that this one requires were checked with the first
+  if (_depth === 0) refuseRequiredCycle(type, schema)
 
   const entity = schema.entities.get(type)
   if (!entity) throw new Error(`Unknown type: ${type}`)
@@ -673,37 +805,30 @@ export async function generateEntity(
   const instructions = parentSchema['$instructions'] as string | undefined
   const schemaContext = parentSchema['$context'] as string | undefined
 
-  // Try AI-powered generation first
-  let aiGeneratedData: Record<string, unknown> | null = null
-  try {
-    aiGeneratedData = await generateEntityDataWithAI(
-      type,
-      entity,
-      prompt,
-      {
-        parentData: context.parentData,
-        ...(instructions !== undefined && { instructions }),
-        ...(schemaContext !== undefined && { schemaContext }),
-      },
-      injectedConfig
-    )
-  } catch (error) {
-    // If AI generation fails (e.g., ai-functions not available in tests),
-    // fall through to placeholder generation below
-    if (!(error instanceof AIGenerationError)) {
-      throw error // Re-throw unexpected errors
-    }
-    // AIGenerationError: fall through to placeholder generation
-  }
+  const ownInstructions = entity.schema?.['$instructions']
+  const isEnabled = (injectedConfig ?? aiConfig).enabled
+  const contextForModel = isEnabled ? await contextOfChild(entity, context, schema) : undefined
+  const aiGeneratedData = await generateEntityDataWithAI(
+    type,
+    entity,
+    prompt,
+    {
+      parentData: context.parentData,
+      ...(instructions !== undefined && { instructions }),
+      ...(typeof ownInstructions === 'string' && { ownInstructions }),
+      ...(contextForModel !== undefined && { schemaContext: contextForModel }),
+    },
+    injectedConfig
+  )
 
-  // If AI generation succeeded, use that data but still handle relations
+  // Use the generated data but still handle relations
   if (aiGeneratedData) {
     const data: Record<string, unknown> = { ...aiGeneratedData }
     await processRelationFields(data, entity, type, context, schema, _depth, injectedConfig)
     return data
   }
 
-  // Fallback to placeholder generation if AI is not available or failed
+  // Placeholder values, because generation is off
   const parentContextFields: string[] = []
   for (const [key, value] of Object.entries(context.parentData)) {
     if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
@@ -727,173 +852,22 @@ export async function generateEntity(
 
       if (field.type === 'string' || isPrompt) {
         const fieldHint = isPrompt ? field.type : prompt
-        data[fieldName] = generateContextAwareValue(
+        const value = generateContextAwareValue(
           fieldName,
           type,
           fullContext,
           fieldHint,
           context.parentData
         )
-      } else if (field.isArray && (field.type === 'string' || isPrompt)) {
-        const fieldHint = isPrompt ? field.type : prompt
-        data[fieldName] = [
-          generateContextAwareValue(fieldName, type, fullContext, fieldHint, context.parentData),
-        ]
+        data[fieldName] = field.isArray ? [value] : value
       }
     }
   }
+  markPlaceholders(data, Object.keys(data))
 
   // Process relation fields using shared helper
   await processRelationFields(data, entity, type, context, schema, _depth, injectedConfig)
   return data
-}
-
-// =============================================================================
-// Forward Exact Resolution
-// =============================================================================
-
-/**
- * Resolve forward exact (->) fields by auto-generating related entities
- *
- * When creating an entity with a -> field, if no value is provided,
- * we auto-generate the related entity and link it.
- *
- * Returns resolved data and pending relationships that need to be created
- * after the parent entity is created (for array fields).
- *
- * @param parentId - Pre-generated ID of the parent entity, so generated children
- *                   can set backward references to it
- */
-export async function resolveForwardExact(
-  typeName: string,
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  parentId: string
-): Promise<{
-  data: Record<string, unknown>
-  pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }>
-}> {
-  const resolved = { ...data }
-  const pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }> = []
-
-  for (const [fieldName, field] of entity.fields) {
-    if (field.operator === '->' && field.direction === 'forward') {
-      // Skip if value already provided
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        // If value is provided for array field, we still need to create relationships
-        if (field.isArray && Array.isArray(resolved[fieldName])) {
-          const ids = resolved[fieldName] as string[]
-          for (const targetId of ids) {
-            pendingRelations.push({ fieldName, targetType: field.relatedType!, targetId })
-          }
-        }
-        continue
-      }
-
-      // Skip optional fields - they shouldn't auto-generate
-      if (field.isOptional) continue
-
-      if (field.isArray) {
-        // Forward array relation - check if we should auto-generate
-        // For union types, use the first union type as the generation target
-        const generateType =
-          field.unionTypes && field.unionTypes.length > 0
-            ? field.unionTypes[0]!
-            : field.relatedType!
-        const relatedEntity = schema.entities.get(generateType)
-        if (!relatedEntity) continue
-
-        // Check if related entity has a backward ref to this type (symmetric relationship)
-        let hasBackwardRef = false
-        for (const [, relField] of relatedEntity.fields) {
-          if (
-            relField.isRelation &&
-            relField.relatedType === typeName &&
-            relField.direction === 'backward'
-          ) {
-            hasBackwardRef = true
-            break
-          }
-        }
-
-        // Check if related entity has required non-relation fields
-        let hasRequiredScalarFields = false
-        for (const [, relField] of relatedEntity.fields) {
-          if (!relField.isRelation && !relField.isOptional) {
-            hasRequiredScalarFields = true
-            break
-          }
-        }
-
-        // Decide whether to auto-generate:
-        // - If there's a symmetric backward ref AND required scalars, skip (prevents duplicates)
-        // - Otherwise, generate if the related entity can be meaningfully generated
-        // - For union types, always allow generation (we have explicit type to generate)
-        const hasUnionTypes = field.unionTypes && field.unionTypes.length > 0
-        const shouldSkip = hasBackwardRef && hasRequiredScalarFields && !hasUnionTypes
-        const canGenerate =
-          !shouldSkip &&
-          (hasBackwardRef || // Symmetric ref without required scalars
-            field.prompt || // Has a generation prompt
-            !hasRequiredScalarFields || // No required fields to worry about
-            hasUnionTypes) // Union types should generate the first type
-
-        if (!canGenerate) continue
-
-        const generated = await generateEntity(
-          generateType,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
-        const resolvedGenerated = await resolveNestedPending(
-          generated,
-          relatedEntity,
-          schema,
-          provider
-        )
-        const created = await provider.create(generateType, undefined, {
-          ...resolvedGenerated,
-          $matchedType: generateType,
-        })
-        resolved[fieldName] = [created['$id']]
-        resolved[`${fieldName}$matchedType`] = generateType
-
-        // Queue relationship creation for after parent entity is created
-        pendingRelations.push({
-          fieldName,
-          targetType: generateType,
-          targetId: created['$id'] as string,
-        })
-      } else {
-        // Single non-optional forward relation - generate the related entity
-        const generated = await generateEntity(
-          field.relatedType!,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
-        const relatedEntity = schema.entities.get(field.relatedType!)
-        if (relatedEntity) {
-          const resolvedGenerated = await resolveNestedPending(
-            generated,
-            relatedEntity,
-            schema,
-            provider
-          )
-          const created = await provider.create(field.relatedType!, undefined, resolvedGenerated)
-          resolved[fieldName] = created['$id']
-        }
-      }
-    }
-  }
-  return { data: resolved, pendingRelations }
 }
 
 // =============================================================================

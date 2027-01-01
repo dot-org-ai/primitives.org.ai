@@ -5,6 +5,7 @@
  * which require longer delays and more patience than AI tier operations.
  */
 
+import { checkDelay, dateAfter, MAX_DELAY_MS } from 'digital-workers/delay'
 import type { Priority } from './types.js'
 
 // ============================================================================
@@ -171,6 +172,8 @@ export class ExponentialBackoff {
   readonly config: Required<BackoffConfig>
 
   constructor(config: BackoffConfig) {
+    checkDelay('baseDelayMs', config.baseDelayMs)
+    checkDelay('maxDelayMs', config.maxDelayMs)
     this.config = {
       baseDelayMs: config.baseDelayMs,
       multiplier: config.multiplier ?? 2,
@@ -209,7 +212,7 @@ export class ExponentialBackoff {
   getDelayWithJitter(attempt: number): number {
     const baseDelay = this.getDelay(attempt)
 
-    if (this.config.jitterFactor === 0) {
+    if (this.config.jitterFactor === 0 || baseDelay === Infinity) {
       return baseDelay
     }
 
@@ -388,6 +391,7 @@ export class HumanCircuitBreaker {
   readonly config: Required<CircuitBreakerConfig>
 
   constructor(config: CircuitBreakerConfig) {
+    checkDelay('resetTimeoutMs', config.resetTimeoutMs)
     this.config = {
       failureThreshold: config.failureThreshold,
       resetTimeoutMs: config.resetTimeoutMs ?? 60000, // 1 minute default
@@ -588,6 +592,11 @@ export class SLATracker {
   private checkInterval?: ReturnType<typeof setInterval>
 
   constructor(config: SLAConfig) {
+    checkDelay('deadlineMs', config.deadlineMs)
+    checkDelay('warningThresholdMs', config.warningThresholdMs)
+    for (const [tier, { deadlineMs }] of Object.entries(config.tiers ?? {})) {
+      checkDelay(`tiers.${tier}.deadlineMs`, deadlineMs)
+    }
     this.config = config
     this.startChecking()
   }
@@ -601,7 +610,7 @@ export class SLATracker {
   ): { deadline: Date; remainingMs: number } {
     const now = new Date()
     const deadlineMs = this.getDeadlineForPriority(options?.priority)
-    const deadline = new Date(now.getTime() + deadlineMs)
+    const deadline = dateAfter(now, deadlineMs)
 
     const request: TrackedRequest = {
       requestId,
@@ -862,5 +871,5 @@ export async function withRetry<T>(
  * Sleep helper
  */
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolve) => setTimeout(resolve, Math.min(ms, MAX_DELAY_MS)))
 }

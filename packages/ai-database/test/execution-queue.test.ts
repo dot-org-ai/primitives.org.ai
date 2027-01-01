@@ -2,7 +2,7 @@
  * ExecutionQueue tests
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   ExecutionQueue,
   createExecutionQueue,
@@ -41,7 +41,7 @@ describe('ExecutionQueue', () => {
   describe('provider management', () => {
     const mockProvider = {
       name: 'openai',
-      supportsBatch: true,
+      supportsBatch: false,
       supportsFlex: false,
       submitBatch: async () => ({ batchId: '123', count: 1 }),
       getBatchStatus: async () => ({
@@ -55,6 +55,14 @@ describe('ExecutionQueue', () => {
     it('registers a provider', () => {
       queue.registerProvider(mockProvider)
       expect(queue.getProvider('openai')).toBe(mockProvider)
+    })
+
+    it('refuses a provider with batches, because their results would never arrive', () => {
+      const submitBatch = vi.fn(mockProvider.submitBatch)
+      const provider = { ...mockProvider, supportsBatch: true, submitBatch }
+      expect(() => queue.registerProvider(provider)).toThrow(/openai.*not supported yet/)
+      expect(queue.listProviders()).toEqual([])
+      expect(submitBatch).not.toHaveBeenCalled()
     })
 
     it('returns undefined for unknown provider', () => {

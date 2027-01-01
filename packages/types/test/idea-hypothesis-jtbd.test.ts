@@ -13,6 +13,16 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import type {
+  IdeaType,
+  IdeaStatus,
+  HypothesisType,
+  HypothesisStatus,
+  Evidence,
+  JTBDType,
+  JobDimension,
+  JTBDFrequency,
+} from '../src/index.js'
 
 // ============================================================================
 // Idea Type - TDD RED Phase (aip-kzbp)
@@ -27,14 +37,12 @@ describe('Idea type (schema.org.ai)', () => {
 
     it('should export IdeaType type', async () => {
       // Type-level test: IdeaType should be importable
-      type IdeaType = import('../src/index.js').IdeaType
       const ideaExists: IdeaType extends object ? true : false = true
       expect(ideaExists).toBe(true)
     })
 
     it('should export IdeaStatus type', async () => {
       // IdeaStatus should be a union type
-      type IdeaStatus = import('../src/index.js').IdeaStatus
       const validStatuses: IdeaStatus[] = ['raw', 'refined', 'validated', 'rejected']
       expect(validStatuses).toHaveLength(4)
     })
@@ -48,64 +56,54 @@ describe('Idea type (schema.org.ai)', () => {
 
   describe('IdeaType interface structure', () => {
     it('should have $type set to schema.org.ai/Idea', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasType = IdeaType extends { $type: 'https://schema.org.ai/Idea' } ? true : false
       const hasType: HasType = true
       expect(hasType).toBe(true)
     })
 
     it('should have name as required string field', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasName = IdeaType extends { name: string } ? true : false
       const hasName: HasName = true
       expect(hasName).toBe(true)
     })
 
     it('should have pitch as required string field', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasPitch = IdeaType extends { pitch: string } ? true : false
       const hasPitch: HasPitch = true
       expect(hasPitch).toBe(true)
     })
 
     it('should have description as optional string field', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasDescription = 'description' extends keyof IdeaType ? true : false
       const hasDescription: HasDescription = true
       expect(hasDescription).toBe(true)
     })
 
     it('should have status as IdeaStatus type', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
-      type IdeaStatus = import('../src/index.js').IdeaStatus
       type StatusMatches = IdeaType['status'] extends IdeaStatus ? true : false
       const statusMatches: StatusMatches = true
       expect(statusMatches).toBe(true)
     })
 
     it('should have optional startup relationship field', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasStartup = 'startup' extends keyof IdeaType ? true : false
       const hasStartup: HasStartup = true
       expect(hasStartup).toBe(true)
     })
 
     it('should have optional hypotheses array field', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasHypotheses = 'hypotheses' extends keyof IdeaType ? true : false
       const hasHypotheses: HasHypotheses = true
       expect(hasHypotheses).toBe(true)
     })
 
     it('should have optional tags array field', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasTags = 'tags' extends keyof IdeaType ? true : false
       const hasTags: HasTags = true
       expect(hasTags).toBe(true)
     })
 
     it('should have createdAt and updatedAt timestamp fields', async () => {
-      type IdeaType = import('../src/index.js').IdeaType
       type HasTimestamps = IdeaType extends { createdAt?: Date; updatedAt?: Date } ? true : false
       const hasTimestamps: HasTimestamps = true
       expect(hasTimestamps).toBe(true)
@@ -114,28 +112,24 @@ describe('Idea type (schema.org.ai)', () => {
 
   describe('IdeaStatus union type', () => {
     it('should include raw status for new unrefined ideas', async () => {
-      type IdeaStatus = import('../src/index.js').IdeaStatus
       type HasRaw = 'raw' extends IdeaStatus ? true : false
       const hasRaw: HasRaw = true
       expect(hasRaw).toBe(true)
     })
 
     it('should include refined status for developed ideas', async () => {
-      type IdeaStatus = import('../src/index.js').IdeaStatus
       type HasRefined = 'refined' extends IdeaStatus ? true : false
       const hasRefined: HasRefined = true
       expect(hasRefined).toBe(true)
     })
 
     it('should include validated status for proven ideas', async () => {
-      type IdeaStatus = import('../src/index.js').IdeaStatus
       type HasValidated = 'validated' extends IdeaStatus ? true : false
       const hasValidated: HasValidated = true
       expect(hasValidated).toBe(true)
     })
 
     it('should include rejected status for discarded ideas', async () => {
-      type IdeaStatus = import('../src/index.js').IdeaStatus
       type HasRejected = 'rejected' extends IdeaStatus ? true : false
       const hasRejected: HasRejected = true
       expect(hasRejected).toBe(true)
@@ -224,20 +218,17 @@ describe('Hypothesis type (schema.org.ai)', () => {
 
     it('should export HypothesisType type', async () => {
       // Type-level test: HypothesisType should be importable
-      type HypothesisType = import('../src/index.js').HypothesisType
       const hypothesisExists: HypothesisType extends object ? true : false = true
       expect(hypothesisExists).toBe(true)
     })
 
     it('should export HypothesisStatus type', async () => {
       // HypothesisStatus should be a union type
-      type HypothesisStatus = import('../src/index.js').HypothesisStatus
       const validStatuses: HypothesisStatus[] = ['untested', 'testing', 'validated', 'invalidated']
       expect(validStatuses).toHaveLength(4)
     })
 
     it('should export Evidence type', async () => {
-      type Evidence = import('../src/index.js').Evidence
       const evidenceExists: Evidence extends object ? true : false = true
       expect(evidenceExists).toBe(true)
     })
@@ -251,7 +242,6 @@ describe('Hypothesis type (schema.org.ai)', () => {
 
   describe('HypothesisType interface structure', () => {
     it('should have $type set to schema.org.ai/Hypothesis', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasType = HypothesisType extends { $type: 'https://schema.org.ai/Hypothesis' }
         ? true
         : false
@@ -260,64 +250,54 @@ describe('Hypothesis type (schema.org.ai)', () => {
     })
 
     it('should have statement as required string field', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasStatement = HypothesisType extends { statement: string } ? true : false
       const hasStatement: HasStatement = true
       expect(hasStatement).toBe(true)
     })
 
     it('should have metric as required string field', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasMetric = HypothesisType extends { metric: string } ? true : false
       const hasMetric: HasMetric = true
       expect(hasMetric).toBe(true)
     })
 
     it('should have target as required number field', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasTarget = HypothesisType extends { target: number } ? true : false
       const hasTarget: HasTarget = true
       expect(hasTarget).toBe(true)
     })
 
     it('should have status as HypothesisStatus type', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
-      type HypothesisStatus = import('../src/index.js').HypothesisStatus
       type StatusMatches = HypothesisType['status'] extends HypothesisStatus ? true : false
       const statusMatches: StatusMatches = true
       expect(statusMatches).toBe(true)
     })
 
     it('should have optional evidence array field', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasEvidence = 'evidence' extends keyof HypothesisType ? true : false
       const hasEvidence: HasEvidence = true
       expect(hasEvidence).toBe(true)
     })
 
     it('should have optional idea relationship field', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasIdea = 'idea' extends keyof HypothesisType ? true : false
       const hasIdea: HasIdea = true
       expect(hasIdea).toBe(true)
     })
 
     it('should have optional baseline number field', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasBaseline = 'baseline' extends keyof HypothesisType ? true : false
       const hasBaseline: HasBaseline = true
       expect(hasBaseline).toBe(true)
     })
 
     it('should have optional deadline date field', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasDeadline = 'deadline' extends keyof HypothesisType ? true : false
       const hasDeadline: HasDeadline = true
       expect(hasDeadline).toBe(true)
     })
 
     it('should have createdAt and updatedAt timestamp fields', async () => {
-      type HypothesisType = import('../src/index.js').HypothesisType
       type HasTimestamps = HypothesisType extends { createdAt?: Date; updatedAt?: Date }
         ? true
         : false
@@ -328,28 +308,24 @@ describe('Hypothesis type (schema.org.ai)', () => {
 
   describe('HypothesisStatus union type', () => {
     it('should include untested status for new hypotheses', async () => {
-      type HypothesisStatus = import('../src/index.js').HypothesisStatus
       type HasUntested = 'untested' extends HypothesisStatus ? true : false
       const hasUntested: HasUntested = true
       expect(hasUntested).toBe(true)
     })
 
     it('should include testing status for hypotheses under test', async () => {
-      type HypothesisStatus = import('../src/index.js').HypothesisStatus
       type HasTesting = 'testing' extends HypothesisStatus ? true : false
       const hasTesting: HasTesting = true
       expect(hasTesting).toBe(true)
     })
 
     it('should include validated status for proven hypotheses', async () => {
-      type HypothesisStatus = import('../src/index.js').HypothesisStatus
       type HasValidated = 'validated' extends HypothesisStatus ? true : false
       const hasValidated: HasValidated = true
       expect(hasValidated).toBe(true)
     })
 
     it('should include invalidated status for disproven hypotheses', async () => {
-      type HypothesisStatus = import('../src/index.js').HypothesisStatus
       type HasInvalidated = 'invalidated' extends HypothesisStatus ? true : false
       const hasInvalidated: HasInvalidated = true
       expect(hasInvalidated).toBe(true)
@@ -358,42 +334,36 @@ describe('Hypothesis type (schema.org.ai)', () => {
 
   describe('Evidence interface structure', () => {
     it('should have type field for evidence classification', async () => {
-      type Evidence = import('../src/index.js').Evidence
       type HasType = Evidence extends { type: string } ? true : false
       const hasType: HasType = true
       expect(hasType).toBe(true)
     })
 
     it('should have value field for measured result', async () => {
-      type Evidence = import('../src/index.js').Evidence
       type HasValue = Evidence extends { value: number } ? true : false
       const hasValue: HasValue = true
       expect(hasValue).toBe(true)
     })
 
     it('should have source field for evidence origin', async () => {
-      type Evidence = import('../src/index.js').Evidence
       type HasSource = Evidence extends { source: string } ? true : false
       const hasSource: HasSource = true
       expect(hasSource).toBe(true)
     })
 
     it('should have collectedAt timestamp field', async () => {
-      type Evidence = import('../src/index.js').Evidence
       type HasCollectedAt = Evidence extends { collectedAt: Date } ? true : false
       const hasCollectedAt: HasCollectedAt = true
       expect(hasCollectedAt).toBe(true)
     })
 
     it('should have optional notes field', async () => {
-      type Evidence = import('../src/index.js').Evidence
       type HasNotes = 'notes' extends keyof Evidence ? true : false
       const hasNotes: HasNotes = true
       expect(hasNotes).toBe(true)
     })
 
     it('should have optional confidence number field (0-1)', async () => {
-      type Evidence = import('../src/index.js').Evidence
       type HasConfidence = 'confidence' extends keyof Evidence ? true : false
       const hasConfidence: HasConfidence = true
       expect(hasConfidence).toBe(true)
@@ -495,19 +465,16 @@ describe('JTBD type (schema.org.ai)', () => {
 
     it('should export JTBDType type', async () => {
       // Type-level test: JTBDType should be importable
-      type JTBDType = import('../src/index.js').JTBDType
       const jtbdExists: JTBDType extends object ? true : false = true
       expect(jtbdExists).toBe(true)
     })
 
     it('should export JobDimension type', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       const dimensionExists: JobDimension extends object ? true : false = true
       expect(dimensionExists).toBe(true)
     })
 
     it('should export JTBDFrequency type', async () => {
-      type JTBDFrequency = import('../src/index.js').JTBDFrequency
       const validFrequencies: JTBDFrequency[] = [
         'hourly',
         'daily',
@@ -529,77 +496,66 @@ describe('JTBD type (schema.org.ai)', () => {
 
   describe('JTBDType interface structure', () => {
     it('should have $type set to schema.org.ai/JTBD', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasType = JTBDType extends { $type: 'https://schema.org.ai/JTBD' } ? true : false
       const hasType: HasType = true
       expect(hasType).toBe(true)
     })
 
     it('should have situation field (When...)', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasSituation = JTBDType extends { situation: string } ? true : false
       const hasSituation: HasSituation = true
       expect(hasSituation).toBe(true)
     })
 
     it('should have motivation field (I want to...)', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasMotivation = JTBDType extends { motivation: string } ? true : false
       const hasMotivation: HasMotivation = true
       expect(hasMotivation).toBe(true)
     })
 
     it('should have outcome field (So I can...)', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasOutcome = JTBDType extends { outcome: string } ? true : false
       const hasOutcome: HasOutcome = true
       expect(hasOutcome).toBe(true)
     })
 
     it('should have optional functional dimension field', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasFunctional = 'functional' extends keyof JTBDType ? true : false
       const hasFunctional: HasFunctional = true
       expect(hasFunctional).toBe(true)
     })
 
     it('should have optional emotional dimension field', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasEmotional = 'emotional' extends keyof JTBDType ? true : false
       const hasEmotional: HasEmotional = true
       expect(hasEmotional).toBe(true)
     })
 
     it('should have optional social dimension field', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasSocial = 'social' extends keyof JTBDType ? true : false
       const hasSocial: HasSocial = true
       expect(hasSocial).toBe(true)
     })
 
     it('should have optional priority field (1-5)', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasPriority = 'priority' extends keyof JTBDType ? true : false
       const hasPriority: HasPriority = true
       expect(hasPriority).toBe(true)
     })
 
     it('should have optional frequency field', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasFrequency = 'frequency' extends keyof JTBDType ? true : false
       const hasFrequency: HasFrequency = true
       expect(hasFrequency).toBe(true)
     })
 
     it('should have optional persona/icp relationship field', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasPersona = 'persona' extends keyof JTBDType ? true : false
       const hasPersona: HasPersona = true
       expect(hasPersona).toBe(true)
     })
 
     it('should have createdAt and updatedAt timestamp fields', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       type HasTimestamps = JTBDType extends { createdAt?: Date; updatedAt?: Date } ? true : false
       const hasTimestamps: HasTimestamps = true
       expect(hasTimestamps).toBe(true)
@@ -608,28 +564,24 @@ describe('JTBD type (schema.org.ai)', () => {
 
   describe('JobDimension interface structure', () => {
     it('should have description field', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       type HasDescription = JobDimension extends { description: string } ? true : false
       const hasDescription: HasDescription = true
       expect(hasDescription).toBe(true)
     })
 
     it('should have importance number field (0-10)', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       type HasImportance = JobDimension extends { importance: number } ? true : false
       const hasImportance: HasImportance = true
       expect(hasImportance).toBe(true)
     })
 
     it('should have optional currentSolution field', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       type HasCurrentSolution = 'currentSolution' extends keyof JobDimension ? true : false
       const hasCurrentSolution: HasCurrentSolution = true
       expect(hasCurrentSolution).toBe(true)
     })
 
     it('should have optional satisfaction number field (0-10)', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       type HasSatisfaction = 'satisfaction' extends keyof JobDimension ? true : false
       const hasSatisfaction: HasSatisfaction = true
       expect(hasSatisfaction).toBe(true)
@@ -638,7 +590,6 @@ describe('JTBD type (schema.org.ai)', () => {
 
   describe('JTBD statement format', () => {
     it('should support the When/I want/So I can pattern', async () => {
-      type JTBDType = import('../src/index.js').JTBDType
       // A valid JTBD follows the pattern:
       // When [situation], I want to [motivation], so I can [outcome]
       const exampleJTBD: Pick<JTBDType, 'situation' | 'motivation' | 'outcome'> = {
@@ -668,7 +619,6 @@ describe('JTBD type (schema.org.ai)', () => {
 
   describe('Job dimensions', () => {
     it('should support functional dimension (practical task completion)', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       const functionalJob: JobDimension = {
         description: 'Complete my work tasks efficiently',
         importance: 9,
@@ -680,7 +630,6 @@ describe('JTBD type (schema.org.ai)', () => {
     })
 
     it('should support emotional dimension (feelings and peace of mind)', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       const emotionalJob: JobDimension = {
         description: 'Feel in control of my workload',
         importance: 8,
@@ -691,7 +640,6 @@ describe('JTBD type (schema.org.ai)', () => {
     })
 
     it('should support social dimension (how others perceive me)', async () => {
-      type JobDimension = import('../src/index.js').JobDimension
       const socialJob: JobDimension = {
         description: 'Be seen as reliable and organized',
         importance: 7,
@@ -796,7 +744,6 @@ describe('JTBD type (schema.org.ai)', () => {
 
   describe('JTBD frequency values', () => {
     it('should support common frequency values', async () => {
-      type JTBDFrequency = import('../src/index.js').JTBDFrequency
       const validFrequencies: JTBDFrequency[] = [
         'hourly',
         'daily',
@@ -818,9 +765,6 @@ describe('JTBD type (schema.org.ai)', () => {
 
 describe('Integration: Idea -> Hypothesis -> JTBD relationships', () => {
   it('should allow Idea to reference multiple Hypotheses', async () => {
-    type IdeaType = import('../src/index.js').IdeaType
-    type HypothesisType = import('../src/index.js').HypothesisType
-
     // An Idea can have multiple hypotheses to validate
     type HasHypotheses = IdeaType extends { hypotheses?: HypothesisType[] } ? true : false
     const hasHypotheses: HasHypotheses = true
@@ -828,9 +772,6 @@ describe('Integration: Idea -> Hypothesis -> JTBD relationships', () => {
   })
 
   it('should allow Hypothesis to reference back to Idea', async () => {
-    type HypothesisType = import('../src/index.js').HypothesisType
-    type IdeaType = import('../src/index.js').IdeaType
-
     // A Hypothesis can reference the Idea it validates
     type HasIdea = HypothesisType extends { idea?: IdeaType | string } ? true : false
     const hasIdea: HasIdea = true
@@ -838,8 +779,6 @@ describe('Integration: Idea -> Hypothesis -> JTBD relationships', () => {
   })
 
   it('should allow JTBD to reference persona/ICP', async () => {
-    type JTBDType = import('../src/index.js').JTBDType
-
     // A JTBD can be associated with a specific persona or ICP
     type HasPersona = 'persona' extends keyof JTBDType ? true : false
     const hasPersona: HasPersona = true
@@ -867,10 +806,6 @@ describe('Integration: Idea -> Hypothesis -> JTBD relationships', () => {
   })
 
   it('should support creating an Idea with Hypotheses and JTBD relationships', async () => {
-    type IdeaType = import('../src/index.js').IdeaType
-    type HypothesisType = import('../src/index.js').HypothesisType
-    type JTBDType = import('../src/index.js').JTBDType
-
     // Create a complete validation workflow example
     const jtbd: JTBDType = {
       $type: 'https://schema.org.ai/JTBD',
@@ -919,5 +854,6 @@ describe('Integration: Idea -> Hypothesis -> JTBD relationships', () => {
     expect(idea.name).toBe('AI Task Prioritizer')
     expect(idea.hypotheses).toHaveLength(1)
     expect(idea.status).toBe('refined')
+    expect(jtbd.functional?.importance).toBe(9)
   })
 })

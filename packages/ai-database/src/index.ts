@@ -54,6 +54,10 @@ export type {
   ListOptions,
   SearchOptions,
   InferEntity,
+  EntityInput,
+  NounEntity,
+  VerbEntity,
+  EdgeEntity,
   GenerateOptions,
   // Two-Phase Draft/Resolve types
   Draft,
@@ -63,6 +67,7 @@ export type {
   ReferenceSpec,
   CreateEntityOptions,
   CascadeProgress,
+  CascadeError,
   // DB Result type
   DBResult,
   // Noun & Verb semantic types
@@ -448,6 +453,8 @@ export type {
   ExecutionPriority,
   DurablePromiseOptions,
   DurablePromiseResult,
+  DurableActionData,
+  DurableActionStore,
   BatchScheduler,
 } from './durable-promise.js'
 
@@ -509,6 +516,7 @@ export {
   EntityAlreadyExistsError,
   ValidationError,
   AIGenerationError,
+  PartialGenerationError,
   SemanticSearchError,
   VectorSearchUnavailableError,
   // Capability errors (re-exported from provider-capabilities)
@@ -705,6 +713,13 @@ export type {
   GeneratedAction,
   RejectedEntity,
 } from './cascade-orchestrator.js'
+
+// =============================================================================
+// Logging
+// =============================================================================
+
+export { createConsoleLogger, getLogger, noopLogger, setLogger } from './logger.js'
+export type { Logger, LogLevel } from './logger.js'
 
 // =============================================================================
 // DBProvider Port — SVO-shaped contract with declared capability tiers

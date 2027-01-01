@@ -376,12 +376,22 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
     })
 
     it.each([
-      [{ retries: { limit: 2 } }, { retries: { limit: 2, delay: 0 } }],
+      [{ retries: { limit: 2 } }, { retries: { limit: 2, delay: '0 seconds' } }],
+      [
+        { retries: { limit: 2, delay: '500ms' }, timeout: '30s' },
+        { retries: { limit: 2, delay: 500 }, timeout: 30_000 },
+      ],
       [
         { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
         { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
       ],
       [{ timeout: '2 seconds' }, { timeout: '2 seconds' }],
+      // Workflows counts the calls after the first one
+      [{ retries: { attempts: 1 } }, { retries: { limit: 0, delay: '0 seconds' } }],
+      [
+        { retries: { attempts: 3, delay: '1 second', backoff: 'linear' } },
+        { retries: { limit: 2, delay: '1 second', backoff: 'linear' } },
+      ],
     ] as const)('maps %j to the native step configuration', async (config, expected) => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
@@ -395,6 +405,26 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
     })
   })
 
+  it('refuses attempts that no step can have, before the step starts', async () => {
+    const { binding } = makeFakeBinding()
+    const dx = createCloudflareWorkflowsDurableExecution({ binding })
+    const errors: unknown[] = []
+    dx.register('wrong', async (ctx) => {
+      await ctx
+        .step('s', { retries: { attempts: 0 } }, async () => 'ok')
+        .catch((e) => errors.push(e))
+    })
+    const { step, doCalls } = makeFakeStep()
+    await dx.entrypointHandler(
+      { payload: { __wfName: 'wrong', __wfInput: null } } as WorkflowEventLike,
+      step
+    )
+    expect(errors).toEqual([
+      expect.objectContaining({ message: expect.stringMatching(/at least 1/) }),
+    ])
+    expect(doCalls).toEqual([])
+  })
+
   describe('ctx.sleep / ctx.sleepUntil — translate to step.sleep/sleepUntil', () => {
     it('synthesises stable, deterministic step names for sleeps', async () => {
       const { binding } = makeFakeBinding()
@@ -404,6 +434,8 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         await ctx.sleep(500)
         await ctx.sleep('1 minute')
         await ctx.sleep('native duration')
+        await ctx.sleep('500ms')
+        await ctx.sleep('1w')
       })
       const { step, sleepCalls } = makeFakeStep()
       await dx.entrypointHandler(
@@ -415,6 +447,9 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         { name: '__sleep__2', duration: 500 },
         { name: '__sleep__3', duration: '1 minute' },
         { name: '__sleep__4', duration: 'native duration' },
+        // Workflows would not wait for these forms
+        { name: '__sleep__5', duration: 500 },
+        { name: '__sleep__6', duration: 604_800_000 },
       ])
     })
 

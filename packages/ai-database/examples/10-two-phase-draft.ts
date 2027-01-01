@@ -249,7 +249,7 @@ async function main() {
 
   const resolvedRefs: string[] = []
 
-  const resolvedArticle = await db.Article.resolve(articleDraft, {
+  await db.Article.resolve(articleDraft, {
     onResolved: (fieldName, entityId) => {
       resolvedRefs.push(`${fieldName} -> ${entityId}`)
       console.log(`  Resolved ${fieldName}: ${entityId}`)
@@ -281,7 +281,7 @@ async function main() {
   console.log(`  Body Preview: ${emailDraft.body?.substring(0, 150)}...`)
 
   // Resolve email
-  const resolvedEmail = await db.Email.resolve(emailDraft)
+  await db.Email.resolve(emailDraft)
   console.log('\nEmail resolved successfully')
 
   // ====================================

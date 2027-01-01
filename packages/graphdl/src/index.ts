@@ -51,6 +51,8 @@ export type {
 // Graph DSL
 // =============================================================================
 
+export { bindScalarTypes } from './scalar-types.js'
+
 export {
   Graph,
   getEntityNames,

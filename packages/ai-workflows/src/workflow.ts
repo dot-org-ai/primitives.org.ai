@@ -19,6 +19,7 @@ import type {
   WorkflowState,
   WorkflowHistoryEntry,
   ScheduleHandler,
+  ScheduleInterval,
   WorkflowDefinition,
   WorkflowOptions,
   OnProxy,
@@ -33,9 +34,14 @@ import {
   registerProcessCleanup,
 } from './timer-registry.js'
 import { createCronJob, stopCronJob, type CronJob } from './cron-scheduler.js'
-import { intervalToMs, toCron } from './every.js'
+import { assertConvertible, intervalToMs, toCron } from './every.js'
 import { getLogger } from './logger.js'
-import { createWorkflowRuntime, parseEvent as runtimeParseEvent } from './runtime.js'
+import { thrownError } from '@org.ai/types'
+import {
+  createWorkflowRuntime,
+  parseEvent as runtimeParseEvent,
+  type WorkflowObserver,
+} from './runtime.js'
 
 /**
  * Parse event string into noun and event.
@@ -44,6 +50,14 @@ import { createWorkflowRuntime, parseEvent as runtimeParseEvent } from './runtim
  */
 export function parseEvent(event: string): ParsedEvent | null {
   return runtimeParseEvent(event)
+}
+
+/** @internal The name of a schedule in history and errors */
+export function scheduleName(interval: ScheduleInterval): string {
+  if (interval.type === 'natural') return interval.description
+  return (
+    interval.natural ?? (interval.type === 'cron' ? `cron:${interval.expression}` : interval.type)
+  )
 }
 
 /**
@@ -60,6 +74,13 @@ export interface WorkflowInstance {
   send: <T = unknown>(event: string, data: T) => Promise<void>
   /** Start the workflow (begin processing schedules) */
   start: () => Promise<void>
+  /**
+   * Wait until the natural language schedules of the current start are converted.
+   *
+   * `start()` does not wait for the converter. This rejects if a schedule could not
+   * be converted, because that schedule does not run.
+   */
+  schedulesReady: () => Promise<void>
   /** Stop the workflow */
   stop: () => Promise<void>
   /** Destroy the workflow and clean up all resources */
@@ -107,7 +128,9 @@ let workflowCounter = 0
 
 export function Workflow(
   setup: ($: WorkflowContext) => void,
-  options: WorkflowOptions = {}
+  options: WorkflowOptions = {},
+  /** @internal */
+  observer?: WorkflowObserver
 ): WorkflowInstance {
   // Generate unique workflow ID
   const workflowId = `workflow-${++workflowCounter}-${Date.now()}`
@@ -120,6 +143,7 @@ export function Workflow(
     ...(options.context !== undefined && { context: options.context }),
     ...(options.db !== undefined && { db: options.db }),
     name: 'workflow',
+    ...(observer && { observer }),
   })
 
   const $ = runtime.$
@@ -130,6 +154,7 @@ export function Workflow(
   // Each start owns a fresh list, even for interval-only workflows. Its
   // identity lets pending conversions detect a stop followed by a restart.
   let activeJobs: CronJob[] | undefined
+  let conversions: Promise<void>[] = []
 
   setup($)
 
@@ -142,17 +167,24 @@ export function Workflow(
     for (const [index, { interval, handler }] of scheduleRegistry.entries()) {
       // A custom converter can call stop() synchronously.
       if (activeJobs !== jobs) return
-      const name =
-        interval.type === 'natural'
-          ? interval.description
-          : interval.natural ??
-            (interval.type === 'cron' ? `cron:${interval.expression}` : interval.type)
+      const name = scheduleName(interval)
       const run = async () => {
         try {
           state.history.push({ type: 'schedule', name, timestamp: Date.now() })
           await handler($)
         } catch (error) {
-          getLogger().error(`[workflow] Schedule handler error for "${name}":`, error)
+          getLogger().error(
+            `[workflow] Schedule handler error for "${name}":`,
+            thrownError(error, 'The schedule')
+          )
+          observer?.onFailure({
+            source: 'schedule',
+            name,
+            error,
+            retry: async () => {
+              await handler($)
+            },
+          })
         }
       }
 
@@ -161,21 +193,36 @@ export function Workflow(
         continue
       }
 
-      const registerCron = (expression: string) => {
+      const registerCron = (expression: string, timezone?: string) => {
         if (activeJobs !== jobs) return
-        jobs.push(createCronJob(expression, run, { id: `${workflowId}-${interval.type}-${index}` }))
+        const id = `${workflowId}-${interval.type}-${index}`
+        jobs.push(
+          createCronJob(expression, run, { id, ...(timezone !== undefined && { timezone }) })
+        )
       }
       if (interval.type === 'cron') {
-        registerCron(interval.expression)
+        registerCron(interval.expression, interval.timezone)
       } else {
+        assertConvertible(interval.description)
+        const convert = async () => {
+          try {
+            registerCron(await toCron(interval.description))
+          } catch (cause) {
+            if (activeJobs !== jobs) return
+            const reason = cause instanceof Error ? cause.message : String(cause)
+            throw new Error(`Cannot convert the schedule "${name}": ${reason}`, { cause })
+          }
+        }
         // Conversion runs in the background so start() never waits for the converter.
-        toCron(interval.description)
-          .then(registerCron)
-          .catch((error) => {
-            if (activeJobs === jobs) {
-              getLogger().error(`[workflow] Failed to parse natural schedule "${name}":`, error)
-            }
-          })
+        const conversion = convert()
+        conversions.push(conversion)
+        conversion.catch((error) => {
+          getLogger().error(
+            `[workflow] Failed to parse natural schedule "${name}":`,
+            thrownError(error, 'The schedule')
+          )
+          observer?.onFailure({ source: 'schedule', name, error, retry: convert })
+        })
       }
     }
   }
@@ -209,12 +256,17 @@ export function Workflow(
       if (activeJobs) return
       const jobs: CronJob[] = []
       activeJobs = jobs
+      conversions = []
       try {
         startSchedules(jobs)
       } catch (error) {
         if (activeJobs === jobs) cleanup()
         throw error
       }
+    },
+
+    async schedulesReady(): Promise<void> {
+      await Promise.all(conversions)
     },
 
     async stop(): Promise<void> {

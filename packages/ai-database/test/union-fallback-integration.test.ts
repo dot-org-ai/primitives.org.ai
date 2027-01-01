@@ -14,16 +14,15 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
-import type { DatabaseSchema, EmbeddingProvider } from '../src/index.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
+import type { EmbeddingProvider } from '../src/index.js'
 import {
   searchUnionTypes,
   parseUnionTypes,
   parseUnionThresholds,
   createProviderSearcher,
-  type UnionMatch,
-  type FallbackSearchOptions,
 } from '../src/schema/union-fallback.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 /**
  * Create a mock embedding provider with configurable search behavior.
@@ -36,7 +35,6 @@ function createMockEmbeddingProvider(options?: {
   >
   defaultScore?: number
 }) {
-  const matchesByType = options?.matchesByType ?? {}
   const defaultScore = options?.defaultScore ?? 0.85
 
   const embedTextsMock = vi.fn().mockImplementation(async (texts: string[]) => ({
@@ -161,7 +159,7 @@ describe('Union Type Fallback Integration', () => {
     })
 
     it('should preserve priority order in integrated schema resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Query: { answer: '<~FAQ|Tutorial|Documentation' },
         FAQ: { question: 'string', answer: 'string' },
         Tutorial: { title: 'string', steps: 'string' },
@@ -174,7 +172,7 @@ describe('Union Type Fallback Integration', () => {
       await db.FAQ.create({ question: 'How to start?', answer: 'Run npm install' })
 
       // The search should prefer FAQ (first in union) when matched
-      const query = await db.Query.create({
+      await db.Query.create({
         answerHint: 'How to start the application?',
       })
 
@@ -319,7 +317,7 @@ describe('Union Type Fallback Integration', () => {
     })
 
     it('should track matchedType in integrated backward fuzzy resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Reference: { source: '<~Book|Article|Website' },
         Book: { title: 'string', author: 'string' },
         Article: { title: 'string', journal: 'string' },
@@ -394,7 +392,7 @@ describe('Union Type Fallback Integration', () => {
     })
 
     it('should track fallbackUsed in integrated schema resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Search: { result: '<~PrimarySource|SecondarySource|Archive' },
         PrimarySource: { title: 'string', verified: 'boolean' },
         SecondarySource: { title: 'string', citation: 'string' },
@@ -499,7 +497,7 @@ describe('Union Type Fallback Integration', () => {
       // Configure to return no matches
       mockProvider.mocks.findSimilar.mockReturnValue([])
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Query: { result: '<~TypeA|TypeB|TypeC?' }, // Optional field
         TypeA: { value: 'string' },
         TypeB: { value: 'string' },
@@ -614,7 +612,7 @@ describe('Union Type Fallback Integration', () => {
       // Reset mock to track calls
       mockProvider.mocks.findSimilar.mockClear()
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         SearchQuery: { resource: '<~Document|Video|Expert' },
         Document: { title: 'string', content: 'string' },
         Video: { title: 'string', url: 'string' },
@@ -660,7 +658,7 @@ describe('Union Type Fallback Integration', () => {
         return []
       })
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         SearchQuery: { resource: '<~Document|Video|Expert' },
         Document: { title: 'string' },
         Video: { title: 'string' },
@@ -690,7 +688,7 @@ describe('Union Type Fallback Integration', () => {
         }))
       })
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         SearchQuery: { resource: '<~Document|Video|Expert' },
         Document: { title: 'string' },
         Video: { title: 'string' },
@@ -713,7 +711,7 @@ describe('Union Type Fallback Integration', () => {
       // Configure mock to return no matches for any type
       mockProvider.mocks.findSimilar.mockReturnValue([])
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         SearchQuery: { resource: '<~Document|Video|Expert?' }, // Optional field
         Document: { title: 'string' },
         Video: { title: 'string' },

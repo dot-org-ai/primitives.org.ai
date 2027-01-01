@@ -56,12 +56,50 @@ export class ServerError extends DigitalObjectsError {
 }
 
 /**
+ * Thrown by a client if the server is too old for the operation. The server has changed nothing, so
+ * another way to do the same is safe.
+ *
+ * Check `code` instead of the class if there can be two copies of this package.
+ */
+export class UnsupportedError extends ServerError {
+  constructor(message: string) {
+    super(message, 404)
+    this.code = 'UNSUPPORTED'
+    this.name = 'UnsupportedError'
+  }
+}
+
+/**
  * Thrown when a network error occurs (connection refused, timeout, etc.)
  */
 export class NetworkError extends DigitalObjectsError {
   constructor(message: string, public override cause?: Error) {
     super(message, 'NETWORK_ERROR', 503)
     this.name = 'NetworkError'
+  }
+}
+
+/**
+ * Thrown by `replayWAL()` after it has replayed everything it could, if the WAL
+ *
+ * - changes a thing that does not exist, and no later entry deletes or replaces it, so that an entry
+ *   before it is lost, or
+ * - deletes an action, and it is not certain which one that is now.
+ */
+export class ReplayGapError extends DigitalObjectsError {
+  constructor(
+    /** How many entries were replayed or skipped */
+    public replayed: number,
+    /** The things or actions whose entries were skipped, and the WAL objects that hold them */
+    public missing: Array<{ id: string; key: string }>
+  ) {
+    const ids = [...new Set(missing.map(({ id }) => id))]
+    const shown = ids.slice(0, 10).join(', ') + (ids.length > 10 ? ', …' : '')
+    super(
+      `The WAL changes records that cannot be found: ${shown}. The rest is replayed.`,
+      'REPLAY_GAP'
+    )
+    this.name = 'ReplayGapError'
   }
 }
 

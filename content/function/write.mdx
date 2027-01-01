@@ -15,7 +15,7 @@ import { write } from 'ai-functions'
 
 ```typescript
 write`prompt with ${values}`
-write(type: string, context: object)
+write(prompt: string, options?: FunctionOptions)
 ```
 
 ## Examples
@@ -26,17 +26,16 @@ const email = await write`professional email to ${recipient} about ${subject}`
 const bio = await write`twitter bio for ${{ name, profession, interests }}`
 
 // With options
-const post = await write('blog post', {
-  topic: 'TypeScript Best Practices',
-  length: 'medium',
-  tone: 'casual',
+const post = await write('a casual blog post about TypeScript best practices', {
+  model: 'gemini-3-flash',
+  maxTokens: 4000,
 })
 
 // Complex context
 const article = await write`
   technical blog post about ${topic}
   ${{ tone: 'friendly but authoritative', length: '1500 words' }}
-`({ model: 'gemini-3-flash' })
+`
 ```
 
 ## Content Types
@@ -61,9 +60,11 @@ const tagline = await write`tagline for ${brand}`
 
 ## Options
 
-| Option | Description |
-|--------|-------------|
-| `length` | `'short'` \| `'medium'` \| `'long'` |
-| `tone` | `'formal'` \| `'casual'` \| `'technical'` |
-| `audience` | Target audience description |
-| `format` | Output format (markdown, plain, etc.) |
+| Option | Type | Description |
+|--------|------|-------------|
+| `model` | string | Model to use |
+| `temperature` | number | Randomness (0-2) |
+| `maxTokens` | number | Max output tokens |
+| `system` | string | System prompt |
+
+The options are the second argument of `write()`. A template takes none, so write `` write(`about ${topic}`, { model }) ``. Say the length, the tone, the audience and the format in the prompt.

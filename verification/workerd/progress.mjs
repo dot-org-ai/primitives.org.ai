@@ -22,6 +22,57 @@ export const purchases = {
   ],
 }
 
+// Where the first process stopped, relative to one outside call.
+export const effects = {
+  provider: ['dedupes', 'repeats'],
+  stop: ['unsent', 'unrecorded', 'ambiguous'],
+  retry: ['release', 'arguments', 'fresh', 'revoked'],
+}
+
+function effectModel({ provider, stop, retry }) {
+  const dedupes = provider === 'dedupes'
+  const made = stop === 'unsent' ? 0 : 1
+  // Only a live process that saw the ambiguity can have recorded it.
+  const held = 'A7 v1 active awaiting-evidence'
+  const asked = !dedupes && stop === 'ambiguous'
+  const resumed = retry === 'release' || retry === 'revoked'
+  const repeated = dedupes && retry === 'release'
+  const original = repeated ? 'A7 v1 completed' : asked || resumed ? held : 'A7 v1 active'
+  const fresh = retry === 'fresh' ? 1 : 0
+  const extra = fresh ? ['A8 v2 completed'] : []
+  // A blocked repeat never reached the provider. Finishing it later may need outside evidence.
+  const blocked = retry === 'revoked' || !dedupes
+  const occurred = made || !blocked ? 1 : 0
+  return {
+    first: asked
+      ? 'active awaiting-evidence'
+      : stop === 'ambiguous'
+      ? 'lost_reply'
+      : 'process_gone',
+    restored: true,
+    retry: {
+      release: dedupes ? 'completed' : 'active awaiting-evidence',
+      arguments: 'idempotency_conflict',
+      fresh: 'completed',
+      revoked: 'active awaiting-evidence',
+    }[retry],
+    after: {
+      cards: (repeated ? 1 : made) + fresh,
+      effects: [original, ...extra],
+      held: repeated ? '0' : '60',
+      spent: String(60 * (Number(repeated) + fresh)),
+      unmatched: repeated ? 0 : made,
+    },
+    final: {
+      cards: occurred + fresh,
+      effects: [occurred ? 'A7 v1 completed' : 'A7 v1 failed did-not-occur', ...extra],
+      held: '0',
+      spent: String(60 * (occurred + fresh)),
+      unmatched: 0,
+    },
+  }
+}
+
 function purchaseModel({ env, attempt: { first, retry } }) {
   const rolledBack = first === 'stale' || first === 'abort'
   const session = rolledBack ? 'renewed' : 'first'
@@ -194,6 +245,16 @@ export function ownerProperties(observe) {
             retired: audited === 3 && published === 3,
           }),
           observe: (input) => observe(input, '/backlog'),
+        },
+        {
+          id: 'effect-recovery',
+          given:
+            'one reserved Action whose process stopped before, during or after an outside provider call',
+          when: 'a new process retries under a new release, with other arguments, with a fresh key or after a revoked grant',
+          then: 'the key has one effect, one outcome and one settlement, and an ambiguous call that cannot be repeated waits for evidence',
+          domains: effects,
+          model: effectModel,
+          observe: (input) => observe(input, '/effect'),
         },
       ],
     },

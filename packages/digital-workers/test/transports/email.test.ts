@@ -230,6 +230,7 @@ describe('EmailTransport', () => {
     it('should parse APPROVED reply', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'APPROVED\n\nLooks good to me.',
@@ -246,6 +247,7 @@ describe('EmailTransport', () => {
     it('should parse REJECTED reply', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'REJECTED\n\nBudget exceeded.',
@@ -264,6 +266,7 @@ describe('EmailTransport', () => {
       for (const keyword of approvalKeywords) {
         const email: InboundEmail = {
           from: 'test@example.com',
+          verifiedDomain: 'example.com',
           to: 'approvals@example.com',
           subject: 'Re: Approval',
           text: keyword,
@@ -281,6 +284,7 @@ describe('EmailTransport', () => {
       for (const keyword of rejectionKeywords) {
         const email: InboundEmail = {
           from: 'test@example.com',
+          verifiedDomain: 'example.com',
           to: 'approvals@example.com',
           subject: 'Re: Approval',
           text: keyword,
@@ -295,6 +299,7 @@ describe('EmailTransport', () => {
     it('should extract request ID from content', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'APPROVED\n\nRequest ID: apr_123',
@@ -307,6 +312,7 @@ describe('EmailTransport', () => {
     it('should skip quoted content', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'APPROVED\n\n> Previous message content\n> More quoted text',
@@ -320,6 +326,7 @@ describe('EmailTransport', () => {
     it('should handle HTML-only emails', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         html: '<p>APPROVED</p><p>Great work!</p>',
@@ -330,9 +337,264 @@ describe('EmailTransport', () => {
       expect(result.approved).toBe(true)
     })
 
+    // The longer reply tests run in Node, which has other Unicode tables than Workers
+    it.each([
+      ['Hi José,\n\nAPPROVED\n\nMerci à tous 🎉', true],
+      ['Hi Jose\u0301,\n\nAPPROVED', true], // The accent is a character of its own
+      ['APPROVED\n\nGrüße, Jürgen Weiß', true],
+      ['ＡＰＰＲＯＶＥＤ', true],
+      ['I don’t approve this — désolé 😕', false],
+      ['REJECTED\n\n予算を超えています', false],
+      ['Approved 👍🏽', undefined],
+      ['APPROVED\n\n👎', undefined],
+      ['APPROVED\n\nDon´t pay it', undefined],
+      ['APPROVED\n\nPerò non oggi', undefined],
+      ['APPROVED\n\nPero\u0300 domani', undefined],
+      ['APPROVED\n\n金曜日以降', undefined],
+      ['APPROVED\n\nТолько завтра', undefined],
+      ['APPROVED\n\nهل هذا نهائي؟', undefined],
+      ['承認します', undefined],
+    ])('should read %j as %s', (text, approved) => {
+      const result = transport.parseReply({
+        from: '李安 <manager@example.com>',
+        verifiedDomain: 'example.com',
+        to: 'approvals@example.com',
+        subject: 'Re: Approval – Büro 🏢',
+        text,
+      })
+      expect(result.approved).toBe(approved)
+      expect(result.isApprovalResponse).toBe(approved !== undefined)
+      expect(result.rawContent).toBe(text)
+    })
+
+    it('should keep accents and emoji in the notes', () => {
+      const result = transport.parseReply({
+        from: 'manager@example.com',
+        verifiedDomain: 'example.com',
+        to: 'approvals@example.com',
+        subject: 'Re: Approval',
+        html: '<p>APPROVED</p><p>Très bien, José 👩‍💻 &#233;&#x1F389;</p>',
+      })
+      expect(result).toMatchObject({ approved: true, notes: 'Très bien, José 👩‍💻 é🎉' })
+    })
+
+    describe('with HTML entities', () => {
+      const parse = (html: string, text?: string) =>
+        transport.parseReply({
+          from: 'manager@example.com',
+          verifiedDomain: 'example.com',
+          to: 'approvals@example.com',
+          subject: 'Re: Approval',
+          html,
+          ...(text !== undefined && { text }),
+        })
+
+      it.each([
+        [
+          'Merci &agrave; tous, &laquo;&nbsp;Zo&euml;&nbsp;&raquo; &ndash; &Uuml;ber',
+          'Merci à tous, « Zoë » – Über',
+        ],
+        [
+          'Stra&szlig;e &euro;5 &frac12; &yuml; &amp; &lt;b&gt; &quot;a&quot;',
+          'Straße €5 ½ ÿ & <b> "a"',
+        ],
+        ['&#233; &#xE9; &#8364; &#128;', 'é é € €'],
+        ['Thanks &hearts; &check; A&hairsp;&rarr;&hairsp;B &larr;', 'Thanks ♥ ✓ A → B ←'],
+        [
+          'R&D and Q&A; see https://example.com/?a=1&amp;copy=2',
+          'R&D and Q&A; see https://example.com/?a=1&copy=2',
+        ],
+      ])('should decode %j', (html, notes) => {
+        expect(parse(`<p>APPROVED</p><p>${html}</p>`)).toMatchObject({ approved: true, notes })
+      })
+
+      it.each([
+        // Known entities, which spell a condition
+        'Per&ograve; domani',
+        'Per&#242; domani',
+        'Don&#146;t pay it',
+        'Don&acute;t pay it',
+        'n&shy;ot today',
+        'b&zwnj;ut later',
+        '&quot;not&quot; today',
+        '&iquest;Seguro&#63;',
+        '&#128078;',
+        // Encoded twice, by one or both forms
+        'Per&amp;ograve; domani',
+        'Per&#38;ograve; domani',
+        'Per&amp;amp;ograve; domani',
+        'Per&amp;#242; domani',
+        'Per&amp;ograve domani',
+        // Without a semicolon, which browsers accept for some
+        'Per&ograve domani',
+        'Per&#242 domani',
+        'Per&#xF2 domani',
+        '&gt but not today',
+        // Not known here, or not valid
+        'Per&ogravE; domani',
+        'n&omicron;t today',
+        '&not; today',
+        'n&ZeroWidthSpace;ot today',
+        '&#0;',
+        '&#x110000;',
+        '&#55357;',
+        '&#99999999999;',
+        '&#38;gt; but not today',
+        '&amp;gt; Friday',
+        // Signs that could be taken for markup or a new line
+        '&lt;p hidden&gt;not today&lt;/p&gt;',
+        '&lt;!-- not today --&gt;',
+        '&#60;s&#62;not today&#60;/s&#62;',
+        '&lt;blockquote&gt;not today',
+        'Thanks&#10;not today',
+        'Thanks&NewLine;not today',
+        // In the description of an image, or a field
+        '<img alt="Per&ograve; domani">',
+        '<img alt="n&omicron;t today">',
+        '<input value="n&omicron;t today">',
+      ])('should take no decision from APPROVED with %j', (html) => {
+        for (const reply of [
+          parse(`<p>APPROVED</p><p>${html}</p>`),
+          parse(`<p>APPROVED ${html}</p>`),
+          parse(`<p>APPROVED</p><p>${html}</p>`, 'APPROVED'),
+        ]) {
+          expect(reply.isApprovalResponse).toBe(false)
+          expect(reply).not.toHaveProperty('approved')
+        }
+      })
+
+      it.each([
+        'APPROVED&#10;REJECTED',
+        'Hold on&#10;APPROVED',
+        '&gt;&#10;APPROVED',
+        'not&NewLine;APPROVED',
+        '&lt;s&gt;APPROVED&lt;/s&gt;',
+        '&amp;lt;br&amp;gt;APPROVED',
+        '&quot;APPROVED&quot; is what Bob said',
+        '&nbsp;APPROVED&#63;',
+        '&foo;APPROVED',
+        'APPR&Omicron;VED',
+        '<span style="display&colon;none">APPROVED</span>',
+        '<span style="display&#58none">APPROVED</span>',
+        // A backslash in CSS can spell any letter
+        '<span style="d\\69splay:none">APPROVED</span>',
+        '<span style="display:n\\6f ne">APPROVED</span>',
+        '<span style="d&#92;69splay:none">APPROVED</span>',
+        '<span style="d\\000069splay:none">APPROVED</span>',
+        '<span style="d\\69\nsplay:none">APPROVED</span>',
+        '<span style="D\\49SPLAY:NONE">APPROVED</span>',
+        '<span style="di\\splay:none">APPROVED</span>',
+        '<span style="\\display:none">APPROVED</span>',
+        '<span style="font-family:\\5FAE\\8F6F;display:none">APPROVED</span>',
+        '<span style="font-family:\'\\5FAE\\8F6F\';d\\69splay:none">APPROVED</span>',
+        "<span style=\"font-family:'\\';display:none;x:'\">APPROVED</span>",
+        '<span style="font-family:a\\;display:none">APPROVED</span>',
+        '<span style="font-family:\\2f\\2a;display:none;x:\\2a\\2f">APPROVED</span>',
+        '<span style="font-size:0\\9">APPROVED</span>',
+        '<span style="color:tr\\61nsparent">APPROVED</span>',
+        // What looks like a comment here is not one in CSS
+        '<span style="font-family:\\/*;display:none;x:*/">APPROVED</span>',
+        "<span style=\"font-family:'/*';display:none;x:'*/'\">APPROVED</span>",
+        '<span style="background:url(/*);display:none;x:url(*/)">APPROVED</span>',
+        'REJECTED &foo;',
+      ])('should take no decision from %j', (html) => {
+        expect(parse(html)).not.toHaveProperty('approved')
+      })
+
+      // Mail clients escape the letters of a font name that are not ASCII
+      it.each([
+        '<div style="font-family:\'\\5FAE\\8F6F\\96C5\\9ED1\'">APPROVED</div>',
+        '<div style="font-family:&quot;\\5fae\\8f6f\\96c5\\9ed1&quot;, Tahoma; font-size:14px">APPROVED</div>',
+        '<div style="font-family: \\5B8B\\4F53 ; color: #000">APPROVED</div>',
+        '<div style="font-family:\\FF2D\\FF33 \\30B4\\30B7\\30C3\\30AF">APPROVED</div>',
+        '<div style="font-family:Foo\\ Bar">APPROVED</div>',
+      ])('should approve in an escaped font: %j', (html) => {
+        expect(parse(html)).toMatchObject({ approved: true })
+      })
+
+      // Mail clients mark quotes with an element, so a person typed this ">"
+      describe.each([
+        ['encoded', '&gt;'],
+        ['as a number', '&#62;'],
+        ['as it is', '>'],
+        ['twice', '&gt;&nbsp;&gt;'],
+      ])('with a typed ">", %s', (_name, sign) => {
+        it.each(['but not yet', 'only the first one', 'when?'])(
+          'should not approve above %j',
+          (line) => {
+            for (const html of [
+              `APPROVED<br>${sign} ${line}`,
+              `<p>APPROVED</p><p>${sign}${line}</p>`,
+              `<p>APPROVED</p><p>${sign}</p><p>${line}</p>`,
+            ]) {
+              expect(parse(html)).not.toHaveProperty('approved')
+              expect(parse(html, `APPROVED\n> ${line}`)).not.toHaveProperty('approved')
+            }
+          }
+        )
+
+        it('should keep a line that sets no known condition in the notes', () => {
+          const html = `APPROVED<br>${sign} Paint it blue`
+          expect(parse(html)).toMatchObject({ approved: true, notes: 'Paint it blue' })
+          expect(parse(html, 'APPROVED\n> Paint it blue')).toMatchObject({
+            approved: true,
+            notes: 'Paint it blue',
+          })
+        })
+
+        it('should take no decision from the line itself', () => {
+          expect(parse(`${sign} APPROVED`)).not.toHaveProperty('approved')
+          expect(parse(`Hi<br>${sign} REJECTED`)).not.toHaveProperty('approved')
+        })
+      })
+
+      it('should approve above a full quote of the request that is marked with ">" only', () => {
+        const sent = generateApprovalEmail('Pay only $5?', { requestId: 'r1', request: '' })
+        const quoted = [
+          'On Mon, Jan 5, 2026 Bot wrote:',
+          ...sent.text.split('\n').map((l) => `> ${l}`),
+        ]
+        const escape = (line: string) => line.replace(/&/g, '&amp;').replace(/>/g, '&gt;')
+        const reply = transport.parseReply(
+          {
+            from: 'manager@example.com',
+            verifiedDomain: 'example.com',
+            to: 'approvals@example.com',
+            subject: 'Re: Approval',
+            html: ['APPROVED', '', ...quoted].map(escape).join('<br>'),
+            text: ['APPROVED', '', ...quoted].join('\n'),
+          },
+          { sent }
+        )
+        expect(reply.approved).toBe(true)
+      })
+
+      it('should still ignore a quote, also with a typed ">" in it', () => {
+        const quote = '<blockquote>&gt; but not yet<br>not today</blockquote>'
+        const reply = parse(`APPROVED${quote}`, 'APPROVED\n> > but not yet\n> not today')
+        expect(reply.approved).toBe(true)
+        expect(reply).not.toHaveProperty('notes')
+      })
+
+      it('should take no decision from entities in the plain text', () => {
+        for (const text of ['Per&ograve; domani', 'Per&#242; domani', 'Per&ograve domani']) {
+          expect(parse('', `APPROVED\n\n${text}`)).not.toHaveProperty('approved')
+        }
+      })
+
+      it('should ignore an unknown entity in the quoted request', () => {
+        const quote = '<blockquote>Fix the &amp;foo; entity &bigstar;</blockquote>'
+        expect(parse(`<p>APPROVED</p>${quote}`).approved).toBe(true)
+        expect(
+          parse(`<p>REJECTED &ndash; trop cher, d&eacute;sol&eacute;</p>${quote}`)
+        ).toMatchObject({ approved: false, notes: expect.stringContaining('trop cher, désolé') })
+      })
+    })
+
     it('should handle non-approval emails', () => {
       const email: InboundEmail = {
         from: 'user@example.com',
+        verifiedDomain: 'example.com',
         to: 'support@example.com',
         subject: 'Question about the system',
         text: 'I have a question about how approvals work.',
@@ -348,6 +610,7 @@ describe('EmailTransport', () => {
     it('should convert parsed reply to ApprovalResult', () => {
       const reply = transport.parseReply({
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'APPROVED\n\nGood to go!',
@@ -364,6 +627,7 @@ describe('EmailTransport', () => {
     it('should use email from address if no approver provided', () => {
       const reply = transport.parseReply({
         from: 'approver@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'APPROVED',
@@ -423,6 +687,81 @@ describe('EmailTransport', () => {
 
       expect(result.metadata?.requestId).toMatch(/^apr_/)
     })
+
+    it.each(['notification', 'question', 'approval'] as const)(
+      'answers to the email of the threadId, with a %s',
+      async (type) => {
+        const message = { to: 'ann@example.com', body: 'Hello', type }
+        const threadId = '<CAF1+x@mail.example.com>'
+        await transport.createHandler()({ ...message, threadId }, { transport: 'email' })
+
+        expect(mockProvider.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            headers: expect.objectContaining({ 'In-Reply-To': threadId, References: threadId }),
+          })
+        )
+      }
+    )
+
+    it.each(['question', 'approval'] as const)(
+      'starts a thread for the %s of a request, whose ID is no email',
+      async (type) => {
+        const payload = { to: 'ann@example.com', body: 'Hello', type, threadId: 'req_1' }
+        const metadata = { requestId: 'req_1' }
+        const result = await transport.createHandler()(
+          { ...payload, metadata },
+          { transport: 'email' }
+        )
+
+        expect(result.success).toBe(true)
+        const { headers } = vi.mocked(mockProvider.send).mock.calls[0]![0]
+        expect(headers ?? {}).not.toHaveProperty('In-Reply-To')
+      }
+    )
+
+    const notEmails = [
+      '1700000000.000100',
+      '<a@b>\r\nBcc: <eve@example.com>',
+      '',
+      '<a\0b@c>',
+      '<a@b@c>',
+    ]
+    it.each(notEmails)(
+      'does not send if the threadId is not the Message-ID of an email: %j',
+      async (threadId) => {
+        const message = { to: 'ann@example.com', body: 'Hello', type: 'notification' as const }
+        const result = await transport.createHandler()(
+          { ...message, threadId },
+          { transport: 'email' }
+        )
+
+        expect(result).toMatchObject({ success: false, transport: 'email' })
+        expect(result.error).toContain('is not the Message-ID of an email')
+        expect(mockProvider.send).not.toHaveBeenCalled()
+      }
+    )
+
+    // Untyped callers can pass a list
+    const untyped = ['<abc@mail.example.com>'] as unknown as string
+    it.each([...notEmails.map((id) => [id]), [untyped]])(
+      'gives a result also without the handler: %j',
+      async (inReplyTo) => {
+        const to = 'ann@example.com'
+        for (const result of [
+          await transport.sendNotification({ to, message: 'Hello', inReplyTo }),
+          await transport.sendApprovalRequest({
+            to,
+            request: 'Deploy',
+            requestId: 'r1',
+            inReplyTo,
+          }),
+        ]) {
+          expect(result).toMatchObject({ success: false, transport: 'email' })
+          expect(result.error).toContain('is not the Message-ID of an email')
+        }
+        expect(mockProvider.send).not.toHaveBeenCalled()
+      }
+    )
   })
 
   describe('register', () => {
@@ -578,6 +917,20 @@ describe('createResendProvider', () => {
     expect(provider.name).toBe('resend')
   })
 
+  it('names itself, as Resend refuses a request without a User-Agent', async () => {
+    const mockFetch = vi.fn(async (_url: string, init: RequestInit) =>
+      new Headers(init.headers).has('User-Agent')
+        ? Response.json({ id: 'resend_msg_123' })
+        : Response.json({ message: 'Forbidden' }, { status: 403 })
+    )
+    vi.stubGlobal('fetch', mockFetch)
+    const provider = createResendProvider({ apiKey: 'test-api-key' })
+    const email = { to: 'ann@example.com', from: 'bot@example.com', subject: 'Hi', text: 'Hello' }
+    expect(await provider.send(email)).toMatchObject({ success: true })
+    expect(await provider.verify!()).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
   it('should send email via Resend API', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -722,6 +1075,7 @@ describe('Type Guards', () => {
     it('should identify approved replies', () => {
       const reply = parseApprovalReply({
         from: 'test@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'APPROVED',
@@ -734,6 +1088,7 @@ describe('Type Guards', () => {
     it('should identify rejected replies', () => {
       const reply = parseApprovalReply({
         from: 'test@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'REJECTED',
@@ -746,6 +1101,7 @@ describe('Type Guards', () => {
     it('should return false for non-approval replies', () => {
       const reply = parseApprovalReply({
         from: 'test@example.com',
+        verifiedDomain: 'example.com',
         to: 'support@example.com',
         subject: 'General question',
         text: 'How does this work?',
@@ -812,6 +1168,7 @@ describe('Integration', () => {
     // 2. Simulate email reply
     const replyEmail: InboundEmail = {
       from: 'manager@example.com',
+      verifiedDomain: 'example.com',
       to: 'approvals@example.com',
       subject: 'Re: Approval Required: Deploy v2.0 to production',
       text: 'APPROVED\n\nLooks good, proceed with deployment.\n\nRequest ID: apr_deploy_123',

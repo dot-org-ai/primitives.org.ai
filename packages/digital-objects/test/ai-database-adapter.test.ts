@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { createDBProviderAdapter, type DBProvider } from '../src/ai-database-adapter.js'
 import { MemoryProvider } from '../src/memory-provider.js'
 
@@ -15,11 +15,7 @@ describe('ai-database Adapter', () => {
     it('should retrieve an entity by type and id', async () => {
       // Setup: create a thing directly in the memory provider
       await memoryProvider.defineNoun({ name: 'User' })
-      const thing = await memoryProvider.create(
-        'User',
-        { name: 'Alice', email: 'alice@example.com' },
-        'user-1'
-      )
+      await memoryProvider.create('User', { name: 'Alice', email: 'alice@example.com' }, 'user-1')
 
       // Test: get via adapter
       const entity = await adapter.get('User', 'user-1')
@@ -114,6 +110,26 @@ describe('ai-database Adapter', () => {
       expect(page2).toHaveLength(1)
     })
 
+    it('refuses a wrong limit or offset, also where it reads every record', async () => {
+      const wrong = [
+        { offset: -1 },
+        { offset: NaN },
+        { offset: 1.5 },
+        { limit: -1 },
+        { limit: NaN },
+      ]
+      for (const options of wrong) {
+        const field = `Invalid ${Object.keys(options)[0]}`
+        for (const more of [{}, { orderBy: 'price' }]) {
+          const all = { ...options, ...more }
+          await expect(adapter.list('Product', all)).rejects.toThrow(field)
+          await expect(adapter.search('Product', 'a', all)).rejects.toThrow(field)
+          const byField = adapter.search('Product', 'a', { ...all, fields: ['name'] })
+          await expect(byField).rejects.toThrow(field)
+        }
+      }
+    })
+
     it('should return empty array for unknown type', async () => {
       const entities = await adapter.list('Unknown')
       expect(entities).toEqual([])
@@ -159,6 +175,52 @@ describe('ai-database Adapter', () => {
     it('should be case-insensitive', async () => {
       const entities = await adapter.search('Article', 'typescript')
       expect(entities).toHaveLength(1)
+    })
+
+    it('should apply limit, offset and order to the matches of the type', async () => {
+      for (let n = 0; n < 3; n++) await memoryProvider.create('Comment', { text: `needle ${n}` })
+      for (const rank of [2, 3, 1])
+        await memoryProvider.create('Article', { title: 'needle', rank }, `needle-${rank}`)
+      const search = async (options: object) =>
+        (await adapter.search('Article', 'needle', options)).map(({ rank }) => rank)
+      expect(await search({ limit: 2 })).toEqual([2, 3])
+      expect(await search({ offset: 1 })).toEqual([3, 1])
+      expect(await search({ orderBy: 'rank' })).toEqual([1, 2, 3])
+      expect(await search({ orderBy: 'rank', order: 'desc', limit: 1, offset: 1 })).toEqual([2])
+    })
+
+    it('should look only in the given fields', async () => {
+      const add = (id: string, data: object) => memoryProvider.create('Article', data, id)
+      await add('title', { title: 'A Needle', body: 'hay', rank: 2 })
+      await add('body', { title: 'hay', body: 'needle', rank: 1 })
+      await add('both', { title: 'needle', body: 'needle', rank: 3 })
+      await add('other', { needle: 'hay', tags: ['needle', 'say "hi"'], count: 42 })
+      const search = async (query: string, options: object) =>
+        (await adapter.search('Article', query, options)).map(({ $id }) => $id)
+      expect(await search('needle', { fields: ['title'] })).toEqual(['title', 'both'])
+      expect(await search('needle', { fields: ['title', 'body'] })).toEqual([
+        'title',
+        'body',
+        'both',
+      ])
+      expect(await search('needle', { fields: ['needle'] })).toEqual([])
+      expect(await search('needle', { fields: ['tags'] })).toEqual(['other'])
+      expect(await search('42', { fields: ['count'] })).toEqual(['other'])
+      expect(await search('oth', { fields: ['$id'] })).toEqual(['both', 'other'])
+      for (const fields of [['$all'], undefined])
+        expect(await search('needle', { fields })).toHaveLength(4)
+      expect(await search('needle', { fields: ['__proto__', 'constructor'] })).toEqual([])
+      expect(await search('needle', { fields: [] })).toEqual([])
+      const paged = { fields: ['title', 'body'], orderBy: 'rank', offset: 1, limit: 1 }
+      expect(await search('needle', paged)).toEqual(['title'])
+      expect(await search('needle', { fields: ['title'], where: { rank: 3 } })).toEqual(['both'])
+    })
+
+    it('should apply where to the matches', async () => {
+      const where = { title: 'TypeScript Guide' }
+      const search = (query: string) => adapter.search('Article', query, { where, limit: 1 })
+      expect(await search('t')).toMatchObject([{ $id: 'art-1' }])
+      expect(await search('JavaScript')).toEqual([])
     })
 
     it('should return empty array for no matches', async () => {
@@ -338,8 +400,8 @@ describe('ai-database Adapter', () => {
       await memoryProvider.perform('publishedBy', 'book-1', 'pub-1')
     })
 
-    it('should get related entities of specified type via relation', async () => {
-      const books = await adapter.related('Book', 'author-1', 'wrote')
+    it('should get the entities that the given one has the relation to', async () => {
+      const books = await adapter.related('Author', 'author-1', 'wrote')
 
       expect(books).toHaveLength(2)
       expect(books.every((b) => b.$type === 'Book')).toBe(true)
@@ -347,29 +409,26 @@ describe('ai-database Adapter', () => {
       expect(books.map((b) => b.title)).toContain('It')
     })
 
-    it('should filter results by type', async () => {
-      // Even if author has relations to books, asking for Publisher type should return empty
-      const publishers = await adapter.related('Publisher', 'author-1', 'wrote')
-      expect(publishers).toEqual([])
+    it('should give entities of every type', async () => {
+      await memoryProvider.create('Essay', { title: 'On Writing' }, 'essay-1')
+      await memoryProvider.perform('wrote', 'author-1', 'essay-1')
+      const works = await adapter.related('Author', 'author-1', 'wrote')
+      expect(works.map((work) => work.$type)).toEqual(['Book', 'Book', 'Essay'])
     })
 
-    it('should handle inbound relations (both direction)', async () => {
-      // Get authors related to book-1 via 'wrote'
-      const authors = await adapter.related('Author', 'book-1', 'wrote')
-
-      expect(authors).toHaveLength(1)
-      expect(authors[0].name).toBe('Stephen King')
+    it('should not follow a relation backwards', async () => {
+      expect(await adapter.related('Book', 'book-1', 'wrote')).toEqual([])
     })
 
     it('should return empty array for entity with no relations', async () => {
       await memoryProvider.create('Author', { name: 'New Author' }, 'author-2')
 
-      const books = await adapter.related('Book', 'author-2', 'wrote')
+      const books = await adapter.related('Author', 'author-2', 'wrote')
       expect(books).toEqual([])
     })
 
     it('should return empty array for unknown relation', async () => {
-      const items = await adapter.related('Book', 'author-1', 'unknownRelation')
+      const items = await adapter.related('Author', 'author-1', 'unknownRelation')
       expect(items).toEqual([])
     })
   })
@@ -386,7 +445,7 @@ describe('ai-database Adapter', () => {
       await adapter.relate('Person', 'person-1', 'worksOn', 'Project', 'project-1')
 
       // Verify via related
-      const projects = await adapter.related('Project', 'person-1', 'worksOn')
+      const projects = await adapter.related('Person', 'person-1', 'worksOn')
       expect(projects).toHaveLength(1)
       expect(projects[0].$id).toBe('project-1')
     })
@@ -440,8 +499,8 @@ describe('ai-database Adapter', () => {
       await adapter.relate('Person', 'person-1', 'owns', 'Project', 'project-1')
       await adapter.relate('Person', 'person-1', 'manages', 'Project', 'project-1')
 
-      const ownedProjects = await adapter.related('Project', 'person-1', 'owns')
-      const managedProjects = await adapter.related('Project', 'person-1', 'manages')
+      const ownedProjects = await adapter.related('Person', 'person-1', 'owns')
+      const managedProjects = await adapter.related('Person', 'person-1', 'manages')
 
       expect(ownedProjects).toHaveLength(1)
       expect(managedProjects).toHaveLength(1)
@@ -599,12 +658,107 @@ describe('ai-database Adapter', () => {
       await adapter.relate('Member', 'member-1', 'manages', 'Member', 'member-2')
 
       // Query relations
-      const teamMembers = await adapter.related('Member', 'team-1', 'belongsTo')
-      expect(teamMembers).toHaveLength(2)
+      const teams = await adapter.related('Member', 'member-1', 'belongsTo')
+      expect(teams).toMatchObject([{ $id: 'team-1', $type: 'Team' }])
+      expect(await adapter.related('Team', 'team-1', 'belongsTo')).toEqual([])
 
       const managed = await adapter.related('Member', 'member-1', 'manages')
       expect(managed).toHaveLength(1)
       expect(managed[0].name).toBe('Bob')
+    })
+  })
+
+  describe('more records than one page of the provider', () => {
+    const COUNT = 1_250
+    const link = ['Hub', 'hub', 'has', 'Part'] as const
+
+    beforeEach(async () => {
+      await memoryProvider.create('Hub', { name: 'hub' }, 'hub')
+      for (let n = 0; n < COUNT; n++) {
+        await memoryProvider.create('Part', { n, text: 'part' }, `part-${n}`)
+        await memoryProvider.perform('has', 'hub', `part-${n}`)
+      }
+    })
+
+    it('are all listed, found and related when there is no limit', async () => {
+      expect(await adapter.list('Part')).toHaveLength(COUNT)
+      expect(await adapter.search('Part', 'part')).toHaveLength(COUNT)
+      const related = await adapter.related('Hub', 'hub', 'has')
+      expect(new Set(related.map(({ $id }) => $id)).size).toBe(COUNT)
+    })
+
+    it('are all read when others are deleted meanwhile', async () => {
+      for (const read of [
+        () => adapter.list('Part'),
+        () => adapter.list('Part', { where: { text: 'part' }, limit: 5_000 }),
+        () => adapter.search('Part', 'part'),
+      ]) {
+        const gone = new Set<string>()
+        const exportPage = memoryProvider.exportPage.bind(memoryProvider)
+        memoryProvider.exportPage = (async (...args: Parameters<typeof exportPage>) => {
+          const page = await exportPage(...args)
+          // The first page has been read, so these leave no gap in what follows
+          for (const { id } of (page.next ? page.items.slice(0, 20) : []) as { id: string }[]) {
+            gone.add(id)
+            await memoryProvider.delete(id)
+          }
+          return page
+        }) as typeof exportPage
+        const before = (await memoryProvider.find('Part', {})).map(({ id }) => id)
+        const ids = (await read()).map(({ $id }) => $id)
+        memoryProvider.exportPage = exportPage as typeof memoryProvider.exportPage
+        expect(gone.size).toBe(20)
+        expect(ids).toEqual(before)
+      }
+    })
+
+    it('are counted from the offset to the limit', async () => {
+      const numbers = async (options: object) =>
+        (await adapter.list('Part', options)).map(({ n }) => n as number)
+      expect(await numbers({ limit: 1_100 })).toHaveLength(1_100)
+      expect(await numbers({ offset: 1_200 })).toEqual(
+        Array.from({ length: 50 }, (_, n) => 1_200 + n)
+      )
+      expect(await numbers({ limit: 0 })).toEqual([])
+      expect(await numbers({ limit: 1, orderBy: 'n', order: 'desc' })).toEqual([COUNT - 1])
+    })
+
+    it('give an error, not an endless loop, when the provider ignores the offset', async () => {
+      const old = new MemoryProvider()
+      let calls = 0
+      old.related = (_id, _verb, _direction, options) =>
+        ++calls > 5
+          ? Promise.resolve([])
+          : memoryProvider.related('hub', 'has', 'both', { limit: options?.limit })
+      await expect(createDBProviderAdapter(old).related('Hub', 'hub', 'has')).rejects.toThrow(
+        'Update the NS Worker'
+      )
+    })
+
+    it('are never cut short in silence by an NS from before the offset', async () => {
+      const old = Object.assign(new MemoryProvider(), { exportPage: undefined })
+      // It gave 100 related things, whatever the limit, and always the first
+      old.related = () => memoryProvider.related('hub', 'has', 'both')
+      old.search = (query, options) => memoryProvider.search(query, { limit: options?.limit })
+      const adapter = createDBProviderAdapter(old)
+      await expect(adapter.related('Hub', 'hub', 'has')).rejects.toThrow('Update the NS Worker')
+      await expect(adapter.search('Part', 'part')).rejects.toThrow('Update the NS Worker')
+      expect(await adapter.search('Part', 'part', { limit: 200 })).toHaveLength(200)
+    })
+
+    it('are all read from a provider with smaller pages', async () => {
+      const capped = Object.assign(Object.create(memoryProvider) as MemoryProvider, {
+        list: (noun: string, options?: { limit?: number }) =>
+          memoryProvider.list(noun, { ...options, limit: Math.min(options?.limit ?? 100, 100) }),
+      })
+      expect(await createDBProviderAdapter(capped).list('Part')).toHaveLength(COUNT)
+    })
+
+    it('leave no relation behind when they are unrelated', async () => {
+      for (let n = 0; n < COUNT; n++) await memoryProvider.perform('has', 'hub', 'part-0')
+      await adapter.unrelate(...link, 'part-0')
+      expect(await adapter.hasRelation!(...link, 'part-0')).toBe(false)
+      expect(await adapter.related('Hub', 'hub', 'has')).toHaveLength(COUNT - 1)
     })
   })
 })

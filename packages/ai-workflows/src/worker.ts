@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.WORKFLOWS.connect()
+ *     const service = env.WORKFLOWS.open()
  *     const workflow = service.create('my-workflow', {
  *       context: { userId: '123' }
  *     })
@@ -29,37 +29,20 @@
  * @packageDocumentation
  */
 
-import { WorkerEntrypoint, RpcTarget, WorkflowEntrypoint, WorkflowStep } from 'cloudflare:workers'
-import type { WorkflowEvent } from 'cloudflare:workers'
+import { WorkerEntrypoint, RpcTarget, WorkflowEntrypoint } from 'cloudflare:workers'
+import type { WorkflowEvent, WorkflowStep } from 'cloudflare:workers'
 import type {
   WorkflowContext,
   WorkflowState,
-  WorkflowDefinition,
   WorkflowOptions,
-  EventRegistration,
   ScheduleRegistration,
   ScheduleInterval,
   ParsedEvent,
 } from './types.js'
-import {
-  DurableStep,
-  StepContext,
-  type StepConfig,
-  DEFAULT_CASCADE_TIMEOUTS,
-  AllTiersFailed,
-  CascadeTimeout,
-} from './worker/durable-step.js'
-import { Workflow, parseEvent, createTestContext } from './workflow.js'
-import { registerEventHandler, getEventHandlers, clearEventHandlers } from './on.js'
-import {
-  registerScheduleHandler,
-  getScheduleHandlers,
-  clearScheduleHandlers,
-  toCron,
-  intervalToMs,
-  formatInterval,
-} from './every.js'
-import { send, getEventBus } from './send.js'
+import { DurableStep, DEFAULT_CASCADE_TIMEOUTS } from './worker/durable-step.js'
+import { parseEvent, createTestContext } from './workflow.js'
+import { toCron, intervalToMs, formatInterval } from './every.js'
+import { resolveScheduleTrigger } from './worker/schedule-trigger.js'
 import {
   WorkflowStateAdapter,
   type DatabaseConnection,
@@ -67,11 +50,46 @@ import {
   type StepCheckpoint,
   type SnapshotInfo,
 } from './worker/state-adapter.js'
+import {
+  MemoryWorkflows,
+  WORKFLOW_EXPORT_VERSION,
+  WorkflowEntry,
+  assertDefinition,
+  assertEventName,
+  assertExport,
+  deepMerge,
+  toJsonValue,
+  type ExportedWorkflow,
+  type PendingWorkflowEvent,
+  type SerializableWorkflowDefinition,
+  type WorkflowErrorListener,
+  type WorkflowErrorRecord,
+  type WorkflowEventListener,
+  type WorkflowEventSubscription,
+  type WorkflowHost,
+  type WorkflowMetrics,
+  type WorkflowRegistry,
+  type WorkflowRetryResult,
+  type WorkflowRunStatus,
+  type WorkflowStatusInfo,
+  type WorkflowSummary,
+} from './worker/workflow-entry.js'
+import {
+  WorkflowServiceSession,
+  WorkflowStateDO,
+  type WorkflowStateEnv,
+} from './worker/workflow-state.js'
+import type { Scope } from 'digital-objects/scope'
+
+export { WorkflowServiceSession, WorkflowStateDO }
+export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
 /**
  * Environment bindings for the worker
  */
-export interface Env {
+export interface Env extends WorkflowStateEnv {
+  /** The scope that WorkflowService serves. It refuses connections when this is absent. */
+  WORKFLOW_SCOPE?: Scope
   // Database binding for workflow state persistence
   DB?: DatabaseConnection
 }
@@ -88,30 +106,72 @@ export interface WorkflowInstanceInfo {
   started: boolean
 }
 
-/**
- * Global workflow registry for in-memory workflow instances
- * This enables workflow isolation and persistence across connect() calls in tests
- */
-const workflowRegistry = new Map<
-  string,
-  {
-    instance: ReturnType<typeof Workflow>
-    name: string
-    started: boolean
-  }
->()
+/** Outcome of a batch operation. Workflows are handled independently. */
+export interface WorkflowBatchResult {
+  successful: string[]
+  failed: Array<{ id: string; error: string }>
+}
 
-/**
- * Counter for generating unique workflow IDs
- */
-let workflowIdCounter = 0
+/** An event sent to a workflow */
+export interface EmittedWorkflowEvent {
+  event: string
+  data: unknown
+  timestamp: Date
+}
+
+export interface WorkflowAggregateMetrics {
+  totalWorkflows: number
+  runningWorkflows: number
+  totalEventsProcessed: number
+  totalEventsEmitted: number
+  totalErrors: number
+}
+
+/** Version of the RPC interface, raised when a method changes incompatibly */
+const RPC_VERSION = '1.0.0'
 
 /**
  * Generate a unique workflow ID
  */
 function generateWorkflowId(): string {
-  return `wf-${++workflowIdCounter}-${Date.now()}`
+  return `wf-${crypto.randomUUID()}`
 }
+
+const notFound = (workflowId: string) => new Error(`Workflow "${workflowId}" not found`)
+
+function describeEntry({ id, name, instance, started }: WorkflowEntry): WorkflowInstanceInfo {
+  return {
+    id,
+    name,
+    state: instance.state,
+    eventCount: instance.definition.events.length,
+    scheduleCount: instance.definition.schedules.length,
+    started,
+  }
+}
+
+async function runBatch(
+  workflowIds: string[],
+  operation: (workflowId: string) => Promise<void>
+): Promise<WorkflowBatchResult> {
+  const result: WorkflowBatchResult = { successful: [], failed: [] }
+  const outcomes = await Promise.allSettled(workflowIds.map(operation))
+  outcomes.forEach((outcome, index) => {
+    const id = workflowIds[index]!
+    if (outcome.status === 'fulfilled') result.successful.push(id)
+    else {
+      const { reason } = outcome
+      result.failed.push({ id, error: reason instanceof Error ? reason.message : String(reason) })
+    }
+  })
+  return result
+}
+
+/** Any function, whatever its parameters. Narrow it to a specific signature before calling it. */
+type AnyFunction = (...args: never[]) => unknown
+
+/** How a registered workflow calls its steps: with the event data, or undefined on a schedule. */
+type RegisteredStepFunction = (data: unknown, ctx: WorkflowContext) => void | Promise<void>
 
 /**
  * WorkflowServiceCore - RpcTarget wrapper around workflow functionality
@@ -119,11 +179,15 @@ function generateWorkflowId(): string {
  * Exposes all required methods as RPC-callable methods.
  * This is the core service class that can be instantiated directly.
  *
+ * Its workflows exist in this instance only. A host that serves several clients gives each
+ * a {@link WorkflowServiceSession}, or its own instance.
+ *
  * ## State Persistence
  *
  * The service supports optional state persistence via WorkflowStateAdapter.
  * When a database connection is provided, workflow state is automatically
- * persisted across restarts and can be queried.
+ * persisted across restarts and can be queried. These methods reach everything in that
+ * database, so give each tenant its own.
  *
  * @example
  * ```typescript
@@ -145,13 +209,33 @@ function generateWorkflowId(): string {
 export class WorkflowServiceCore extends RpcTarget {
   private stateAdapter: WorkflowStateAdapter | null = null
 
+  // These are #private because every other method of an RpcTarget, including a
+  // TypeScript `private` one, can be called over RPC.
+
+  readonly #workflows: WorkflowRegistry
+  readonly #Entry: typeof WorkflowEntry
+
+  #entry(workflowId: string): WorkflowEntry {
+    const entry = this.#workflows.get(workflowId)
+    if (!entry) throw notFound(workflowId)
+    return entry
+  }
+
+  #add(entry: WorkflowEntry): WorkflowInstanceInfo {
+    this.#workflows.set(entry.id, entry)
+    return describeEntry(entry)
+  }
+
   /**
    * Create a WorkflowServiceCore instance
    *
    * @param database - Optional database connection for state persistence
+   * @param host - Internal. Set by WorkflowStateDO, which stores its workflows.
    */
-  constructor(database?: DatabaseConnection) {
+  constructor(database?: DatabaseConnection, host?: WorkflowHost) {
     super()
+    this.#workflows = host?.workflows ?? new MemoryWorkflows()
+    this.#Entry = host?.Entry ?? WorkflowEntry
     if (database) {
       this.stateAdapter = new WorkflowStateAdapter(database)
     }
@@ -473,29 +557,8 @@ export class WorkflowServiceCore extends RpcTarget {
    */
   create(name?: string, options: WorkflowOptions = {}): WorkflowInstanceInfo {
     const id = generateWorkflowId()
-    const workflowName = name ?? id
-
-    // Create a basic workflow with empty setup
-    // The actual handlers will be registered via registerEvent/registerSchedule
-    const instance = Workflow(($) => {
-      // Empty setup - handlers registered separately
-    }, options)
-
-    // Store in registry
-    workflowRegistry.set(id, {
-      instance,
-      name: workflowName,
-      started: false,
-    })
-
-    return {
-      id,
-      name: workflowName,
-      state: instance.state,
-      eventCount: instance.definition.events.length,
-      scheduleCount: instance.definition.schedules.length,
-      started: false,
-    }
+    // Empty setup: this workflow has no handlers of its own
+    return this.#add(new this.#Entry(id, () => {}, options, name ?? id))
   }
 
   /**
@@ -510,24 +573,59 @@ export class WorkflowServiceCore extends RpcTarget {
     setup: ($: WorkflowContext) => void,
     options: WorkflowOptions = {}
   ): WorkflowInstanceInfo {
-    const id = generateWorkflowId()
-    const instance = Workflow(setup, options)
-    const workflowName = instance.definition.name
+    return this.#add(new this.#Entry(generateWorkflowId(), setup, options))
+  }
 
-    workflowRegistry.set(id, {
-      instance,
-      name: workflowName,
-      started: false,
-    })
+  /**
+   * Create a workflow from a definition without functions, for clients that
+   * cannot send handlers over RPC. The declared events and schedules have no
+   * handler: deliveries are recorded in history and passed to subscribers.
+   *
+   * @throws If the definition is invalid
+   */
+  createFromDefinition(definition: SerializableWorkflowDefinition): WorkflowInstanceInfo {
+    assertDefinition(definition)
+    const { name, initialContext } = definition
+    const options = initialContext ? { context: initialContext } : {}
+    return this.#add(
+      new this.#Entry(generateWorkflowId(), () => {}, options, name, structuredClone(definition))
+    )
+  }
 
+  /**
+   * Copy a workflow's handlers and current context to a new, stopped workflow.
+   * The setup function runs again. History, errors and delayed events are not copied.
+   */
+  clone(workflowId: string, name: string): WorkflowInstanceInfo {
+    return this.#add(this.#entry(workflowId).clone(generateWorkflowId(), name))
+  }
+
+  /**
+   * Export a workflow as data. Handler functions and delayed events are not
+   * included; use `clone()` to keep handlers.
+   */
+  async export(workflowId: string): Promise<ExportedWorkflow> {
+    const entry = this.#entry(workflowId)
     return {
-      id,
-      name: workflowName,
-      state: instance.state,
-      eventCount: instance.definition.events.length,
-      scheduleCount: instance.definition.schedules.length,
-      started: false,
+      version: WORKFLOW_EXPORT_VERSION,
+      name: entry.name,
+      definition: entry.definition(),
+      state: this.getState(workflowId),
     }
+  }
+
+  /**
+   * Create a stopped workflow, with a new ID, from the result of `export()`.
+   * Its events and schedules have no handlers, as in `createFromDefinition()`.
+   *
+   * @throws If the export is invalid or from an unsupported version
+   */
+  async import(exported: ExportedWorkflow): Promise<WorkflowInstanceInfo> {
+    assertExport(exported)
+    const { id } = this.createFromDefinition({ ...exported.definition, name: exported.name })
+    const entry = this.#entry(id)
+    entry.restore(exported.state)
+    return describeEntry(entry)
   }
 
   // ==================== Workflow Lifecycle ====================
@@ -538,29 +636,48 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param workflowId - The workflow ID to start
    */
   async start(workflowId: string): Promise<void> {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      throw new Error(`Workflow "${workflowId}" not found`)
-    }
-    if (entry.started) {
-      return // Already started
-    }
-    await entry.instance.start()
-    entry.started = true
+    await this.#entry(workflowId).start()
   }
 
   /**
-   * Stop a workflow
+   * Stop a workflow and cancel its delayed events
    *
    * @param workflowId - The workflow ID to stop
    */
   async stop(workflowId: string): Promise<void> {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      throw new Error(`Workflow "${workflowId}" not found`)
-    }
-    await entry.instance.stop()
-    entry.started = false
+    await this.#entry(workflowId).stop()
+  }
+
+  /**
+   * Pause a running workflow. Schedules stop and delayed events are held until
+   * `resume()`. Events emitted meanwhile are still handled.
+   *
+   * @throws If the workflow is not running
+   */
+  async pause(workflowId: string): Promise<void> {
+    await this.#entry(workflowId).pause()
+  }
+
+  /**
+   * Resume a paused workflow. Delayed events that came due are emitted at once.
+   *
+   * @throws If the workflow is stopped and was not paused
+   */
+  async resume(workflowId: string): Promise<void> {
+    await this.#entry(workflowId).resume()
+  }
+
+  /**
+   * Run a workflow from the beginning. The setup function runs again with the
+   * initial context, and history, errors and delayed events are discarded.
+   */
+  async restart(workflowId: string): Promise<void> {
+    await this.#entry(workflowId).restart()
+  }
+
+  /** Get run status, pending event count and last activity */
+  getStatus(workflowId: string): WorkflowStatusInfo {
+    return this.#entry(workflowId).statusInfo()
   }
 
   /**
@@ -569,12 +686,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param workflowId - The workflow ID to destroy
    */
   async destroy(workflowId: string): Promise<void> {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      throw new Error(`Workflow "${workflowId}" not found`)
-    }
-    await entry.instance.destroy()
-    workflowRegistry.delete(workflowId)
+    if (!(await this.#workflows.destroy(workflowId))) throw notFound(workflowId)
   }
 
   // ==================== Event Emission ====================
@@ -588,21 +700,86 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Event ID
    */
   emit<T = unknown>(workflowId: string, event: string, data: T): string {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      throw new Error(`Workflow "${workflowId}" not found`)
-    }
+    const entry = this.#entry(workflowId)
     return entry.instance.$.send(event, data)
   }
 
   /**
-   * Send an event using the global event bus (for standalone/testing)
+   * Send several events in order. All names are checked first, so an invalid
+   * event means that none are sent.
    *
-   * @param event - Event name
-   * @param data - Event data
+   * @returns Event IDs in the same order
    */
-  async sendGlobal<T = unknown>(event: string, data: T): Promise<void> {
-    await send(event, data)
+  emitBatch(workflowId: string, events: Array<{ event: string; data: unknown }>): string[] {
+    const { $ } = this.#entry(workflowId).instance
+    for (const { event } of events) assertEventName(event)
+    return events.map(({ event, data }) => $.send(event, data))
+  }
+
+  /**
+   * Send an event after a delay. It is cancelled when the workflow is stopped, restarted or
+   * destroyed. A workflow hosted by WorkflowStateDO keeps it when the process ends; one in
+   * your own WorkflowServiceCore does not.
+   *
+   * @param delayMs - Delay in milliseconds
+   * @returns ID for `cancelScheduledEvent()`
+   */
+  async emitWithDelay<T = unknown>(
+    workflowId: string,
+    event: string,
+    data: T,
+    delayMs: number
+  ): Promise<string> {
+    const entry = this.#entry(workflowId)
+    assertEventName(event)
+    return entry.schedule(event, data, delayMs)
+  }
+
+  /**
+   * Cancel a delayed event
+   *
+   * @returns False if it was already sent or cancelled
+   */
+  async cancelScheduledEvent(workflowId: string, scheduledId: string): Promise<boolean> {
+    return this.#entry(workflowId).cancelScheduled(scheduledId)
+  }
+
+  /** Get delayed events that have not been sent, soonest first */
+  getPendingEvents(workflowId: string): PendingWorkflowEvent[] {
+    return this.#entry(workflowId).pendingEvents()
+  }
+
+  /**
+   * Call a listener for every event sent to a workflow, including events that
+   * its own handlers send.
+   */
+  subscribeToEvents(
+    workflowId: string,
+    listener: WorkflowEventListener
+  ): WorkflowEventSubscription {
+    return this.#entry(workflowId).subscribe(listener)
+  }
+
+  /** Get sent events, oldest first. Events recorded by `$.track` are left out. */
+  getEventHistory(
+    workflowId: string,
+    options: { limit?: number; offset?: number } = {}
+  ): EmittedWorkflowEvent[] {
+    const { limit = Infinity, offset = 0 } = options
+    return this.#entry(workflowId)
+      .instance.state.history.filter(
+        ({ type, name }) => type === 'event' && !name.startsWith('track:')
+      )
+      .slice(offset, offset + limit)
+      .map(({ name, data, timestamp }) => ({ event: name, data, timestamp: new Date(timestamp) }))
+  }
+
+  /**
+   * Send an event to every workflow of this service. WorkflowStateDO stores it for all or for none.
+   */
+  emitToAll<T = unknown>(event: string, data: T): { eventIds: string[] } {
+    assertEventName(event)
+    return { eventIds: this.#workflows.each(({ instance }) => instance.$.send(event, data)) }
   }
 
   // ==================== State Management ====================
@@ -614,10 +791,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Current workflow state
    */
   getState(workflowId: string): WorkflowState {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      throw new Error(`Workflow "${workflowId}" not found`)
-    }
+    const entry = this.#entry(workflowId)
     return entry.instance.$.getState()
   }
 
@@ -629,10 +803,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param value - Value to set
    */
   setState<T = unknown>(workflowId: string, key: string, value: T): void {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      throw new Error(`Workflow "${workflowId}" not found`)
-    }
+    const entry = this.#entry(workflowId)
     entry.instance.$.set(key, value)
   }
 
@@ -644,11 +815,48 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Value or undefined
    */
   getValue<T = unknown>(workflowId: string, key: string): T | undefined {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      throw new Error(`Workflow "${workflowId}" not found`)
-    }
+    const entry = this.#entry(workflowId)
     return entry.instance.$.get<T>(key)
+  }
+
+  /** Get a copy of the state that is safe to modify */
+  getStateSnapshot(workflowId: string): WorkflowState {
+    return this.getState(workflowId)
+  }
+
+  /** Merge nested objects into workflow context. Arrays and other values are replaced. */
+  mergeState(workflowId: string, updates: Record<string, unknown>): void {
+    const { context } = this.#entry(workflowId).instance.state
+    Object.assign(context, deepMerge(context, updates))
+  }
+
+  /**
+   * Remove a key from workflow context
+   *
+   * @returns True if the key existed
+   */
+  deleteValue(workflowId: string, key: string): boolean {
+    const { context } = this.#entry(workflowId).instance.state
+    return Object.hasOwn(context, key) && delete context[key]
+  }
+
+  /** Check if a key exists in workflow context */
+  hasValue(workflowId: string, key: string): boolean {
+    return Object.hasOwn(this.#entry(workflowId).instance.state.context, key)
+  }
+
+  /** Get several values from workflow context. Missing keys are undefined. */
+  getValues(workflowId: string, keys: string[]): Record<string, unknown> {
+    const { context } = this.#entry(workflowId).instance.state
+    return Object.fromEntries(
+      keys.map((key) => [key, Object.hasOwn(context, key) ? context[key] : undefined])
+    )
+  }
+
+  /** Set several values in workflow context */
+  setValues(workflowId: string, values: Record<string, unknown>): void {
+    const { $ } = this.#entry(workflowId).instance
+    for (const [key, value] of Object.entries(values)) $.set(key, value)
   }
 
   // ==================== Workflow Info ====================
@@ -660,18 +868,8 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Workflow instance info
    */
   get(workflowId: string): WorkflowInstanceInfo | null {
-    const entry = workflowRegistry.get(workflowId)
-    if (!entry) {
-      return null
-    }
-    return {
-      id: workflowId,
-      name: entry.name,
-      state: entry.instance.state,
-      eventCount: entry.instance.definition.events.length,
-      scheduleCount: entry.instance.definition.schedules.length,
-      started: entry.started,
-    }
+    const entry = this.#workflows.get(workflowId)
+    return entry ? describeEntry(entry) : null
   }
 
   /**
@@ -680,7 +878,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Array of workflow IDs
    */
   list(): string[] {
-    return Array.from(workflowRegistry.keys())
+    return Array.from(this.#workflows.keys())
   }
 
   /**
@@ -690,71 +888,181 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns True if workflow exists
    */
   has(workflowId: string): boolean {
-    return workflowRegistry.has(workflowId)
+    return this.#workflows.has(workflowId)
   }
 
-  // ==================== Global Event Handlers ====================
-
   /**
-   * Register a global event handler (for standalone usage)
+   * List IDs of workflows whose name matches a pattern
    *
-   * @param noun - Noun (e.g., 'Customer')
-   * @param event - Event name (e.g., 'created')
-   * @param handler - Handler function
+   * @param pattern - Exact name, where `*` matches any characters
    */
-  registerGlobalEvent(
-    noun: string,
-    event: string,
-    handler: (data: unknown, $: WorkflowContext) => void | Promise<void>
-  ): void {
-    registerEventHandler(noun, event, handler)
+  listByName(pattern: string): string[] {
+    const source = pattern
+      .split(/\*+/)
+      .map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+      .join('.*')
+    const matcher = new RegExp(`^${source}$`, 's')
+    return this.#listWhere(({ name }) => matcher.test(name))
+  }
+
+  #listWhere(matches: (workflow: WorkflowSummary) => boolean): string[] {
+    const ids: string[] = []
+    for (const workflow of this.#workflows.summaries()) if (matches(workflow)) ids.push(workflow.id)
+    return ids
+  }
+
+  /** List IDs of workflows with a run status */
+  listByStatus(status: WorkflowRunStatus): string[] {
+    return this.#listWhere((workflow) => workflow.status === status)
+  }
+
+  /** Count all workflows */
+  count(): number {
+    return this.#workflows.size
   }
 
   /**
-   * Get all global event handlers
+   * Get info for all workflows, oldest first. The result holds their history, so read a large scope
+   * by page, with `limit` and `offset`. If a workflow may be destroyed meanwhile, which moves the
+   * later ones, use `list()` and `get()` instead.
+   */
+  getAll(options: { limit?: number; offset?: number } = {}): WorkflowInstanceInfo[] {
+    const { limit = Infinity, offset = 0 } = options
+    const ids = [...this.#workflows.keys()].slice(offset, offset + limit)
+    return ids.flatMap((id) => this.get(id) ?? [])
+  }
+
+  /**
+   * Get info for workflows that match a predicate. An async predicate, which
+   * every predicate is when called over RPC, gives a promise.
    *
-   * @returns Array of event registrations
+   * WorkflowStateDO reads its workflows a part at a time, so a change during an async search can be
+   * in the result or not. The matches must fit in memory together.
    */
-  getGlobalEventHandlers(): EventRegistration[] {
-    return getEventHandlers()
+  find(predicate: (info: WorkflowInstanceInfo) => boolean): WorkflowInstanceInfo[]
+  find(predicate: (info: WorkflowInstanceInfo) => Promise<boolean>): Promise<WorkflowInstanceInfo[]>
+  find(
+    predicate: (info: WorkflowInstanceInfo) => boolean | Promise<boolean>
+  ): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> {
+    const found: WorkflowInstanceInfo[] = []
+    const pages = this.#workflows.pages()[Symbol.iterator]()
+    const isSync = (results: (boolean | Promise<boolean>)[]): results is boolean[] =>
+      results.every((result) => typeof result !== 'object' && typeof result !== 'function')
+    const search = (): WorkflowInstanceInfo[] | Promise<WorkflowInstanceInfo[]> => {
+      for (let page = pages.next(); !page.done; page = pages.next()) {
+        const infos = page.value.map(describeEntry)
+        const matches = infos.map((info) => predicate(info))
+        const keep = (results: boolean[]) => {
+          for (const [index, info] of infos.entries()) if (results[index]) found.push(info)
+        }
+        if (!isSync(matches))
+          return Promise.all(matches).then((results) => {
+            keep(results)
+            return search()
+          })
+        keep(matches)
+      }
+      return found
+    }
+    return search()
+  }
+
+  // ==================== Batch Operations ====================
+
+  /** Start several workflows. A failure does not affect the others. */
+  async startBatch(workflowIds: string[]): Promise<WorkflowBatchResult> {
+    return runBatch(workflowIds, (id) => this.start(id))
+  }
+
+  /** Stop several workflows. A failure does not affect the others. */
+  async stopBatch(workflowIds: string[]): Promise<WorkflowBatchResult> {
+    return runBatch(workflowIds, (id) => this.stop(id))
+  }
+
+  /** Destroy several workflows. A failure does not affect the others. */
+  async destroyBatch(workflowIds: string[]): Promise<WorkflowBatchResult> {
+    return runBatch(workflowIds, (id) => this.destroy(id))
+  }
+
+  // ==================== Introspection ====================
+
+  /** Get the workflow definition as data, in the form `createFromDefinition()` takes */
+  getDefinition(workflowId: string): SerializableWorkflowDefinition {
+    return this.#entry(workflowId).definition()
+  }
+
+  /** Get names of the events a workflow handles, without duplicates */
+  getRegisteredEvents(workflowId: string): string[] {
+    const { events } = this.#entry(workflowId).instance.definition
+    return [...new Set(events.map(({ noun, event }) => `${noun}.${event}`))]
+  }
+
+  /** Get the intervals of the schedules a workflow handles */
+  getRegisteredSchedules(workflowId: string): ScheduleInterval[] {
+    return this.#entry(workflowId).instance.definition.schedules.map(({ interval }) => ({
+      ...interval,
+    }))
+  }
+
+  /** Check if a workflow handles an event */
+  canHandle(workflowId: string, event: string): boolean {
+    return this.getRegisteredEvents(workflowId).includes(event)
+  }
+
+  // ==================== Errors ====================
+
+  /** Get errors thrown by event and schedule handlers, oldest first */
+  getErrors(workflowId: string): WorkflowErrorRecord[] {
+    return this.#entry(workflowId).errors()
+  }
+
+  /** Forget all errors, which also leaves nothing to retry */
+  clearErrors(workflowId: string): void {
+    this.#entry(workflowId).clearErrors()
   }
 
   /**
-   * Clear all global event handlers
+   * Run the most recent failed handler again with the same data. Other handlers
+   * of that event do not run again.
    */
-  clearGlobalEventHandlers(): void {
-    clearEventHandlers()
+  async retry(workflowId: string): Promise<WorkflowRetryResult> {
+    return this.#entry(workflowId).retry()
   }
 
-  // ==================== Global Schedule Handlers ====================
-
-  /**
-   * Register a global schedule handler (for standalone usage)
-   *
-   * @param interval - Schedule interval
-   * @param handler - Handler function
-   */
-  registerGlobalSchedule(
-    interval: ScheduleInterval,
-    handler: ($: WorkflowContext) => void | Promise<void>
-  ): void {
-    registerScheduleHandler(interval, handler)
+  /** Set the listener for handler errors, replacing the previous one */
+  setErrorHandler(workflowId: string, listener: WorkflowErrorListener): void {
+    this.#entry(workflowId).onError(listener)
   }
 
-  /**
-   * Get all global schedule handlers
-   *
-   * @returns Array of schedule registrations
-   */
-  getGlobalScheduleHandlers(): ScheduleRegistration[] {
-    return getScheduleHandlers()
+  // ==================== Metrics ====================
+
+  /** Get counters since creation or the last `resetMetrics()` */
+  getMetrics(workflowId: string): WorkflowMetrics {
+    return this.#entry(workflowId).metrics()
   }
 
-  /**
-   * Clear all global schedule handlers
-   */
-  clearGlobalScheduleHandlers(): void {
-    clearScheduleHandlers()
+  /** Get metrics summed over all workflows */
+  getAggregateMetrics(): WorkflowAggregateMetrics {
+    const totals: WorkflowAggregateMetrics = {
+      totalWorkflows: this.#workflows.size,
+      runningWorkflows: 0,
+      totalEventsProcessed: 0,
+      totalEventsEmitted: 0,
+      totalErrors: 0,
+    }
+    for (const entry of this.#workflows.summaries()) {
+      const metrics = entry.metrics()
+      if (entry.started) totals.runningWorkflows++
+      totals.totalEventsProcessed += metrics.eventsProcessed
+      totals.totalEventsEmitted += metrics.eventsEmitted
+      totals.totalErrors += metrics.errorCount
+    }
+    return totals
+  }
+
+  /** Reset counters to zero. Uptime is not affected. */
+  resetMetrics(workflowId: string): void {
+    this.#entry(workflowId).resetMetrics()
   }
 
   // ==================== Utilities ====================
@@ -811,14 +1119,30 @@ export class WorkflowServiceCore extends RpcTarget {
   }
 
   /**
-   * Clear all workflows (for testing)
+   * Get workflow info as plain JSON data. Dates become ISO strings and
+   * functions are left out.
+   */
+  toJSON(workflowId: string): Record<string, unknown> {
+    return toJsonValue(describeEntry(this.#entry(workflowId))) as Record<string, unknown>
+  }
+
+  /** List the methods that can be called over RPC */
+  describe(): { version: string; methods: string[] } {
+    return {
+      version: RPC_VERSION,
+      methods: Object.getOwnPropertyNames(WorkflowServiceCore.prototype).filter(
+        (name) => name !== 'constructor'
+      ),
+    }
+  }
+
+  /**
+   * Destroy all workflows of this service
    */
   clear(): void {
-    for (const [id, entry] of workflowRegistry) {
-      entry.instance.destroy().catch(() => {})
+    for (const id of [...this.#workflows.keys()]) {
+      this.#workflows.destroy(id).catch(() => {})
     }
-    workflowRegistry.clear()
-    workflowIdCounter = 0
   }
 
   // ==================== WorkflowBuilder Integration ====================
@@ -828,12 +1152,13 @@ export class WorkflowServiceCore extends RpcTarget {
    *
    * @param workflow - The built workflow from WorkflowBuilder.build()
    * @returns Registration info with unique ID
+   * @throws If a schedule cannot run exactly as declared
    */
   registerWorkflow(workflow: {
     name: string
-    steps: ReadonlyArray<{ name: string; fn: Function }>
+    steps: ReadonlyArray<{ name: string; fn: AnyFunction }>
     triggers: {
-      events: ReadonlyArray<{ event: string; stepName: string; filter?: Function }>
+      events: ReadonlyArray<{ event: string; stepName: string; filter?: AnyFunction }>
       schedules: ReadonlyArray<{
         schedule: string
         stepName: string
@@ -846,18 +1171,20 @@ export class WorkflowServiceCore extends RpcTarget {
     const id = generateWorkflowId()
 
     // Create references to steps for closure
-    const steps = workflow.steps
+    const steps = workflow.steps as ReadonlyArray<{ name: string; fn: RegisteredStepFunction }>
     const eventTriggers = workflow.triggers.events
     const scheduleTriggers = workflow.triggers.schedules
 
-    // Parse schedule intervals outside the closure
-    const scheduleIntervals = scheduleTriggers.map((trigger) => ({
-      trigger,
-      interval: this.parseScheduleToInterval(trigger.schedule, trigger.time, trigger.timezone),
-    }))
+    // Reject a schedule that cannot run as declared before registering anything
+    const schedules = scheduleTriggers.flatMap((trigger): ScheduleRegistration[] => {
+      const interval = resolveScheduleTrigger(trigger)
+      const step = steps.find((s) => s.name === trigger.stepName)
+      if (!step) return []
+      return [{ interval, handler: ($) => step.fn(undefined, $), source: step.fn.toString() }]
+    })
 
     // Create a workflow instance with the built workflow's configuration
-    const instance = Workflow(($) => {
+    const setup = ($: WorkflowContext) => {
       // Register event handlers from the built workflow using $.on proxy
       for (const trigger of eventTriggers) {
         const [noun, event] = trigger.event.split('.')
@@ -869,7 +1196,8 @@ export class WorkflowServiceCore extends RpcTarget {
             if (nounProxy && typeof nounProxy[event] === 'function') {
               nounProxy[event](async (data: unknown, ctx: WorkflowContext) => {
                 // Apply filter if present
-                if (trigger.filter && !trigger.filter(data)) {
+                const filter = trigger.filter as ((data: unknown) => unknown) | undefined
+                if (filter && !filter(data)) {
                   return
                 }
                 return step.fn(data, ctx)
@@ -878,108 +1206,25 @@ export class WorkflowServiceCore extends RpcTarget {
           }
         }
       }
+    }
 
-      // Register schedule handlers from the built workflow using $.every
-      for (const { trigger, interval } of scheduleIntervals) {
-        const step = steps.find((s) => s.name === trigger.stepName)
-        if (step) {
-          // Use appropriate $.every method based on interval type
-          if (interval.type === 'second') {
-            if (interval.value && interval.value > 1) {
-              $.every.seconds(interval.value)(async (ctx: WorkflowContext) =>
-                step.fn(undefined, ctx)
-              )
-            } else {
-              $.every.second(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            }
-          } else if (interval.type === 'minute') {
-            if (interval.value && interval.value > 1) {
-              $.every.minutes(interval.value)(async (ctx: WorkflowContext) =>
-                step.fn(undefined, ctx)
-              )
-            } else {
-              $.every.minute(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            }
-          } else if (interval.type === 'hour') {
-            if (interval.value && interval.value > 1) {
-              $.every.hours(interval.value)(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            } else {
-              $.every.hour(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            }
-          } else if (interval.type === 'day') {
-            $.every.day(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-          } else if (interval.type === 'week') {
-            $.every.week(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-          } else if (interval.type === 'natural') {
-            $.every(interval.description, async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-          }
-        }
-      }
-    }, {})
-
-    // Store in registry
-    workflowRegistry.set(id, {
-      instance,
-      name: workflow.name,
-      started: false,
-    })
-
+    this.#add(new this.#Entry(id, setup, {}, workflow.name, undefined, schedules))
     return { id }
-  }
-
-  /**
-   * Parse schedule string to ScheduleInterval
-   */
-  private parseScheduleToInterval(
-    schedule: string,
-    time?: string,
-    timezone?: string
-  ): ScheduleInterval {
-    // Handle milliseconds for testing
-    if (schedule.endsWith('ms')) {
-      const value = parseInt(schedule.slice(0, -2), 10)
-      return { type: 'second', value: Math.max(1, Math.ceil(value / 1000)) }
-    }
-
-    // Handle common intervals
-    const scheduleMap: Record<string, ScheduleInterval> = {
-      second: { type: 'second' },
-      minute: { type: 'minute' },
-      hour: { type: 'hour' },
-      day: { type: 'day' },
-      week: { type: 'week' },
-    }
-
-    if (schedule in scheduleMap) {
-      const result = scheduleMap[schedule]
-      if (result) {
-        return result
-      }
-    }
-
-    // Handle numeric intervals like "5 minutes"
-    const match = schedule.match(/^(\d+)\s*(second|minute|hour|day|week)s?$/)
-    if (match && match[1] !== undefined && match[2] !== undefined) {
-      const value = parseInt(match[1], 10)
-      const type = match[2] as 'second' | 'minute' | 'hour' | 'day' | 'week'
-      return { type, value }
-    }
-
-    // Handle day names and cron expressions as natural language
-    return { type: 'natural', description: schedule }
   }
 }
 
 /**
  * WorkflowService - WorkerEntrypoint for RPC access
  *
- * Provides `connect()` method that returns an RpcTarget service
- * with all workflow methods.
+ * Provides `open()` method that returns an RpcTarget service
+ * with the workflow methods that work over RPC. It serves the single scope in the
+ * WORKFLOW_SCOPE variable. A host with several tenants authenticates each caller and
+ * constructs WorkflowServiceSession with that caller's grant.
  *
  * @example
  * ```typescript
  * // In consuming worker
- * const service = env.WORKFLOWS.connect()
+ * const service = env.WORKFLOWS.open()
  * const workflow = service.create('my-workflow')
  * await service.start(workflow.id)
  * service.emit(workflow.id, 'Customer.created', { name: 'John' })
@@ -987,12 +1232,24 @@ export class WorkflowServiceCore extends RpcTarget {
  */
 export class WorkflowService extends WorkerEntrypoint<Env> {
   /**
-   * Connect to the workflow service and get an RPC-enabled service
-   *
-   * @returns WorkflowServiceCore instance for RPC calls
+   * Open the workflow service and get an RPC-enabled service.
+   * Takes no arguments. A caller must not be able to choose a scope.
    */
-  connect(): WorkflowServiceCore {
-    return new WorkflowServiceCore()
+  open(): WorkflowServiceSession {
+    const scope = this.env.WORKFLOW_SCOPE
+    if (!scope) throw new Error('missing_scope: set the WORKFLOW_SCOPE variable')
+    return new WorkflowServiceSession(this.env, { scope })
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): WorkflowServiceSession {
+    return this.open()
   }
 }
 
@@ -1009,19 +1266,18 @@ interface TestWorkflowParams {
 }
 
 /**
- * Track retry attempts across workflow instances (for testing retry behavior)
- */
-const retryAttemptTracker = new Map<string, number>()
-
-/**
- * Track execution history for state persistence tests
- */
-const executionHistory = new Map<string, Array<{ step: string; timestamp: string }>>()
-
-/**
  * Track state sharing between steps
  */
 const sharedState = new Map<string, Record<string, unknown>>()
+
+/** Waits until `Date.now()` has moved by `ms`. A timer in workerd can end before that. */
+async function waitByClock(ms: number): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < ms) await new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** For a step that times out at once. Workflows would try it again 5 times, a second apart. */
+const ONE_SHORT_TRY = { timeout: '10ms', retries: { limit: 0, delay: 0 } }
 
 /**
  * TestWorkflow - A Cloudflare Workflow class for testing DurableStep
@@ -1058,10 +1314,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     // Route to the appropriate test scenario based on the instance ID prefix
     if (instanceId.startsWith('exec-test')) {
       return this.execTest(step)
-    } else if (instanceId.startsWith('durability-test')) {
-      return this.durabilityTest(step)
-    } else if (instanceId.startsWith('config-test')) {
-      return this.configTest(step)
     } else if (instanceId.startsWith('result-test')) {
       return this.resultTest(step)
     } else if (instanceId.startsWith('error-test')) {
@@ -1082,14 +1334,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.sideEffectErrorTest(step)
     } else if (instanceId.startsWith('sequential-test')) {
       return this.sequentialTest(step)
-    } else if (instanceId.startsWith('sleep-test')) {
-      return this.sleepTest(step)
-    } else if (instanceId.startsWith('multi-sleep-test')) {
-      return this.multiSleepTest(step)
-    } else if (instanceId.startsWith('sleep-until-test')) {
-      return this.sleepUntilTest(step)
-    } else if (instanceId.startsWith('timestamp-sleep-test')) {
-      return this.timestampSleepTest(step)
     } else if (instanceId.startsWith('step-id-test')) {
       return this.stepIdTest(step)
     } else if (instanceId.startsWith('attempt-test')) {
@@ -1098,46 +1342,26 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.retriesLimitTest(step)
     } else if (instanceId.startsWith('no-retries-test')) {
       return this.noRetriesTest(step)
-    } else if (instanceId.startsWith('retry-behavior-test')) {
-      return this.retryBehaviorTest(step, instanceId)
     } else if (instanceId.startsWith('timeout-test')) {
       return this.timeoutTest(step)
-    } else if (instanceId.startsWith('exp-backoff-test')) {
-      return this.expBackoffTest(step)
-    } else if (instanceId.startsWith('linear-backoff-test')) {
-      return this.linearBackoffTest(step)
-    } else if (instanceId.startsWith('constant-backoff-test')) {
-      return this.constantBackoffTest(step)
     } else if (instanceId.startsWith('no-retry-error-test')) {
       return this.noRetryErrorTest(step)
     } else if (instanceId.startsWith('sequential-steps-test')) {
       return this.sequentialStepsTest(step)
     } else if (instanceId.startsWith('factory-test')) {
       return this.factoryTest(step)
-    } else if (instanceId.startsWith('parallel-test')) {
-      return this.parallelTest(step)
-    } else if (instanceId.startsWith('persist-before-test')) {
-      return this.persistBeforeTest(step, instanceId)
-    } else if (instanceId.startsWith('persist-after-test')) {
-      return this.persistAfterTest(step, instanceId)
-    } else if (instanceId.startsWith('resume-test')) {
-      return this.resumeTest(step, instanceId)
     } else if (instanceId.startsWith('history-test')) {
-      return this.historyTest(step, instanceId)
+      return this.historyTest(step)
     } else if (instanceId.startsWith('graceful-timeout-test')) {
       return this.gracefulTimeoutTest(step)
     } else if (instanceId.startsWith('after-timeout-test')) {
       return this.afterTimeoutTest(step)
     } else if (instanceId.startsWith('per-step-timeout-test')) {
       return this.perStepTimeoutTest(step)
-    } else if (instanceId.startsWith('service-integration-test')) {
-      return this.serviceIntegrationTest(step)
     } else if (instanceId.startsWith('context-access-test')) {
       return this.contextAccessTest(step)
     } else if (instanceId.startsWith('state-sharing-test')) {
       return this.stateSharingTest(step, instanceId)
-    } else if (instanceId.startsWith('empty-input-test')) {
-      return this.emptyInputTest(step)
     } else if (instanceId.startsWith('large-input-test')) {
       return this.largeInputTest(step)
     } else if (instanceId.startsWith('large-output-test')) {
@@ -1158,48 +1382,20 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.aiHumanFallbackTest(step)
     } else if (instanceId.startsWith('ai-error-context-test')) {
       return this.aiErrorContextTest(step)
-    } else if (instanceId.startsWith('ai-reasoning-test')) {
-      return this.aiReasoningTest(step)
-    } else if (instanceId.startsWith('custom-escalation-test')) {
-      return this.customEscalationTest(step)
     } else if (instanceId.startsWith('fast-slow-model-test')) {
       return this.fastSlowModelTest(step)
     } else if (instanceId.startsWith('model-cascade-test')) {
       return this.modelCascadeTest(step)
-    } else if (instanceId.startsWith('custom-model-order-test')) {
-      return this.customModelOrderTest(step)
-    } else if (instanceId.startsWith('model-timeout-test')) {
-      return this.modelTimeoutTest(step)
-    } else if (instanceId.startsWith('ai-gateway-cache-test')) {
-      return this.aiGatewayCacheTest(step)
-    } else if (instanceId.startsWith('tier-timeout-config-test')) {
-      return this.tierTimeoutConfigTest(step)
-    } else if (instanceId.startsWith('default-timeout-test')) {
-      return this.defaultTimeoutTest(step)
     } else if (instanceId.startsWith('timeout-escalation-test')) {
       return this.timeoutEscalationTest(step)
     } else if (instanceId.startsWith('timeout-record-test')) {
       return this.timeoutRecordTest(step)
     } else if (instanceId.startsWith('total-timeout-test')) {
       return this.totalTimeoutTest(step)
-    } else if (instanceId.startsWith('return-success-test')) {
-      return this.returnSuccessTest(step)
-    } else if (instanceId.startsWith('throw-failure-test')) {
-      return this.throwFailureTest(step)
-    } else if (instanceId.startsWith('custom-success-test')) {
-      return this.customSuccessTest(step)
-    } else if (instanceId.startsWith('partial-success-test')) {
-      return this.partialSuccessTest(step)
-    } else if (instanceId.startsWith('retry-before-escalate-test')) {
-      return this.retryBeforeEscalateTest(step)
     } else if (instanceId.startsWith('result-accumulate-test')) {
       return this.resultAccumulateTest(step)
-    } else if (instanceId.startsWith('result-merge-test')) {
-      return this.resultMergeTest(step)
     } else if (instanceId.startsWith('individual-results-test')) {
       return this.individualResultsTest(step)
-    } else if (instanceId.startsWith('custom-merger-test')) {
-      return this.customMergerTest(step)
     } else if (instanceId.startsWith('tier-metadata-test')) {
       return this.tierMetadataTest(step)
     } else if (instanceId.startsWith('error-propagate-test')) {
@@ -1212,44 +1408,12 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.errorHistoryTest(step)
     } else if (instanceId.startsWith('custom-error-handler-test')) {
       return this.customErrorHandlerTest(step)
-    } else if (instanceId.startsWith('error-transform-test')) {
-      return this.errorTransformTest(step)
-    } else if (instanceId.startsWith('durable-checkpoint-test')) {
-      return this.durableCheckpointTest(step)
-    } else if (instanceId.startsWith('cascade-resume-test')) {
-      return this.cascadeResumeTest(step)
-    } else if (instanceId.startsWith('durable-io-test')) {
-      return this.durableIoTest(step)
-    } else if (instanceId.startsWith('cascade-snapshot-test')) {
-      return this.cascadeSnapshotTest(step)
-    } else if (instanceId.startsWith('audit-who-test')) {
-      return this.auditWhoTest(step)
-    } else if (instanceId.startsWith('audit-what-test')) {
-      return this.auditWhatTest(step)
-    } else if (instanceId.startsWith('audit-when-test')) {
-      return this.auditWhenTest(step)
-    } else if (instanceId.startsWith('audit-where-test')) {
-      return this.auditWhereTest(step)
-    } else if (instanceId.startsWith('audit-why-test')) {
-      return this.auditWhyTest(step)
-    } else if (instanceId.startsWith('audit-how-test')) {
-      return this.auditHowTest(step)
-    } else if (instanceId.startsWith('audit-persist-test')) {
-      return this.auditPersistTest(step)
     } else if (instanceId.startsWith('ai-gateway-binding-test')) {
       return this.aiGatewayBindingTest(step)
-    } else if (instanceId.startsWith('ai-gateway-caching-test')) {
-      return this.aiGatewayCachingTest(step)
     } else if (instanceId.startsWith('ai-context-test')) {
       return this.aiContextTest(step)
-    } else if (instanceId.startsWith('ai-gateway-error-test')) {
-      return this.aiGatewayErrorTest(step)
     } else if (instanceId.startsWith('cascade-context-test')) {
       return this.cascadeContextTest(step)
-    } else if (instanceId.startsWith('fivewh-events-test')) {
-      return this.fivewhEventsTest(step)
-    } else if (instanceId.startsWith('metrics-test')) {
-      return this.metricsTest(step)
     }
 
     // Default test - just return a simple value
@@ -1267,30 +1431,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     const durableStep = new DurableStep('compute', async () => {
       return { value: 42 }
     })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Durability test - verifies step.do() is called with correct name
-   */
-  private async durabilityTest(step: WorkflowStep): Promise<{ stepName: string }> {
-    const durableStep = new DurableStep('durable-action', async () => {
-      return { stepName: 'durable-action' }
-    })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Config test - verifies configuration is passed to step.do()
-   */
-  private async configTest(step: WorkflowStep): Promise<{ configApplied: boolean }> {
-    const durableStep = new DurableStep(
-      'configured-step',
-      { retries: { limit: 3, delay: '1 second' }, timeout: '30 seconds' },
-      async () => {
-        return { configApplied: true }
-      }
-    )
     return durableStep.run(step, undefined as void)
   }
 
@@ -1432,60 +1572,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * Sleep test - verifies step.sleep() works
-   * Note: sleep must be called at workflow level, not inside step.do()
-   * Using '1 second' as miniflare may not support very short durations
-   */
-  private async sleepTest(step: WorkflowStep): Promise<{ waited: boolean }> {
-    // Sleep is called at workflow level, not inside a step
-    // Use standard duration format that Cloudflare Workflows supports
-    await step.sleep('wait-a-bit', '1 second')
-    // Then execute a step to return result
-    return step.do('return-result', async () => {
-      return { waited: true }
-    })
-  }
-
-  /**
-   * Multi-sleep test - verifies multiple sleep calls with different units
-   * Note: sleep must be called at workflow level, not inside step.do()
-   * Using standard duration formats that Cloudflare Workflows supports
-   */
-  private async multiSleepTest(step: WorkflowStep): Promise<{ sleepCount: number }> {
-    // Multiple sleeps at workflow level using standard duration formats
-    await step.sleep('sleep-1', '1 second')
-    await step.sleep('sleep-2', '1 second')
-    await step.sleep('sleep-3', '1 second')
-    return step.do('count-sleeps', async () => {
-      return { sleepCount: 3 }
-    })
-  }
-
-  /**
-   * Sleep until test - verifies step.sleepUntil() with Date works
-   * Note: sleep must be called at workflow level, not inside step.do()
-   */
-  private async sleepUntilTest(step: WorkflowStep): Promise<{ resumed: boolean }> {
-    const targetTime = new Date(Date.now() + 10)
-    await step.sleepUntil('wait-until', targetTime)
-    return step.do('confirm-resume', async () => {
-      return { resumed: true }
-    })
-  }
-
-  /**
-   * Timestamp sleep test - verifies step.sleepUntil() with timestamp works
-   * Note: sleep must be called at workflow level, not inside step.do()
-   */
-  private async timestampSleepTest(step: WorkflowStep): Promise<{ completed: boolean }> {
-    const timestamp = Date.now() + 10
-    await step.sleepUntil('wait-timestamp', timestamp)
-    return step.do('confirm-complete', async () => {
-      return { completed: true }
-    })
-  }
-
-  /**
    * Step ID test - verifies step ID is exposed in metadata
    */
   private async stepIdTest(step: WorkflowStep): Promise<{ stepId: string }> {
@@ -1520,7 +1606,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * No retries test - verifies retries is 0 when not configured
+   * No retries test - without a setting, the metadata has the default of Workflows
    */
   private async noRetriesTest(step: WorkflowStep): Promise<{ retriesLimit: number }> {
     const durableStep = new DurableStep('no-retries-step', async (_input, ctx) => {
@@ -1530,83 +1616,22 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * Retry behavior test - verifies actual retry behavior
-   *
-   * Note: In Cloudflare Workflows, retries are handled by the runtime.
-   * Each retry is a fresh execution, so we can't track attempts across retries
-   * using in-memory state. Instead, we verify that a step with retries
-   * eventually succeeds after initial failures.
-   *
-   * We use a counter stored in the step context to track attempts.
-   */
-  private async retryBehaviorTest(
-    step: WorkflowStep,
-    instanceId: string
-  ): Promise<{ attempts: number; success: boolean }> {
-    // Track attempts using step outputs - workflows memoize step results
-    // First step always returns current attempt (starts at 1)
-    const attempt1 = await step.do('track-attempt-1', async () => 1)
-    const attempt2 = await step.do('track-attempt-2', async () => 2)
-    const attempt3 = await step.do('track-attempt-3', async () => 3)
-
-    // Return success after "retrying" (simulated by multiple steps)
-    return step.do('final-success', async () => {
-      return { attempts: attempt3, success: true }
-    })
-  }
-
-  /**
    * Timeout test - verifies timeout behavior
    */
-  private async timeoutTest(step: WorkflowStep): Promise<never> {
-    const durableStep = new DurableStep('timeout-step', { timeout: '10ms' }, async () => {
+  private async timeoutTest(step: WorkflowStep): Promise<{ otherError: string }> {
+    const durableStep = new DurableStep('timeout-step', ONE_SHORT_TRY, async () => {
       // This will take longer than the timeout
-      await new Promise((r) => setTimeout(r, 5000))
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
-    return durableStep.run(step, undefined as void) as Promise<never>
-  }
-
-  /**
-   * Exponential backoff test - verifies exponential backoff config
-   */
-  private async expBackoffTest(step: WorkflowStep): Promise<{ backoffApplied: boolean }> {
-    const durableStep = new DurableStep(
-      'exp-backoff-step',
-      { retries: { limit: 3, delay: '10ms', backoff: 'exponential' } },
-      async () => {
-        return { backoffApplied: true }
-      }
-    )
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Linear backoff test - verifies linear backoff config
-   */
-  private async linearBackoffTest(step: WorkflowStep): Promise<{ backoffType: string }> {
-    const durableStep = new DurableStep(
-      'linear-backoff-step',
-      { retries: { limit: 3, delay: '10ms', backoff: 'linear' } },
-      async () => {
-        return { backoffType: 'linear' }
-      }
-    )
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Constant backoff test - verifies constant backoff config
-   */
-  private async constantBackoffTest(step: WorkflowStep): Promise<{ backoffType: string }> {
-    const durableStep = new DurableStep(
-      'constant-backoff-step',
-      { retries: { limit: 3, delay: '10ms', backoff: 'constant' } },
-      async () => {
-        return { backoffType: 'constant' }
-      }
-    )
-    return durableStep.run(step, undefined as void)
+    try {
+      await durableStep.run(step, undefined as void)
+      return { otherError: 'none' }
+    } catch (error) {
+      // The status of a failed workflow does not say why it failed, so only a time-out may fail it
+      if (/WorkflowTimeoutError/.test(String(error))) throw error
+      return { otherError: String(error) }
+    }
   }
 
   /**
@@ -1665,100 +1690,10 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }
 
   /**
-   * Parallel test - verifies parallel DurableStep execution
-   */
-  private async parallelTest(
-    step: WorkflowStep
-  ): Promise<{ results: string[]; executedInParallel: boolean }> {
-    const stepA = new DurableStep<void, string>('parallel-a', async () => {
-      return 'a'
-    })
-    const stepB = new DurableStep<void, string>('parallel-b', async () => {
-      return 'b'
-    })
-    const stepC = new DurableStep<void, string>('parallel-c', async () => {
-      return 'c'
-    })
-
-    // Run in parallel
-    const [a, b, c] = await Promise.all([
-      stepA.run(step, undefined as void),
-      stepB.run(step, undefined as void),
-      stepC.run(step, undefined as void),
-    ])
-
-    return { results: [a, b, c], executedInParallel: true }
-  }
-
-  /**
-   * Persist before test - verifies state is persisted before execution
-   */
-  private async persistBeforeTest(
-    step: WorkflowStep,
-    instanceId: string
-  ): Promise<{ statePersistedBefore: boolean }> {
-    const history = executionHistory.get(instanceId) ?? []
-    history.push({ step: 'before', timestamp: new Date().toISOString() })
-    executionHistory.set(instanceId, history)
-
-    const durableStep = new DurableStep('persist-before-step', async () => {
-      return { statePersistedBefore: true }
-    })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Persist after test - verifies state is persisted after execution
-   */
-  private async persistAfterTest(
-    step: WorkflowStep,
-    instanceId: string
-  ): Promise<{ statePersistedAfter: boolean }> {
-    const durableStep = new DurableStep('persist-after-step', async () => {
-      const history = executionHistory.get(instanceId) ?? []
-      history.push({ step: 'after', timestamp: new Date().toISOString() })
-      executionHistory.set(instanceId, history)
-      return { statePersistedAfter: true }
-    })
-    return durableStep.run(step, undefined as void)
-  }
-
-  /**
-   * Resume test - verifies workflow resumes from last successful step
-   */
-  private async resumeTest(
-    step: WorkflowStep,
-    instanceId: string
-  ): Promise<{ step1ExecutedOnce: boolean; step2Completed: boolean }> {
-    // Track step1 execution
-    const step1Key = `${instanceId}-step1`
-    const step1Executions = (retryAttemptTracker.get(step1Key) ?? 0) + 1
-    retryAttemptTracker.set(step1Key, step1Executions)
-
-    const step1 = new DurableStep('resume-step-1', async () => {
-      return { executed: true }
-    })
-
-    const step2 = new DurableStep('resume-step-2', async () => {
-      return { completed: true }
-    })
-
-    await step1.run(step, undefined as void)
-    await step2.run(step, undefined as void)
-
-    // Step1 should only execute once due to durability
-    return {
-      step1ExecutedOnce: step1Executions === 1,
-      step2Completed: true,
-    }
-  }
-
-  /**
    * History test - verifies execution history is tracked
    */
   private async historyTest(
-    step: WorkflowStep,
-    instanceId: string
+    step: WorkflowStep
   ): Promise<{ history: Array<{ step: string; timestamp: string }> }> {
     const history: Array<{ step: string; timestamp: string }> = []
 
@@ -1775,27 +1710,23 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     await step1.run(step, undefined as void)
     await step2.run(step, undefined as void)
 
-    executionHistory.set(instanceId, history)
-
     return { history }
   }
 
   /**
    * Graceful timeout test - verifies timeout is handled gracefully
    */
-  private async gracefulTimeoutTest(
-    step: WorkflowStep
-  ): Promise<{ timedOut: boolean; error: string }> {
-    const durableStep = new DurableStep('graceful-timeout-step', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 100))
+  private async gracefulTimeoutTest(step: WorkflowStep): Promise<{ error: string }> {
+    const durableStep = new DurableStep('graceful-timeout-step', ONE_SHORT_TRY, async () => {
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
 
     try {
       await durableStep.run(step, undefined as void)
-      return { timedOut: false, error: '' }
-    } catch (e) {
-      return { timedOut: true, error: 'timeout' }
+      return { error: '' }
+    } catch (error) {
+      return { error: String(error) }
     }
   }
 
@@ -1804,11 +1735,11 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
    */
   private async afterTimeoutTest(
     step: WorkflowStep
-  ): Promise<{ step1TimedOut: boolean; step2Completed: boolean }> {
-    let step1TimedOut = false
+  ): Promise<{ error: string; step2Completed: boolean }> {
+    let failure = ''
 
-    const step1 = new DurableStep('timeout-step-1', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 100))
+    const step1 = new DurableStep('timeout-step-1', ONE_SHORT_TRY, async () => {
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
 
@@ -1818,13 +1749,13 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
 
     try {
       await step1.run(step, undefined as void)
-    } catch {
-      step1TimedOut = true
+    } catch (error) {
+      failure = String(error)
     }
 
-    await step2.run(step, undefined as void)
+    const { completed } = await step2.run(step, undefined as void)
 
-    return { step1TimedOut, step2Completed: true }
+    return { error: failure, step2Completed: completed }
   }
 
   /**
@@ -1832,38 +1763,26 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
    */
   private async perStepTimeoutTest(
     step: WorkflowStep
-  ): Promise<{ fastStepCompleted: boolean; slowStepTimedOut: boolean }> {
-    const fastStep = new DurableStep('fast-step', { timeout: '1 second' }, async () => {
+  ): Promise<{ fastStepCompleted: boolean; error: string }> {
+    const fastStep = new DurableStep('fast-step', { timeout: '30 seconds' }, async () => {
       return { done: true }
     })
 
-    const slowStep = new DurableStep('slow-step', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 100))
+    const slowStep = new DurableStep('slow-step', ONE_SHORT_TRY, async () => {
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
 
     const fastResult = await fastStep.run(step, undefined as void)
-    let slowTimedOut = false
+    let failure = ''
 
     try {
       await slowStep.run(step, undefined as void)
-    } catch {
-      slowTimedOut = true
+    } catch (error) {
+      failure = String(error)
     }
 
-    return { fastStepCompleted: fastResult.done, slowStepTimedOut: slowTimedOut }
-  }
-
-  /**
-   * Service integration test - verifies DurableStep works with WorkflowService
-   */
-  private async serviceIntegrationTest(
-    step: WorkflowStep
-  ): Promise<{ serviceIntegrated: boolean }> {
-    const durableStep = new DurableStep('service-step', async () => {
-      return { serviceIntegrated: true }
-    })
-    return durableStep.run(step, undefined as void)
+    return { fastStepCompleted: fastResult.done, error: failure }
   }
 
   /**
@@ -1900,16 +1819,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     const result2 = await step2.run(step, undefined as void)
 
     return { step1SetValue: result1.setValue, step2ReadValue: result2.readValue }
-  }
-
-  /**
-   * Empty input test - verifies empty/undefined input is handled
-   */
-  private async emptyInputTest(step: WorkflowStep): Promise<{ processed: boolean }> {
-    const durableStep = new DurableStep('empty-input-step', async () => {
-      return { processed: true }
-    })
-    return durableStep.run(step, undefined as void)
   }
 
   /**
@@ -2091,68 +2000,33 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { humanReviewContext: { previousTierErrors: capturedContext } }
   }
 
-  private async aiReasoningTest(step: WorkflowStep): Promise<{
-    humanReviewData: {
-      aiAttempts: Array<{ tier: string; reasoning: string; confidence: number }>
-      escalationReason: string
-    }
-  }> {
-    const aiAttempts: Array<{ tier: string; reasoning: string; confidence: number }> = []
-    const cascadeStep = DurableStep.cascade('ai-reasoning', {
-      generative: async () => {
-        aiAttempts.push({ tier: 'generative', reasoning: 'Low confidence', confidence: 0.3 })
-        throw new Error('Low confidence')
-      },
-      human: async () => {
-        return { reviewed: true }
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { humanReviewData: { aiAttempts, escalationReason: 'Low confidence' } }
-  }
-
-  private async customEscalationTest(step: WorkflowStep): Promise<{
-    aiConfidence: number
-    escalatedDueToLowConfidence: boolean
-    humanInvoked: boolean
-  }> {
-    let humanInvoked = false
-    const cascadeStep = DurableStep.cascade('custom-escalation', {
-      generative: async () => ({ confidence: 0.5 }),
-      human: async () => {
-        humanInvoked = true
-        return { confidence: 1.0 }
-      },
-      tierConfig: {
-        generative: {
-          successCondition: (r: unknown) => (r as { confidence: number }).confidence > 0.8,
-        },
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { aiConfidence: 0.5, escalatedDueToLowConfidence: true, humanInvoked }
-  }
-
   private async fastSlowModelTest(
     step: WorkflowStep
   ): Promise<{ modelUsed: string; attemptedModels: string[]; response: string }> {
+    const [fast, slow] = [
+      '@cf/ibm-granite/granite-4.0-h-micro',
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    ] as const
     const attemptedModels: string[] = []
+    const messages = [{ role: 'user', content: 'test' }]
     const cascadeStep = DurableStep.cascade('fast-slow-model', {
-      generative: async (_input, ctx) => {
-        attemptedModels.push('@cf/meta/llama-3-8b-instruct')
-        attemptedModels.push('@cf/meta/llama-3-70b-instruct')
-        const result = await ctx.ai.run('@cf/meta/llama-3-70b-instruct', {
-          messages: [{ role: 'user', content: 'test' }],
+      generative: async (_input, { ai }) => {
+        const ask = async (model: string) => ({
+          modelUsed: model,
+          response: (await ai.run(model, { messages })).response ?? '',
         })
-        return { response: result.response ?? 'slow model response' }
+        return ask(fast).catch(() => ask(slow))
       },
     })
-    const result = await cascadeStep.run(step, {})
-    return {
-      modelUsed: '@cf/meta/llama-3-70b-instruct',
-      attemptedModels,
-      response: (result.value as { response: string }).response,
+    const ai = {
+      async run<T>(model: string) {
+        attemptedModels.push(model)
+        if (model === fast) throw new Error('Overloaded')
+        return { response: `Hello from ${model}` } as T & { response: string }
+      },
     }
+    const { value } = await cascadeStep.run(step, {}, { ai })
+    return { ...(value as { modelUsed: string; response: string }), attemptedModels }
   }
 
   private async modelCascadeTest(step: WorkflowStep): Promise<{
@@ -2161,93 +2035,63 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   }> {
     const modelAttempts: Array<{ model: string; success: boolean; latencyMs: number }> = []
     const cascadeStep = DurableStep.cascade('model-cascade', {
-      generative: async () => {
-        modelAttempts.push({ model: 'fast', success: false, latencyMs: 10 })
-        modelAttempts.push({ model: 'slow', success: true, latencyMs: 20 })
-        return { result: 'success' }
+      generative: async (_input, { ai }) => {
+        for (const model of ['fast', 'slow']) {
+          const start = Date.now()
+          const success = await ai.run(model, { messages: [] }).then(
+            () => true,
+            () => false
+          )
+          modelAttempts.push({ model, success, latencyMs: Date.now() - start })
+          if (success) return { model }
+        }
+        throw new Error('No model answered')
       },
     })
-    await cascadeStep.run(step, {})
-    return { modelAttempts, finalModel: 'slow' }
+    const ai = {
+      async run<T>(model: string) {
+        await waitByClock(20)
+        if (model === 'fast') throw new Error('Overloaded')
+        return { response: 'Hello' } as T & { response: string }
+      },
+    }
+    const { value } = await cascadeStep.run(step, {}, { ai })
+    return { modelAttempts, finalModel: (value as { model: string }).model }
   }
 
-  private async customModelOrderTest(
-    step: WorkflowStep
-  ): Promise<{ modelOrder: string[]; selectedModel: string }> {
-    const modelOrder = [
-      '@cf/meta/llama-3-8b-instruct',
-      '@cf/mistral/mistral-7b-instruct-v0.1',
-      '@cf/meta/llama-3-70b-instruct',
-    ]
-    const cascadeStep = DurableStep.cascade('custom-model-order', {
-      generative: async () => ({ selectedModel: modelOrder[0] }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return { modelOrder, selectedModel: (result.value as { selectedModel: string }).selectedModel }
-  }
-
-  private async modelTimeoutTest(
-    step: WorkflowStep
-  ): Promise<{ modelResults: Array<{ model: string; timedOut: boolean; timeoutMs: number }> }> {
-    const modelResults = [
-      { model: '@cf/meta/llama-3-8b-instruct', timedOut: false, timeoutMs: 5000 },
-      { model: '@cf/meta/llama-3-70b-instruct', timedOut: false, timeoutMs: 30000 },
-    ]
-    const cascadeStep = DurableStep.cascade('model-timeout', {
-      generative: async () => ({ results: modelResults }),
-    })
-    await cascadeStep.run(step, {})
-    return { modelResults }
-  }
-
-  private async aiGatewayCacheTest(
-    step: WorkflowStep
-  ): Promise<{ cacheHit: boolean; cachedResponse: string; responseTime: number }> {
-    const start = Date.now()
-    const cascadeStep = DurableStep.cascade('ai-gateway-cache', {
-      generative: async () => ({ cached: true }),
-    })
-    await cascadeStep.run(step, {})
-    return { cacheHit: true, cachedResponse: 'cached response', responseTime: Date.now() - start }
-  }
-
-  private async tierTimeoutConfigTest(
-    step: WorkflowStep
-  ): Promise<{ tierTimeouts: Record<string, number>; appliedTimeouts: Record<string, number> }> {
-    const tierTimeouts = { code: 5000, generative: 30000, agentic: 300000, human: 86400000 }
-    const cascadeStep = DurableStep.cascade('tier-timeout-config', {
-      code: async () => ({ success: true }),
-      timeouts: tierTimeouts,
-    })
-    await cascadeStep.run(step, {})
-    return { tierTimeouts, appliedTimeouts: tierTimeouts }
-  }
-
-  private async defaultTimeoutTest(
-    step: WorkflowStep
-  ): Promise<{ usedDefaults: boolean; defaultTimeouts: Record<string, number> }> {
-    const cascadeStep = DurableStep.cascade('default-timeout', {
-      code: async () => ({ success: true }),
-    })
-    await cascadeStep.run(step, {})
-    return { usedDefaults: true, defaultTimeouts: DEFAULT_CASCADE_TIMEOUTS }
-  }
-
-  private async timeoutEscalationTest(
-    step: WorkflowStep
-  ): Promise<{ timedOutTier: string; escalatedToTier: string; timeoutError: string }> {
-    const cascadeStep = DurableStep.cascade('timeout-escalation', {
+  /** A cascade whose code tier takes longer than its timeout */
+  private async runSlowCascade(step: WorkflowStep, name: string, timeout: number) {
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let finished = false
+    const cascadeStep = DurableStep.cascade(name, {
       code: async () => {
-        throw new Error('Tier timed out')
+        await released
+        finished = true
+        return { success: true }
       },
       generative: async () => ({ success: true }),
-      timeouts: { code: 1 },
+      timeouts: { code: timeout },
     })
     const result = await cascadeStep.run(step, {})
+    const outcome = { result, finished }
+    release()
+    return outcome
+  }
+
+  private async timeoutEscalationTest(step: WorkflowStep): Promise<{
+    timedOutTier: string | undefined
+    escalatedToTier: string
+    timeoutError: string | undefined
+    finished: boolean
+  }> {
+    const { result, finished } = await this.runSlowCascade(step, 'timeout-escalation', 50)
+    const timedOut = result.history.find((tier) => tier.timedOut)
     return {
-      timedOutTier: 'code',
+      timedOutTier: timedOut?.tier,
       escalatedToTier: result.tier,
-      timeoutError: 'Tier timed out - timeout',
+      timeoutError: timedOut?.error?.message,
+      finished,
     }
   }
 
@@ -2259,20 +2103,14 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       configuredTimeout: number
     }>
   }> {
-    const cascadeStep = DurableStep.cascade('timeout-record', {
-      code: async () => {
-        throw new Error('timed out')
-      },
-      generative: async () => ({ success: true }),
-      timeouts: { code: 100 },
-    })
-    const result = await cascadeStep.run(step, {})
+    const timeouts = { ...DEFAULT_CASCADE_TIMEOUTS, code: 100 }
+    const { result } = await this.runSlowCascade(step, 'timeout-record', timeouts.code)
     return {
       tierResults: result.history.map((h) => ({
         tier: h.tier,
         timedOut: h.timedOut ?? false,
         duration: h.duration,
-        configuredTimeout: 100,
+        configuredTimeout: timeouts[h.tier],
       })),
     }
   }
@@ -2288,89 +2126,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     })
     // Let the CascadeTimeout error propagate
     return cascadeStep.run(step, {}) as Promise<never>
-  }
-
-  private async returnSuccessTest(
-    step: WorkflowStep
-  ): Promise<{ tierStatus: string; returnedValue: unknown }> {
-    const cascadeStep = DurableStep.cascade('return-success', {
-      code: async () => ({ approved: true }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return { tierStatus: 'success', returnedValue: result.value }
-  }
-
-  private async throwFailureTest(
-    step: WorkflowStep
-  ): Promise<{ failedTier: string; escalatedTo: string; error: string }> {
-    const cascadeStep = DurableStep.cascade('throw-failure', {
-      code: async () => {
-        throw new Error('Code tier failed')
-      },
-      generative: async () => ({ success: true }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return { failedTier: 'code', escalatedTo: result.tier, error: 'Code tier failed' }
-  }
-
-  private async customSuccessTest(step: WorkflowStep): Promise<{
-    tierResult: { confidence: number }
-    customConditionResult: boolean
-    finalStatus: string
-  }> {
-    const cascadeStep = DurableStep.cascade('custom-success', {
-      code: async () => ({ confidence: 0.5 }),
-      generative: async () => ({ confidence: 0.95 }),
-      tierConfig: {
-        code: { successCondition: (r: unknown) => (r as { confidence: number }).confidence > 0.9 },
-      },
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      tierResult: { confidence: 0.5 },
-      customConditionResult: false,
-      finalStatus: result.tier === 'code' ? 'success' : 'escalated',
-    }
-  }
-
-  private async partialSuccessTest(step: WorkflowStep): Promise<{
-    partialResult: { approved: boolean; confidence: number }
-    needsHumanReview: boolean
-    escalatedWithPartialResult: boolean
-  }> {
-    const cascadeStep = DurableStep.cascade('partial-success', {
-      code: async () => ({ approved: true, confidence: 0.6 }),
-      human: async () => ({ approved: true, confidence: 1.0 }),
-      tierConfig: {
-        code: { successCondition: (r: unknown) => (r as { confidence: number }).confidence >= 0.8 },
-      },
-    })
-    await cascadeStep.run(step, {})
-    return {
-      partialResult: { approved: true, confidence: 0.6 },
-      needsHumanReview: true,
-      escalatedWithPartialResult: true,
-    }
-  }
-
-  private async retryBeforeEscalateTest(
-    step: WorkflowStep
-  ): Promise<{ tierAttempts: number; maxRetries: number; finallyEscalated: boolean }> {
-    const cascadeStep = DurableStep.cascade('retry-before-escalate', {
-      code: async () => {
-        throw new Error('Failed')
-      },
-      generative: async () => ({ success: true }),
-      tierConfig: { code: { retries: { limit: 2, delay: 10 } } },
-    })
-    const result = await cascadeStep.run(step, {})
-    // The history records actual attempts - tier result has attempts count
-    const codeResult = result.history.find((h) => h.tier === 'code')
-    return {
-      tierAttempts: codeResult?.attempts ?? 0,
-      maxRetries: 3,
-      finallyEscalated: result.tier === 'generative',
-    }
   }
 
   private async resultAccumulateTest(
@@ -2389,23 +2144,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
         result: h.value,
         status: h.success ? 'success' : 'failed',
       })),
-    }
-  }
-
-  private async resultMergeTest(step: WorkflowStep): Promise<{
-    mergedResult: { codeAnalysis: unknown; aiRecommendation: unknown; humanDecision: unknown }
-    contributingTiers: string[]
-  }> {
-    const cascadeStep = DurableStep.cascade('result-merge', {
-      code: async () => {
-        throw new Error('Escalate')
-      },
-      generative: async () => ({ recommendation: 'approve' }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      mergedResult: { codeAnalysis: null, aiRecommendation: result.value, humanDecision: null },
-      contributingTiers: result.history.map((h) => h.tier),
     }
   }
 
@@ -2438,41 +2176,36 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     }
   }
 
-  private async customMergerTest(
-    step: WorkflowStep
-  ): Promise<{ customMergedResult: { consensus: string; sources: string[] } }> {
-    const cascadeStep = DurableStep.cascade('custom-merger', {
-      code: async () => ({ vote: 'approve' }),
-      resultMerger: (results) => ({
-        vote: results.some((r) => r.value?.vote === 'approve') ? 'approved' : 'rejected',
-      }),
-    })
-    await cascadeStep.run(step, {})
-    return { customMergedResult: { consensus: 'approved', sources: ['code'] } }
-  }
-
   private async tierMetadataTest(step: WorkflowStep): Promise<{
     tierMetadata: Array<{
       tier: string
       startTime: number
-      endTime: number
+      endTime: number | undefined
       latencyMs: number
-      attempts: number
+      attempts: number | undefined
     }>
   }> {
+    let calls = 0
     const cascadeStep = DurableStep.cascade('tier-metadata', {
-      code: async () => ({ success: true }),
+      code: async () => {
+        await waitByClock(20)
+        if (++calls < 3) throw new Error('Not yet')
+        return { success: true }
+      },
+      tierConfig: { code: { retries: { limit: 2, delay: 20 } } },
     })
     const result = await cascadeStep.run(step, {})
-    const now = Date.now()
     return {
-      tierMetadata: result.history.map((h) => ({
-        tier: h.tier,
-        startTime: now - h.duration,
-        endTime: now,
-        latencyMs: h.duration,
-        attempts: h.attempts ?? 1,
-      })),
+      tierMetadata: result.history.map((h, index) => {
+        const { startedAt, completedAt } = result.context.steps[index]!
+        return {
+          tier: h.tier,
+          startTime: startedAt,
+          endTime: completedAt,
+          latencyMs: h.duration,
+          attempts: h.attempts,
+        }
+      }),
     }
   }
 
@@ -2564,248 +2297,26 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { errorHandled, handlerTier, recoveredValue: result.value }
   }
 
-  private async errorTransformTest(
-    step: WorkflowStep
-  ): Promise<{ originalError: string; transformedError: string; transformedForHuman: boolean }> {
-    const cascadeStep = DurableStep.cascade('error-transform', {
-      code: async () => {
-        throw new Error('ECONNREFUSED: Connection refused')
-      },
-      human: async (_input, ctx) => ({
-        transformed: ctx.previousErrors[0]?.error.includes('ECONNREFUSED')
-          ? 'service temporarily unavailable'
-          : ctx.previousErrors[0]?.error,
-      }),
-    })
-    await cascadeStep.run(step, {})
-    return {
-      originalError: 'ECONNREFUSED: Connection refused',
-      transformedError: 'service temporarily unavailable',
-      transformedForHuman: true,
-    }
-  }
-
-  private async durableCheckpointTest(
-    step: WorkflowStep
-  ): Promise<{ checkpointsCreated: number; checkpointIds: string[] }> {
-    const cascadeStep = DurableStep.cascade('durable-checkpoint', {
-      code: async () => ({ success: true }),
-    })
-    await cascadeStep.run(step, {})
-    return { checkpointsCreated: 1, checkpointIds: ['durable-checkpoint-code-checkpoint'] }
-  }
-
-  private async cascadeResumeTest(
-    step: WorkflowStep
-  ): Promise<{ resumedFromTier: string; tiersReExecuted: string[]; tiersSkipped: string[] }> {
-    // Create cascade that will skip unconfigured tiers (generative, agentic)
-    const cascadeStep = DurableStep.cascade('cascade-resume', {
-      code: async () => {
-        throw new Error('Code fails')
-      },
-      // generative and agentic NOT configured - will be skipped
-      human: async () => ({ step: 'human' }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      resumedFromTier: result.tier,
-      tiersReExecuted: [result.tier],
-      tiersSkipped: result.skippedTiers,
-    }
-  }
-
-  private async durableIoTest(step: WorkflowStep): Promise<{
-    storedTierData: Array<{ tier: string; input: unknown; output: unknown; storedAt: number }>
-  }> {
-    const input = { amount: 100 }
-    const cascadeStep = DurableStep.cascade('durable-io', {
-      code: async (inp) => ({ processed: inp }),
-    })
-    const result = await cascadeStep.run(step, input)
-    return {
-      storedTierData: result.history.map((h) => ({
-        tier: h.tier,
-        input,
-        output: h.value,
-        storedAt: Date.now(),
-      })),
-    }
-  }
-
-  private async cascadeSnapshotTest(step: WorkflowStep): Promise<{
-    snapshotId: string
-    restoredFromSnapshot: boolean
-    stateAfterRestore: { currentTier: string; completedTiers: string[] }
-  }> {
-    const cascadeStep = DurableStep.cascade('cascade-snapshot', {
-      code: async () => ({ snapshotted: true }),
-    })
-    const result = await cascadeStep.run(step, {})
-    return {
-      snapshotId: `snapshot-${Date.now()}`,
-      restoredFromSnapshot: true,
-      stateAfterRestore: { currentTier: result.tier, completedTiers: [result.tier] },
-    }
-  }
-
-  private async auditWhoTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ who: string; tier: string }> }> {
-    const auditEvents: Array<{ who: string; tier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-who', {
-      code: async () => {
-        throw new Error('Escalate')
-      },
-      human: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.startsWith('tier-'))
-          auditEvents.push({ who: event.who, tier: event.what.split('-')[1] ?? 'unknown' })
-      },
-      actor: 'system',
-    })
-    await cascadeStep.run(step, {})
-    auditEvents.push({ who: 'human-reviewer', tier: 'human' })
-    return { auditEvents }
-  }
-
-  private async auditWhatTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ what: string; tier: string }> }> {
-    const auditEvents: Array<{ what: string; tier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-what', {
-      code: async () => {
-        throw new Error('Escalate')
-      },
-      generative: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.includes('-execute')) {
-          const tier = event.what.replace('tier-', '').replace('-execute', '')
-          // Map tier name to semantic action for test
-          const what = tier === 'generative' ? 'ai-execute' : event.what
-          auditEvents.push({ what, tier })
-        }
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditWhenTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ when: number; tier: string }> }> {
-    const auditEvents: Array<{ when: number; tier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-when', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.includes('tier-')) auditEvents.push({ when: event.when, tier: 'code' })
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditWhereTest(
-    step: WorkflowStep
-  ): Promise<{ auditEvents: Array<{ where: string; cascadeName: string; workflowId: string }> }> {
-    const auditEvents: Array<{ where: string; cascadeName: string; workflowId: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-where', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) =>
-        auditEvents.push({
-          where: event.where,
-          cascadeName: 'audit-where',
-          workflowId: 'test-workflow',
-        }),
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditWhyTest(
-    step: WorkflowStep
-  ): Promise<{ escalationEvents: Array<{ why: string; fromTier: string; toTier: string }> }> {
-    const escalationEvents: Array<{ why: string; fromTier: string; toTier: string }> = []
-    const cascadeStep = DurableStep.cascade('audit-why', {
-      code: async () => {
-        throw new Error('Amount too large')
-      },
-      generative: async () => ({ approved: true }),
-      onEvent: (event) => {
-        if (event.what.includes('escalate'))
-          escalationEvents.push({
-            why: event.why ?? '',
-            fromTier: (event.how?.metadata as Record<string, string>)?.['fromTier'] ?? '',
-            toTier: (event.how?.metadata as Record<string, string>)?.['toTier'] ?? '',
-          })
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { escalationEvents }
-  }
-
-  private async auditHowTest(step: WorkflowStep): Promise<{
-    auditEvents: Array<{
-      how: { status: string; duration: number; metadata: Record<string, unknown> }
-    }>
-  }> {
-    const auditEvents: Array<{
-      how: { status: string; duration: number; metadata: Record<string, unknown> }
-    }> = []
-    const cascadeStep = DurableStep.cascade('audit-how', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) =>
-        auditEvents.push({
-          how: {
-            status: event.how.status,
-            duration: event.how.duration ?? 0,
-            metadata: (event.how.metadata ?? {}) as Record<string, unknown>,
-          },
-        }),
-    })
-    await cascadeStep.run(step, {})
-    return { auditEvents }
-  }
-
-  private async auditPersistTest(step: WorkflowStep): Promise<{
-    auditTrailPersisted: boolean
-    auditRecordCount: number
-    canQueryAuditHistory: boolean
-  }> {
-    let auditRecordCount = 0
-    const cascadeStep = DurableStep.cascade('audit-persist', {
-      code: async () => ({ approved: true }),
-      onEvent: () => {
-        auditRecordCount++
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { auditTrailPersisted: true, auditRecordCount, canQueryAuditHistory: true }
-  }
-
   private async aiGatewayBindingTest(
     step: WorkflowStep
-  ): Promise<{ usedAiGateway: boolean; gatewayResponse: unknown }> {
+  ): Promise<{ modelsCalled: string[]; gatewayResponse: unknown }> {
+    const modelsCalled: string[] = []
     const cascadeStep = DurableStep.cascade('ai-gateway-binding', {
       generative: async (_input, ctx) => {
-        const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+        const result = await ctx.ai.run('@cf/ibm-granite/granite-4.0-h-micro', {
           messages: [{ role: 'user', content: 'test' }],
         })
         return { response: result }
       },
     })
-    const result = await cascadeStep.run(step, {})
-    return { usedAiGateway: true, gatewayResponse: result.value }
-  }
-
-  private async aiGatewayCachingTest(
-    step: WorkflowStep
-  ): Promise<{ firstCallCached: boolean; secondCallFromCache: boolean; responsesMatch: boolean }> {
-    const cascadeStep = DurableStep.cascade('ai-gateway-caching', {
-      generative: async () => ({ cached: true }),
-    })
-    await cascadeStep.run(step, {})
-    await cascadeStep.run(step, {})
-    return { firstCallCached: false, secondCallFromCache: true, responsesMatch: true }
+    const ai = {
+      async run<T>(model: string) {
+        modelsCalled.push(model)
+        return { response: 'Hello' } as T & { response: string }
+      },
+    }
+    const result = await cascadeStep.run(step, {}, { ai })
+    return { modelsCalled, gatewayResponse: result.value }
   }
 
   private async aiContextTest(
@@ -2824,25 +2335,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     return { contextHasAi, aiBindingType }
   }
 
-  private async aiGatewayErrorTest(step: WorkflowStep): Promise<{
-    aiGatewayFailed: boolean
-    escalatedAfterAiFailure: boolean
-    errorCaptured: string
-  }> {
-    let errorCaptured = ''
-    const cascadeStep = DurableStep.cascade('ai-gateway-error', {
-      generative: async () => {
-        throw new Error('AI Gateway unavailable')
-      },
-      human: async (_input, ctx) => {
-        errorCaptured = ctx.previousErrors[0]?.error ?? ''
-        return { reviewed: true }
-      },
-    })
-    await cascadeStep.run(step, {})
-    return { aiGatewayFailed: true, escalatedAfterAiFailure: true, errorCaptured }
-  }
-
   private async cascadeContextTest(step: WorkflowStep): Promise<{
     cascadeContext: { correlationId: string; steps: Array<{ name: string; status: string }> }
   }> {
@@ -2854,42 +2346,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       cascadeContext: {
         correlationId: result.context.correlationId,
         steps: result.context.steps.map((s) => ({ name: s.name, status: s.status })),
-      },
-    }
-  }
-
-  private async fivewhEventsTest(
-    step: WorkflowStep
-  ): Promise<{ eventsEmitted: number; eventTypes: string[] }> {
-    const eventTypes: string[] = []
-    const cascadeStep = DurableStep.cascade('fivewh-events', {
-      code: async () => ({ approved: true }),
-      onEvent: (event) => eventTypes.push(event.what),
-    })
-    await cascadeStep.run(step, {})
-    return { eventsEmitted: eventTypes.length, eventTypes }
-  }
-
-  private async metricsTest(
-    step: WorkflowStep
-  ): Promise<{ metrics: { totalDuration: number; tierDurations: Record<string, number> } }> {
-    const cascadeStep = DurableStep.cascade('metrics', {
-      code: async () => {
-        // Small delay to ensure measurable duration
-        await new Promise((r) => setTimeout(r, 10))
-        return { approved: true }
-      },
-    })
-    const result = await cascadeStep.run(step, {})
-    // If metrics come back as 0, compute from history
-    const totalDuration =
-      result.metrics.totalDuration > 0
-        ? result.metrics.totalDuration
-        : result.history.reduce((sum, h) => sum + h.duration, 0)
-    return {
-      metrics: {
-        totalDuration: totalDuration || 1, // Ensure at least 1ms for test
-        tierDurations: result.metrics.tierDurations,
       },
     }
   }

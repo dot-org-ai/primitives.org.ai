@@ -7,6 +7,8 @@ description: Task assignment, skills matching, and queue management
 
 Route tasks to the right humans based on skills, availability, workload, and other factors.
 
+> Not supported yet: `human-in-the-loop` does not export `human`. This page describes the plan. Today, you name the `assignee` of each request to `Human()` from [`human-in-the-loop`](/packages/human-in-the-loop), and list open requests with `getQueue()`. To send a request to a person, use [`digital-workers`](/packages/digital-workers).
+
 ## Basic Routing
 
 ```typescript

@@ -53,10 +53,11 @@ export function validateEntity(
 
     // Check relation targets exist in the graph
     if (field.isRelation && field.relatedType) {
-      if (!graph.entities.has(field.relatedType)) {
+      for (const type of field.unionTypes ?? [field.relatedType]) {
+        if (graph.entities.has(type)) continue
         errors.push({
           code: 'UNKNOWN_RELATION_TARGET',
-          message: `Relation '${entity.name}.${fieldName}' references non-existent entity '${field.relatedType}'`,
+          message: `Relation '${entity.name}.${fieldName}' references non-existent entity '${type}'`,
           entity: entity.name,
           field: fieldName,
         })
@@ -149,7 +150,7 @@ export function validateEntity(
  * Checks all entities for:
  * - Unknown field types
  * - Invalid directive field references ($partitionBy, $index, $fts, $vector)
- * - Relation targets referencing non-existent entities
+ * - Relation targets referencing non-existent entities, each type of a union
  * - Conflicting modifiers (! + ?)
  *
  * @param graph - The parsed graph to validate

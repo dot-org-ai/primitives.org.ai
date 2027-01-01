@@ -8,6 +8,8 @@ icon: Zap
 
 An Action is a [Verb](/verb) bound to specific [Things](/thing), ready to be executed.
 
+> Not supported yet: the functions `Action()`, `Action.from()`, `Approve.bind()`, `Queue.push()` and `requireApproval()` in these examples do not exist. This page describes the plan. To record an action today, use `perform()` of [`digital-objects`](/digital-objects/actions). To queue work, use `createTask()` and `taskQueue` from `digital-tasks`. To get an approval, use `approve()` from [`digital-workers`](/packages/digital-workers).
+
 ## Overview
 
 While a **Verb** defines an operation abstractly, an **Action** is that operation bound to specific arguments. Actions can be queued, scheduled, approved, or executed immediately.
@@ -48,13 +50,17 @@ const action = await Action.from('Approve invoice #1234 as admin')
 Actions have a lifecycle:
 
 ```typescript
-action.status  // 'pending' | 'approved' | 'executing' | 'completed' | 'failed'
+action.status  // 'pending' | 'active' | 'completed' | 'failed' | 'cancelled' | 'refused'
 
 // Check state
 action.isPending    // true if not yet executed
 action.isCompleted  // true if successfully executed
 action.isFailed     // true if execution failed
 ```
+
+Approval is not a status. An approved action stays `pending` until it starts, and carries `approval: 'approved'`. An action that is not allowed to run ends as `refused`, not `failed`.
+
+The list comes from `digital-objects`. See [Action Status](/digital-objects/actions#action-status).
 
 ## Queuing Actions
 

@@ -26,6 +26,9 @@
  * })
  */
 
+import { printableError, thrownError } from '@org.ai/types'
+import { firstBrackets, splitAtOperator, textOfLine } from './operator-text.js'
+
 // ============================================
 // Type Inference from Description Strings
 // ============================================
@@ -43,7 +46,7 @@ type InferFieldType<T> =
     : T extends `${string} (boolean)`
     ? boolean
     : // Enum pattern
-    T extends `${infer A} | ${infer Rest}`
+    T extends `${string} | ${string}`
     ? ParseEnum<T>
     : // Cascade patterns (extract the field type, not the cascade)
     T extends `${string} ->${string}`
@@ -175,14 +178,15 @@ export interface DOContext {
   put: (id: string, data: Record<string, unknown>) => DOInstance
   delete: (id: string) => boolean
 
-  // Cascade operations
+  /** Not supported yet: always rejects */
   cascade: (instance: DOInstance, field: string) => Promise<void>
+  /** Not supported yet: always rejects */
   search: (instance: DOInstance, field: string) => Promise<void>
 
   // Function execution
   call: (name: string, ...args: unknown[]) => Promise<unknown>
 
-  // Event emission
+  /** Not supported yet: always throws */
   emit: (event: string, payload: unknown) => void
 
   // Storage access
@@ -249,19 +253,16 @@ interface ParsedDefinition {
 // Parsing Utilities
 // ============================================
 
-// Operators ordered by length (longest first for proper matching)
-const CASCADE_OPERATORS = ['<~>', '<->', '<~', '~>', '<-', '->'] as const
-// Regex with optional description before operator
-const CASCADE_REGEX = /^(.*?)\s*(<~>|<->|<~|~>|<-|->)\s*(.+)$/
-const TYPE_SUFFIX_REGEX = /\s*\((number|date|boolean)\)\s*$/i
-const ENUM_REGEX = /^[\w\s]+(\s*\|\s*[\w\s]+)+$/
-const CRON_REGEX =
-  /^([\*\d,\-\/]+)\s+([\*\d,\-\/]+)\s+([\*\d,\-\/]+)\s+([\*\d,\-\/]+)\s+([\*\d,\-\/]+)$/
+// Longest first, so that the longest one matches
+const CASCADE_OPERATORS: readonly CascadeOperator[] = ['<~>', '<->', '<~', '~>', '<-', '->']
+// In these, a run of blanks is only read from its start, so that a long one takes linear time
+const TYPE_SUFFIX_REGEX = /(?<!\s)\s*\((number|date|boolean)\)\s*$/i
+const ENUM_REGEX = /^[\w\s]+(\|[\w\s]+)+$/
+const CRON_REGEX = /^([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)$/
 const MIGRATE_REGEX = /^migrate\.(\d+)$/
-const ROUTE_PARAM_REGEX = /^:(\w+)\s+(.+)$/ // :tenant ->Type
+const ROUTE_PARAM_REGEX = /^:(\w+)\s/ // :tenant ->Type
 const TARGET_PREDICATE_REGEX = /^(\w+)\.(\w+)$/ // Type.predicate
-const FILTER_REGEX = /\[([^\]]+)\]/ // [status=active, plan=Pro]
-const FILTER_CONDITION_REGEX = /(\w+)\s*(=|!=|>=|<=|>|<)\s*(.+)/
+const FILTER_CONDITION_REGEX = /(?<!\w)(\w+)\s*(=|!=|>=|<=|>|<)\s*(.+)/
 const TEMPLATE_VAR_REGEX = /\{(\w+)\}/g
 
 /**
@@ -320,18 +321,17 @@ export function parseCascade(value: string): { description: string; cascade?: Ca
   let parseValue = value
 
   const routeMatch = value.match(ROUTE_PARAM_REGEX)
-  if (routeMatch && routeMatch[1] && routeMatch[2]) {
+  const routed = routeMatch && textOfLine(value.slice(routeMatch[0].length))
+  if (routed) {
     routeParam = routeMatch[1]
-    parseValue = routeMatch[2]
+    parseValue = routed
   }
 
   // Match cascade operator
-  const match = parseValue.match(CASCADE_REGEX)
+  const match = splitAtOperator(parseValue, CASCADE_OPERATORS)
   if (!match) return { description: value }
 
-  const [, rawDescription = '', operator, targetPart = ''] = match
-  const op = operator as CascadeOperator
-  const description = rawDescription.trim()
+  const { before: description, operator: op } = match
 
   // Parse target: could be 'Type', 'Type.predicate', or 'Type[filters]'
   let targetType: string
@@ -339,11 +339,11 @@ export function parseCascade(value: string): { description: string; cascade?: Ca
   let filters: FilterCondition[] | undefined
 
   // Extract filters if present
-  let targetClean = targetPart.trim()
-  const filterMatch = targetClean.match(FILTER_REGEX)
-  if (filterMatch && filterMatch[1]) {
-    filters = parseFilters(filterMatch[1])
-    targetClean = targetClean.replace(FILTER_REGEX, '').trim()
+  let targetClean = match.after
+  const brackets = firstBrackets(targetClean)
+  if (brackets) {
+    filters = parseFilters(brackets.content)
+    targetClean = (targetClean.slice(0, brackets.start) + targetClean.slice(brackets.end)).trim()
   }
 
   // Check for Type.predicate format
@@ -546,6 +546,27 @@ function parseDefinition(def: DODefinition): ParsedDefinition {
 // DigitalObjectDefinition Class
 // ============================================
 
+/** The migrations that run now. A second start of the same storage waits for them. */
+const migrating = new WeakMap<DOStorage, Promise<void>>()
+
+/**
+ * The ID of the object that a storage belongs to, which is kept in it. Undefined if the storage does not
+ * keep it, or where Workers gives no random numbers, which is outside a request.
+ */
+function markOf(storage: DOStorage): string | undefined {
+  try {
+    const mark = storage.get<string>('$bound')
+    if (mark) return mark
+    storage.put('$bound', crypto.randomUUID())
+    return storage.get<string>('$bound') ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as PromiseLike<unknown> | null | undefined)?.then === 'function'
+
 export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   readonly $type: string
   readonly $id?: string | undefined
@@ -557,6 +578,20 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   private _parsed: ParsedDefinition
   private _storage?: DOStorage | undefined
   private _context?: DOContext | undefined
+  private _ready?: Promise<void> | undefined
+  /** Whether `bind()` returned this. Then it has one storage forever. */
+  private _isBound = false
+  /** What a definition that `bind()` did not return uses. It has no state of its own. */
+  private _shared?:
+    | {
+        bound: DigitalObjectDefinition<T>
+        storage: DOStorage | undefined
+        mark?: string | undefined
+      }
+    | 'several'
+    /** The first `bind()` failed, so there is no storage to use */
+    | 'failed'
+    | undefined
   private _memoryInstances = new Map<string, Record<string, unknown>>()
 
   constructor(definition: T, storage?: DOStorage) {
@@ -574,23 +609,125 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   // Storage Binding
   // ========================================
 
-  /** Bind to DO storage for persistence */
+  /**
+   * Returns this definition with its records in `storage`, and runs the migrations that the storage has
+   * not had yet. Keep what it returns, and use that: one definition can serve many storages.
+   *
+   * @example
+   * ```ts
+   * const Startup = DO({ $type: 'Startup', name: 'Name' })
+   *
+   * class StartupObject extends DurableObject {
+   *   startups: typeof Startup
+   *   constructor(ctx: DurableObjectState, env: Env) {
+   *     super(ctx, env)
+   *     // toStorage() makes a DOStorage of ctx.storage. Make one for each instance of the class.
+   *     this.startups = Startup.bind(toStorage(ctx.storage))
+   *     ctx.blockConcurrencyWhile(() => this.startups.ready())
+   *   }
+   * }
+   * ```
+   *
+   * The definition itself also uses the storage, as long as it is the only one. After it is bound to a
+   * second one, `create()`, `get()`, `put()`, `delete()`, `instances()` and `ready()` of the definition
+   * itself throw. Until then it also works after that object restarts, unless its `$bound` was lost: after
+   * `deleteAll()`, or if the constructor failed for another reason. The definition itself then throws.
+   * What `bind()` returns always works. Do not copy `$bound` to the storage of another object.
+   *
+   * What it returns is a copy. Assignments such as `Startup.$version = 5` after `bind()` do not reach it.
+   * An extension of it, `startups({ … })`, has no storage until you bind that too. A subclass with
+   * `#private` fields does not work with it, because the copy does not have them. Tests that bind one
+   * definition of a module to a new storage each time must use what `bind()` returns.
+   *
+   * Migrations run in order. The version of each is recorded after it finished. The first that fails
+   * stops them, and the next start goes on with it. A migration does not run in a transaction. If it
+   * fails or the object crashes, what it wrote until then can stay, and the next start runs it again
+   * from its beginning.
+   *
+   * If none is async, they are done when this returns, and it throws if one fails. Otherwise wait for
+   * {@link ready} before you use the object. A second start waits for the migrations of the first only
+   * if it gets the same `DOStorage` object. With two adapters for one `ctx.storage`, both run them.
+   */
   bind(storage: DOStorage): this {
-    this._storage = storage
-    this._context = this._createContext()
+    const bound = this._withStorage(storage)
+    bound._context = bound._createContext()
+    const before = this._shared
+    if (!this._isBound) this._share(bound, storage)
 
-    // Check for version upgrade and run migrations
-    this._checkMigrations()
+    const running = migrating.get(storage)
+    let done: Promise<void> | undefined
+    try {
+      done = running ? running.then(() => bound._migrate()) : bound._migrate()
+    } catch (error) {
+      // A constructor that fails takes back what it wrote, also `$bound`. The next start of this object
+      // would then look like another one.
+      const hadStorage =
+        before === 'several' || (typeof before === 'object' ? before.storage : this._storage)
+      if (!this._isBound) this._shared = hadStorage ? before : 'failed'
+      throw error
+    }
+    if (!done) return bound
+    migrating.set(storage, done)
+    const free = () => {
+      if (migrating.get(storage) === done) migrating.delete(storage)
+    }
+    done.then(free, free)
+    // A promise of its own, so that a failure is reported if nobody waits for it
+    bound._ready = done.then(() => {})
+    return bound
+  }
 
-    // Store/update definition
-    storage.put('$', this.toJSON())
-    storage.put('$version', this.$version)
+  /** A copy that keeps its records only here, or in memory without a storage */
+  private _withStorage(storage: DOStorage | undefined): this {
+    return Object.assign(Object.create(Object.getPrototypeOf(this)), this, {
+      _storage: storage,
+      _context: undefined,
+      _ready: undefined,
+      _isBound: true,
+      _shared: undefined,
+    })
+  }
 
-    return this
+  /** Lets the definition itself use what `bind()` returns, unless it already has another storage */
+  private _share(bound: this, storage: DOStorage): void {
+    if (this._shared === 'several') return
+    const mark = markOf(storage)
+    const shared = this._shared === 'failed' ? undefined : this._shared
+    const before = shared?.storage ?? this._storage
+    const isSame = !before || before === storage || (mark !== undefined && mark === shared?.mark)
+    this._shared = isSame ? { bound, storage, mark } : 'several'
+  }
+
+  /** What has the records: this, if `bind()` returned it, or else what the only `bind()` returned */
+  private _bound(): DigitalObjectDefinition<T> {
+    if (this._isBound) return this
+    if (this._shared === 'several') {
+      throw new Error(
+        `${this.$type} is bound to more than one storage, so the definition itself cannot tell which ` +
+          'one to use. Use what bind() returns: const bound = definition.bind(storage)'
+      )
+    }
+    if (this._shared === 'failed') {
+      throw new Error(
+        `bind() of ${this.$type} did not finish, so the definition has no storage. Bind it again first.`
+      )
+    }
+    this._shared ??= { bound: this._withStorage(this._storage), storage: this._storage }
+    return this._shared.bound
+  }
+
+  /**
+   * Resolves when the migrations that {@link bind} started are done. Rejects if one failed, also if
+   * that was in another start of the same storage, for which this one waited.
+   *
+   * It has no time limit: a migration that never ends cannot be stopped, and to go on without it
+   * could run two at once. Set a limit where you wait, and restart the object then.
+   */
+  async ready(): Promise<void> {
+    await this._bound()._ready
   }
 
   private _createContext(): DOContext {
-    const self = this
     return {
       $id: this.$id || '',
       $type: this.$type,
@@ -598,58 +735,66 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       $extends: this.$extends,
       $parent: this.$context,
 
-      instances: () => self.instances(),
-      create: (id, data) => self.create(id, data),
-      get: (id) => self.get(id),
-      put: (id, data) => self.put(id, data),
-      delete: (id) => self.delete(id),
+      instances: () => this.instances(),
+      create: (id, data) => this.create(id, data),
+      get: (id) => this.get(id),
+      put: (id, data) => this.put(id, data),
+      delete: (id) => this.delete(id),
 
       cascade: async (instance, field) => {
-        // TODO: Implement cascade generation
-        console.log(`Cascade ${field} for ${instance.$id}`)
+        throw new Error(
+          `$.cascade() is not supported yet, so nothing was generated for '${field}' of ${instance.$id}`
+        )
       },
 
       search: async (instance, field) => {
-        // TODO: Implement semantic search
-        console.log(`Search ${field} for ${instance.$id}`)
+        throw new Error(
+          `$.search() is not supported yet, so nothing was looked for in '${field}' of ${instance.$id}`
+        )
       },
 
       call: async (name, ...args) => {
-        return self.call(name, ...args)
+        return this.call(name, ...args)
       },
 
-      emit: (event, payload) => {
-        // TODO: Implement event emission
-        console.log(`Emit ${event}`, payload)
+      emit: (event) => {
+        const error = new Error(`$.emit() is not supported yet, so '${event}' was not sent`)
+        notSent.add(error)
+        throw error
       },
 
       storage: this._storage!,
     }
   }
 
-  private _checkMigrations(): void {
-    if (!this._storage || !this._context) return
+  /** Runs the migrations that are due. Returns a promise only if one of them does. */
+  private _migrate(): Promise<void> | undefined {
+    const storage = this._storage!
+    const stored = storage.get<number>('$version') || 0
+    const due = Object.keys(this._parsed.migrations)
+      .map(Number)
+      .filter((version) => version > stored && version <= this.$version)
+      .sort((a, b) => a - b)
 
-    const storedVersion = this._storage.get<number>('$version') || 0
-
-    if (storedVersion < this.$version) {
-      // Run migrations in order
-      const versions = Object.keys(this._parsed.migrations)
-        .map(Number)
-        .filter((v) => v > storedVersion && v <= this.$version)
-        .sort((a, b) => a - b)
-
-      for (const version of versions) {
-        const migrate = this._parsed.migrations[version]
-        if (migrate) {
-          console.log(`Running migration to version ${version}`)
-          migrate(this._context)
+    const next = (): Promise<void> | undefined => {
+      for (let version = due.shift(); version !== undefined; version = due.shift()) {
+        const done = version
+        console.log(`Running migration to version ${done}`)
+        const result: unknown = this._parsed.migrations[done]!(this._context!)
+        if (isPromiseLike(result)) {
+          return Promise.resolve(result).then(() => {
+            storage.put('$version', done)
+            return next()
+          })
         }
+        storage.put('$version', done)
       }
-
-      // Update stored version
-      this._storage.put('$version', this.$version)
+      // Store/update definition
+      storage.put('$', this.toJSON())
+      storage.put('$version', this.$version)
+      return undefined
     }
+    return next()
   }
 
   // ========================================
@@ -690,6 +835,8 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
 
   /** Get all instances of this DO type */
   instances(): DOInstance[] {
+    if (!this._isBound) return this._bound().instances()
+
     const instances: DOInstance[] = []
 
     if (this._storage) {
@@ -723,6 +870,8 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
 
   /** Get a specific instance by ID */
   get(id: string): DOInstance | null {
+    if (!this._isBound) return this._bound().get(id)
+
     let data: Record<string, unknown> | null = null
 
     if (this._storage) {
@@ -743,6 +892,8 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
 
   /** Create a new instance */
   create(id: string, data: Record<string, unknown>): DOInstance {
+    if (!this._isBound) return this._bound().create(id, data)
+
     const instance: DOInstance = {
       $id: id,
       $type: this.$type,
@@ -761,7 +912,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     if (this._parsed.events[eventName]) {
       // Create context if not exists (for in-memory mode)
       const ctx = this._context || this._createContext()
-      this._parsed.events[eventName](instance, ctx)
+      this._handle(eventName, instance, ctx)
     }
 
     return instance
@@ -769,6 +920,8 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
 
   /** Update an instance */
   put(id: string, data: Record<string, unknown>): DOInstance {
+    if (!this._isBound) return this._bound().put(id, data)
+
     const existing = this.get(id)
     const instance: DOInstance = {
       $id: id,
@@ -786,7 +939,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     // Trigger onUpdate event if exists
     const eventName = `on${this.$type}Updated`
     if (this._parsed.events[eventName] && this._context) {
-      this._parsed.events[eventName]({ previous: existing, current: instance }, this._context)
+      this._handle(eventName, { previous: existing, current: instance }, this._context)
     }
 
     return instance
@@ -794,6 +947,8 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
 
   /** Delete an instance */
   delete(id: string): boolean {
+    if (!this._isBound) return this._bound().delete(id)
+
     const instance = this.get(id)
     if (!instance) return false
 
@@ -806,17 +961,50 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     // Trigger onDelete event if exists
     const eventName = `on${this.$type}Deleted`
     if (this._parsed.events[eventName] && this._context) {
-      this._parsed.events[eventName](instance, this._context)
+      this._handle(eventName, instance, this._context)
     }
 
     return true
+  }
+
+  /**
+   * Run an event handler, without waiting for it. The change is stored already, so there is only a
+   * warning if the handler cannot run, if it is async and fails, or if it stops at `$.emit()`. Any
+   * other error of a handler that is not async reaches the caller, as before.
+   */
+  private _handle(eventName: string, payload: unknown, ctx: DOContext): void {
+    const handler = this._parsed.events[eventName]!
+    if (textHandlers.has(handler)) {
+      console.warn(
+        `[digital-objects] '${eventName}' of ${this.$type} was not run: it was parsed from text`
+      )
+      return
+    }
+    const warn = (error: unknown) =>
+      console.warn(
+        `[digital-objects] '${eventName}' of ${this.$type} failed, but the change is stored:`,
+        printableError(thrownError(error, 'The handler'))
+      )
+    try {
+      // Also for any other object with a then()
+      Promise.resolve(handler(payload, ctx)).catch(warn)
+    } catch (error) {
+      if (!notSent.has(Object(error))) throw error
+      warn(error)
+    }
   }
 
   // ========================================
   // Function Execution
   // ========================================
 
-  /** Call a function by name */
+  /**
+   * Call a code function by name.
+   *
+   * Rejects for a generative function, because nothing here asks a model. Read its definition from
+   * {@link functions} to do that yourself. Rejects also for a function that
+   * {@link DigitalObjectDefinition.parse} read from text, which is not run.
+   */
   async call(name: string, ...args: unknown[]): Promise<unknown> {
     const fn = this._parsed.functions[name]
     if (!fn) {
@@ -830,14 +1018,10 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
 
     // Generative function (MDX)
     if ('mdx' in fn) {
-      // TODO: Execute via AI service
-      return {
-        _generate: true,
-        mdx: fn.mdx,
-        args,
-        schema: fn.schema,
-        model: fn.model,
-      }
+      throw new Error(
+        `'${name}' is a generative function, which is not supported by call() yet. ` +
+          `Give its definition in functions['${name}'] to a model yourself.`
+      )
     }
 
     throw new Error(`Unknown function type for '${name}'`)
@@ -889,7 +1073,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
     const def: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(obj)) {
       if (typeof value === 'string' && isFunctionString(value)) {
-        def[key] = parseFunction(value)
+        def[key] = parseFunction(key, value)
       } else {
         def[key] = value
       }
@@ -914,16 +1098,23 @@ function isFunctionString(str: string): boolean {
   )
 }
 
-function parseFunction(str: string): (...args: unknown[]) => unknown {
-  // For safety, we don't eval - we store the string and execute via ai-evaluate
-  // Return a placeholder that stores the original code
-  const fn = (...args: unknown[]) => ({
-    _execute: true,
-    code: str,
-    args,
-  })
-  ;(fn as { _code?: string })._code = str
-  return fn
+/** The errors of `$.emit()` */
+const notSent = new WeakSet<object>()
+
+/** The functions that `parse()` read from text */
+const textHandlers = new WeakSet<object>()
+
+/** A stand-in for a function that is only known as text. For safety, the text is never run. */
+function parseFunction(name: string, code: string): () => never {
+  const fn = (): never => {
+    throw new Error(
+      `'${name}' was parsed from text, and to run such a function is not supported. Define it in code.`
+    )
+  }
+  textHandlers.add(fn)
+  // toJSON() writes this
+  fn.toString = () => code
+  return Object.assign(fn, { _code: code })
 }
 
 // ============================================
@@ -975,6 +1166,10 @@ function makeCallable<T extends DODefinition>(
   // Also copy the private fields by proxying property access
   return new Proxy(callable, {
     get(target, prop, receiver) {
+      // What it returns can be extended too
+      if (prop === 'bind') {
+        return (storage: DOStorage) => makeCallable(definition.bind(storage), rawDef)
+      }
       // First check if it's on the callable function itself
       if (prop in target) {
         const value = Reflect.get(target, prop, receiver)
@@ -992,7 +1187,7 @@ function makeCallable<T extends DODefinition>(
       }
       return value
     },
-    set(target, prop, value, receiver) {
+    set(target, prop, value) {
       return Reflect.set(definition, prop, value, definition)
     },
   })

@@ -180,7 +180,7 @@ describe('Workflow - unified $ API', () => {
     })
 
     it('should use initial context from options', () => {
-      const workflow = Workflow(($) => {}, { context: { counter: 100 } })
+      const workflow = Workflow((_$) => {}, { context: { counter: 100 } })
 
       expect(workflow.state.context.counter).toBe(100)
     })

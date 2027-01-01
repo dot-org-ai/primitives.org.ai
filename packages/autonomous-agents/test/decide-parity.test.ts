@@ -8,8 +8,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('ai-functions', async () => {
-  const actual = await vi.importActual<typeof import('ai-functions')>('ai-functions')
+vi.mock('ai-functions/generate', async () => {
+  const actual = await vi.importActual<typeof aiFunctionsModule>('ai-functions/generate')
   return {
     ...actual,
     generateObject: vi.fn().mockResolvedValue({
@@ -18,11 +18,12 @@ vi.mock('ai-functions', async () => {
   }
 })
 
-import { generateObject } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
 import { decide as standaloneDecide, __resetDeprecationNotices } from '../src/actions.js'
 import { agentAsWorker } from '../src/worker.js'
 import { Agent, Role } from '../src/index.js'
 import { decide as workerDecide } from 'digital-workers'
+import type * as aiFunctionsModule from 'ai-functions/generate'
 
 const mockGenerateObject = vi.mocked(generateObject)
 
@@ -91,8 +92,47 @@ describe('decide parity — autonomous-agents.decide vs digital-workers.decide(a
     `)
   })
 
+  it('lets the agent choose between objects by their number, and returns the object', async () => {
+    const options = [
+      { id: 'a', price: 10 },
+      { id: 'b', price: 25 },
+    ]
+    mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 1 } } as never)
+    const worker = agentAsWorker(makeAgent())
+    const { choice } = await workerDecide(worker, { options, context: { budget: 30 } })
+    expect(choice).toBe(options[1])
+    const { prompt, system } = mockGenerateObject.mock.calls[0]![0]
+    expect(prompt).toContain('0. {"id":"a","price":10}\n1. {"id":"b","price":25}')
+    expect(prompt).toContain('{"budget":30}')
+    expect(system).toMatch(/strategic decision-maker/)
+
+    mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 'length' } } as never)
+    await expect(workerDecide(worker, { options })).rejects.toThrow(/none of the options/)
+  })
+
+  it.each(['keep\n2. Archive', 'red | blue', ' red', 'red ', '|red', 'red |'])(
+    'lets the agent choose by number when a text can look like several options: %j',
+    async (option) => {
+      mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 0 } } as never)
+      const worker = agentAsWorker(makeAgent())
+      const { choice } = await workerDecide(worker, { options: [option, 'delete'] })
+      expect(choice).toBe(option)
+      const { prompt } = mockGenerateObject.mock.calls[0]![0]
+      expect(prompt).toContain(`0. ${JSON.stringify(option)}\n1. "delete"`)
+    }
+  )
+
+  it('lets the agent choose by number when the only option ends like a type', async () => {
+    mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 0 } } as never)
+    const worker = agentAsWorker(makeAgent())
+    const { choice } = await workerDecide(worker, { options: ['Count (number)'] })
+    expect(choice).toBe('Count (number)')
+  })
+
   it('snapshot via the worker dispatch path matches the standalone snapshot', async () => {
     const worker = agentAsWorker(makeAgent())
+    // decide() refuses an answer that is not one of the options
+    mockGenerateObject.mockResolvedValueOnce({ object: { decision: 'red' } } as never)
     await workerDecide(worker, {
       options: ['red', 'green', 'blue'],
       context: 'choose the safest color',

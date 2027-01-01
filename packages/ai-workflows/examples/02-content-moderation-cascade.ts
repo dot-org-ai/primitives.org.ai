@@ -22,13 +22,7 @@
  * ```
  */
 
-import {
-  Workflow,
-  CascadeExecutor,
-  type TierContext,
-  type WorkflowContext,
-  TIER_ORDER,
-} from '../dist/index.js'
+import { Workflow, CascadeExecutor, type TierContext, type WorkflowContext } from '../dist/index.js'
 
 // ============================================================================
 // Type Definitions
@@ -103,7 +97,7 @@ const aiService = {
 const agenticService = {
   async deepAnalysis(
     content: string,
-    context: TierContext
+    _context: TierContext
   ): Promise<{
     isSafe: boolean
     confidence: number

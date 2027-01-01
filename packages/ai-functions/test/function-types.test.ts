@@ -21,13 +21,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 type FunctionType = 'generative' | 'code' | 'agentic' | 'human'
 
-interface InferredFunction {
-  type: FunctionType
-  name: string
-  args: unknown
-  execute: () => Promise<unknown>
-}
-
 // ============================================================================
 // Mock type inference logic
 // ============================================================================

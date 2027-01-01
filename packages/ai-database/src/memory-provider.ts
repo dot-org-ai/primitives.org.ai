@@ -6,6 +6,12 @@
  * Supports automatic embedding generation on create/update.
  */
 
+import {
+  actionStatusOf,
+  isTerminalActionStatus,
+  type ActionStatusType,
+} from 'digital-objects/action-status'
+import { CreationTimes } from 'digital-objects/creation-times'
 import type {
   DBProvider,
   ListOptions,
@@ -15,30 +21,37 @@ import type {
   HybridSearchOptions,
 } from './schema.js'
 import type { Transaction } from './schema/provider.js'
+import { withoutLogins } from './schema/context-text.js'
+import { recordWrites } from './schema/recorded-writes.js'
 import {
   cosineSimilarity,
   computeRRF,
   extractEmbeddableText,
   generateContentHash,
 } from './semantic.js'
-import { DEFAULT_EMBEDDING_DIMENSIONS, EMBEDDING_DIMENSIONS } from './constants.js'
+import { DEFAULT_EMBEDDING_DIMENSIONS } from './constants.js'
 import { SEMANTIC_VECTORS, DEFAULT_VECTOR, BASE_VECTOR_DIMENSIONS } from './semantic-vectors.js'
 import {
   validateTypeName,
   validateEntityId,
   validateSearchQuery,
   validateEntityData,
+  acceptStored,
+  rejectPrototypeKeys,
   validateRelationName,
   validateEventPattern,
   validateActionType,
   validateArtifactUrl,
   validateListOptions,
+  validatePaging,
   validateSearchOptions,
-  validateFieldName,
   isDangerousField,
 } from './validation.js'
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
+import { thrownError } from '@org.ai/types'
+import { updateEntity } from './merge-entity.js'
+import { sortByField } from './sort-order.js'
 
 // =============================================================================
 // Semaphore for Concurrency Control
@@ -184,7 +197,11 @@ export interface Action {
   /** Object data/parameters */
   objectData?: Record<string, unknown>
   /** Action status */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
+  /** Why it is pending, or why it ended */
+  reason?: string
+  /** Allowed, whether or not it has started */
+  approval?: 'approved'
   /** Progress count */
   progress?: number
   /** Total items */
@@ -636,6 +653,7 @@ export class MemoryProvider implements DBProvider {
   // Events: chronological log
   private events: Event[] = []
   private eventHandlers = new Map<string, Array<(event: Event) => void | Promise<void>>>()
+  private creationTimes = new CreationTimes()
 
   // Actions: id -> action
   private actions = new Map<string, Action>()
@@ -643,8 +661,15 @@ export class MemoryProvider implements DBProvider {
   // Artifacts: url:type -> artifact
   private artifacts = new Map<string, Artifact>()
 
+  /** The newest change of each record whose text is being embedded */
+  private embeddingRuns = new Map<string, symbol>()
+
   // Concurrency control
+  private readonly concurrency: number
   private semaphore: Semaphore
+  /** The handlers that emit() calls run or wait for */
+  private readonly handlers = { active: 0, pending: 0 }
+  private readonly selfLimiting = new WeakSet<(event: Event) => void | Promise<void>>()
 
   // Embedding configuration
   private embeddingsConfig: EmbeddingsConfig
@@ -659,7 +684,8 @@ export class MemoryProvider implements DBProvider {
   private embeddingDimensions: number
 
   constructor(options: MemoryProviderOptions = {}) {
-    this.semaphore = new Semaphore(options.concurrency ?? 10)
+    this.concurrency = options.concurrency ?? 10
+    this.semaphore = new Semaphore(this.concurrency)
     this.embeddingsConfig = options.embeddings ?? {}
     this.useAiFunctions = options.useAiFunctions ?? false
     if (options.embeddingProvider !== undefined) {
@@ -744,7 +770,7 @@ export class MemoryProvider implements DBProvider {
    */
   private shouldEmbed(type: string): { enabled: boolean; fields?: string[] } {
     const config = this.embeddingsConfig[type]
-    if (config === false) {
+    if (config === false || config?.enabled === false) {
       return { enabled: false }
     }
     if (config && config.fields) {
@@ -755,16 +781,35 @@ export class MemoryProvider implements DBProvider {
   }
 
   /**
+   * Embed a text with the configured provider: `embeddingProvider`, else ai-functions if
+   * `useAiFunctions` is set, else the built-in word vectors.
+   *
+   * Throws if the configured one fails. The word vectors never stand in for it, because they are no
+   * measure of similarity with its embeddings.
+   *
+   * @internal
+   */
+  private async embed(text: string): Promise<{ embedding: number[]; source: string }> {
+    if (!this.embeddingProvider && !this.useAiFunctions) {
+      return { embedding: this.generateEmbedding(text), source: 'mock' }
+    }
+    const [provider, source] = this.embeddingProvider
+      ? [this.embeddingProvider, 'custom-provider']
+      : [await import('ai-functions'), 'ai-functions']
+    const [embedding] = (await provider.embedTexts([withoutLogins(text)])).embeddings
+    if (!embedding) throw new Error(`The embedding provider (${source}) returned no embedding`)
+    return { embedding, source }
+  }
+
+  /**
    * Auto-generate and store an embedding for an entity
    *
    * Called during create/update operations to automatically generate
    * embeddings for entities based on their text content. The embedding
    * is stored as an artifact associated with the entity.
    *
-   * Priority for embedding generation:
-   * 1. Custom embeddingProvider if set (for testing or alternative services)
-   * 2. ai-functions if useAiFunctions is enabled
-   * 3. Deterministic mock embedding (default for testing)
+   * If the configured provider fails, the record is kept without an embedding, so that a semantic
+   * search does not find it. A warning goes to the logger.
    *
    * @param type - The entity type name
    * @param id - The entity ID
@@ -773,54 +818,60 @@ export class MemoryProvider implements DBProvider {
    * @internal
    */
   private async autoEmbed(type: string, id: string, data: Record<string, unknown>): Promise<void> {
+    // Before anything returns: this text replaces the one that an older change still embeds
+    const url = `${type}/${id}`
+    const run = Symbol(url)
+    this.embeddingRuns.set(url, run)
+    try {
+      await this.embedAndStore(type, id, data, () => this.embeddingRuns.get(url) === run)
+    } finally {
+      if (this.embeddingRuns.get(url) === run) this.embeddingRuns.delete(url)
+    }
+  }
+
+  /** `isNewest` tells whether the record is still there and no newer change embeds another text */
+  private async embedAndStore(
+    type: string,
+    id: string,
+    data: Record<string, unknown>,
+    isNewest: () => boolean
+  ): Promise<void> {
     const { enabled, fields } = this.shouldEmbed(type)
     if (!enabled) return
 
     // Extract embeddable text
     const { text, fields: embeddedFields } = extractEmbeddableText(data, fields)
-    if (!text.trim()) return
-
-    let embedding: number[]
-    let dimensions: number = this.embeddingDimensions
-    let source: string = 'mock'
-
-    // Priority: embeddingProvider > useAiFunctions > mock
-    if (this.embeddingProvider) {
-      try {
-        const result = await this.embeddingProvider.embedTexts([text])
-        embedding = result.embeddings[0] ?? this.generateEmbedding(text)
-        dimensions = embedding.length
-        source = 'custom-provider'
-      } catch (err) {
-        logWarn('Custom embedding provider failed, falling back to mock:', err)
-        embedding = this.generateEmbedding(text)
-      }
-    } else if (this.useAiFunctions) {
-      try {
-        const { embedTexts } = await import('ai-functions')
-        const result = await embedTexts([text])
-        embedding = result.embeddings[0] ?? this.generateEmbedding(text)
-        dimensions = embedding.length
-        source = 'ai-functions'
-      } catch (err) {
-        // Fallback to mock embedding if ai-functions fails
-        logWarn('ai-functions embedTexts failed, falling back to mock:', err)
-        embedding = this.generateEmbedding(text)
-      }
-    } else {
-      embedding = this.generateEmbedding(text)
+    const url = `${type}/${id}`
+    if (!text.trim()) {
+      // One that was made from a text is of the old text. Without it, the caller stored the embedding.
+      const stored = await this.getArtifact(url, 'embedding')
+      if (stored?.metadata?.['text'] !== undefined) await this.deleteArtifact(url, 'embedding')
+      return
     }
+
+    let embedded: { embedding: number[]; source: string }
+    try {
+      embedded = await this.embed(text)
+    } catch (err) {
+      if (!isNewest()) return
+      // Without an embedding, a semantic search leaves the record out. An old one is of the old text.
+      // The console gets this by default, so it does not name the record.
+      logWarn(`A record of ${type} has no embedding:`, thrownError(err, 'The provider'))
+      await this.deleteArtifact(url, 'embedding')
+      return
+    }
+    if (!isNewest()) return
+    const { embedding, source } = embedded
 
     const contentHash = generateContentHash(text)
 
     // Store as artifact with complete metadata
-    const url = `${type}/${id}`
     await this.setArtifact(url, 'embedding', {
       content: embedding,
       sourceHash: contentHash,
       metadata: {
         fields: embeddedFields,
-        dimensions,
+        dimensions: embedding.length,
         text: text.slice(0, 200),
         source,
       },
@@ -883,25 +934,14 @@ export class MemoryProvider implements DBProvider {
 
     // Sort
     if (options?.orderBy) {
-      const field = options.orderBy
-      const dir = options.order === 'desc' ? -1 : 1
-      results.sort((a, b) => {
-        const aVal = a[field]
-        const bVal = b[field]
-        if (aVal === undefined && bVal === undefined) return 0
-        if (aVal === undefined) return dir
-        if (bVal === undefined) return -dir
-        if ((aVal as string | number) < (bVal as string | number)) return -dir
-        if ((aVal as string | number) > (bVal as string | number)) return dir
-        return 0
-      })
+      results = sortByField(results, options.orderBy, options.order)
     }
 
     // Paginate
     if (options?.offset) {
       results = results.slice(options.offset)
     }
-    if (options?.limit) {
+    if (options?.limit !== undefined) {
       results = results.slice(0, options.limit)
     }
 
@@ -917,7 +957,9 @@ export class MemoryProvider implements DBProvider {
     validateSearchQuery(query)
     validateSearchOptions(options)
 
-    const all = await this.list(type, options)
+    // Paging applies to the matches, not to the records they are looked for in
+    const { limit, offset, ...matching } = options ?? {}
+    const all = await this.list(type, matching)
     const queryLower = query.toLowerCase()
     let fields = options?.fields || ['$all']
 
@@ -952,7 +994,8 @@ export class MemoryProvider implements DBProvider {
     }
 
     scored.sort((a, b) => b.score - a.score)
-    return scored.map((s) => s.entity)
+    const start = offset ?? 0
+    return scored.slice(start, limit === undefined ? undefined : start + limit).map((s) => s.entity)
   }
 
   /**
@@ -962,38 +1005,21 @@ export class MemoryProvider implements DBProvider {
    * 1. Custom embeddingProvider if set
    * 2. ai-functions if useAiFunctions is enabled
    * 3. Local mock implementations (default)
+   *
+   * Throws if the configured provider cannot embed the query.
    */
   async semanticSearch(
     type: string,
     query: string,
     options?: SemanticSearchOptions
   ): Promise<Array<Record<string, unknown> & { $score: number }>> {
+    validatePaging(options ?? {})
     const store = this.getTypeStore(type)
     const limit = options?.limit ?? 10
     const minScore = options?.minScore ?? 0
 
     // Generate query embedding
-    let queryEmbedding: number[]
-    if (this.embeddingProvider) {
-      try {
-        const result = await this.embeddingProvider.embedTexts([query])
-        queryEmbedding = result.embeddings[0] ?? this.generateEmbedding(query)
-      } catch (err) {
-        logWarn('Custom embedding provider failed for query, falling back to mock:', err)
-        queryEmbedding = this.generateEmbedding(query)
-      }
-    } else if (this.useAiFunctions) {
-      try {
-        const { embedTexts } = await import('ai-functions')
-        const result = await embedTexts([query])
-        queryEmbedding = result.embeddings[0] ?? this.generateEmbedding(query)
-      } catch (err) {
-        logWarn('ai-functions embedTexts failed for query, falling back to mock:', err)
-        queryEmbedding = this.generateEmbedding(query)
-      }
-    } else {
-      queryEmbedding = this.generateEmbedding(query)
-    }
+    const { embedding: queryEmbedding } = await this.embed(query)
 
     // Get similarity function
     let similarityFn: (a: number[], b: number[]) => number
@@ -1004,7 +1030,10 @@ export class MemoryProvider implements DBProvider {
         const { cosineSimilarity: aiCosineSimilarity } = await import('ai-functions')
         similarityFn = aiCosineSimilarity
       } catch (err) {
-        logWarn('ai-functions cosineSimilarity not available, using local:', err)
+        logWarn(
+          'ai-functions cosineSimilarity not available, using local:',
+          thrownError(err, 'The provider')
+        )
         similarityFn = cosineSimilarity
       }
     } else {
@@ -1041,7 +1070,7 @@ export class MemoryProvider implements DBProvider {
       } catch (err) {
         logWarn(
           'Custom embedding provider findSimilar failed, falling back to manual scoring:',
-          err
+          thrownError(err, 'The provider')
         )
       }
     }
@@ -1057,7 +1086,10 @@ export class MemoryProvider implements DBProvider {
         }))
       } catch (err) {
         // Fall through to manual scoring if findSimilar fails
-        logWarn('ai-functions findSimilar failed, falling back to manual scoring:', err)
+        logWarn(
+          'ai-functions findSimilar failed, falling back to manual scoring:',
+          thrownError(err, 'The provider')
+        )
       }
     }
 
@@ -1101,6 +1133,7 @@ export class MemoryProvider implements DBProvider {
       }
     >
   > {
+    validatePaging(options ?? {})
     const limit = options?.limit ?? 10
     const offset = options?.offset ?? 0
     const rrfK = options?.rrfK ?? 60
@@ -1119,7 +1152,7 @@ export class MemoryProvider implements DBProvider {
     // Get semantic results with their ranks and scores
     // Get more results to ensure we have enough after offset
     const semanticResults = await this.semanticSearch(type, query, {
-      limit: (limit + offset) * 2,
+      limit: Math.min((limit + offset) * 2, Number.MAX_SAFE_INTEGER),
       minScore,
     })
     const semanticRanks = new Map<string, { rank: number; score: number }>()
@@ -1218,11 +1251,8 @@ export class MemoryProvider implements DBProvider {
       throw new EntityAlreadyExistsError(type, entityId, 'create')
     }
 
-    const entity = {
-      ...data,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
+    const now = new Date(this.creationTimes.next(`${type}/${entityId}`)).toISOString()
+    const entity = { ...data, createdAt: now, updatedAt: now }
 
     store.set(entityId, entity)
 
@@ -1261,11 +1291,7 @@ export class MemoryProvider implements DBProvider {
       throw new EntityNotFoundError(type, id, 'update')
     }
 
-    const updated = {
-      ...existing,
-      ...data,
-      updatedAt: new Date().toISOString(),
-    }
+    const updated = updateEntity(existing, data)
 
     store.set(id, updated)
 
@@ -1276,7 +1302,7 @@ export class MemoryProvider implements DBProvider {
     await this.invalidateArtifacts(`${type}/${id}`)
 
     // Emit type-specific and global events
-    const eventData = { $id: id, $type: type, ...updated }
+    const eventData = acceptStored({ $id: id, $type: type, ...updated })
     await this.emit({
       event: `${type}.updated`,
       object: `${type}/${id}`,
@@ -1295,13 +1321,25 @@ export class MemoryProvider implements DBProvider {
     validateTypeName(type)
     validateEntityId(id)
 
+    return this.remove(type, id, true)
+  }
+
+  /** Delete an entity and its artifacts, and its relations if asked to */
+  private async remove(type: string, id: string, withRelations = false): Promise<boolean> {
     const store = this.getTypeStore(type)
-
-    if (!store.has(id)) {
-      return false
-    }
-
+    const stored = store.get(id)
+    if (!stored) return false
+    this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
     store.delete(id)
+    this.embeddingRuns.delete(`${type}/${id}`)
+    // Before the events, because a handler can throw, or create the record again
+    if (withRelations) {
+      for (const [key, targets] of this.relations) {
+        if (key.startsWith(`${type}:${id}:`)) this.relations.delete(key)
+        targets.delete(`${type}:${id}`)
+      }
+    }
+    await this.deleteArtifact(`${type}/${id}`)
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -1316,18 +1354,18 @@ export class MemoryProvider implements DBProvider {
       objectData: eventData,
     })
 
-    // Clean up relations
-    for (const [key, targets] of this.relations) {
-      if (key.startsWith(`${type}:${id}:`)) {
-        this.relations.delete(key)
-      }
-      targets.delete(`${type}:${id}`)
-    }
-
-    // Clean up artifacts
-    await this.deleteArtifact(`${type}/${id}`)
-
     return true
+  }
+
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    const stored = this.getTypeStore(type).get(id)
+    if (stored?.['createdAt'] !== created['createdAt']) return
+    try {
+      await this.remove(type, id)
+    } catch (error) {
+      // A handler of the deletion can throw after the record is gone
+      if (this.getTypeStore(type).get(id) === stored) throw error
+    }
   }
 
   // ===========================================================================
@@ -1369,6 +1407,39 @@ export class MemoryProvider implements DBProvider {
     return results
   }
 
+  async hasRelation(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<boolean> {
+    validateTypeName(fromType)
+    validateEntityId(fromId)
+    validateRelationName(relation)
+    validateTypeName(toType)
+    validateEntityId(toId)
+
+    return (await this.relationTarget(fromType, fromId, relation, toType, toId)) !== undefined
+  }
+
+  /** The stored target of a relation, as `type:id`. The caller can name the wrong type of a union. */
+  private async relationTarget(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<string | undefined> {
+    const targets = this.relations.get(this.relationKey(fromType, fromId, relation))
+    if (!targets) return undefined
+    if (targets.has(`${toType}:${toId}`)) return `${toType}:${toId}`
+    if (await this.get(toType, toId)) return undefined
+    const related = await this.related(fromType, fromId, relation)
+    const other = related.find((entity) => entity['$id'] === toId)
+    return other && `${other['$type']}:${toId}`
+  }
+
   async relate(
     fromType: string,
     fromId: string,
@@ -1377,6 +1448,7 @@ export class MemoryProvider implements DBProvider {
     toId: string,
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
+    rejectPrototypeKeys(metadata, 'metadata')
     validateTypeName(fromType)
     validateEntityId(fromId)
     validateRelationName(relation)
@@ -1408,11 +1480,11 @@ export class MemoryProvider implements DBProvider {
     toType: string,
     toId: string
   ): Promise<void> {
-    const key = this.relationKey(fromType, fromId, relation)
-    const targets = this.relations.get(key)
+    const targets = this.relations.get(this.relationKey(fromType, fromId, relation))
 
     if (targets) {
-      targets.delete(`${toType}:${toId}`)
+      const target = await this.relationTarget(fromType, fromId, relation, toType, toId)
+      if (target !== undefined) targets.delete(target)
 
       // Emit event
       await this.emit('Relation.deleted', {
@@ -1459,6 +1531,7 @@ export class MemoryProvider implements DBProvider {
         },
     data?: unknown
   ): Promise<Event> {
+    rejectPrototypeKeys([eventOrType, data], 'event')
     let event: Event
 
     if (typeof eventOrType === 'string') {
@@ -1494,9 +1567,24 @@ export class MemoryProvider implements DBProvider {
 
     this.events.push(event)
 
-    // Trigger handlers (with concurrency control)
-    const handlers = this.getEventHandlers(event.event)
-    await this.semaphore.map(handlers, (handler) => Promise.resolve(handler(event)))
+    // The limit belongs to this call. In a Worker, a request that ends while its handler runs
+    // never frees a slot, so with a shared limit it would block the writes of other requests.
+    const slots = new Semaphore(this.concurrency)
+    await Promise.all(
+      this.getEventHandlers(event.event).map((handler) => {
+        const handle = async () => {
+          this.handlers.pending--
+          this.handlers.active++
+          try {
+            await handler(event)
+          } finally {
+            this.handlers.active--
+          }
+        }
+        this.handlers.pending++
+        return this.selfLimiting.has(handler) ? handle() : slots.run(handle)
+      })
+    )
 
     return event
   }
@@ -1554,8 +1642,17 @@ export class MemoryProvider implements DBProvider {
     return false
   }
 
-  on(pattern: string, handler: (event: Event) => void | Promise<void>): () => void {
+  /**
+   * @param options.selfLimiting - The handler limits its own time, so it does not count towards
+   *   the `concurrency` of the emit() that calls it
+   */
+  on(
+    pattern: string,
+    handler: (event: Event) => void | Promise<void>,
+    options: { selfLimiting?: boolean } = {}
+  ): () => void {
     validateEventPattern(pattern)
+    if (options.selfLimiting) this.selfLimiting.add(handler)
 
     if (!this.eventHandlers.has(pattern)) {
       this.eventHandlers.set(pattern, [])
@@ -1582,6 +1679,7 @@ export class MemoryProvider implements DBProvider {
     /** @deprecated Use 'event' instead */
     type?: string
   }): Promise<Event[]> {
+    validatePaging({ limit: options?.limit })
     let results = [...this.events]
 
     // Filter by event pattern
@@ -1601,8 +1699,8 @@ export class MemoryProvider implements DBProvider {
     if (options?.until) {
       results = results.filter((e) => e.timestamp <= options.until!)
     }
-    if (options?.limit) {
-      results = results.slice(-options.limit)
+    if (options?.limit !== undefined) {
+      results = results.slice(Math.max(0, results.length - options.limit))
     }
 
     return results
@@ -1654,18 +1752,24 @@ export class MemoryProvider implements DBProvider {
    * })
    * ```
    */
-  async createAction(data: {
-    actor?: string
-    actorData?: ActorData
-    action?: string
-    object?: string
-    objectData?: Record<string, unknown>
-    total?: number
-    meta?: Record<string, unknown>
-    // Legacy
-    type?: string
-    data?: unknown
-  }): Promise<Action> {
+  async createAction(
+    data: {
+      actor?: string
+      actorData?: ActorData
+      action?: string
+      object?: string
+      objectData?: Record<string, unknown>
+      total?: number
+      meta?: Record<string, unknown>
+      // Legacy
+      type?: string
+      data?: unknown
+    },
+    /** For a caller that has shown the ID already, as DurablePromise does */
+    id: string = generateId()
+  ): Promise<Action> {
+    rejectPrototypeKeys(data, 'action')
+    if (this.actions.has(id)) throw new EntityAlreadyExistsError('Action', id, 'createAction')
     // Get base verb from action or legacy type
     const baseVerb = data.action ?? data.type ?? 'process'
 
@@ -1677,7 +1781,7 @@ export class MemoryProvider implements DBProvider {
 
     const objectData = data.objectData ?? (data.data as Record<string, unknown> | undefined)
     const action: Action = {
-      id: generateId(),
+      id,
       actor: data.actor ?? 'system',
       act: conjugated.act,
       action: conjugated.action,
@@ -1717,13 +1821,18 @@ export class MemoryProvider implements DBProvider {
 
   async updateAction(
     id: string,
-    updates: Partial<Pick<Action, 'status' | 'progress' | 'result' | 'error'>>
+    updates: Partial<
+      Pick<Action, 'status' | 'reason' | 'approval' | 'progress' | 'result' | 'error'>
+    >
   ): Promise<Action> {
+    rejectPrototypeKeys(updates, 'action')
     const action = this.actions.get(id)
     if (!action) {
       throw new EntityNotFoundError('Action', id, 'updateAction')
     }
 
+    // A reason explains one status, so it does not outlive it.
+    if (updates.status && updates.status !== action.status) delete action.reason
     Object.assign(action, updates)
 
     if (updates.status === 'active' && !action.startedAt) {
@@ -1768,6 +1877,16 @@ export class MemoryProvider implements DBProvider {
       })
     }
 
+    if (updates.status === 'refused') {
+      action.completedAt = new Date()
+      await this.emit({
+        actor: action.actor,
+        event: 'Action.refused',
+        object: action.id,
+        objectData: { action: action.action, reason: action.reason ?? action.error },
+      })
+    }
+
     return action
   }
 
@@ -1782,10 +1901,12 @@ export class MemoryProvider implements DBProvider {
     /** @deprecated Use 'action' instead */
     type?: string
   }): Promise<Action[]> {
+    validatePaging({ limit: options?.limit })
     let results = Array.from(this.actions.values())
 
-    if (options?.status) {
-      results = results.filter((a) => a.status === options.status)
+    if (options?.status !== undefined) {
+      const status = actionStatusOf(options.status)
+      results = results.filter((a) => a.status === status)
     }
     // Filter by action or legacy type
     const actionFilter = options?.action ?? options?.type
@@ -1804,7 +1925,7 @@ export class MemoryProvider implements DBProvider {
     if (options?.until) {
       results = results.filter((a) => a.createdAt <= options.until!)
     }
-    if (options?.limit) {
+    if (options?.limit !== undefined) {
       results = results.slice(0, options.limit)
     }
 
@@ -1821,6 +1942,7 @@ export class MemoryProvider implements DBProvider {
     }
 
     action.status = 'pending'
+    delete action.reason
     delete action.error
     delete action.startedAt
     delete action.completedAt
@@ -1840,11 +1962,7 @@ export class MemoryProvider implements DBProvider {
     if (!action) {
       throw new EntityNotFoundError('Action', id, 'cancelAction')
     }
-    if (
-      action.status === 'completed' ||
-      action.status === 'failed' ||
-      action.status === 'cancelled'
-    ) {
+    if (isTerminalActionStatus(action.status)) {
       throw new Error(`Cannot cancel finished action: ${id}`)
     }
 
@@ -1889,6 +2007,7 @@ export class MemoryProvider implements DBProvider {
     data: { content: unknown; sourceHash: string; metadata?: Record<string, unknown> }
   ): Promise<void> {
     validateArtifactUrl(url)
+    rejectPrototypeKeys([data.content, data.metadata], 'artifact')
 
     const artifact: Artifact = {
       url,
@@ -1987,11 +2106,13 @@ export class MemoryProvider implements DBProvider {
     this.events.length = 0
     this.actions.clear()
     this.artifacts.clear()
+    this.embeddingRuns.clear()
     this.eventHandlers.clear()
   }
 
   /**
-   * Get stats
+   * Get stats. `concurrency` counts the event handlers that run or wait for a slot, also those that
+   * replayEvents() calls. A handler whose request ended before it did stays counted.
    */
   stats(): {
     entities: number
@@ -2003,6 +2124,7 @@ export class MemoryProvider implements DBProvider {
       completed: number
       failed: number
       cancelled: number
+      refused: number
     }
     artifacts: number
     concurrency: { active: number; pending: number }
@@ -2017,7 +2139,7 @@ export class MemoryProvider implements DBProvider {
       relationCount += targets.size
     }
 
-    const actionStats = { pending: 0, active: 0, completed: 0, failed: 0, cancelled: 0 }
+    const actionStats = { pending: 0, active: 0, completed: 0, failed: 0, cancelled: 0, refused: 0 }
     for (const action of this.actions.values()) {
       actionStats[action.status]++
     }
@@ -2029,8 +2151,8 @@ export class MemoryProvider implements DBProvider {
       actions: actionStats,
       artifacts: this.artifacts.size,
       concurrency: {
-        active: this.semaphore.active,
-        pending: this.semaphore.pending,
+        active: this.semaphore.active + this.handlers.active,
+        pending: this.semaphore.pending + this.handlers.pending,
       },
     }
   }
@@ -2119,12 +2241,14 @@ export class MemoryTransaction implements Transaction {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     this.assertActive()
+    validateEntityData(data)
     const entityId = id || `txn-temp-${++this.tempIdCounter}`
     const entity = {
       ...data,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
+    if (id && (await this.get(type, id))) throw new EntityAlreadyExistsError(type, id, 'create')
     this.getBuffer(type).set(entityId, entity)
     const result = { ...entity, $id: entityId, $type: type }
     this.ops.push({ kind: 'create', type, id: entityId, data, result })
@@ -2137,11 +2261,12 @@ export class MemoryTransaction implements Transaction {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     this.assertActive()
+    validateEntityData(data)
     // Get current state (from buffer or provider)
     const existing = await this.get(type, id)
     if (!existing) throw new Error(`update ${type}/${id}: Entity not found`)
     const { $id: _id, $type: _type, ...rest } = existing
-    const updated = { ...rest, ...data, updatedAt: new Date().toISOString() }
+    const updated = updateEntity(rest, data)
     this.getBuffer(type).set(id, updated)
     const result = { ...updated, $id: id, $type: type }
     this.ops.push({ kind: 'update', type, id, data, result })
@@ -2171,6 +2296,7 @@ export class MemoryTransaction implements Transaction {
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
     this.assertActive()
+    rejectPrototypeKeys(metadata, 'metadata')
     this.ops.push({
       kind: 'relate' as const,
       fromType,
@@ -2186,20 +2312,29 @@ export class MemoryTransaction implements Transaction {
     this.assertActive()
     this.committed = true
 
-    // Replay all operations against the real provider
+    const { provider, undo } = recordWrites(this.provider)
+    try {
+      await this.replay(provider)
+    } catch (error) {
+      // Creates, updates and relations are taken back. A delete is not.
+      throw await undo(error)
+    }
+  }
+
+  private async replay(provider: DBProvider): Promise<void> {
     for (const op of this.ops) {
       switch (op.kind) {
         case 'create':
-          await this.provider.create(op.type, op.id, op.data)
+          await provider.create(op.type, op.id, op.data)
           break
         case 'update':
-          await this.provider.update(op.type, op.id, op.data)
+          await provider.update(op.type, op.id, op.data)
           break
         case 'delete':
-          await this.provider.delete(op.type, op.id)
+          await provider.delete(op.type, op.id)
           break
         case 'relate':
-          await this.provider.relate(
+          await provider.relate(
             op.fromType,
             op.fromId,
             op.relation,

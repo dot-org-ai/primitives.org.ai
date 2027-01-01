@@ -15,7 +15,7 @@
  * demonstrating the need for AsyncLocalStorage-based context isolation.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import {
   configure,
   resetContext,
@@ -24,53 +24,11 @@ import {
   getModel,
   getProvider,
   getBatchMode,
-  type ExecutionContext,
 } from '../src/context.js'
 
 // ============================================================================
 // Test Utilities
 // ============================================================================
-
-/**
- * Simulates an async AI operation that takes variable time
- * This helps expose race conditions by introducing realistic delays
- */
-async function simulateAICall(delayMs: number): Promise<ExecutionContext> {
-  // Capture context at start
-  const startContext = getContext()
-
-  // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, delayMs))
-
-  // Capture context at end - should be same as start!
-  const endContext = getContext()
-
-  return {
-    // Return both for comparison
-    ...endContext,
-    _startModel: startContext.model,
-    _startProvider: startContext.provider,
-  } as ExecutionContext & { _startModel?: string; _startProvider?: string }
-}
-
-/**
- * Creates a delayed operation that should maintain its context
- */
-function createDelayedContextCapture(delayMs: number) {
-  return async (): Promise<{ model: string | undefined; provider: string | undefined }> => {
-    const beforeDelay = { model: getModel(), provider: getProvider() }
-    await new Promise(resolve => setTimeout(resolve, delayMs))
-    const afterDelay = { model: getModel(), provider: getProvider() }
-
-    // These should be equal - if not, context leaked!
-    return {
-      model: afterDelay.model,
-      provider: afterDelay.provider,
-      _beforeModel: beforeDelay.model,
-      _beforeProvider: beforeDelay.provider,
-    } as { model: string | undefined; provider: string | undefined }
-  }
-}
 
 // ============================================================================
 // Context Isolation Tests

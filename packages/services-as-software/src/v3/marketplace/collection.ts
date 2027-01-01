@@ -42,7 +42,7 @@ export interface ServiceCollectionFilter {
   visibility?: MarketplaceVisibility
   tenantRef?: string
   archetype?: ServiceArchetypeRef
-  /** Primary audience recorded at publication. */
+  /** Matches a listing that serves this audience, alone or among others. */
   audience?: Audience
   /** Case-insensitive substring of the listing's name, promise and description. */
   query?: string

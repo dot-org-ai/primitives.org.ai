@@ -5,7 +5,8 @@
  * Round-6 status: the walker now performs **real LLM dispatch for Generative
  * FunctionRefs** via `ai-functions.generateObject` (see
  * {@link ./cascade-walker.ts}). Code Functions execute their inline handlers.
- * Agentic and Human Functions remain mocked pending round-7 work.
+ * Agentic Functions run a model with its tools, and Human Functions wait for
+ * `handle.clarify()`.
  *
  * The runtime keeps the FSM-transition emissions inline (so the state-machine
  * narrative reads top-to-bottom in this file); per-step cascade events are
@@ -24,12 +25,21 @@
  * @packageDocumentation
  */
 
+import { checkDelay } from 'digital-workers/delay'
 import type { ServiceInstance } from '../service.js'
-import { CascadeAlreadyFailedError, runCascade } from './cascade-walker.js'
+import { CascadeFailedError, runCascade } from './cascade-walker.js'
 import { ClarificationInbox } from './clarification-inbox.js'
+import {
+  captureDisputeTerms,
+  followDispute,
+  openDispute,
+  type DisputeCase,
+  type DisputeOpening,
+} from './dispute.js'
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
-import type { InvokeOpts } from './invoke-opts.js'
+import { refuseUnsupported, type InvokeOpts } from './invoke-opts.js'
+import { asksApproval, hasSkippedReview } from './sign-off.js'
 import { canTransition, type InvocationState } from './invocation-state.js'
 
 // ============================================================================
@@ -56,19 +66,33 @@ function mintInvocationId(): string {
  * `handle.events` before the first event fires.
  *
  * Generative cascade steps trigger real LLM calls via `ai-functions`; Code
- * steps invoke their inline handlers; Agentic and Human steps are mocked.
+ * steps invoke their inline handlers; Human steps wait for `handle.clarify()`.
+ *
+ * @throws If `clarificationTimeout` is negative or NaN, or for an `idempotencyKey`, `budget` or
+ *   `priority`, which nothing implements
  */
 export function createInvocationHandle<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   input: TIn,
   opts?: InvokeOpts
 ): InvocationHandle<TOut> {
+  refuseUnsupported(opts)
+  checkDelay('clarificationTimeout', opts?.clarificationTimeout)
   const handle = new InvocationHandleImpl<TOut>(mintInvocationId())
+  const terms = captureDisputeTerms(svc, opts)
+
+  // Per-invocation rendezvous shared between the cascade walker (registers
+  // pending clarification request ids) and `handle.clarify(...)` (delivers
+  // the matching response). Lives for the lifetime of this invocation.
+  const inbox = new ClarificationInbox()
+  const cancellation = new AbortController()
+  // Before the first tick, so that a caller can cancel at once
+  wireBuyerControls(handle, inbox, terms, cancellation)
 
   // Kick off on next-tick so the caller has a chance to attach a `for await`
   // consumer before any events fire.
   queueMicrotask(() => {
-    void driveInvocation(svc, input, handle, opts)
+    void driveInvocation(svc, input, handle, inbox, cancellation.signal, opts)
   })
 
   return handle
@@ -90,33 +114,35 @@ function transition<TOut>(handle: InvocationHandleImpl<TOut>, to: InvocationStat
   handle.emit({ kind: 'state-changed', state: to, at: new Date() })
 }
 
-/**
- * Drive an invocation through the FSM happy path, delegating cascade
- * execution to {@link runCascade} for the DELIVERING phase. Settles the
- * handle's `result` Deferred via the terminal `'delivered'` / `'failed'`
- * event.
- */
-async function driveInvocation<TIn, TOut>(
-  svc: ServiceInstance<TIn, TOut>,
-  input: TIn,
-  handle: InvocationHandleImpl<TOut>,
-  opts?: InvokeOpts
-): Promise<void> {
-  // Per-invocation rendezvous shared between the cascade walker (registers
-  // pending clarification request ids) and `handle.clarify(...)` (delivers
-  // the matching response). Lives for the lifetime of this invocation.
-  const inbox = new ClarificationInbox()
+/** Emit the legal transitions from the handle's state to the dispute's state. */
+function advanceDispute<TOut>(handle: InvocationHandleImpl<TOut>, to: DisputeCase['state']): void {
+  if (handle.state === 'DELIVERED' || handle.state === 'ACCEPTED') transition(handle, 'DISPUTED')
+  if (handle.state === 'DISPUTED' && to !== 'DISPUTED') {
+    transition(handle, 'ESCALATED_TO_HUMAN_REVIEW')
+  }
+  if (handle.state !== to) transition(handle, to)
+}
 
-  // Wire the buyer-control hooks. Cancel / dispute drive the FSM directly;
-  // `clarify` delivers into the per-invocation inbox so a paused human-step
-  // walker can resume.
-  // TODO(round 9): replace the in-memory inbox with workflow-signal dispatch.
+/**
+ * Wire the buyer-control hooks. Cancel drives the FSM directly and aborts the
+ * cascade; `dispute` opens a stored case that waits for a reviewer; `clarify`
+ * delivers into the per-invocation inbox so a paused human-step walker can
+ * resume.
+ * TODO(round 9): replace the in-memory inbox with workflow-signal dispatch.
+ */
+function wireBuyerControls<TOut>(
+  handle: InvocationHandleImpl<TOut>,
+  inbox: ClarificationInbox,
+  terms: DisputeOpening,
+  cancellation: AbortController
+): void {
   handle.onClarify = async (response: ClarificationResponse): Promise<void> => {
     // Unmatched delivery (no pending request, already resolved/timed out)
     // is silently dropped — the caller's `handle.clarify(...)` resolves
     // either way.
     inbox.deliver(response)
   }
+  handle.onNoReader = (requestId) => inbox.rejectUnread(requestId)
   handle.onCancel = async (reason?: string): Promise<void> => {
     if (canTransition(handle.state, 'CANCELLED')) {
       transition(handle, 'CANCELLED')
@@ -125,17 +151,33 @@ async function driveInvocation<TIn, TOut>(
         reason: 'external-failure',
         detail: reason ?? 'caller cancelled',
       })
+      cancellation.abort()
     }
   }
   handle.onDispute = async (reason: string): Promise<void> => {
-    if (canTransition(handle.state, 'DISPUTED')) {
-      transition(handle, 'DISPUTED')
-      transition(handle, 'ESCALATED_TO_HUMAN_REVIEW')
-      transition(handle, 'CLOSED')
-      handle.emit({ kind: 'failed', reason: 'external-failure', detail: reason })
-    }
+    if (handle.state !== 'DISPUTED' && !canTransition(handle.state, 'DISPUTED')) return
+    // The stored case drives the handle, including rulings made elsewhere.
+    followDispute(handle.id, ({ state }) => advanceDispute(handle, state))
+    await openDispute(handle.id, terms, reason)
   }
+}
 
+/**
+ * Drive an invocation through the FSM happy path, delegating cascade
+ * execution to {@link runCascade} for the DELIVERING phase. Settles the
+ * handle's `result` Deferred via the terminal `'delivered'` / `'failed'`
+ * event. After `signal` aborts, `handle.cancel()` has settled the handle, so
+ * this emits nothing more.
+ */
+async function driveInvocation<TIn, TOut>(
+  svc: ServiceInstance<TIn, TOut>,
+  input: TIn,
+  handle: InvocationHandleImpl<TOut>,
+  inbox: ClarificationInbox,
+  signal: AbortSignal,
+  opts?: InvokeOpts
+): Promise<void> {
+  if (signal.aborted) return
   try {
     // Forward-progress through the onboarding/active states.
     transition(handle, 'ONBOARDING')
@@ -148,47 +190,40 @@ async function driveInvocation<TIn, TOut>(
     const payload = await runCascade<TIn, TOut>({
       service: svc,
       input,
-      emit: (event) => handle.emit(event),
+      emit: (event) => {
+        if (!signal.aborted) handle.emit(event)
+      },
       inbox,
+      signal,
       ...(opts?.tenantRef !== undefined ? { tenantRef: opts.tenantRef } : {}),
+      ...(opts?.clarificationTimeout !== undefined && {
+        clarificationTimeout: opts.clarificationTimeout,
+      }),
     })
-
-    // Synthetic evaluator-panel burst — one approve per persona. Real panel
-    // dispatch + verdict aggregation lands in round 7+ alongside the panel
-    // implementation.
-    if (svc.evaluators) {
-      const personas: ReadonlyArray<{ name: string }> =
-        (svc.evaluators as { personas?: ReadonlyArray<{ name: string }> }).personas ?? []
-      for (const p of personas) {
-        handle.emit({
-          kind: 'evaluator-signoff',
-          reviewer: p.name,
-          verdict: 'approve',
-          rationale: '(mock) evaluator approval',
-        })
-      }
-    }
+    if (signal.aborted) return
 
     // QUALITY_REVIEW → DELIVERED.
     transition(handle, 'QUALITY_REVIEW')
     transition(handle, 'DELIVERED')
 
-    const deliveredEvent: InvocationEvent<TOut> = { kind: 'delivered', payload }
+    // A person has approved what needed one. Neither `svc.evaluators` nor another agent is asked
+    // here, so there is no `evaluator-signoff`.
+    const reviewExpected =
+      svc.evaluators !== undefined || svc.binding.cascade.some(hasSkippedReview)
+    const deliveredEvent: InvocationEvent<TOut> = {
+      kind: 'delivered',
+      payload,
+      ...(reviewExpected && { notReviewed: true }),
+    }
+    handle.copyPayload = svc.binding.cascade.some((fn) => asksApproval(fn, svc))
     handle.emit(deliveredEvent)
   } catch (err) {
-    // Cascade walker has already emitted a typed `'failed'` event (e.g.
-    // human-step dwell-timeout); just transition the FSM and stop.
-    if (err instanceof CascadeAlreadyFailedError) {
-      if (canTransition(handle.state, 'FAILED')) {
-        handle.emit({ kind: 'state-changed', state: 'FAILED', at: new Date() })
-      }
-      return
-    }
-    // Any other thrown error during cascade execution → emit a typed failure.
+    if (signal.aborted) return
     const detail = err instanceof Error ? err.message : String(err)
     if (canTransition(handle.state, 'FAILED')) {
       handle.emit({ kind: 'state-changed', state: 'FAILED', at: new Date() })
     }
-    handle.emit({ kind: 'failed', reason: 'external-failure', detail })
+    const reason = err instanceof CascadeFailedError ? err.reason : 'external-failure'
+    handle.emit({ kind: 'failed', reason, detail })
   }
 }

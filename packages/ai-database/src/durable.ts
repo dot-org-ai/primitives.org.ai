@@ -11,6 +11,9 @@ import {
   type Version,
 } from 'digital-objects/durable-contract'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
+import { updateEntity } from './merge-entity.js'
+import { sortByField } from './sort-order.js'
+import { rejectPrototypeKeys } from './validation.js'
 import type { DBProvider, ListOptions, SearchOptions } from './schema/provider-contract.js'
 
 type Data = Record<string, unknown>
@@ -137,17 +140,8 @@ function windowed(
 ): Data[] {
   if (![limit, offset].every((v) => Number.isSafeInteger(v) && v >= 0))
     throw Error('invalid_pagination')
-  if (orderBy) {
-    rows.sort((a, b) => {
-      const x = a[orderBy]
-      const y = b[orderBy]
-      if (x === y) return 0
-      const direction = order === 'desc' ? -1 : 1
-      if (x == null || y == null) return x == null ? -direction : direction
-      if (typeof x !== typeof y || typeof x === 'object') throw Error('unsupported_order')
-      return x < y ? -direction : direction
-    })
-  }
+  if (![undefined, 'asc', 'desc'].includes(order)) throw Error('unsupported_order')
+  if (orderBy) rows = sortByField(rows, orderBy, order)
   return rows.slice(offset, offset + limit)
 }
 
@@ -370,6 +364,7 @@ export class DurableProvider implements DBProvider {
   /** Use an explicit action ID, key and step when callers may retry after losing a response. */
   async mutate(request: Input) {
     if (this.#snapshot) throw Error('read_only_snapshot')
+    rejectPrototypeKeys(request)
     const input = structuredClone(request)
     const { key, act, step, expectedHead } = input
     const owner = this.#route(input.type, input.id)
@@ -404,8 +399,10 @@ export class DurableProvider implements DBProvider {
   }
 
   async create(type: string, id: string | undefined, values: Data) {
+    rejectPrototypeKeys(values)
     id ??= crypto.randomUUID()
-    const data = payload(values)
+    const now = new Date().toISOString()
+    const data = payload({ ...values, createdAt: now, updatedAt: now })
     try {
       await this.mutate({ type, id, event: 'create', expected: '0', data, ...action() })
     } catch (error) {
@@ -418,10 +415,11 @@ export class DurableProvider implements DBProvider {
   }
 
   async update(type: string, id: string, patch: Data) {
+    rejectPrototypeKeys(patch)
     const changes = structuredClone(patch)
     const prior = await this.#current(type, id, true)
     if (!prior) throw new EntityNotFoundError(type, id, 'update')
-    const data = payload({ ...entity(prior), ...changes })
+    const data = payload(updateEntity(entity(prior), changes))
     await this.mutate({ type, id, event: 'update', expected: prior.seq, data, ...action() })
     return entity({ type, id, data })
   }
@@ -431,6 +429,11 @@ export class DurableProvider implements DBProvider {
     if (!prior) return false
     await this.mutate({ type, id, event: 'delete', deleted: 1, expected: prior.seq, ...action() })
     return true
+  }
+
+  /** An id cannot be created twice, even after a delete, so what create() made is still its own */
+  async undoCreate(type: string, id: string): Promise<void> {
+    await this.delete(type, id)
   }
 
   async link(type: string, id: string, verb: string, ref: string, deleted: 0 | 1 = 0) {

@@ -3,7 +3,7 @@
  *
  * Provides embedding and language models via Cloudflare Workers AI API.
  * Default embedding model: @cf/baai/bge-m3
- * Default language model: @cf/meta/llama-3.3-70b-instruct-fp8-fast
+ * Default language model: @cf/openai/gpt-oss-120b
  *
  * For language models, uses Cloudflare's OpenAI-compatible endpoint.
  *
@@ -11,12 +11,20 @@
  */
 
 import type { EmbeddingModel, LanguageModel } from 'ai'
+import { workersAIName } from 'language-models/workers-ai'
+import { CLOUDFLARE_GATEWAY } from '../gateway-address.js'
+import { BLANK_TOKEN, isBlankToken, NO_KEY_HINT } from '../keys.js'
+import { sameHostFetch } from '../same-host-fetch.js'
+
+export { CLOUDFLARE_GATEWAY }
 
 /**
  * Default Cloudflare embedding model
  */
 export const DEFAULT_CF_EMBEDDING_MODEL = '@cf/baai/bge-m3'
 export const DEFAULT_CF_LANGUAGE_MODEL = '@cf/openai/gpt-oss-120b'
+
+const NO_CREDENTIALS = `Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables, or \`accountId\` and \`apiToken\` (in a registry \`cloudflareAccountId\` and \`cloudflareApiToken\`). ${NO_KEY_HINT}`
 
 /**
  * Cloudflare Workers AI configuration
@@ -28,8 +36,15 @@ export interface CloudflareConfig {
   apiToken?: string | undefined
   /** AI Gateway (optional) */
   gateway?: string | undefined
+  /**
+   * Name of an AI Gateway of the account, through which `api.cloudflare.com` sends the calls of a
+   * language model. It needs no `gatewayToken`. With `gateway` it has no effect.
+   */
+  gatewayId?: string | undefined
   /** Base URL override */
   baseUrl?: string | undefined
+  /** Token of an AI Gateway with authentication. A language model needs `gateway` with it. */
+  gatewayToken?: string | undefined
 }
 
 /**
@@ -72,6 +87,8 @@ class CloudflareEmbeddingModel {
     headers?: Record<string, string> | undefined
   }): Promise<{
     embeddings: number[][]
+    /** Required by AI SDK 6, which iterates over it */
+    warnings: []
     usage?: { tokens: number } | undefined
     response?: { headers?: Record<string, string> | undefined; body?: unknown } | undefined
   }> {
@@ -88,6 +105,7 @@ class CloudflareEmbeddingModel {
 
   private async embedWithBinding(values: string[]): Promise<{
     embeddings: number[][]
+    warnings: []
     usage?: { tokens: number } | undefined
   }> {
     const embeddings: number[][] = []
@@ -103,7 +121,7 @@ class CloudflareEmbeddingModel {
       }
     }
 
-    return { embeddings }
+    return { embeddings, warnings: [] }
   }
 
   private async embedWithRest(
@@ -112,31 +130,30 @@ class CloudflareEmbeddingModel {
     headers?: Record<string, string> | undefined
   ): Promise<{
     embeddings: number[][]
+    warnings: []
     usage?: { tokens: number } | undefined
     response?: { headers?: Record<string, string> | undefined; body?: unknown } | undefined
   }> {
-    const { accountId, apiToken, gateway, baseUrl } = this.config
+    const { accountId, apiToken, gateway, baseUrl, gatewayToken } = this.config
 
-    if (!accountId || !apiToken) {
-      throw new Error(
-        'Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables.'
-      )
-    }
+    if (!accountId || !apiToken?.trim()) throw new Error(NO_CREDENTIALS)
+    if (isBlankToken(gatewayToken)) throw new Error(BLANK_TOKEN)
 
     const url =
       baseUrl ||
       (gateway
-        ? `https://gateway.ai.cloudflare.com/v1/${accountId}/${gateway}/workers-ai/${this.modelId}`
+        ? `${CLOUDFLARE_GATEWAY}/v1/${accountId}/${gateway}/workers-ai/${this.modelId}`
         : `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${this.modelId}`)
 
     const embeddings: number[][] = []
 
     // Process in batches (some models have limits)
     for (const text of values) {
-      const response = await fetch(url, {
+      const response = await sameHostFetch(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiToken}`,
+          ...(gatewayToken && { 'cf-aig-authorization': `Bearer ${gatewayToken}` }),
           'Content-Type': 'application/json',
           ...headers,
         },
@@ -162,7 +179,7 @@ class CloudflareEmbeddingModel {
       embeddings.push(result.result.data[0])
     }
 
-    return { embeddings }
+    return { embeddings, warnings: [] }
   }
 }
 
@@ -186,7 +203,8 @@ export function cloudflareEmbedding(
   config: CloudflareConfig = {},
   ai?: Ai | undefined
 ): EmbeddingModel<string> {
-  return new CloudflareEmbeddingModel(modelId, config, ai) as unknown as EmbeddingModel<string>
+  const name = workersAIName(modelId) ?? modelId
+  return new CloudflareEmbeddingModel(name, config, ai) as unknown as EmbeddingModel<string>
 }
 
 /**
@@ -209,29 +227,31 @@ export async function cloudflareLanguageModel(
   config: CloudflareConfig = {}
 ): Promise<LanguageModel> {
   const mergedConfig = { ...getCloudflareConfig(), ...config }
-  const { accountId, apiToken, gateway } = mergedConfig
+  const { accountId, apiToken, gateway, gatewayId, gatewayToken } = mergedConfig
 
-  if (!accountId || !apiToken) {
-    throw new Error(
-      'Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables.'
-    )
-  }
+  if (!accountId || !apiToken?.trim()) throw new Error(NO_CREDENTIALS)
+  if (gateway && isBlankToken(gatewayToken)) throw new Error(BLANK_TOKEN)
 
   // Use OpenAI SDK pointed at Cloudflare's OpenAI-compatible endpoint
   const { createOpenAI } = await import('@ai-sdk/openai')
 
   // Build base URL - use gateway if configured, otherwise direct API
   const baseURL = gateway
-    ? `https://gateway.ai.cloudflare.com/v1/${accountId}/${gateway}/workers-ai/v1`
+    ? `${CLOUDFLARE_GATEWAY}/v1/${accountId}/${gateway}/workers-ai/v1`
     : `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`
 
   const openai = createOpenAI({
     apiKey: apiToken,
     baseURL,
+    fetch: sameHostFetch,
+    ...(gateway &&
+      gatewayToken && { headers: { 'cf-aig-authorization': `Bearer ${gatewayToken}` } }),
+    // https://developers.cloudflare.com/ai-gateway/usage/rest-api/
+    ...(!gateway && gatewayId && { headers: { 'cf-aig-gateway-id': gatewayId } }),
   })
 
   // Return the language model - model ID should be the Cloudflare model name
-  return openai(modelId)
+  return openai(workersAIName(modelId) ?? modelId)
 }
 
 /**

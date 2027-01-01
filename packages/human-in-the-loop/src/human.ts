@@ -2,8 +2,10 @@
  * Human-in-the-loop primitives implementation
  */
 
-import type { Role, Team, Goal, KPI, OKR } from 'org.ai'
+import { printableCause } from './printable-cause.js'
+import type { Role, Team, Goal, KPI, OKR } from '@org.ai/types'
 import type {
+  AnswerOptions,
   Human as HumanType,
   HumanOptions,
   HumanStore,
@@ -24,14 +26,11 @@ import type {
   CircuitBreakerOptions,
   SLAOptions,
 } from './types.js'
+import { limitOrZero, MAX_DELAY_MS } from 'digital-workers/delay'
+import { assertDecidable, assertEscalatable, closedBetween, sameTime } from './decidable.js'
+import { deepCopy } from './deep-copy.js'
 import { InMemoryHumanStore } from './store.js'
-import {
-  HumanRetryPolicy,
-  HumanCircuitBreaker,
-  SLATracker,
-  withRetry,
-  type BackoffConfig,
-} from './timeout-retry.js'
+import { HumanRetryPolicy, HumanCircuitBreaker, SLATracker } from './timeout-retry.js'
 
 /**
  * Human-in-the-loop manager
@@ -62,7 +61,10 @@ import {
  */
 export class HumanManager {
   private store: HumanStore
-  private options: Required<Omit<HumanOptions, 'retry' | 'circuitBreaker' | 'sla'>> & {
+  private options: Required<
+    Omit<HumanOptions, 'retry' | 'circuitBreaker' | 'sla' | 'onRequest'>
+  > & {
+    onRequest?: NonNullable<HumanOptions['onRequest']>
     retry?: RetryOptions
     circuitBreaker?: CircuitBreakerOptions
     sla?: SLAOptions
@@ -82,10 +84,11 @@ export class HumanManager {
     this.store = options.store || new InMemoryHumanStore()
     this.options = {
       store: this.store,
-      defaultTimeout: options.defaultTimeout || 0, // No timeout by default
+      defaultTimeout: limitOrZero('defaultTimeout', options.defaultTimeout), // No timeout by default
       defaultPriority: options.defaultPriority || 'normal',
       escalationPolicies: options.escalationPolicies || [],
       autoEscalate: options.autoEscalate ?? false,
+      ...(options.onRequest !== undefined && { onRequest: options.onRequest }),
       ...(options.retry !== undefined && { retry: options.retry }),
       ...(options.circuitBreaker !== undefined && { circuitBreaker: options.circuitBreaker }),
       ...(options.sla !== undefined && { sla: options.sla }),
@@ -139,7 +142,7 @@ export class HumanManager {
           // Could be extended to emit events or call callbacks
           console.warn(`SLA warning for request ${requestId}: ${ctx.remainingMs}ms remaining`)
         },
-        onViolation: (requestId, ctx) => {
+        onViolation: (requestId) => {
           console.error(`SLA violated for request ${requestId}`)
         },
       })
@@ -215,6 +218,9 @@ export class HumanManager {
   /**
    * Request approval from a human
    *
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
+   *
    * @example
    * ```ts
    * const result = await human.approve({
@@ -253,7 +259,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.escalatesTo !== undefined && { escalatesTo: params.escalatesTo }),
       requiresApproval: params.requiresApproval ?? true,
       ...(params.approvers !== undefined && { approvers: params.approvers }),
@@ -261,18 +267,14 @@ export class HumanManager {
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
-    // In a real implementation, this would:
-    // 1. Send notification to assignee
-    // 2. Wait for response (polling, webhook, or event)
-    // 3. Handle timeout and escalation
-    // 4. Return the response
-
-    // For now, return the request ID as a placeholder
     return this.waitForResponse<ApprovalRequest<TData>, ApprovalResponse>(request)
   }
 
   /**
    * Ask a question to a human
+   *
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -309,7 +311,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
@@ -318,6 +320,9 @@ export class HumanManager {
 
   /**
    * Request a human to perform a task
+   *
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -353,7 +358,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.tools !== undefined && { tools: params.tools }),
       ...(params.estimatedEffort !== undefined && { estimatedEffort: params.estimatedEffort }),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
@@ -364,6 +369,9 @@ export class HumanManager {
 
   /**
    * Request a human to make a decision
+   *
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -401,7 +409,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
@@ -410,6 +418,9 @@ export class HumanManager {
 
   /**
    * Request a human to review content
+   *
+   * Stores the request and waits for the answer. It tells the assignee only through
+   * the option `onRequest`.
    *
    * @example
    * ```ts
@@ -448,7 +459,7 @@ export class HumanManager {
       ...(params.role !== undefined && { role: params.role }),
       ...(params.team !== undefined && { team: params.team }),
       priority: params.priority || this.options.defaultPriority,
-      timeout: params.timeout || this.options.defaultTimeout,
+      timeout: this.timeoutFor(params.timeout),
       ...(params.metadata !== undefined && { metadata: params.metadata }),
     })
 
@@ -456,7 +467,8 @@ export class HumanManager {
   }
 
   /**
-   * Send a notification to a human
+   * Make the record of a notification. Nothing is sent or stored, and `sent` is `false`.
+   * To send one, call `notify()` of `digital-workers` with a worker of `personAsWorker()`.
    *
    * @example
    * ```ts
@@ -488,12 +500,8 @@ export class HumanManager {
       ...(params.priority !== undefined && { priority: params.priority }),
       ...(params.data !== undefined && { data: params.data }),
       createdAt: new Date(),
+      sent: false,
     }
-
-    // In a real implementation, this would:
-    // 1. Send the notification via specified channels
-    // 2. Track delivery status
-    // 3. Handle failures and retries
 
     return notification
   }
@@ -542,26 +550,60 @@ export class HumanManager {
 
   /**
    * Complete a request with a response
+   *
+   * Pass `respondedBy` to accept the answer only from the current assignee. Without it,
+   * anyone who can call this can answer, also the person asked before an escalation.
+   *
+   * @throws If the request is closed, its timeout has passed, or it is assigned to
+   * someone else than `respondedBy`
    */
   async completeRequest<T extends HumanRequest = HumanRequest>(
     id: string,
-    response: T['response']
+    response: T['response'],
+    answer?: AnswerOptions
   ): Promise<T> {
-    return this.store.complete<T>(id, response)
+    assertDecidable(await this.find(id), answer)
+    return this.store.complete<T>(id, response, answer)
   }
 
   /**
    * Reject a request
+   *
+   * Pass `respondedBy` to accept the refusal only from the current assignee.
+   *
+   * @throws If the request is closed, its timeout has passed, or it is assigned to
+   * someone else than `respondedBy`
    */
-  async rejectRequest(id: string, reason: string): Promise<HumanRequest> {
-    return this.store.reject(id, reason)
+  async rejectRequest(id: string, reason: string, answer?: AnswerOptions): Promise<HumanRequest> {
+    assertDecidable(await this.find(id), answer)
+    return this.store.reject(id, reason, answer)
   }
 
   /**
-   * Escalate a request
+   * Escalate a request, which starts its timeout again for the new assignee
+   *
+   * A request that has only timed out can be escalated.
+   *
+   * @throws If the request is completed, rejected or cancelled
    */
   async escalateRequest(id: string, to: string): Promise<HumanRequest> {
-    return this.store.escalate(id, to)
+    return this.escalate(await this.find(id), to)
+  }
+
+  private async escalate(before: HumanRequest, to: string): Promise<HumanRequest> {
+    assertEscalatable(before)
+    const { id } = before
+    const escalated = await this.store.escalate(id, to)
+
+    // A store from the host may not check the status, and overwrite a decision made since
+    const status = closedBetween(before, escalated)
+    if (status) {
+      const { assignee, escalatedAt } = before
+      await this.store.update(id, { status, assignee, escalatedAt } as Partial<HumanRequest>)
+      throw new Error(`Request ${id} is already ${status}`)
+    }
+    // It may also not record the time, or keep that of the first escalation
+    return this.store.update(id, { escalatedAt: new Date() })
   }
 
   /**
@@ -572,26 +614,23 @@ export class HumanManager {
   }
 
   /**
-   * Define or update goals
+   * Define or update goals. Returns what you give, and stores nothing.
    */
   defineGoals(goals: Goal[]): Goal[] {
-    // In a real implementation, this would persist goals
     return goals
   }
 
   /**
-   * Track KPIs
+   * Track KPIs. Returns what you give, and stores nothing.
    */
   trackKPIs(kpi: KPI): KPI {
-    // In a real implementation, this would persist KPIs
     return kpi
   }
 
   /**
-   * Define or update OKRs
+   * Define or update OKRs. Returns what you give, and stores nothing.
    */
   defineOKRs(okr: OKR): OKR {
-    // In a real implementation, this would persist OKRs
     return okr
   }
 
@@ -610,90 +649,125 @@ export class HumanManager {
     return this.workflows.get(id)
   }
 
+  /** The timeout to store with a request, where 0 means none. The default replaces 0. */
+  private timeoutFor(timeout: number | undefined): number {
+    const limit = limitOrZero('timeout', timeout)
+    return timeout === Infinity ? 0 : limit || this.options.defaultTimeout
+  }
+
+  private async find(id: string): Promise<HumanRequest> {
+    const request = await this.store.get(id)
+    if (!request) throw new Error(`Request not found: ${id}`)
+    // Copied, because a store may change the object that it returned
+    return { ...request }
+  }
+
   /**
-   * Wait for a human response
+   * Wait for a human response by polling the store
    *
-   * In a real implementation, this would:
-   * 1. Poll the store for updates
-   * 2. Listen for webhooks/events
-   * 3. Handle timeouts and escalations
-   * 4. Return the response when available
-   *
-   * For now, this throws an error to indicate manual completion is needed
+   * A real implementation would use webhooks, WebSockets or events. The last look at the
+   * store comes after the timeout, so that an answer since the previous one still counts.
    */
   private async waitForResponse<TRequest extends HumanRequest, TResponse>(
-    request: TRequest
+    created: TRequest
   ): Promise<TResponse> {
-    // Check if there's a timeout
-    if (request.timeout && request.timeout > 0) {
-      // Set up timeout handler
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => {
-          reject(new Error(`Request ${request.id} timed out after ${request.timeout}ms`))
-        }, request.timeout)
-      })
+    const { id, timeout } = created
+    const deadline = timeout && timeout > 0 ? Date.now() + timeout : Infinity
+    const timedOut = new Error(`Request ${id} timed out after ${timeout}ms`)
+    // Not awaited: an answer can arrive before the callback ends, or although it failed
+    void this.announce(created, timedOut)
 
-      // Poll for completion
-      const pollPromise = this.pollForCompletion<TRequest, TResponse>(request.id)
+    while (true) {
+      const isLast = Date.now() >= deadline
+      const request = await noLaterThan(deadline + LAST_LOOK_MS, this.store.get(id), timedOut)
+      if (!request) throw new Error(`Request ${id} not found`)
+      if (isDecided(request)) return request.response as TResponse
+      if (isLast) return this.expire<TResponse>({ ...request }, timedOut)
 
-      // Race between timeout and completion
-      try {
-        return await Promise.race([pollPromise, timeoutPromise])
-      } catch (error) {
-        // On timeout, escalate if configured
-        if (this.options.autoEscalate && request.escalatesTo) {
-          const escalateTo = Array.isArray(request.escalatesTo)
-            ? request.escalatesTo[0]
-            : request.escalatesTo
-          if (escalateTo) {
-            await this.store.escalate(request.id, escalateTo)
-          } else {
-            await this.store.update(request.id, { status: 'timeout' })
-          }
-        } else {
-          await this.store.update(request.id, { status: 'timeout' })
-        }
-        throw error
-      }
+      // Wait before polling again
+      const wait = Math.max(0, Math.min(POLL_INTERVAL_MS, deadline - Date.now()))
+      await new Promise((resolve) => setTimeout(resolve, wait))
     }
+  }
 
-    // No timeout, just poll indefinitely
-    return this.pollForCompletion<TRequest, TResponse>(request.id)
+  /** Call `onRequest`. Its error is logged, and is the `cause` if the request then times out. */
+  private async announce(request: HumanRequest, timedOut: Error): Promise<void> {
+    try {
+      // Spread, because a store may return an instance of a class, which `deepCopy()` shares
+      await this.options.onRequest?.(deepCopy({ ...request }))
+    } catch (error) {
+      timedOut.cause = error
+      console.error(
+        `[human-in-the-loop] onRequest failed for request ${request.id}:`,
+        printableCause(error)
+      )
+    }
   }
 
   /**
-   * Poll for request completion
+   * Escalate a request that nobody answered in time, or mark it as timed out
+   *
+   * @returns The answer, if one arrived meanwhile
+   * @throws If none did
    */
-  private async pollForCompletion<TRequest extends HumanRequest, TResponse>(
-    requestId: string
-  ): Promise<TResponse> {
-    // In a real implementation, use webhooks, WebSockets, or event emitters
-    // This is a simplified polling implementation
-    const pollInterval = 1000 // 1 second
+  private async expire<TResponse>(request: HumanRequest, timedOut: Error): Promise<TResponse> {
+    const { id, status, escalatesTo } = request
+    const to = Array.isArray(escalatesTo) ? escalatesTo[0] : escalatesTo
+    let error = timedOut
 
-    while (true) {
-      const request = await this.store.get<TRequest>(requestId)
-
-      if (!request) {
-        throw new Error(`Request ${requestId} not found`)
+    // If it was escalated while we waited, the new assignee still has time to answer
+    if (status !== 'escalated') {
+      try {
+        const write: Promise<unknown> =
+          this.options.autoEscalate && to ? this.escalate(request, to) : this.markTimedOut(request)
+        // A slow write goes on, but the caller does not wait for it
+        await noLaterThan(Date.now() + LAST_LOOK_MS, write, timedOut)
+      } catch (cause) {
+        error = cause as Error
       }
-
-      if (request.status === 'completed' && request.response) {
-        return request.response as TResponse
-      }
-
-      if (request.status === 'rejected') {
-        throw new Error(`Request ${requestId} was rejected: ${request.rejectionReason}`)
-      }
-
-      if (request.status === 'cancelled') {
-        throw new Error(`Request ${requestId} was cancelled`)
-      }
-
-      // Wait before polling again
-      await new Promise((resolve) => setTimeout(resolve, pollInterval))
     }
+
+    const latest = await noLaterThan(Date.now() + LAST_LOOK_MS, this.store.get(id), error)
+    if (latest && isDecided(latest)) return latest.response as TResponse
+    throw error
   }
+
+  private async markTimedOut(request: HumanRequest): Promise<void> {
+    const { id, escalatedAt } = request
+    const marked = await this.store.update(id, { status: 'timeout' })
+    // The store may have accepted a decision or an escalation since we looked
+    const status =
+      closedBetween(request, marked) ??
+      (sameTime(marked.escalatedAt, escalatedAt) ? undefined : 'escalated')
+    if (status) await this.store.update(id, { status })
+  }
+}
+
+const POLL_INTERVAL_MS = 1000
+
+/** How long each use of the store may take after the timeout, before the caller hears of it */
+const LAST_LOOK_MS = 1000
+
+/** Wait for a promise until a time, and throw the error if it takes longer */
+async function noLaterThan<T>(time: number, promise: Promise<T>, error: Error): Promise<T> {
+  const delay = time - Date.now()
+  if (delay > MAX_DELAY_MS) return promise
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(error), Math.max(0, delay))
+  })
+  try {
+    return await Promise.race([promise, limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Whether there is an answer to return. Throws if the request was refused or cancelled. */
+function isDecided({ id, status, rejectionReason }: HumanRequest): boolean {
+  if (status === 'rejected') throw new Error(`Request ${id} was rejected: ${rejectionReason}`)
+  if (status === 'cancelled') throw new Error(`Request ${id} was cancelled`)
+  return status === 'completed'
 }
 
 /**

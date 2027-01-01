@@ -9,17 +9,7 @@
  */
 
 import type { TestSuite, ClientFactory, DigitalObjectsClient } from '../types.js'
-import {
-  testId,
-  assertDefined,
-  assertEqual,
-  assertTrue,
-  assertFalse,
-  assertLength,
-  assertNotEmpty,
-  assertGreaterThan,
-  assertContains,
-} from '../helpers.js'
+import { testId, assertDefined, assertEqual, assertTrue, assertGreaterThan } from '../helpers.js'
 
 /**
  * Create the Digital Objects test suite

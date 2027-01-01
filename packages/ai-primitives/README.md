@@ -58,12 +58,12 @@ import {
   ai, generate, write, code, list, lists,
   extract, summarize, is, diagram, slides,
   image, video, research, read, browse,
-  decide, ask, approve, review,
-  configure, withContext,
+  decide, configure, withContext,
+  ask, approve, review, // These write a request for a person, but ask nobody
 } from 'ai-primitives'
 
 // Template literal syntax for quick AI calls
-const poem = await ai`Write a haiku about ${topic}`
+const poem = await write`Write a haiku about ${topic}`
 
 // Generate structured output
 const result = await generate({
@@ -288,6 +288,8 @@ const human = Human({
 const result = await human.approve({
   title: 'Deploy to production',
   description: 'Approve deployment of v2.0.0',
+  subject: 'Production deployment',
+  input: { version: '2.0.0' },
   assignee: 'tech-lead@example.com',
   priority: 'high',
 })
@@ -524,7 +526,7 @@ const experiment = Experiment({
 
 ## Type Exports
 
-The package also exports shared types from org.ai:
+The package also exports shared types from `@org.ai/types`:
 
 ```typescript
 import type {
@@ -565,7 +567,7 @@ import type {
 | `business-as-code` | Business logic |
 | `ai-props` | AI-powered component props |
 | `ai-evaluate` | Sandboxed code evaluation |
-| `org.ai` | Shared types |
+| `@org.ai/types` | Shared types |
 
 ## License
 

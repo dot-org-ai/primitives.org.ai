@@ -17,9 +17,11 @@ interface Action<T = Record<string, unknown>> {
   subject?: string        // Thing ID (actor/from)
   object?: string         // Thing ID (target/to)
   data?: T                // Payload/metadata
-  status: ActionStatus    // 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatus    // 'pending' | 'active' | 'completed' | 'failed' | 'cancelled' | 'refused'
   createdAt: Date         // When action was initiated
   completedAt?: Date      // When action completed
+  reason?: string         // Why it is pending, or why it ended
+  approval?: 'approved'   // Allowed, whether or not it has started
 }
 ```
 
@@ -189,17 +191,18 @@ Actions have a lifecycle with status tracking:
 
 ```
 pending → active → completed
-                 ↘ failed → (retry) → pending
-                 ↘ cancelled
+   ↓             ↘ failed → (retry) → pending
+refused          ↘ cancelled
 ```
 
 | Status | Description |
 |--------|-------------|
-| `pending` | Action is queued, not yet started |
+| `pending` | Action is accepted, and nothing is executing |
 | `active` | Action is currently being processed |
 | `completed` | Action finished successfully |
 | `failed` | Action encountered an error |
 | `cancelled` | Action was cancelled before completion |
+| `refused` | Action never ran, because a rule, a limit or an approver said no |
 
 ```typescript
 // Query by status
@@ -211,6 +214,21 @@ const incomplete = await provider.listActions({
   status: ['pending', 'active'],
 })
 ```
+
+### Reading earlier status words
+
+Older data and other systems use other words, such as `in_progress` or `Done`. `normalizeActionStatus` reads all of them. It keeps what a status alone cannot say, and throws on a word it does not know.
+
+```typescript
+import { normalizeActionStatus } from 'digital-objects/action-status'
+
+normalizeActionStatus('in_progress') // { status: 'active' }
+normalizeActionStatus('approved')    // { status: 'pending', approval: 'approved' }
+normalizeActionStatus('Pending', 'AwaitingWorker')
+// { status: 'pending', reason: 'awaiting-worker' }
+```
+
+[ADR 0016](https://github.com/dot-org-ai/primitives.org.ai/blob/main/docs/adr/0016-action-status-and-business-primitives.md) has the full mapping.
 
 ## Deleting Actions
 

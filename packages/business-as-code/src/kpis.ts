@@ -1,21 +1,27 @@
 /**
  * Key Performance Indicators (KPIs) management
  *
- * Uses org.ai KPI types for standardized KPI definitions across the ecosystem.
+ * Uses @org.ai/types KPI types for standardized KPI definitions across the ecosystem.
  */
 
 import type { KPIDefinition, TimePeriod } from './types.js'
-import type { KPI as OrgKPI, KPICategory, KPITrend, KPIFrequency, KPIHistoryEntry } from 'org.ai'
+import type {
+  KPI as OrgKPI,
+  KPICategory,
+  KPITrend,
+  KPIFrequency,
+  KPIHistoryEntry,
+} from '@org.ai/types'
 
-// Re-export org.ai KPI types for convenience
+// Re-export @org.ai/types KPI types for convenience
 export type { OrgKPI, KPICategory, KPITrend, KPIFrequency, KPIHistoryEntry }
 
 /**
- * Convert a business-as-code KPIDefinition to an org.ai KPI
+ * Convert a business-as-code KPIDefinition to an @org.ai/types KPI
  *
  * @param definition - Business KPI definition
  * @param id - Unique identifier for the KPI
- * @returns org.ai KPI object
+ * @returns @org.ai/types KPI object
  */
 export function toOrgKPI(definition: KPIDefinition, id: string): OrgKPI {
   const result: OrgKPI = {
@@ -36,9 +42,9 @@ export function toOrgKPI(definition: KPIDefinition, id: string): OrgKPI {
 }
 
 /**
- * Convert an org.ai KPI to a business-as-code KPIDefinition
+ * Convert an @org.ai/types KPI to a business-as-code KPIDefinition
  *
- * @param kpi - org.ai KPI object
+ * @param kpi - @org.ai/types KPI object
  * @returns Business KPI definition
  */
 export function fromOrgKPI(kpi: OrgKPI): KPIDefinition {
@@ -138,6 +144,9 @@ export function calculateAchievement(kpi: KPIDefinition): number {
 
 /**
  * Check if KPI meets target
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function meetsTarget(kpi: KPIDefinition): boolean {
   if (kpi.target === undefined || kpi.current === undefined) return false
@@ -193,6 +202,9 @@ export function getKPIsByFrequency(kpis: KPIDefinition[], frequency: TimePeriod)
 
 /**
  * Get KPIs that meet their targets
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function getKPIsOnTarget(kpis: KPIDefinition[]): KPIDefinition[] {
   return kpis.filter(meetsTarget)
@@ -200,6 +212,9 @@ export function getKPIsOnTarget(kpis: KPIDefinition[]): KPIDefinition[] {
 
 /**
  * Get KPIs that don't meet their targets
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function getKPIsOffTarget(kpis: KPIDefinition[]): KPIDefinition[] {
   return kpis.filter((kpi) => !meetsTarget(kpi))
@@ -207,6 +222,9 @@ export function getKPIsOffTarget(kpis: KPIDefinition[]): KPIDefinition[] {
 
 /**
  * Calculate overall KPI health score (0-100)
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function calculateHealthScore(kpis: KPIDefinition[]): number {
   if (kpis.length === 0) return 0
@@ -263,9 +281,11 @@ export function formatValue(kpi: KPIDefinition, value?: number): string {
 
   switch (kpi.unit.toLowerCase()) {
     case 'usd':
-    case 'eur':
-    case 'gbp':
       return `$${formatted}`
+    case 'eur':
+      return `€${formatted}`
+    case 'gbp':
+      return `£${formatted}`
     case 'percent':
     case '%':
       return `${formatted}%`
@@ -304,6 +324,8 @@ export function comparePerformance(
 
 /**
  * Validate KPI definitions
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function validateKPIs(kpis: KPIDefinition[]): { valid: boolean; errors: string[] } {
   const errors: string[] = []

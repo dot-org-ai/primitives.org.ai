@@ -66,10 +66,10 @@
  *     throw new Error('Needs AI review')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: 'Approve refund?' }]
  *     })
- *     return { approved: result.response.includes('yes') }
+ *     return { approved: result.response.trim().toLowerCase() === 'yes' }
  *   },
  *   human: async (input, ctx) => {
  *     return ctx.requestHumanReview({ type: 'refund', data: input })
@@ -86,6 +86,7 @@ import {
   type CascadeContext as BaseCascadeContext,
   type FiveWHEvent,
 } from '../cascade-context.js'
+import { nativeDuration, runStep } from './run-step.js'
 
 /**
  * Configuration for retry behavior
@@ -93,7 +94,7 @@ import {
 export interface RetryConfig {
   /** Maximum number of retry attempts */
   limit: number
-  /** Delay between retries (string like '1 second' or number in ms) */
+  /** Delay between retries (string like '1 second' or number in ms). Default in Workflows: 10 seconds. */
   delay?: string | number
   /** Backoff strategy */
   backoff?: 'constant' | 'linear' | 'exponential'
@@ -103,11 +104,18 @@ export interface RetryConfig {
  * Configuration for a step, matching Cloudflare WorkflowStepConfig
  */
 export interface StepConfig {
-  /** Retry configuration */
+  /**
+   * Retry configuration. Without it, Workflows calls a failing step up to 6 times: 5 retries, 10
+   * seconds apart at first, then twice as long each time. Set `{ limit: 0 }` to call it only once,
+   * for example if each call is a payment or a paid model call.
+   */
   retries?: RetryConfig
   /** Timeout for the step (string like '30 seconds' or number in ms) */
   timeout?: string | number
 }
+
+/** The retries of `step.do()` without a `retries` setting */
+const WORKFLOWS_DEFAULT_RETRIES = 5
 
 /**
  * Metadata about the current step execution
@@ -117,7 +125,7 @@ export interface StepMetadata {
   id: string
   /** Current attempt number (1-based) */
   attempt: number
-  /** Configured retry limit (0 if no retries configured) */
+  /** How often the step is tried again. Without `retries`, this is the default of Workflows, 5. */
   retries: number
 }
 
@@ -147,12 +155,14 @@ export class StepContext {
    * @param stepName - The name of the parent step
    * @param stepConfig - Optional step configuration
    * @param attempt - Current attempt number
+   * @param defaultRetries - The retries that `workflowStep` makes when none are configured
    */
   constructor(
     workflowStep: WorkflowStep,
     stepName: string,
     stepConfig?: StepConfig,
-    attempt: number = 1
+    attempt: number = 1,
+    private readonly defaultRetries: number = WORKFLOWS_DEFAULT_RETRIES
   ) {
     this.workflowStep = workflowStep
     this.stepName = stepName
@@ -167,7 +177,7 @@ export class StepContext {
     return {
       id: this.stepName,
       attempt: this.currentAttempt,
-      retries: this.stepConfig?.retries?.limit ?? 0,
+      retries: this.stepConfig?.retries?.limit ?? this.defaultRetries,
     }
   }
 
@@ -201,7 +211,7 @@ export class StepContext {
     if (typeof configOrCallback === 'function') {
       return this.workflowStep.do(name, configOrCallback)
     } else {
-      return this.workflowStep.do(name, configOrCallback, maybeCallback!)
+      return runStep(this.workflowStep, name, configOrCallback, maybeCallback!)
     }
   }
 
@@ -209,10 +219,10 @@ export class StepContext {
    * Sleep for a specified duration
    *
    * @param name - Unique name for this sleep operation
-   * @param duration - Duration to sleep (string like '5 seconds' or number in ms)
+   * @param duration - Duration to sleep (string like '5 seconds' or '500ms', or number in ms)
    */
   sleep(name: string, duration: string | number): Promise<void> {
-    return this.workflowStep.sleep(name, duration)
+    return this.workflowStep.sleep(name, nativeDuration(duration))
   }
 
   /**
@@ -236,7 +246,8 @@ export type StepFunction<TInput, TOutput> = (input: TInput, ctx: StepContext) =>
  *
  * Wraps a function for durable execution using Cloudflare Workflows'
  * step.do() primitive. Provides retry configuration, timeout, and
- * access to step context.
+ * access to step context. Without `retries`, the defaults of Workflows
+ * apply: see {@link StepConfig.retries}.
  *
  * @typeParam TInput - Input type for the step function
  * @typeParam TOutput - Output type for the step function
@@ -298,17 +309,14 @@ export class DurableStep<TInput = void, TOutput = void> {
    * @returns Result of the step function
    */
   async run(workflowStep: WorkflowStep, input: TInput): Promise<TOutput> {
-    const ctx = new StepContext(workflowStep, this.name, this.config)
-
-    if (this.config) {
-      return workflowStep.do(this.name, this.config, async () => {
-        return this.fn(input, ctx)
-      })
-    } else {
-      return workflowStep.do(this.name, async () => {
-        return this.fn(input, ctx)
-      })
+    let calls = 0
+    // Workflows passes the number of the attempt, which a restart of the Worker does not reset
+    const attempt = async (context?: { attempt?: number }) => {
+      calls++
+      const number = context?.attempt ?? calls
+      return this.fn(input, new StepContext(workflowStep, this.name, this.config, number))
     }
+    return runStep(workflowStep, this.name, this.config, attempt)
   }
 
   /**
@@ -329,10 +337,10 @@ export class DurableStep<TInput = void, TOutput = void> {
    *     throw new Error('Needs AI review')
    *   },
    *   generative: async (input, ctx) => {
-   *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+   *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
    *       messages: [{ role: 'user', content: 'Approve refund?' }]
    *     })
-   *     return { approved: result.response.includes('yes') }
+   *     return { approved: result.response.trim().toLowerCase() === 'yes' }
    *   },
    *   human: async (input, ctx) => {
    *     return ctx.requestHumanReview({ type: 'refund', data: input })
@@ -395,11 +403,11 @@ export interface AiBinding {
  * Context provided to cascade tier handlers
  */
 export interface CascadeTierContext<TInput = unknown> {
-  /** AI binding for generative/agentic tiers */
+  /** AI binding for generative/agentic tiers. Without one, `run()` throws. */
   ai: AiBinding
   /** Previous tier errors (for context) */
   previousErrors: Array<{ tier: CascadeTier; error: string; attempt: number }>
-  /** Request human review */
+  /** Request human review. Throws when the cascade has no handler for it. */
   requestHumanReview: (request: HumanReviewRequest) => Promise<{ reviewId: string; status: string }>
   /** Cascade context for tracing */
   cascadeContext: CascadeContext
@@ -413,9 +421,9 @@ export interface CascadeTierContext<TInput = unknown> {
  * Configuration for a specific tier
  */
 export interface CascadeTierConfig {
-  /** Timeout in milliseconds */
+  /** Timeout of one attempt in milliseconds. `timeouts` of the cascade wins if it has this tier. */
   timeout?: number
-  /** Retry configuration */
+  /** How often to call the tier again after a failure, before the next tier. Never by default. */
   retries?: {
     limit: number
     delay?: number
@@ -449,12 +457,9 @@ export interface CascadeTierResult<T = unknown> {
 
 /**
  * Cascade execution context with tracing
- * Note: This interface extends BaseCascadeContext with no changes.
- * The 'steps' property is inherited from BaseCascadeContext.
+ * The same shape as BaseCascadeContext, including correlationId and steps.
  */
-export interface CascadeContext extends BaseCascadeContext {
-  // Inherits all properties from BaseCascadeContext including correlationId and steps
-}
+export type CascadeContext = BaseCascadeContext
 
 /**
  * Result from cascade execution
@@ -510,7 +515,7 @@ export interface CascadeConfig<TInput = unknown, TOutput = unknown> {
   agentic?: AiTierHandler<TInput, TOutput>
   /** Human tier handler (human-in-the-loop) */
   human?: HumanTierHandler<TInput, TOutput>
-  /** Per-tier timeout configuration */
+  /** Timeout of one attempt per tier, in milliseconds. It wins over `tierConfig.<tier>.timeout`. */
   timeouts?: Partial<Record<CascadeTier, number>>
   /** Total cascade timeout */
   totalTimeout?: number
@@ -518,8 +523,6 @@ export interface CascadeConfig<TInput = unknown, TOutput = unknown> {
   tierConfig?: Partial<Record<CascadeTier, CascadeTierConfig>>
   /** Event callback for 5W+H audit events */
   onEvent?: (event: FiveWHEvent) => void
-  /** Custom result merger */
-  resultMerger?: (results: CascadeTierResult<TOutput>[]) => TOutput
   /** Actor identifier for audit trail */
   actor?: string
 }
@@ -556,11 +559,21 @@ export class CascadeTimeout extends Error {
 // DurableCascadeStep
 // ============================================================================
 
+/** What a tier gets when the cascade has no AI binding */
+const NO_AI: AiBinding = {
+  run: async () => {
+    throw new Error('There is no AI binding: pass `ai` to run() or call setAi()')
+  },
+}
+
 /**
  * DurableCascadeStep - Durable tiered execution with cascade pattern
  *
  * Combines the cascade pattern (code -> generative -> agentic -> human)
  * with Cloudflare Workflows durability guarantees.
+ *
+ * Workflows saves the result or the failure of each attempt. After a restart it gives that again,
+ * and does not call the tier, also when `run()` now gets an AI binding that was missing before.
  */
 export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
   /** Cascade name */
@@ -624,8 +637,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
     const skippedTiers: CascadeTier[] = []
     const tierDurations: Record<string, number> = {}
     const previousErrors: Array<{ tier: CascadeTier; error: string; attempt: number }> = []
-    let checkpointsCreated = 0
-    const checkpointIds: string[] = []
 
     // Emit cascade start event
     this.emitEvent({
@@ -659,14 +670,15 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
 
       // Create tier context
       const tierContext: CascadeTierContext<TInput> = {
-        ai: ai ?? this.createMockAi(),
+        ai: ai ?? NO_AI,
         previousErrors: [...previousErrors],
         requestHumanReview: async (request) => {
           if (humanReviewHandler) {
             return humanReviewHandler(request)
           }
-          const reviewId = `review-${Date.now()}-${Math.random().toString(36).slice(2)}`
-          return { reviewId, status: 'pending-human' }
+          throw new Error(
+            'Nobody can review: pass humanReviewHandler to run() or call setHumanReviewHandler()'
+          )
         },
         cascadeContext,
         input,
@@ -682,10 +694,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
         tierContext,
         cascadeContext
       )
-
-      // Record checkpoint
-      checkpointsCreated++
-      checkpointIds.push(`${this.name}-${tier}-${Date.now()}`)
 
       history.push(tierResult)
       tierDurations[tier] = tierResult.duration
@@ -786,7 +794,8 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
   ): Promise<CascadeTierResult<TOutput>> {
     const tierStartTime = Date.now()
     const tierConfig = this.config.tierConfig?.[tier]
-    const timeout = this.config.timeouts?.[tier] ?? DEFAULT_CASCADE_TIMEOUTS[tier]
+    const timeout =
+      this.config.timeouts?.[tier] ?? tierConfig?.timeout ?? DEFAULT_CASCADE_TIMEOUTS[tier]
     const maxRetries = tierConfig?.retries?.limit ?? 0
 
     // Record step in cascade context
@@ -817,7 +826,11 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
         // Execute with timeout using workflow step
         const result = await workflowStep.do(
           `${this.name}-${tier}-attempt-${attempts}`,
-          timeout !== undefined ? { timeout: `${timeout} milliseconds` } : {},
+          {
+            ...(timeout !== undefined && { timeout: `${timeout} milliseconds` }),
+            // This loop retries and counts. By default, Workflows would add 5 retries to each attempt.
+            retries: { limit: 0, delay: 0 },
+          },
           async () => {
             if (tier === 'code') {
               return (handler as CodeTierHandler<TInput, TOutput>)(input)
@@ -854,12 +867,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
         }
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error))
-
-        // Check if it's a timeout error
-        const isTimeout =
-          lastError.message.includes('timed out') ||
-          lastError.message.includes('timeout') ||
-          lastError.name === 'TimeoutError'
 
         // Call custom error handler if provided
         if (tierConfig?.onError) {
@@ -962,15 +969,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
   private emitEvent(event: FiveWHEvent): void {
     if (this.config.onEvent) {
       this.config.onEvent(event)
-    }
-  }
-
-  /**
-   * Create a mock AI binding for testing
-   */
-  private createMockAi(): AiBinding {
-    return {
-      run: async <T>(): Promise<T> => ({ response: 'mock response' } as unknown as T),
     }
   }
 }

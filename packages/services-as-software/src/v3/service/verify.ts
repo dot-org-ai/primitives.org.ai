@@ -8,7 +8,11 @@
  */
 
 import { createInvocationHandle } from '../invoke/runtime.js'
-import type { InvocationEvent } from '../invoke/invocation-event.js'
+import type {
+  ClarificationRequest,
+  ClarificationResponse,
+  InvocationEvent,
+} from '../invoke/invocation-event.js'
 import { LoadBearingPass, OverallFloor, type ProofPredicate } from 'business-as-code/finance'
 
 import type { ServiceInstance } from '../service.js'
@@ -34,6 +38,19 @@ export interface VerifyOpts {
   /** Optional explicit fixtures; auto-synthesised when omitted. */
   fixtures?: VerifyFixture[]
   /**
+   * Verifiers for `external` predicates, such as `$.verifiers`. Without it they
+   * come from the process-wide registry. A fixture's own `context` takes priority.
+   */
+  verifiers?: EvaluationContext['verifiers']
+  /**
+   * Answers a human step or a sign-off, for each fixture. Ask a person here: it
+   * can take as long as it needs. Without it, or if it throws, a fixture with
+   * such a step fails.
+   */
+  onClarification?: (
+    request: ClarificationRequest
+  ) => Omit<ClarificationResponse, 'requestId'> | Promise<Omit<ClarificationResponse, 'requestId'>>
+  /**
    * When `true`, verify-time {@link InvocationEvent}s emitted by the cascade
    * walker fan out to the canonical SVO Action log tagged with
    * `cascadeEventTags` (per v3 §10). Emission goes through the configured
@@ -42,6 +59,10 @@ export interface VerifyOpts {
    * report's `emittedEvents` array stays empty in that case). Emission
    * failures are swallowed with a `console.warn` so verify never breaks on
    * observability errors.
+   *
+   * The log gets no output that a person has not approved: a question is there
+   * without its `output`, and a preview has its `payload` only if the
+   * invocation delivered.
    */
   emitToCascadeEventLog?: boolean
   /** Tags applied to verify-time events for downstream filtering. */
@@ -138,12 +159,29 @@ function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionV
   }
 }
 
+/** The events of one invocation as they go to the action log, without an unapproved output */
+function forLog<TOut>(events: InvocationEvent<TOut>[]): Array<{ kind: string; payload: object }> {
+  const delivered = events.some(({ kind }) => kind === 'delivered')
+  return events.map((event) => {
+    const { kind, ...payload } = event
+    if (event.kind === 'clarification-needed') {
+      const { output: _output, ...request } = event.request
+      return { kind, payload: { request } }
+    }
+    if (event.kind === 'preview-available' && !delivered) {
+      return { kind, payload: { slot: event.slot } }
+    }
+    return { kind, payload }
+  })
+}
+
 /**
  * Run one fixture, retaining the events only when requested for logging.
  */
 async function runFixture<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   fixture: VerifyFixture,
+  { verifiers, onClarification }: Pick<VerifyOpts, 'verifiers' | 'onClarification'>,
   events?: InvocationEvent<TOut>[]
 ): Promise<{
   passes: VerificationEvaluatorPass[]
@@ -151,6 +189,7 @@ async function runFixture<TIn, TOut>(
 }> {
   const handle = createInvocationHandle<TIn, TOut>(svc, fixture.input as TIn, {
     tenantRef: '__verify__',
+    clarificationTimeout: Infinity,
   })
 
   // The terminal failure is handled below via the event stream. Observe
@@ -162,7 +201,18 @@ async function runFixture<TIn, TOut>(
 
   for await (const ev of handle.events) {
     events?.push(ev)
-    if (ev.kind === 'evaluator-signoff' && ev.verdict === 'reject') {
+    if (ev.kind === 'clarification-needed') {
+      try {
+        if (!onClarification) {
+          throw new Error(
+            `the service asks a person: "${ev.request.question}". Pass onClarification to verify()`
+          )
+        }
+        await handle.clarify({ ...(await onClarification(ev.request)), requestId: ev.request.id })
+      } catch (error) {
+        await handle.cancel(error instanceof Error ? error.message : String(error))
+      }
+    } else if (ev.kind === 'evaluator-signoff' && ev.verdict === 'reject') {
       failure = {
         reason: 'evaluator-rejected',
         detail: `${ev.reviewer}: ${ev.rationale}`,
@@ -177,7 +227,11 @@ async function runFixture<TIn, TOut>(
 
   if (failure) return { passes, failure }
 
-  const context: EvaluationContext = { output: deliveredOutput, ...fixture.context }
+  const context: EvaluationContext = {
+    output: deliveredOutput,
+    ...(verifiers && { verifiers }),
+    ...fixture.context,
+  }
   const reject = (detail: string) => ({ passes, failure: { reason: 'predicate-failed', detail } })
   // An explicit fixture can repeat the contract. Run a shared predicate
   // only once, especially when it calls an external verifier.
@@ -223,11 +277,13 @@ export async function verifyService<TIn, TOut>(
   const passingFixtures: string[] = []
   const evaluatorPasses: VerificationEvaluatorPass[] = []
   const failures: VerificationFailure[] = []
-  const events: InvocationEvent<TOut>[] | undefined =
+  const log: ReturnType<typeof forLog> | undefined =
     opts?.emitToCascadeEventLog === true ? [] : undefined
 
   for (const [index, fixture] of fixtures.entries()) {
-    const { passes, failure } = await runFixture(svc, fixture, events)
+    const events: InvocationEvent<TOut>[] | undefined = log && []
+    const { passes, failure } = await runFixture(svc, fixture, opts ?? {}, events)
+    if (events) log?.push(...forLog(events))
     evaluatorPasses.push(...passes)
     if (failure) failures.push(failure)
     else passingFixtures.push(`${reportId}#fixture-${index}`)
@@ -236,11 +292,11 @@ export async function verifyService<TIn, TOut>(
   const passed = failures.length === 0
 
   let emittedEvents: string[] | undefined
-  if (events) {
+  if (log) {
     const repo = getMarketplaceRepo()
     const tags = opts?.cascadeEventTags ?? []
     emittedEvents = []
-    for (const { kind, ...payload } of events) {
+    for (const { kind, payload } of log) {
       const ref = await emitAction(repo, {
         actor: 'role:verifier',
         action: 'verify-step',

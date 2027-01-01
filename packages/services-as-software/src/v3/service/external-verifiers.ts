@@ -6,7 +6,10 @@
  * `verifier` name through this lazy registry and delegates the actual check
  * to the registered handler.
  *
- * **Lazy + global by design.** Production deployments register their
+ * {@link verifiers} scopes verifiers to one `$` instead: pass `$.verifiers` to
+ * `service.verify()`, which then ignores this registry.
+ *
+ * **Lazy + global by default.** Production deployments register their
  * verifiers (`github`, `salesforce`, `stripe`, `docusign`, …) at startup —
  * typically via a side-effecting import in the host app's bootstrap. Tests
  * register verifiers in `beforeEach` and tear them down in `afterEach` via
@@ -19,6 +22,8 @@
  *
  * @packageDocumentation
  */
+
+import type { DollarExtension } from '@org.ai/types'
 
 /**
  * Result of one {@link ExternalVerifier.verify} invocation. `passed` is
@@ -43,6 +48,35 @@ export interface ExternalVerifierResult {
 export interface ExternalVerifier {
   name: string
   verify(spec: unknown, ctx?: unknown): Promise<ExternalVerifierResult>
+}
+
+/** Finds a verifier by name. `$.verifiers` is one. */
+export interface VerifierSet {
+  get(name: string): ExternalVerifier | undefined
+  has(name: string): boolean
+  list(): ExternalVerifier[]
+}
+
+/**
+ * Give one `$` a set of verifiers, as `$.verifiers`. The process-wide registry is
+ * not changed. A later verifier replaces an earlier one of that name.
+ *
+ * @example
+ * ```ts
+ * const audited = $.extend(verifiers([{ name: 'github', verify: checkPullRequest }]))
+ * await service.verify({ fixtures, verifiers: audited.verifiers })
+ * ```
+ */
+export function verifiers(
+  list: Iterable<ExternalVerifier>
+): DollarExtension<{ verifiers: VerifierSet }> {
+  const byName = new Map(Array.from(list, (verifier) => [verifier.name, verifier]))
+  const set: VerifierSet = {
+    get: (name) => byName.get(name),
+    has: (name) => byName.has(name),
+    list: () => [...byName.values()],
+  }
+  return { name: 'services-as-software/verifiers', members: () => ({ verifiers: set }) }
 }
 
 const REGISTRY = new Map<string, ExternalVerifier>()

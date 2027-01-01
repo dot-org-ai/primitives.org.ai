@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { InMemoryHumanStore } from '../src/store.js'
-import type { HumanRequest, HumanRequestStatus } from '../src/types.js'
+import type { HumanRequestStatus } from '../src/types.js'
 
 describe('InMemoryHumanStore', () => {
   let store: InMemoryHumanStore
@@ -470,7 +470,7 @@ describe('InMemoryHumanStore', () => {
     })
 
     it('should reset ID counter after clear', async () => {
-      const req1 = await store.create({
+      await store.create({
         type: 'approval' as const,
         status: 'pending' as const,
         title: 'Before clear',
@@ -491,7 +491,6 @@ describe('InMemoryHumanStore', () => {
       })
 
       // Counter should have reset
-      const counter1 = parseInt(req1.id.split('_')[2]!)
       const counter2 = parseInt(req2.id.split('_')[2]!)
       expect(counter2).toBe(1)
     })

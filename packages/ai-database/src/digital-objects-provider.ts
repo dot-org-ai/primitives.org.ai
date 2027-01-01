@@ -27,6 +27,7 @@
 
 import { createDBProviderAdapter, createMemoryProvider } from 'digital-objects'
 import type { DBProvider } from './schema/provider.js'
+import { rejectPrototypeKeys } from './validation.js'
 
 /**
  * Creates a DBProvider backed by digital-objects storage.
@@ -55,5 +56,21 @@ export function createDigitalObjectsProvider(): DBProvider {
   // Wrap it with the DBProviderAdapter to get DBProvider interface
   const dbProvider = createDBProviderAdapter(memoryProvider)
 
-  return dbProvider
+  return {
+    ...dbProvider,
+    async create(type, id, data) {
+      rejectPrototypeKeys(data)
+      const now = new Date().toISOString()
+      return dbProvider.create(type, id, { ...data, createdAt: now, updatedAt: now })
+    },
+    async update(type, id, data) {
+      rejectPrototypeKeys(data)
+      const { createdAt: _ignored, ...changes } = data
+      return dbProvider.update(type, id, { ...changes, updatedAt: new Date().toISOString() })
+    },
+    async relate(fromType, fromId, relation, toType, toId, metadata) {
+      rejectPrototypeKeys(metadata, 'metadata')
+      return dbProvider.relate(fromType, fromId, relation, toType, toId, metadata)
+    },
+  }
 }

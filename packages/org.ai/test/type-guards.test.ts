@@ -8,20 +8,15 @@
 import { describe, it, expect } from 'vitest'
 
 import {
-  // Organizational type guards
   isRole,
   isTeam,
   isGoal,
   isKPI,
   isOKR,
-  // Foundation type guards from @org.ai/types
   isWorker,
   isAgent,
   isHuman,
   isTool,
-  isToolParameter,
-  isToolExecutionResult,
-  isToolValidationError,
   isLeanCanvas,
   isStoryBrand,
   isFounder,
@@ -31,7 +26,6 @@ import {
   isActionId,
   isEventId,
   isToolId,
-  // Type constants for test data
   WORKER_TYPE,
   AGENT_TYPE,
   HUMAN_TYPE,

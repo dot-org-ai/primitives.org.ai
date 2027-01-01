@@ -10,7 +10,7 @@
  */
 
 import { configure, resetContext, getExecutionTier, isFlexAvailable, getProvider } from '../src/context.js'
-import { getFlexAdapter, type BatchItem } from '../src/batch-queue.js'
+import { type BatchItem } from '../src/batch-queue.js'
 import { configureOpenAI, openaiFlexAdapter } from '../src/batch/openai.js'
 
 async function main() {

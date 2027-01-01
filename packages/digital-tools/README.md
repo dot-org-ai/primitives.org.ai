@@ -471,6 +471,24 @@ E-commerce entities for products, orders, and customers.
 | **Discount** | create, update, delete, apply, expire | created, updated, deleted, applied, expired |
 | **Review** | create, update, delete, publish, hide, respond | created, updated, deleted, published, hidden, responded |
 
+#### Shopify
+
+The provider `ecommerce.shopify` uses the GraphQL Admin API, version `2026-10`, and REST only for `createProduct()`. The access token needs these scopes:
+
+| Methods | Scopes |
+|---------|--------|
+| `getProduct`, `listProducts` | `read_products` |
+| `createProduct`, `updateProduct`, `deleteProduct` | `write_products` |
+| `createProduct` with `inventory` | `write_products`, `write_inventory` |
+| `updateInventory` | `read_products`, `write_inventory` |
+| `getOrder`, `listOrders` | `read_orders`, `read_customers`, `read_products` |
+| `updateOrderStatus` | `write_orders`, `read_customers`, `read_products` |
+| `getEcommerceCustomer`, `listEcommerceCustomers` | `read_customers` |
+
+A write scope includes the read scope. Orders older than 60 days also need `read_all_orders`. All IDs are the numbers of Shopify, without `gid://`.
+
+An error can say that Shopify may have made a change all the same. Look at the record before you try again.
+
 ---
 
 ### Analytics
@@ -1139,6 +1157,70 @@ const stripe = await createProvider('finance.stripe', {
 const customer = await stripe.createCustomer({
   email: 'user@example.com'
 })
+```
+
+`allProviders` lists the ID of every built-in provider by category. After `registerAllProviders()`, each of those IDs resolves through `getProvider` and `createProvider`.
+
+### Notion
+
+The provider uses version `2026-12-01` of the Notion API, in which the pages of a database are in its data sources. `parentId`, `spaceId` and `defaultDatabaseId` take the ID of a database or of a data source.
+
+- **A database with one data source** needs only its own ID. The provider looks up the data source, which is one or two more requests. For this the integration needs the capability "Read content". One that may only insert content must pass the ID of the data source to `createPage()`.
+- **A database with several data sources** has no default. `createPage()` and `listPages()` throw an error with the name and ID of each. Pass one of these IDs.
+- `listSpaces()` gives the ID of the database, or one space for each data source if the database has several. The name, description, icon and URL are those of the data source, which can differ from those of the database. `getSpace()` gives those of the database.
+- `listPages()` leaves out pages in the trash and archived pages. Notion ends a list after 10,000 pages.
+
+### On one `$`
+
+`registerTool` and the `registerXProviders` functions fill registries shared by the whole process. To give tools or providers to one `$` only, extend it:
+
+```typescript
+import { $ } from 'business-as-code'
+import { createToolExecutor, emailProviders, providers, tools, webTools } from 'digital-tools'
+
+const support = $.extend(tools(webTools)).extend(providers(emailProviders))
+
+const resend = await support.providers.create('email.resend', { apiKey })
+const agent = createToolExecutor({ executor: { type: 'agent', id: 'a1', name: 'Ada' } }, support.tools)
+```
+
+`$.tools.execute(id, input)` runs a tool directly, with no audience check. `builtinProviders` holds every built-in provider. A `$` takes one `tools` and one `providers` extension, so combine lists before you extend.
+
+### Tools that need the host
+
+The communication tools send with the providers that you give, and the file, git and shell tools do what your handlers do. This package runs no commands itself. **Without a provider or handler, a tool throws a `ToolNotConfiguredError`**, and `createToolExecutor` returns the error code `TOOL_NOT_CONFIGURED`.
+
+```typescript
+import {
+  createCommunicationTools,
+  createProvider,
+  createSystemTools,
+  registerAllProviders,
+  tools,
+} from 'digital-tools'
+import type { EmailProvider } from 'digital-tools'
+
+registerAllProviders()
+const email = await createProvider<EmailProvider>('email.resend', { apiKey, defaultFrom })
+
+const support = $.extend(
+  tools([
+    ...createCommunicationTools({ email }),
+    ...createSystemTools({ fsRead: ({ path }) => sandbox.read(path) }),
+  ])
+)
+```
+
+For the global registry, pass the same to `registerBuiltinTools({ communication, system })`. Leave a tool out of the list if the agent should not see it. The agent can choose the sender (`from`) of an SMS, but not of an email.
+
+`system.bash.analyze` works without a handler, but only searches for a few known patterns. It never returns `safe: true`.
+
+An adapter omits the optional operations its service cannot perform. Check for one before you call it:
+
+```typescript
+if (meeting.endMeeting) {
+  await meeting.endMeeting(meetingId)
+}
 ```
 
 ## License

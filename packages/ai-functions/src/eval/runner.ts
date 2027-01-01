@@ -28,8 +28,11 @@ export interface EvalCase<TInput = unknown, TExpected = unknown> {
 
 export interface EvalScore {
   name: string
-  score: number
+  /** From 0 to 1, or null if the scorer failed. Averages leave such a score out. */
+  score: number | null
   description?: string
+  /** Why the scorer failed */
+  error?: string
   metadata?: unknown
 }
 
@@ -47,8 +50,11 @@ export interface EvalResult<TOutput = unknown> {
 export interface EvalSummary {
   name: string
   results: EvalResult[]
-  avgScore: number
-  byModel: Record<string, { avgScore: number; count: number }>
+  /** Null if there is no score */
+  avgScore: number | null
+  byModel: Record<string, { avgScore: number | null; count: number }>
+  /** How often a scorer failed. The averages leave these out. */
+  failedScorers: number
   totalCost: number
   totalTime: number
 }
@@ -72,18 +78,33 @@ export interface RunEvalOptions<TInput, TOutput, TExpected> {
   concurrency?: number
   /** Custom output function for progress reporting (defaults to logger.info) */
   output?: EvalOutputFn
-  /** Whether to suppress progress output (defaults to false) */
+  /** Whether to suppress progress output (defaults to false). Failed scorers are still told. */
   quiet?: boolean
 }
 
+/** The average, without the scorers that failed */
+function averageOf(scores: Array<number | null>): number | null {
+  const known = scores.filter((score) => score !== null)
+  return known.length > 0 ? known.reduce((sum, score) => sum + score, 0) / known.length : null
+}
+
+const countFailed = (scores: EvalScore[]): number =>
+  scores.filter(({ score }) => score === null).length
+
+/** A score from 0 to 1 for people */
+export const formatScore = (score: number | null, digits = 1): string =>
+  score === null ? 'no score' : `${(score * 100).toFixed(digits)}%`
+
 /**
- * Run an eval suite across models
+ * Run an eval suite across models. A case whose task fails has the score 0. A scorer that fails says
+ * nothing about the model, so it gives no score.
  */
 export async function runEval<TInput, TOutput, TExpected>(
   options: RunEvalOptions<TInput, TOutput, TExpected>
 ): Promise<EvalSummary> {
   const { name, cases, task, scorers, concurrency = 3, quiet = false } = options
-  const log = quiet ? () => {} : options.output ?? defaultOutput
+  const output = options.output ?? defaultOutput
+  const log = quiet ? () => {} : output
 
   // Get models to test
   const variantOptions: { tiers?: ModelTier[]; providers?: string[] } = {}
@@ -129,17 +150,21 @@ export async function runEval<TInput, TOutput, TExpected>(
                 output: taskOutput,
                 ...(job.case.expected !== undefined && { expected: job.case.expected }),
               })
+              if (typeof score !== 'number' || Number.isNaN(score)) {
+                throw new TypeError(`The score is not a number: ${String(score)}`)
+              }
               scores.push({
                 name: s.name,
                 score: Math.max(0, Math.min(1, score)),
                 ...(s.description && { description: s.description }),
               })
             } catch (err) {
+              log(`   ERROR ${job.model.name} | ${job.case.name} | Scorer ${s.name}: ${err}`)
               scores.push({
                 name: s.name,
-                score: 0,
+                score: null,
                 ...(s.description && { description: s.description }),
-                metadata: { error: String(err) },
+                error: String(err),
               })
             }
           }
@@ -155,15 +180,20 @@ export async function runEval<TInput, TOutput, TExpected>(
               1_000_000
             : 0
 
-          const avgScore =
-            scores.length > 0 ? scores.reduce((sum, s) => sum + s.score, 0) / scores.length : 0
-
-          const symbol = avgScore >= 0.8 ? 'PASS' : avgScore >= 0.5 ? 'WARN' : 'FAIL'
-          log(
-            `   ${symbol} ${job.model.name} | ${job.case.name} | ${(avgScore * 100).toFixed(
-              0
-            )}% | ${latencyMs}ms`
-          )
+          const avgScore = averageOf(scores.map((each) => each.score))
+          const failed = countFailed(scores)
+          const symbol =
+            avgScore === null
+              ? 'NONE'
+              : avgScore >= 0.8 && failed === 0
+              ? 'PASS'
+              : avgScore >= 0.5
+              ? 'WARN'
+              : 'FAIL'
+          const score =
+            formatScore(avgScore, 0) +
+            (failed > 0 ? ` (${failed} of ${scores.length} scorers failed)` : '')
+          log(`   ${symbol} ${job.model.name} | ${job.case.name} | ${score} | ${latencyMs}ms`)
 
           return {
             model: job.model,
@@ -195,37 +225,32 @@ export async function runEval<TInput, TOutput, TExpected>(
   // Calculate summary
   const totalTime = Date.now() - startTime
   const totalCost = results.reduce((sum, r) => sum + r.cost, 0)
-  const allScores = results.flatMap((r) => r.scores.map((s) => s.score))
-  const avgScore =
-    allScores.length > 0 ? allScores.reduce((a, b) => a + b, 0) / allScores.length : 0
+  const avgScore = averageOf(results.flatMap((r) => r.scores.map((each) => each.score)))
 
-  // Group by model
-  const byModel: Record<string, { avgScore: number; count: number }> = {}
-  for (const result of results) {
-    const modelKey = result.model.id
-    if (!byModel[modelKey]) {
-      byModel[modelKey] = { avgScore: 0, count: 0 }
-    }
-    const resultAvg = result.scores.reduce((sum, s) => sum + s.score, 0) / result.scores.length
-    byModel[modelKey].avgScore += resultAvg
-    byModel[modelKey].count++
-  }
-  for (const key of Object.keys(byModel)) {
-    const entry = byModel[key]
-    if (entry) {
-      entry.avgScore /= entry.count
-    }
+  const failedScorers = countFailed(results.flatMap((r) => r.scores))
+
+  // Group by model. Each case counts the same.
+  const byModel: EvalSummary['byModel'] = {}
+  for (const id of new Set(results.map((r) => r.model.id))) {
+    const averages = results
+      .filter((r) => r.model.id === id)
+      .map((r) => averageOf(r.scores.map((each) => each.score)))
+    byModel[id] = { avgScore: averageOf(averages), count: averages.length }
   }
 
   log('')
   log(`Results:`)
-  log(`   Overall: ${(avgScore * 100).toFixed(1)}%`)
+  log(`   Overall: ${formatScore(avgScore)}`)
+  if (failedScorers > 0) {
+    // The averages can look good without them
+    output(`   ${quiet ? `${name}: ` : ''}Failed scorers: ${failedScorers}, not in the averages`)
+  }
   log(`   Time: ${(totalTime / 1000).toFixed(1)}s`)
   log(`   Cost: $${totalCost.toFixed(4)}`)
   log('')
   log('   By Model:')
   for (const [modelId, stats] of Object.entries(byModel)) {
-    log(`   - ${modelId}: ${(stats.avgScore * 100).toFixed(1)}%`)
+    log(`   - ${modelId}: ${formatScore(stats.avgScore)}`)
   }
 
   return {
@@ -233,6 +258,7 @@ export async function runEval<TInput, TOutput, TExpected>(
     results,
     avgScore,
     byModel,
+    failedScorers,
     totalCost,
     totalTime,
   }

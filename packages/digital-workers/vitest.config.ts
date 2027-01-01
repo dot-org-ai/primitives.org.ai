@@ -1,4 +1,33 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { configDefaults } from 'vitest/config'
+import { resolve } from 'path'
+import {
+  liveEnvironment,
+  liveSkipReason,
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
+import { nodeTests } from './vitest.node.config'
+
+// Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
+prepareModelEnvironment([resolve(__dirname, '../../.env')])
+
+const live = liveTestsRequested()
+const skipReason = liveSkipReason(
+  'AI_GATEWAY_URL+AI_GATEWAY_TOKEN',
+  'OPENROUTER_API_KEY',
+  'IMAGE_GATEWAY_URL+OPENAI_API_KEY'
+)
+// The reporters do not print the names of skipped suites
+if (skipReason) console.log(`Skipping the live tests of digital-workers: ${skipReason}`)
+
+// The value of miniflare's kCurrentWorker, which is not a direct dependency
+const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
+const client = (tenant: string) => ({
+  name: kCurrentWorker,
+  entrypoint: 'TenantHost',
+  props: { tenant },
+})
 
 export default defineWorkersConfig({
   test: {
@@ -10,18 +39,41 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
+        main: './test/fixtures/host.ts',
+        // Not wrangler.jsonc: that binds the hosted Workers AI and loads .dev.vars
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
           durableObjects: {
-            WORKER_STATE: 'WorkerStateDO',
+            WORKER_STATE: { className: 'WorkerStateDO', useSQLite: true },
           },
+          // The one scope that DigitalWorkersService.open() serves
+          bindings: {
+            LIVE_MODEL_ENVIRONMENT: liveEnvironment(
+              'AI_GATEWAY_TOKEN',
+              'AI_GATEWAY_URL',
+              'IMAGE_GATEWAY_URL',
+              'OPENAI_API_KEY',
+              'OPENROUTER_API_KEY'
+            ),
+            WORKER_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
+          },
+          // Two clients of one deployment
+          serviceBindings: { TENANT_A: client('a'), TENANT_B: client('b') },
         },
       },
     },
 
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    setupFiles: [live ? './test/support/live.ts' : './test/support/offline.ts'],
+    include: ['test/**/*.test.ts'],
+    // The bundle tests need a bundler, see vitest.bundle.config.ts
+    exclude: [...configDefaults.exclude, ...nodeTests, 'test/bundle/**'],
     testTimeout: 60000, // AI calls can take time
     hookTimeout: 30000,
 

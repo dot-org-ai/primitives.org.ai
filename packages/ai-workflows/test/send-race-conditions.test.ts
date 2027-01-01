@@ -16,7 +16,7 @@
  * @see https://github.com/org-ai/primitives/issues/XXX
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { send, getEventBus } from '../src/send.js'
+import { send } from '../src/send.js'
 import { on, clearEventHandlers } from '../src/on.js'
 
 /**

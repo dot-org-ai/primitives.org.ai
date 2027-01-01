@@ -10,8 +10,11 @@ import {
   getPendingMigrations,
   rollbackLastMigration,
   type Migration,
+  type MigrationOperation,
 } from '../src/schema/migration.js'
 import { getSchemaVersion } from '../src/schema/version.js'
+import { createRDBAdapter } from '../src/rdb-provider-adapter.js'
+import { InMemoryRDB } from './utils/in-memory-rdb.js'
 
 describe('Schema Migration', () => {
   let provider: ReturnType<typeof createMemoryProvider>
@@ -245,7 +248,7 @@ describe('Schema Migration', () => {
       await runMigrations(provider, migrations)
 
       const user = await provider.get('User', 'user1')
-      expect(user?.email).toBe('noemail@example.com')
+      expect(user?.['email']).toBe('noemail@example.com')
     })
 
     it('executes renameField operation', async () => {
@@ -277,8 +280,8 @@ describe('Schema Migration', () => {
       await runMigrations(provider, migrations)
 
       const user = await provider.get('User', 'user1')
-      expect(user?.displayName).toBe('john_doe')
-      expect(user?.userName).toBeNull()
+      expect(user?.['displayName']).toBe('john_doe')
+      expect(user).not.toHaveProperty('userName')
     })
 
     it('executes changeType operation with transform', async () => {
@@ -312,8 +315,8 @@ describe('Schema Migration', () => {
       await runMigrations(provider, migrations)
 
       const user = await provider.get('User', 'user1')
-      expect(user?.age).toBe(25)
-      expect(typeof user?.age).toBe('number')
+      expect(user?.['age']).toBe(25)
+      expect(typeof user?.['age']).toBe('number')
     })
 
     it('executes transformData operation', async () => {
@@ -330,7 +333,7 @@ describe('Schema Migration', () => {
               entityName: 'User',
               transform: (entity) => ({
                 ...entity,
-                fullName: `${entity.firstName} ${entity.lastName}`,
+                fullName: `${entity['firstName']} ${entity['lastName']}`,
               }),
             },
           ],
@@ -348,8 +351,8 @@ describe('Schema Migration', () => {
 
       const user1 = await provider.get('User', 'user1')
       const user2 = await provider.get('User', 'user2')
-      expect(user1?.fullName).toBe('John Doe')
-      expect(user2?.fullName).toBe('Jane Smith')
+      expect(user1?.['fullName']).toBe('John Doe')
+      expect(user2?.['fullName']).toBe('Jane Smith')
     })
 
     it('executes transformData with filter', async () => {
@@ -364,7 +367,7 @@ describe('Schema Migration', () => {
             {
               type: 'transformData',
               entityName: 'User',
-              filter: (entity) => entity.isAdmin === true,
+              filter: (entity) => entity['isAdmin'] === true,
               transform: (entity) => ({
                 ...entity,
                 adminBadge: 'ADMIN',
@@ -379,8 +382,8 @@ describe('Schema Migration', () => {
 
       const admin = await provider.get('User', 'admin')
       const user = await provider.get('User', 'user1')
-      expect(admin?.adminBadge).toBe('ADMIN')
-      expect(user?.adminBadge).toBeUndefined()
+      expect(admin?.['adminBadge']).toBe('ADMIN')
+      expect(user?.['adminBadge']).toBeUndefined()
     })
 
     it('executes removeEntity with deleteData', async () => {
@@ -460,11 +463,11 @@ describe('Schema Migration', () => {
 
       await runMigrations(provider, migrations)
       let user = await provider.get('User', 'user1')
-      expect(user?.email).toBe('default@example.com')
+      expect(user?.['email']).toBe('default@example.com')
 
       await runMigrations(provider, migrations, 0)
       user = await provider.get('User', 'user1')
-      expect(user?.email).toBeNull()
+      expect(user).not.toHaveProperty('email')
     })
   })
 
@@ -564,4 +567,181 @@ describe('Schema Migration', () => {
       expect(result.errors[0]!.error.message).toContain('Transform failed')
     })
   })
+})
+
+describe('a migration step that would lose data', () => {
+  const rename = (oldFieldName: string, newFieldName: string) =>
+    ({ type: 'renameField', entityName: 'User', oldFieldName, newFieldName } as const)
+  const steps: Array<[string, MigrationOperation, RegExp]> = [
+    ['a rename to the same name', rename('name', 'name'), /old and the new name are both name/],
+    ['a rename to $id', rename('name', '$id'), /provider sets \$id/],
+    ['a rename to createdAt', rename('name', 'createdAt'), /provider sets createdAt/],
+    ['a rename of $id', rename('$id', 'slug'), /\$id cannot be renamed/],
+    ['a rename of createdAt', rename('createdAt', 'born'), /createdAt cannot be renamed/],
+    ['a rename of updatedAt', rename('updatedAt', 'seen'), /updatedAt cannot be renamed/],
+    [
+      'the removal of createdAt',
+      { type: 'removeField', entityName: 'User', fieldName: 'createdAt' },
+      /createdAt cannot be removed/,
+    ],
+    [
+      'the removal of updatedAt',
+      { type: 'removeField', entityName: 'User', fieldName: 'updatedAt' },
+      /updatedAt cannot be removed/,
+    ],
+    [
+      'the removal of $type',
+      { type: 'removeField', entityName: 'User', fieldName: '$type' },
+      /\$type cannot be removed/,
+    ],
+    [
+      'a new type for $id',
+      { type: 'changeType', entityName: 'User', fieldName: '$id', newType: 'number' },
+      /\$id cannot be changed/,
+    ],
+    [
+      'an async transform of a field',
+      {
+        type: 'changeType',
+        entityName: 'User',
+        fieldName: 'name',
+        newType: 'string',
+        transform: async () => 'Bob',
+      },
+      /must not return a promise/,
+    ],
+    [
+      'an async transform of a record',
+      {
+        type: 'transformData',
+        entityName: 'User',
+        transform: (async () => ({ name: 'Bob' })) as never,
+      },
+      /must not return a promise/,
+    ],
+  ]
+
+  it.each(steps)('refuses %s and changes nothing', async (_, step, message) => {
+    const provider = createMemoryProvider()
+    const ann = await provider.create('User', 'ann', { name: 'Ann' })
+    const add: MigrationOperation = {
+      type: 'addField',
+      entityName: 'User',
+      fieldName: 'age',
+      fieldType: 'number',
+      defaultValue: 1,
+    }
+    // A transform is only known to be async once it runs
+    const up = 'transform' in step ? [step, add] : [add, step]
+    const result = await runMigrations(provider, [{ version: 1, description: 'd', up, down: [] }])
+    expect(result).toMatchObject({ toVersion: 0, errors: [{ version: 1 }] })
+    expect(result.errors[0]!.error.message).toMatch(message)
+    expect(await provider.get('User', 'ann')).toEqual(ann)
+  })
+
+  it.each(['id', 'type', '_created_at', '_updated_at'])(
+    'refuses a rename to %s only for the RDB adapter, which has its own value there',
+    async (name) => {
+      const migrations = [{ version: 1, description: 'd', up: [rename('name', name)], down: [] }]
+      const rdb = createRDBAdapter(new InMemoryRDB())
+      await rdb.create('User', 'ann', { name: 'Ann' })
+      const { errors } = await runMigrations(rdb, migrations)
+      expect(errors[0]?.error.message).toContain(`the provider sets ${name} itself`)
+      expect(await rdb.get('User', 'ann')).toMatchObject({ name: 'Ann' })
+
+      const memory = createMemoryProvider()
+      await memory.create('User', 'ann', { name: 'Ann' })
+      expect(await runMigrations(memory, migrations)).toMatchObject({ toVersion: 1, errors: [] })
+      expect(await memory.get('User', 'ann')).toMatchObject({ [name]: 'Ann' })
+    }
+  )
+
+  it('refuses it in a rollback, and does not mind it in a migration that ran before', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('User', 'ann', { name: 'Ann' })
+    const same = [rename('name', 'name')]
+    const migrations = [
+      { version: 1, description: 'old', up: [], down: same },
+      { version: 2, description: 'new', up: [], down: [] },
+    ]
+    await runMigrations(provider, migrations, 1)
+    expect(await runMigrations(provider, migrations)).toMatchObject({ toVersion: 2, errors: [] })
+    expect((await runMigrations(provider, migrations, 0)).errors).toMatchObject([{ version: 1 }])
+    expect(await provider.get('User', 'ann')).toMatchObject({ name: 'Ann' })
+  })
+})
+
+describe('Schema migration over a provider that ignores a removal', () => {
+  const steps = {
+    removeField: { type: 'removeField', entityName: 'User', fieldName: 'ssn' },
+    renameField: {
+      type: 'renameField',
+      entityName: 'User',
+      oldFieldName: 'ssn',
+      newFieldName: 'taxId',
+    },
+    changeType: {
+      type: 'changeType',
+      entityName: 'User',
+      fieldName: 'ssn',
+      newType: 'string',
+      transform: () => undefined,
+    },
+    transformData: {
+      type: 'transformData',
+      entityName: 'User',
+      transform: (user: Record<string, unknown>) => ({ ...user, ssn: undefined }),
+    },
+  } as const
+
+  /** Drops the values that `ignored` names, as a provider that sends JSON drops undefined */
+  function open(ignored: (value: unknown, id: string) => boolean) {
+    const provider = createMemoryProvider()
+    const update = provider.update.bind(provider)
+    provider.update = (type, id, data) =>
+      update(
+        type,
+        id,
+        Object.fromEntries(Object.entries(data).filter(([, value]) => !ignored(value, id)))
+      )
+    return provider
+  }
+  const migration = (step: keyof typeof steps) =>
+    [{ version: 1, description: step, up: [steps[step]], down: [] }] as Migration[]
+
+  it.each(Object.keys(steps) as Array<keyof typeof steps>)('%s leaves null', async (step) => {
+    const provider = open((value) => value === undefined)
+    await provider.create('User', 'ann', { ssn: 'secret', name: 'Ann' })
+    expect(await runMigrations(provider, migration(step))).toMatchObject({ toVersion: 1 })
+    expect(await provider.get('User', 'ann')).toMatchObject({ ssn: null, name: 'Ann' })
+  })
+
+  it.each(Object.keys(steps) as Array<keyof typeof steps>)(
+    '%s fails, and can run again, if the value stays',
+    async (step) => {
+      let broken = true
+      const provider = open(
+        (value, id) => value === undefined || (broken && id === 'bob' && value === null)
+      )
+      await provider.create('User', 'ann', { ssn: 'secret 1' })
+      await provider.create('User', 'bob', { ssn: 'secret 2' })
+      const failed = await runMigrations(provider, migration(step))
+      expect(failed).toMatchObject({ migrationsRun: false, toVersion: 0 })
+      expect(failed.errors[0]!.error.message).toBe(
+        'User/bob still has a value in ssn after its removal'
+      )
+      expect(await getSchemaVersion(provider)).toBeNull()
+
+      broken = false
+      expect(await runMigrations(provider, migration(step))).toMatchObject({ toVersion: 1 })
+      for (const [id, value] of [
+        ['ann', 'secret 1'],
+        ['bob', 'secret 2'],
+      ] as const) {
+        const user = await provider.get('User', id)
+        expect(user!['ssn']).toBeNull()
+        if (step === 'renameField') expect(user!['taxId']).toBe(value)
+      }
+    }
+  )
 })

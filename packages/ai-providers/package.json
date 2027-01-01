@@ -1,6 +1,6 @@
 {
   "name": "ai-providers",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Unified AI provider registry with Cloudflare AI Gateway support",
   "type": "module",
   "main": "dist/index.js",
@@ -23,22 +23,33 @@
       "types": "./dist/client.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
+    "test:live": "AI_LIVE_TESTS=true vitest run test/integration.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@types/json-schema": "^7.0.15",
     "ai": "^5.0.0",
     "language-models": "workspace:*"
   },
   "optionalDependencies": {
     "@ai-sdk/amazon-bedrock": "^3.0.0",
-    "@ai-sdk/anthropic": "^2.0.0",
+    "@ai-sdk/anthropic": "^2.0.118",
     "@ai-sdk/google": "^2.0.0",
     "@ai-sdk/openai": "^2.0.0"
   },

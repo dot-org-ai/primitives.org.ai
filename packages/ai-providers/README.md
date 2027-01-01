@@ -109,8 +109,8 @@ Google      provider
 ```
 
 **Smart routing** gives you the best of both worlds:
-- **Direct SDK access** for OpenAI, Anthropic, and Google - enabling provider-specific features like MCP, extended thinking, and structured outputs
-- **OpenRouter fallback** for everything else - 200+ models with automatic failover
+- **Direct SDK access** for models that the `language-models` catalog lists with OpenAI, Anthropic, or Google as the provider, such as `opus`, `haiku`, and `gpt`, and for every ID with a provider prefix, such as `anthropic:claude-sonnet-4-5` - enabling provider-specific features like MCP, extended thinking, and structured outputs
+- **OpenRouter fallback** for everything else, which includes `sonnet` and `gemini` - 200+ models with automatic failover
 
 ## Model Aliases
 
@@ -191,6 +191,18 @@ When configured with AI Gateway:
 5. **Fallback routing** - automatic failover if a provider is down
 
 No gateway? No problem. Set individual API keys and `ai-providers` works the same way.
+
+## Where Your Keys Go
+
+A key goes only to its own provider, or to the gateway or base URL that you set for it. With the WebSocket of llm.do and no `AI_GATEWAY_URL`, llm.do gets the key of each provider with the calls to it.
+
+- **OpenRouter** needs `OPENROUTER_API_KEY`, or a gateway with a token. Without them a call that goes to OpenRouter, such as `sonnet`, fails before any request.
+- **The gateway token** goes to the host of `AI_GATEWAY_URL`, or to llm.do when you turn on its WebSocket. A provider with a `baseUrls` entry on another host gets its own key instead. So does one with an entry for the gateway of another account at `gateway.ai.cloudflare.com`. Another gateway of the same account gets the token, so the token must be valid for that gateway too.
+- **Cloudflare** needs `CLOUDFLARE_API_TOKEN` also with a gateway token. Its embeddings go through `AI_GATEWAY_URL`, unless that is the gateway of another account than `CLOUDFLARE_ACCOUNT_ID`. Its language models do not use `AI_GATEWAY_URL`. They go through the gateway that `CLOUDFLARE_AI_GATEWAY` names, and take the gateway token along only if `AI_GATEWAY_URL` starts with `https://gateway.ai.cloudflare.com/v1/` and your `CLOUDFLARE_ACCOUNT_ID`. A blank `cloudflareApiToken` in the config with `AI_GATEWAY_URL` stops them too, although they do not use that address.
+- **A redirect** to another host is refused, because it would get the key. In a browser every redirect is refused, also on the same host, because a browser does not tell where to.
+- **The worker of `ai-providers/worker`** sends the language models of Workers AI through the gateway of `AI_GATEWAY_URL` too, if it is one of `CLOUDFLARE_ACCOUNT_ID` at `gateway.ai.cloudflare.com`. The calls go to `api.cloudflare.com` with the name of the gateway, so they need only `CLOUDFLARE_API_TOKEN`.
+- **A blank key**, empty or only blanks, sends no request. In the config it gives way to the environment variable only at the provider's own address, never with a base URL, a gateway or llm.do. If your own server needs no key, set any text, such as `none`.
+- **A gateway token of only blanks** stops the calls through the gateway, which would otherwise get the keys of the providers. For a gateway without a token leave the token out or empty: the gateway then gets the key of the provider.
 
 ## What You Get
 

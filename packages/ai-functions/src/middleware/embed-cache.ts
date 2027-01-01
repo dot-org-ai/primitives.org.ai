@@ -3,7 +3,7 @@
  *
  * Embedding-side analogue of {@link cacheMiddleware}. Wraps `doEmbed` and
  * caches the resulting embeddings keyed on
- * `{ values, modelId, providerOptions }` so a re-embed of the same value
+ * the values, the model with its provider and the provider options, so a re-embed of the same value
  * batch with the same model returns the cached vectors without hitting the
  * provider.
  *
@@ -15,9 +15,13 @@
  * (per-value vector vs. per-prompt completion payload) is also different —
  * embeddings cache batched arrays, generations cache single result objects.
  *
- * - **Hit derivation:** stable hash of `{ values, modelId, providerOptions }`.
+ * - **Hit derivation:** stable hash of the model, its provider and the whole call.
  *   `values` is the array as-passed (caller can pre-normalise if they want
  *   case/whitespace insensitivity). Generation knobs don't apply.
+ *
+ * - **Accounts and hosts:** the key has the name of the provider, but not its base URL or its account. So
+ *   two of them share answers if they use the same middleware or store. To keep them apart, give each
+ *   provider its own `name`, or set `keyHash`.
  *
  * - **Batch semantics:** the cache key is the *whole* batch. A subset hit
  *   doesn't trigger a partial-fill — that's a more invasive shape change
@@ -45,7 +49,8 @@ import type {
   EmbeddingModelV3Result,
   SharedV3Warning,
 } from '@ai-sdk/provider'
-import { hashKey } from '../cache.js'
+import { callKey } from './call-key.js'
+import { MemoryStore } from './memory-store.js'
 
 // ============================================================================
 // Types
@@ -84,10 +89,17 @@ export interface EmbedCacheMiddlewareOptions {
    */
   ttlMs?: number
   /**
-   * Custom hash function for cache keys. Defaults to a stable hash of
-   * `{ values, modelId, providerOptions }`.
+   * How many entries the store in memory keeps. A new one removes the oldest, and those that expired. No
+   * other store has this limit.
+   *
+   * @default 1000
    */
-  keyHash?: (params: EmbeddingModelV3CallOptions, modelId: string) => string
+  maxEntries?: number
+  /**
+   * Custom hash function for cache keys. Defaults to a stable hash of the model, its
+   * provider and the whole call, without `abortSignal`.
+   */
+  keyHash?: (params: EmbeddingModelV3CallOptions, modelId: string, provider: string) => string
   /**
    * Optional override for the env gate. When `false`, the middleware acts
    * as a passthrough regardless of `V3_EVAL_CACHE`. When `true`, always
@@ -97,34 +109,17 @@ export interface EmbedCacheMiddlewareOptions {
 }
 
 // ============================================================================
-// Stores
-// ============================================================================
-
-class MemoryStore implements EmbedCacheMiddlewareStore {
-  private readonly map: Map<string, EmbedCacheEntry> = new Map()
-  get(key: string): EmbedCacheEntry | undefined {
-    return this.map.get(key)
-  }
-  set(key: string, value: EmbedCacheEntry): void {
-    this.map.set(key, value)
-  }
-  delete(key: string): void {
-    this.map.delete(key)
-  }
-}
-
-// ============================================================================
 // Helpers
 // ============================================================================
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000
 
-function defaultKeyHash(params: EmbeddingModelV3CallOptions, modelId: string): string {
-  return hashKey({
-    values: params.values,
-    modelId,
-    providerOptions: params.providerOptions,
-  })
+function defaultKeyHash(
+  { abortSignal: _, headers, ...answer }: EmbeddingModelV3CallOptions,
+  modelId: string,
+  provider?: string
+): string {
+  return callKey(answer, headers, modelId, provider)
 }
 
 function envGateEnabled(): boolean {
@@ -160,14 +155,16 @@ export function embeddingCacheMiddleware(
   const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
   const keyHash = options.keyHash ?? defaultKeyHash
   const store: EmbedCacheMiddlewareStore =
-    options.store === undefined || options.store === 'memory' ? new MemoryStore() : options.store
+    options.store === undefined || options.store === 'memory'
+      ? new MemoryStore(ttlMs, options.maxEntries)
+      : options.store
   const enabled = options.enabled ?? envGateEnabled()
 
   return {
     specificationVersion: 'v3',
     async wrapEmbed({ doEmbed, params, model }) {
       if (!enabled) return doEmbed()
-      const key = keyHash(params, model.modelId)
+      const key = keyHash(params, model.modelId, model.provider)
       const cached = store.get(key)
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {

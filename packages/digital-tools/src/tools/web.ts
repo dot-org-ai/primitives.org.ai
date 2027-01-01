@@ -4,6 +4,7 @@
  * @packageDocumentation
  */
 
+import { bodyOf, titleOf, withoutElements, withoutTags } from './html.js'
 import { defineTool } from '../define.js'
 import type { AnyTool } from '../types.js'
 
@@ -61,7 +62,7 @@ export const fetchUrl = defineTool<
  * Parse HTML and extract content
  */
 export const parseHtml = defineTool<
-  { html: string; selector?: string },
+  { html: string },
   { text: string; links: string[]; images: string[] }
 >({
   id: 'web.parse-html',
@@ -73,16 +74,15 @@ export const parseHtml = defineTool<
     type: 'object',
     properties: {
       html: { type: 'string', description: 'HTML content to parse' },
-      selector: { type: 'string', description: 'CSS selector to filter content (optional)' },
     },
     required: ['html'],
   },
   handler: async (input) => {
+    if ('selector' in input && input.selector !== undefined) {
+      throw new Error('web.parse-html has no selector: it always reads the whole HTML.')
+    }
     // Basic HTML parsing without DOM (would use cheerio or jsdom in production)
-    const text = input.html
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
+    const text = withoutTags(input.html).replace(/\s+/g, ' ').trim()
 
     // Extract links
     const linkRegex = /href="([^"]+)"/g
@@ -135,18 +135,11 @@ export const readUrl = defineTool<
     const html = await response.text()
 
     // Extract title
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
-    const title = titleMatch && titleMatch[1] ? titleMatch[1].trim() : ''
+    const title = titleOf(html)?.trim() ?? ''
 
     // Extract body text
-    const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i)
-    const body = bodyMatch && bodyMatch[1] ? bodyMatch[1] : html
-    const text = body
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
+    const body = withoutElements(withoutElements(bodyOf(html) || html, 'script'), 'style')
+    const text = withoutTags(body).replace(/\s+/g, ' ').trim()
 
     // Extract links
     const linkRegex = /href="(https?:\/\/[^"]+)"/g

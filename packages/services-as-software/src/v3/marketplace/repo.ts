@@ -20,6 +20,7 @@
  */
 
 import {
+  listingAudiences,
   matchesVisibility,
   type MarketplaceListing,
   type MarketplaceVisibility,
@@ -65,20 +66,23 @@ export interface MarketplaceListingFilter {
   tenantRef?: string
   serviceRef?: string
   archetype?: string
-  /** Primary audience recorded at publication. */
+  /** Matches a listing that serves this audience, alone or among others. */
   audience?: string
   /** Case-insensitive substring of the listing's name, promise and description. */
   query?: string
 }
 
 export function listingPredicate(filter: MarketplaceListingFilter = {}) {
+  const { audience } = filter
   const query = filter.query?.toLowerCase()
   return (listing: MarketplaceListing): boolean => {
     if (!matchesVisibility(listing.visibility, filter.visibility)) return false
     if (filter.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) return false
     if (filter.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) return false
     if (filter.archetype !== undefined && listing.archetype !== filter.archetype) return false
-    if (filter.audience !== undefined && listing.audience !== filter.audience) return false
+    if (audience !== undefined && !listingAudiences(listing).some((a) => a === audience)) {
+      return false
+    }
     if (!query) return true
     const text = `${listing.name} ${listing.promise} ${listing.description ?? ''}`
     return text.toLowerCase().includes(query)

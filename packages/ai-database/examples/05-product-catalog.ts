@@ -368,13 +368,13 @@ async function main() {
   })
 
   // Add items
-  const item1 = await db.OrderItem.create({
+  await db.OrderItem.create({
     product: laptop.$id,
     quantity: 1,
     unitPrice: laptop.price,
   })
 
-  const item2 = await db.OrderItem.create({
+  await db.OrderItem.create({
     product: tshirt.$id,
     variant: variants[1].$id, // Medium Red
     quantity: 2,
@@ -419,7 +419,7 @@ async function main() {
 
   // Products by tag
   console.log('\nProducts by Tag:')
-  for (const [name, tag] of Object.entries(tags)) {
+  for (const [, tag] of Object.entries(tags)) {
     const tagProducts = await tag.products
     console.log(`  ${tag.name}: ${tagProducts.length} products`)
   }

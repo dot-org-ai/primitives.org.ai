@@ -6,24 +6,26 @@
  * - Basic text generation with `write`
  * - List generation with `list`
  * - Boolean checks with `is`
- * - Structured output with `ai`
+ * - Structured output with `ai` and `AI()`
  * - Configuration options
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/00-quickstart.ts
+ * # sonnet goes through OpenRouter, haiku to Anthropic
+ * OPENROUTER_API_KEY=sk-or-... ANTHROPIC_API_KEY=sk-ant-... npx tsx examples/00-quickstart.ts
  * ```
  */
 
-import { ai, write, list, is, extract, configure, withContext } from '../src/index.js'
+import { AI, ai, write, list, is, extract, configure } from '../src/index.js'
 
 // ============================================================================
 // Setup
 // ============================================================================
 
-// Configure the AI provider (optional - will use env vars by default)
+// The model and the provider of the prompts in a callback of `.map()`. Every other call uses 'sonnet',
+// unless you give it a model: write('a poem', { model: 'opus' })
 configure({
-  model: 'sonnet', // or 'gpt-4o', 'claude-3-5-haiku-latest', etc.
+  model: 'sonnet', // or 'gpt-4o', 'haiku', etc.
   provider: 'anthropic', // or 'openai'
 })
 
@@ -52,18 +54,16 @@ async function listGenerationExamples() {
   console.log('\n=== List Generation ===\n')
 
   // Generate a simple list
-  const ideas = await list`5 startup ideas in the AI space`
-  console.log('Startup Ideas:')
-  ideas.forEach((idea, i) => console.log(`  ${i + 1}. ${idea}`))
+  const cities = await list`5 cities with a good climate`
+  console.log('Cities:')
+  cities.forEach((city, i) => console.log(`  ${i + 1}. ${city}`))
 
-  // Using map for processing (batched automatically)
+  // Without `await` before it, `.map()` sends the prompts of all items together
   console.log('\nProcessing ideas with map...')
-  const evaluated = await Promise.all(
-    ideas.slice(0, 3).map(async (idea) => ({
-      idea,
-      feasible: await is`"${idea}" is technically feasible with current technology`,
-    }))
-  )
+  const evaluated = await list`5 startup ideas in the AI space`.map((idea) => ({
+    idea,
+    feasible: is`"${idea}" is technically feasible with current technology`,
+  }))
 
   console.log('\nFeasibility Check:')
   evaluated.forEach((e) => {
@@ -112,8 +112,8 @@ async function structuredOutputExamples() {
     The device is expected to feature AI capabilities and cost around $999.
   `
 
-  // Using destructuring to define the schema
-  const { company, product, person, location, price, date } = await ai`
+  // The fields that you take make the schema, so take them before `await`
+  const extracted = ai`
     Extract key information from this article:
     ${article}
 
@@ -125,27 +125,32 @@ async function structuredOutputExamples() {
     - price: price if mentioned
     - date: date or time mentioned
   `
+  const { company, product, person, location, price, date } = extracted
 
   console.log('Extracted Information:')
-  console.log(`  Company: ${company}`)
-  console.log(`  Product: ${product}`)
-  console.log(`  Person: ${person}`)
-  console.log(`  Location: ${location}`)
-  console.log(`  Price: ${price}`)
-  console.log(`  Date: ${date}`)
+  console.log(`  Company: ${await company}`)
+  console.log(`  Product: ${await product}`)
+  console.log(`  Person: ${await person}`)
+  console.log(`  Location: ${await location}`)
+  console.log(`  Price: ${await price}`)
+  console.log(`  Date: ${await date}`)
 
-  // Generate structured content
-  const { title, description, tags } = await ai`
-    Create a blog post metadata for a post about "Getting Started with AI Functions":
-    - title: engaging blog post title
-    - description: SEO description (under 160 chars)
-    - tags: array of 5 relevant tags
-  `
+  // With `AI()`, the schema comes first and gives the types: `tags` is a `string[]`
+  const { metadata } = AI({
+    metadata: {
+      title: 'Engaging blog post title',
+      description: 'SEO description (under 160 chars)',
+      tags: ['5 relevant tags'],
+    },
+  })
+  const { title, description, tags } = await metadata(
+    'Metadata for a blog post about "Getting Started with AI Functions"'
+  )
 
   console.log('\nGenerated Blog Metadata:')
   console.log(`  Title: ${title}`)
   console.log(`  Description: ${description}`)
-  console.log(`  Tags: ${(tags as string[]).join(', ')}`)
+  console.log(`  Tags: ${tags.join(', ')}`)
 }
 
 // ============================================================================
@@ -172,27 +177,22 @@ async function extractionExamples() {
 }
 
 // ============================================================================
-// Scoped Configuration
+// Options of One Call
 // ============================================================================
 
-async function scopedConfigExamples() {
-  console.log('\n=== Scoped Configuration ===\n')
+async function optionExamples() {
+  console.log('\n=== Options of One Call ===\n')
 
-  // Use different settings for specific operations
-  const result = await withContext(
-    {
-      model: 'claude-3-5-haiku-latest', // Use faster model
-      temperature: 0.1, // More deterministic
-    },
-    async () => {
-      console.log('  Using Haiku model with low temperature...')
-      return write`What is 2+2? Answer with just the number.`
-    }
-  )
+  // Use a call instead of a template to give options
+  console.log('  Using Haiku model with low temperature...')
+  const result = await write('What is 2+2? Answer with just the number.', {
+    model: 'haiku', // Use faster model
+    temperature: 0.1, // More deterministic
+  })
 
   console.log(`  Result: ${result}`)
 
-  // Back to default configuration
+  // The next call has the defaults again
   const creative = await write`Give a creative name for a cat`
   console.log(`  Creative cat name: ${creative}`)
 }
@@ -211,7 +211,7 @@ async function main() {
   await booleanCheckExamples()
   await structuredOutputExamples()
   await extractionExamples()
-  await scopedConfigExamples()
+  await optionExamples()
 
   console.log('\n========================================')
   console.log('  Quickstart Complete!')

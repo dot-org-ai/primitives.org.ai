@@ -8,7 +8,7 @@
  * Issue: aip-w8mm
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import type { AgentInfo, TaskRequest } from '../src/load-balancing.js'
 import {
   createRoundRobinBalancer,

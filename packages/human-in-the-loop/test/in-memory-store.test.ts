@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { InMemoryHumanStore, createInMemoryStore } from '../src/stores/in-memory.js'
-import type { HumanRequest, HumanRequestStatus, Priority } from '../src/types.js'
+import type { HumanRequestStatus } from '../src/types.js'
 
 describe('InMemoryHumanStore', () => {
   let store: InMemoryHumanStore

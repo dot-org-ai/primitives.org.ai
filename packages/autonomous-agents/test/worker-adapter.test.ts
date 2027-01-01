@@ -15,7 +15,7 @@ import type { Worker } from 'digital-workers'
 import { Agent, Role } from '../src/index.js'
 import { agentAsWorker } from '../src/worker.js'
 
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockResolvedValue({
     object: { result: 'mocked result', reasoning: 'r', needsApproval: false },
   }),
@@ -106,7 +106,7 @@ describe('agentAsWorker', () => {
     })
 
     it('attaches approve when an explicit approvePolicy is supplied', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       vi.mocked(generateObject).mockResolvedValueOnce({
         object: { approved: true, notes: 'within $50 refund threshold' },
       } as any)
@@ -126,7 +126,7 @@ describe('agentAsWorker', () => {
     })
 
     it('passes the policy text verbatim as the system prompt', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       const spy = vi.mocked(generateObject)
       spy.mockResolvedValueOnce({
         object: { approved: false, notes: 'over threshold' },
@@ -150,7 +150,7 @@ describe('agentAsWorker', () => {
     })
 
     it('returns defaultApproved=false on LLM failure (fail-closed)', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       vi.mocked(generateObject).mockRejectedValueOnce(new Error('rate limit'))
 
       const worker = agentAsWorker(makeAgent(), {
@@ -160,10 +160,41 @@ describe('agentAsWorker', () => {
       const result = await worker.dispatch!.approve!({ request: 'r' })
       expect(result.approved).toBe(false)
       expect(result.notes).toContain('rate limit')
+      expect(result.byDefault).toBe(true)
+      expect(result.approvedBy).toBeUndefined()
+    })
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('rate limit')), 'rate limit'],
+      ['gives no verdict', async () => ({ object: { approved: 'no', notes: '' } }), 'no verdict'],
+    ])('throws without defaultApproved when the model %s', async (_name, answer, message) => {
+      const { generateObject } = await import('ai-functions/generate')
+      vi.mocked(generateObject).mockImplementationOnce(answer as any)
+      const worker = agentAsWorker(makeAgent(), { approvePolicy: { instructions: 'p' } })
+      await expect(worker.dispatch!.approve!({ request: 'r' })).rejects.toThrow(
+        new RegExp(`TestAgent.*did not decide.*${message}`)
+      )
+    })
+
+    it('does not name the agent as the approver of a default', async () => {
+      const { generateObject } = await import('ai-functions/generate')
+      const { approve } = await import('digital-workers')
+      vi.mocked(generateObject).mockRejectedValue(new Error('rate limit'))
+      const worker = agentAsWorker(makeAgent(), {
+        approvePolicy: { instructions: 'p', defaultApproved: true },
+      })
+      const result = await approve('Refund', worker)
+      expect(result).toMatchObject({ approved: true, byDefault: true })
+      expect(result.approvedBy).toBeUndefined()
+
+      const all = await approve.all('Refund', [worker, worker])
+      expect(all.approved).toBe(true)
+      expect(all.notes).toContain('2 by default')
+      vi.mocked(generateObject).mockReset()
     })
 
     it('honours defaultApproved=true on LLM failure when configured', async () => {
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
       vi.mocked(generateObject).mockRejectedValueOnce(new Error('rate limit'))
 
       const worker = agentAsWorker(makeAgent(), {
@@ -181,12 +212,12 @@ describe('agentAsWorker', () => {
       expect(typeof worker.dispatch?.notify).toBe('function')
     })
 
-    it('defaults to a structured console.log and returns sent=true', async () => {
+    it('defaults to a structured console.log and says that nothing was sent', async () => {
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
       const worker = agentAsWorker(makeAgent())
 
       const result = await worker.dispatch!.notify!({ message: 'deploy done' })
-      expect(result.sent).toBe(true)
+      expect(result).toEqual({ sent: false, notes: expect.stringMatching(/notifyHandler/) })
       expect(logSpy).toHaveBeenCalledWith(
         expect.stringContaining('[autonomous-agents] notify(TestAgent)'),
         'deploy done',
@@ -200,11 +231,12 @@ describe('agentAsWorker', () => {
       const agent = makeAgent('Custom')
       const worker = agentAsWorker(agent, { notifyHandler: handler })
 
-      await worker.dispatch!.notify!({
+      const result = await worker.dispatch!.notify!({
         message: 'm',
         priority: 'urgent',
         metadata: { foo: 'bar' },
       })
+      expect(result).toEqual({ sent: true })
       expect(handler).toHaveBeenCalledOnce()
       const args = handler.mock.calls[0]
       expect(args?.[0]).toBe('m')

@@ -5,8 +5,9 @@
  */
 
 import { TestServiceCore } from './worker.js'
+import type * as miniflareModule from 'miniflare'
 
-let miniflareInstance: InstanceType<typeof import('miniflare').Miniflare> | null = null
+let miniflareInstance: InstanceType<typeof miniflareModule.Miniflare> | null = null
 let localService: TestServiceCore | null = null
 
 /**

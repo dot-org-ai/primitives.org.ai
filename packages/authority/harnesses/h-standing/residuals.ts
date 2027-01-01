@@ -5,8 +5,13 @@
 // NOT type errors under V2. They are the honest runtime residue of Correction H.
 // =====================================================================================
 import {
-  type Principal, type Grant, type GateDecision, type Stack,
-  grantFrom, commitFromGrant, stackOf, commitThroughSoftware,
+  type Principal,
+  type GateDecision,
+  type Stack,
+  grantFrom,
+  commitFromGrant,
+  stackOf,
+  commitThroughSoftware,
 } from '../../src/index'
 
 declare const A: Principal<'A'>

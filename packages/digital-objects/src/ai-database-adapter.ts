@@ -5,6 +5,9 @@
  * This enables ai-database to use digital-objects as its storage backend.
  */
 
+import { ConflictError } from './errors.js'
+import { everyPage, everyThing, hasRelation, removeRelation } from './every-page.js'
+import { validateListOptions } from './list-options.js'
 import type { DigitalObjectsProvider, Thing, ListOptions as DOListOptions } from './types.js'
 
 // These types match ai-database's DBProvider interface
@@ -18,17 +21,6 @@ export interface ListOptions {
 
 export interface SearchOptions extends ListOptions {
   fields?: string[]
-}
-
-export interface SemanticSearchOptions extends SearchOptions {
-  embedding?: number[]
-  minScore?: number
-}
-
-export interface HybridSearchOptions extends SearchOptions {
-  semanticWeight?: number
-  ftsWeight?: number
-  minScore?: number
 }
 
 /**
@@ -46,8 +38,11 @@ export interface DBProvider {
   ): Promise<Record<string, unknown>>
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
   delete(type: string, id: string): Promise<boolean>
+  /** Remove an entity only if it is still the one that create() returned as `created` */
+  undoCreate?(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
   // Relation operations
+  /** The entities that the entity with this type and id has the relation to, of every type */
   related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]>
   relate(
     fromType: string,
@@ -64,6 +59,13 @@ export interface DBProvider {
     toType: string,
     toId: string
   ): Promise<void>
+  hasRelation?(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<boolean>
 }
 
 /**
@@ -83,14 +85,42 @@ function thingToEntity<T>(
  * Extract data from entity (remove $id, $type)
  */
 function entityToData(entity: Record<string, unknown>): Record<string, unknown> {
-  const { $id, $type, ...data } = entity
+  const { $id: _id, $type: _type, ...data } = entity
   return data
+}
+
+function containsText(entity: Record<string, unknown>, field: string, text: string): boolean {
+  // Object.hasOwn() keeps names such as __proto__ and constructor out
+  const value = Object.hasOwn(entity, field) ? entity[field] : undefined
+  if (value === undefined || value === null) return false
+  const content = typeof value === 'object' ? JSON.stringify(value) : String(value)
+  return content.toLowerCase().includes(text)
+}
+
+function exists(type: string, id: string): Error {
+  return new ConflictError(`create ${type}/${id}: Entity already exists`)
 }
 
 /**
  * Create a DBProvider adapter from a DigitalObjectsProvider
  */
 export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBProvider {
+  const creating = new Set<string>()
+  // Entities do not carry their creation time, so remember it for undoCreate()
+  const createdAt = new WeakMap<object, number>()
+
+  async function insert(type: string, data: Record<string, unknown>, id?: string) {
+    const thing = await provider.create(type, entityToData(data), id)
+    const entity = thingToEntity(thing)
+    createdAt.set(entity, new Date(thing.createdAt).getTime())
+    return entity
+  }
+
+  const listThings = (type: string, options: ListOptions = {}) =>
+    everyThing(provider, { noun: type, where: { ...options.where } }, options, (page) =>
+      provider.list<unknown>(type, { ...options, ...page } as DOListOptions)
+    )
+
   return {
     async get(type: string, id: string): Promise<Record<string, unknown> | null> {
       const thing = await provider.get(id)
@@ -99,8 +129,9 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-      const things = await provider.list(type, options as DOListOptions)
-      return things.map(thingToEntity)
+      // Here, because everyThing() and the slice below take any number
+      validateListOptions(options)
+      return (await listThings(type, options)).map(thingToEntity)
     },
 
     async search(
@@ -108,8 +139,22 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       query: string,
       options?: SearchOptions
     ): Promise<Record<string, unknown>[]> {
-      const things = await provider.search(query, { ...options, where: { ...options?.where } })
-      // Filter by type since search is global
+      validateListOptions(options)
+      const { fields, ...paging } = options ?? {}
+      if (fields && !fields.includes('$all')) {
+        // No provider can search in some fields only, so look through the type here
+        const { limit = Infinity, offset = 0, ...matching } = paging
+        const text = query.toLowerCase()
+        return (await listThings(type, matching))
+          .map(thingToEntity)
+          .filter((entity) => fields.some((field) => containsText(entity, field, text)))
+          .slice(offset, offset + limit)
+      }
+      const where = { ...paging.where }
+      const things = await everyThing(provider, { noun: type, where, query }, paging, (page) =>
+        provider.search<unknown>(query, { ...paging, ...page, where, noun: type })
+      )
+      // Not every provider knows the noun option
       return things.filter((t) => t.noun === type).map(thingToEntity)
     },
 
@@ -124,8 +169,17 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
         await provider.defineNoun({ name: type })
       }
 
-      const thing = await provider.create(type, entityToData(data), id)
-      return thingToEntity(thing)
+      if (id === undefined) return insert(type, data)
+
+      // Do not rely on every provider to reject a duplicate
+      if (creating.has(id)) throw exists(type, id)
+      creating.add(id)
+      try {
+        if (await provider.get(id)) throw exists(type, id)
+        return await insert(type, data, id)
+      } finally {
+        creating.delete(id)
+      }
     },
 
     async update(
@@ -141,12 +195,16 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       return provider.delete(id)
     },
 
-    async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
-      // ai-database expects related entities of a specific type via a relation
+    async undoCreate(type, id, created): Promise<void> {
+      const thing = await provider.get(id)
+      if (thing?.noun !== type) return
+      if (new Date(thing.createdAt).getTime() === createdAt.get(created)) await provider.delete(id)
+    },
+
+    async related(_type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
       // digital-objects uses verb as the relation type
-      const things = await provider.related(id, relation, 'both')
-      // Filter by expected type
-      return things.filter((t) => t.noun === type).map(thingToEntity)
+      const things = await everyPage((page) => provider.related(id, relation, 'out', page))
+      return things.map(thingToEntity)
     },
 
     async relate(
@@ -166,6 +224,10 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       await provider.perform(relation, fromId, toId, metadata)
     },
 
+    async hasRelation(_fromType, fromId, relation, _toType, toId): Promise<boolean> {
+      return hasRelation(provider, fromId, relation, toId)
+    },
+
     async unrelate(
       _fromType: string,
       fromId: string,
@@ -173,17 +235,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       _toType: string,
       toId: string
     ): Promise<void> {
-      // Find the action(s) matching this relation and delete them
-      const actions = await provider.listActions({
-        verb: relation,
-        subject: fromId,
-        object: toId,
-      })
-
-      // Delete all matching actions (for GDPR compliance)
-      for (const action of actions) {
-        await provider.deleteAction(action.id)
-      }
+      await removeRelation(provider, fromId, relation, toId)
     },
   }
 }

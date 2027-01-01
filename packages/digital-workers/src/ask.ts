@@ -24,12 +24,15 @@
  * @module
  */
 
-import { generateObject } from 'ai-functions'
+import { askOverChannels, TookTooLong } from './channels.js'
+import { generateRequestId } from './utils/id.js'
+// Not from `ai-functions` itself, which would bring a sandbox and more into a Worker
+import { generateObject } from 'ai-functions/generate'
 import type { SimpleSchema } from 'ai-functions'
 import type {
   Worker,
-  Team,
   WorkerRef,
+  PendingRequest,
   ActionTarget,
   AskTarget,
   RoleTarget,
@@ -38,6 +41,16 @@ import type {
   AskOptions,
   Contacts,
 } from './types.js'
+import { checkDelay, withinTime } from './delay.js'
+import {
+  channelToTransport,
+  resolveAddress,
+  sendViaTransport,
+  transportsOf,
+  type DeliveryOptions,
+  type Transports,
+} from './transports.js'
+import { MAX_CHOICES, MAX_CHOICE_LENGTH } from './transports/slack.js'
 
 /**
  * Route a question to a Worker (AI Agent or Human) via communication channels.
@@ -79,9 +92,21 @@ import type {
 export async function ask<T = string>(
   target: AskTarget,
   question: string,
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
+): Promise<AskResult<T>> {
+  return askWith<T>(target, question, options)
+}
+
+/** Ask a question, of which the possible answers may be known */
+async function askWith<T>(
+  target: AskTarget,
+  question: string,
+  options: AskOptions & DeliveryOptions,
+  choices: string[] = []
 ): Promise<AskResult<T>> {
   const { via, schema, timeout, context } = options
+  checkDelay('timeout', timeout)
+  const transports = transportsOf(options)
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md, a Role resolves to its Person/Agent filler at invocation time.
@@ -97,6 +122,7 @@ export async function ask<T = string>(
     const recipient = workerToRef(resolved as Worker)
     const out = await dispatcher.ask<T>({
       question,
+      ...(via !== undefined && { via }),
       ...(schema !== undefined && { schema }),
       ...(context !== undefined && { context }),
       ...(timeout !== undefined && { timeout }),
@@ -113,26 +139,29 @@ export async function ask<T = string>(
   // Resolve target to get contacts and recipient info
   const { contacts, recipient } = resolveTarget(resolved)
 
-  // Determine which channel to use
-  const channel = resolveChannel(via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available to ask question')
-  }
-
-  // Send the question and wait for response
-  const response = await sendQuestion<T>(channel, question, contacts, {
-    ...(schema !== undefined && { schema }),
-    ...(timeout !== undefined && { timeout }),
-    ...(context !== undefined && { context }),
-    recipient,
-  })
+  // The same ID on every channel, because one that failed may still have delivered it
+  const requestId = generateRequestId('ask')
+  const response = await askOverChannels('to ask', via, contacts, (channel) =>
+    withinTime(
+      sendQuestion<T>(channel, question, contacts, transports, {
+        ...(schema !== undefined && { schema }),
+        ...(timeout !== undefined && { timeout }),
+        ...(context !== undefined && { context }),
+        recipient,
+        choices,
+        requestId,
+      }),
+      timeout,
+      new TookTooLong(channel, timeout, requestId)
+    )
+  )
 
   return {
     answer: response.answer,
     answeredBy: recipient,
     answeredAt: new Date(),
-    via: channel,
+    via: response.channel,
+    pending: response.pending,
   }
 }
 
@@ -199,7 +228,7 @@ ask.ai = async <T = string>(
 ask.batch = async <T = string>(
   target: AskTarget,
   questions: string[],
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<Array<AskResult<T>>> => {
   return Promise.all(questions.map((q) => ask<T>(target, q, options)))
 }
@@ -215,7 +244,7 @@ ask.batch = async <T = string>(
 ask.clarify = async (
   target: AskTarget,
   topic: string,
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<string>> => {
   return ask<string>(target, `Can you clarify: ${topic}`, options)
 }
@@ -236,18 +265,18 @@ ask.clarify = async (
 ask.yesNo = async (
   target: AskTarget,
   question: string,
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<'yes' | 'no'>> => {
-  return ask<'yes' | 'no'>(target, question, {
-    ...options,
-    schema: {
-      answer: 'Answer: yes or no',
-    },
-  })
+  const schema = { answer: 'Answer: yes or no' }
+  return askWith<'yes' | 'no'>(target, question, { ...options, schema }, ['yes', 'no'])
 }
 
 /**
  * Ask for a choice from options
+ *
+ * On Slack, up to 5 choices of at most 75 characters are also buttons. `ask()` does not
+ * receive the click: read it with `SlackTransport.handleWebhook()`, which returns the
+ * choice and the request ID that `answer` names, and check who clicked.
  *
  * @example
  * ```ts
@@ -261,17 +290,13 @@ ask.choose = async <T extends string>(
   target: AskTarget,
   question: string,
   choices: T[],
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<T>> => {
   const choiceList = choices.map((c, i) => `${i + 1}. ${c}`).join('\n')
   const fullQuestion = `${question}\n\nOptions:\n${choiceList}`
 
-  return ask<T>(target, fullQuestion, {
-    ...options,
-    schema: {
-      answer: `One of: ${choices.join(', ')}`,
-    },
-  })
+  const schema = { answer: `One of: ${choices.join(', ')}` }
+  return askWith<T>(target, fullQuestion, { ...options, schema }, choices)
 }
 
 // ============================================================================
@@ -361,24 +386,10 @@ function resolveTarget(target: ActionTarget): {
   }
 }
 
-/**
- * Determine which channel to use
- */
-function resolveChannel(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts
-): ContactChannel | null {
-  if (via) {
-    const requested = Array.isArray(via) ? via[0] : via
-    if (requested && contacts[requested] !== undefined) {
-      return requested
-    }
-  }
-
-  // Default to first available
-  const available = Object.keys(contacts) as ContactChannel[]
-  const first = available[0]
-  return first ?? null
+/** Whether Slack can show every choice as a button. It would refuse the message otherwise. */
+function fitButtons(choices: string[]): boolean {
+  const fits = (choice: string) => choice.trim() !== '' && choice.length <= MAX_CHOICE_LENGTH
+  return choices.length > 0 && choices.length <= MAX_CHOICES && choices.every(fits)
 }
 
 /**
@@ -388,31 +399,28 @@ async function sendQuestion<T>(
   channel: ContactChannel,
   question: string,
   contacts: Contacts,
+  transports: Transports,
   options: {
     schema?: SimpleSchema
     timeout?: number
     context?: Record<string, unknown>
     recipient: WorkerRef
+    choices: string[]
+    requestId: string
   }
-): Promise<{ answer: T }> {
+): Promise<{ answer: T; pending: PendingRequest }> {
   const contact = contacts[channel]
 
   if (!contact) {
     throw new Error(`No ${channel} contact configured`)
   }
 
-  // Import transport functions dynamically to avoid circular dependencies
-  const { channelToTransport, sendViaTransport, hasTransport, resolveAddress } = await import(
-    './transports.js'
-  )
-
   const transport = channelToTransport(channel)
   const address = resolveAddress(contacts, channel)
 
   // If transport is registered, use it for real delivery
-  if (hasTransport(transport) && address) {
-    const { generateRequestId } = await import('./utils/id.js')
-    const requestId = generateRequestId('ask')
+  if (transports.has(transport) && address) {
+    const { requestId } = options
 
     const payload = {
       to: address.value,
@@ -422,13 +430,18 @@ async function sendQuestion<T>(
       threadId: requestId,
       ...(options.schema !== undefined && { schema: options.schema }),
       ...(options.timeout !== undefined && { timeout: options.timeout }),
+      ...(fitButtons(options.choices) && {
+        actions: options.choices.map((choice) => ({ id: choice, label: choice, value: choice })),
+      }),
       metadata: {
         ...options.context,
         recipient: options.recipient,
+        // Last, so that a requestId in the context cannot replace this request's own ID
+        requestId,
       },
     }
 
-    const result = await sendViaTransport(transport, payload)
+    const result = await sendViaTransport(transport, payload, undefined, transports)
 
     if (result.success) {
       // For real transports, we need to wait for a response
@@ -436,6 +449,7 @@ async function sendQuestion<T>(
       // For now, return pending state - the response comes via webhook
       return {
         answer: `Question sent via ${transport}. Awaiting response. Request ID: ${requestId}` as T,
+        pending: { sent: true, requestId },
       }
     } else {
       throw new Error(`Failed to send question via ${transport}: ${result.error}`)
@@ -448,5 +462,6 @@ async function sendQuestion<T>(
   return {
     answer:
       `Question pending - no transport registered for ${channel}. Configure a transport handler to enable real delivery.` as T,
+    pending: { sent: false },
   }
 }

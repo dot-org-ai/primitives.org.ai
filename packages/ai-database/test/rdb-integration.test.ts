@@ -14,441 +14,18 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { DB, setProvider, parseSchema } from '../src/schema.js'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DB, setProvider } from '../src/schema.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
-import type { DatabaseSchema, DBProvider, ListOptions, SearchOptions } from '../src/schema.js'
-import { RDB } from '../../../../rdb/src/rdb.js'
-import type { SqlStorage, SqlCursor, SqlStorageValue, Filter } from '../../../../rdb/src/types.js'
+import { RDBProviderAdapter } from '../src/rdb-provider-adapter.js'
+import { rdbBackends } from './utils/rdb-backends.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
-// =============================================================================
-// Mock SQL Storage (in-memory SQLite-like interface for testing)
-// =============================================================================
-
-/**
- * Creates an in-memory SQL storage that implements the SqlStorage interface
- * used by RDB. This allows us to test RDB without actual SQLite/D1.
- */
-function createMockSqlStorage(): SqlStorage {
-  const tables: Map<string, Array<Record<string, SqlStorageValue>>> = new Map()
-
-  return {
-    exec<T = Record<string, SqlStorageValue>>(
-      query: string,
-      ...params: SqlStorageValue[]
-    ): SqlCursor<T> {
-      const queryLower = query.toLowerCase().trim()
-
-      // Handle CREATE TABLE
-      if (queryLower.startsWith('create table')) {
-        const tableMatch = query.match(/create table (?:if not exists\s+)?(\w+)/i)
-        if (tableMatch) {
-          const tableName = tableMatch[1]!
-          if (!tables.has(tableName)) {
-            tables.set(tableName, [])
-          }
-        }
-        return createCursor<T>([])
-      }
-
-      // Handle INSERT
-      if (queryLower.startsWith('insert')) {
-        const insertMatch = query.match(
-          /insert (?:or replace )?into (\w+)\s*\(([^)]+)\)\s*values\s*\(([^)]+)\)/i
-        )
-        if (insertMatch) {
-          const tableName = insertMatch[1]!
-          const columns = insertMatch[2]!.split(',').map((c) => c.trim())
-          const row: Record<string, SqlStorageValue> = {}
-          columns.forEach((col, i) => {
-            row[col] = params[i] ?? null
-          })
-
-          if (!tables.has(tableName)) {
-            tables.set(tableName, [])
-          }
-
-          // Handle OR REPLACE - remove existing row with same key
-          if (queryLower.includes('or replace')) {
-            const tableData = tables.get(tableName)!
-            // For _data table, key is (type, id), for _rels it's (from_id, relation, to_id)
-            if (tableName === '_data') {
-              const idx = tableData.findIndex(
-                (r) => r['type'] === row['type'] && r['id'] === row['id']
-              )
-              if (idx >= 0) tableData.splice(idx, 1)
-            } else if (tableName === '_rels') {
-              const idx = tableData.findIndex(
-                (r) =>
-                  r['from_id'] === row['from_id'] &&
-                  r['relation'] === row['relation'] &&
-                  r['to_id'] === row['to_id']
-              )
-              if (idx >= 0) tableData.splice(idx, 1)
-            }
-          }
-
-          tables.get(tableName)!.push(row)
-        }
-        return createCursor<T>([])
-      }
-
-      // Handle UPDATE
-      if (queryLower.startsWith('update')) {
-        const updateMatch = query.match(/update (\w+)\s+set\s+(.+?)\s+where\s+(.+)/i)
-        if (updateMatch) {
-          const tableName = updateMatch[1]!
-          const tableData = tables.get(tableName) ?? []
-
-          // Parse SET clause - handle multiple columns
-          const setClause = updateMatch[2]!
-          const setParts = setClause.split(',').map((s) => s.trim())
-          const setColumns: string[] = []
-          for (const part of setParts) {
-            const colMatch = part.match(/(\w+)\s*=\s*\?/i)
-            if (colMatch) setColumns.push(colMatch[1]!)
-          }
-
-          // Parse WHERE clause
-          const whereClause = updateMatch[3]!
-          const whereMatches = [...whereClause.matchAll(/(\w+)\s*=\s*\?/gi)]
-          const whereColumns = whereMatches.map((m) => m[1]!)
-
-          // Find and update matching rows
-          for (const row of tableData) {
-            let matches = true
-            let paramOffset = setColumns.length // WHERE params come after SET params
-            for (let i = 0; i < whereColumns.length; i++) {
-              if (row[whereColumns[i]!] !== params[paramOffset + i]) {
-                matches = false
-                break
-              }
-            }
-            if (matches) {
-              // Update the row
-              for (let i = 0; i < setColumns.length; i++) {
-                row[setColumns[i]!] = params[i] ?? null
-              }
-            }
-          }
-        }
-        return createCursor<T>([])
-      }
-
-      // Handle DELETE
-      if (queryLower.startsWith('delete')) {
-        const deleteMatch = query.match(/delete from (\w+)\s+where\s+(.+)/i)
-        if (deleteMatch) {
-          const tableName = deleteMatch[1]!
-          const whereClause = deleteMatch[2]!
-          const tableData = tables.get(tableName) ?? []
-
-          // Parse WHERE clause - handle OR conditions
-          if (whereClause.toLowerCase().includes(' or ')) {
-            // Handle "col1 = ? OR col2 = ?"
-            const parts = whereClause.split(/\s+or\s+/i)
-            const conditions: Array<{ col: string; paramIdx: number }> = []
-            let paramIdx = 0
-            for (const part of parts) {
-              const match = part.match(/(\w+)\s*=\s*\?/i)
-              if (match) {
-                conditions.push({ col: match[1]!, paramIdx })
-                paramIdx++
-              }
-            }
-
-            // Remove rows matching any condition
-            const toRemove = tableData.filter((row) =>
-              conditions.some((c) => row[c.col] === params[c.paramIdx])
-            )
-            for (const row of toRemove) {
-              const idx = tableData.indexOf(row)
-              if (idx >= 0) tableData.splice(idx, 1)
-            }
-          } else {
-            // Handle simple AND conditions
-            const whereMatches = [...whereClause.matchAll(/(\w+)\s*=\s*\?/gi)]
-            const whereColumns = whereMatches.map((m) => m[1]!)
-
-            // Remove matching rows
-            const toRemove = tableData.filter((row) => {
-              for (let i = 0; i < whereColumns.length; i++) {
-                if (row[whereColumns[i]!] !== params[i]) return false
-              }
-              return true
-            })
-            for (const row of toRemove) {
-              const idx = tableData.indexOf(row)
-              if (idx >= 0) tableData.splice(idx, 1)
-            }
-          }
-        }
-        return createCursor<T>([])
-      }
-
-      // Handle SELECT
-      if (queryLower.startsWith('select')) {
-        // Parse SELECT more robustly
-        const tableName = query.match(/from\s+(\w+)/i)?.[1]
-        if (!tableName) return createCursor<T>([])
-
-        let tableData = [...(tables.get(tableName) ?? [])]
-
-        // Extract WHERE clause (between WHERE and ORDER BY/LIMIT)
-        const whereMatch = query.match(/where\s+(.+?)(?=\s+order\s+by|\s+limit|\s*$)/i)
-        const whereClause = whereMatch?.[1]?.trim()
-
-        // Extract LIMIT and OFFSET
-        const limitMatch = query.match(/limit\s+(\d+|\?)/i)
-        const offsetMatch = query.match(/offset\s+(\d+|\?)/i)
-
-        // Apply WHERE clause
-        if (whereClause) {
-          // Count total placeholders in WHERE clause
-          const whereParamCount = (whereClause.match(/\?/g) || []).length
-
-          // Handle IN clause
-          const inMatch = whereClause.match(/(\w+)\s+in\s*\(([^)]+)\)/i)
-          if (inMatch) {
-            const col = inMatch[1]!
-            const placeholders = (inMatch[2]!.match(/\?/g) || []).length
-            const inValues = params.slice(0, placeholders)
-            tableData = tableData.filter((row) => inValues.includes(row[col]))
-
-            // Also apply other conditions after IN
-            const otherConditions = whereClause
-              .replace(/\w+\s+in\s*\([^)]+\)\s*(and\s+)?/i, '')
-              .trim()
-            if (otherConditions) {
-              const otherMatches = [...otherConditions.matchAll(/(\w+)\s*=\s*\?/gi)]
-              const otherColumns = otherMatches.map((m) => m[1]!)
-              const otherParams = params.slice(placeholders)
-              tableData = tableData.filter((row) => {
-                for (let i = 0; i < otherColumns.length; i++) {
-                  if (row[otherColumns[i]!] !== otherParams[i]) return false
-                }
-                return true
-              })
-            }
-          } else {
-            // Handle simple AND conditions
-            const whereMatches = [...whereClause.matchAll(/(\w+)\s*=\s*\?/gi)]
-            const whereColumns = whereMatches.map((m) => m[1]!)
-
-            tableData = tableData.filter((row) => {
-              for (let i = 0; i < whereColumns.length; i++) {
-                if (row[whereColumns[i]!] !== params[i]) return false
-              }
-              return true
-            })
-          }
-
-          // Get params for LIMIT/OFFSET (after WHERE params)
-          const limitVal = limitMatch
-            ? limitMatch[1] === '?'
-              ? (params[whereParamCount] as number)
-              : parseInt(limitMatch[1]!, 10)
-            : undefined
-          const offsetVal = offsetMatch
-            ? offsetMatch[1] === '?'
-              ? (params[whereParamCount + (limitMatch?.[1] === '?' ? 1 : 0)] as number)
-              : parseInt(offsetMatch[1]!, 10)
-            : 0
-
-          if (offsetVal > 0) {
-            tableData = tableData.slice(offsetVal)
-          }
-          if (limitVal !== undefined) {
-            tableData = tableData.slice(0, limitVal)
-          }
-        } else {
-          // No WHERE clause - just apply LIMIT/OFFSET directly from params
-          const limitVal = limitMatch
-            ? limitMatch[1] === '?'
-              ? (params[0] as number)
-              : parseInt(limitMatch[1]!, 10)
-            : undefined
-          const offsetVal = offsetMatch
-            ? offsetMatch[1] === '?'
-              ? (params[limitMatch?.[1] === '?' ? 1 : 0] as number)
-              : parseInt(offsetMatch[1]!, 10)
-            : 0
-
-          if (offsetVal > 0) {
-            tableData = tableData.slice(offsetVal)
-          }
-          if (limitVal !== undefined) {
-            tableData = tableData.slice(0, limitVal)
-          }
-        }
-
-        return createCursor<T>(tableData as T[])
-      }
-
-      // Handle CREATE INDEX (no-op)
-      if (queryLower.startsWith('create index') || queryLower.startsWith('create unique index')) {
-        return createCursor<T>([])
-      }
-
-      return createCursor<T>([])
-    },
-  }
-}
-
-function createCursor<T>(results: T[]): SqlCursor<T> {
-  return {
-    toArray: () => results,
-    one: () => results[0] ?? null,
-    raw: function* <R = SqlStorageValue[]>(): IterableIterator<R> {
-      for (const row of results) {
-        yield Object.values(row as Record<string, unknown>) as unknown as R
-      }
-    },
-    columnNames: results.length > 0 ? Object.keys(results[0] as Record<string, unknown>) : [],
-    rowsRead: results.length,
-    rowsWritten: 0,
-  }
-}
-
-// =============================================================================
-// RDB Provider Adapter
-// =============================================================================
-
-/**
- * Adapter that wraps RDB to conform to the ai-database DBProvider interface.
- *
- * Key adaptations:
- * - `create(type, id, data)` -> `rdb.create(type, data, id)` (parameter reorder)
- * - `search(type, query, options)` -> performs text search on stringified data
- * - `delete()` returns boolean instead of void
- * - Adds `$id` and `$type` fields to results for ai-database compatibility
- *
- * Limitations documented in this adapter:
- * - Semantic search is NOT available (RDB doesn't store embeddings)
- * - Fuzzy operators (~> and <~) will gracefully fail or return empty results
- */
-export class RDBProviderAdapter implements DBProvider {
-  private rdb: RDB
-
-  constructor(sqlStorage: SqlStorage) {
-    this.rdb = new RDB(sqlStorage)
-  }
-
-  async get(type: string, id: string): Promise<Record<string, unknown> | null> {
-    const entity = await this.rdb.get(type, id)
-    if (!entity) return null
-    return this.toAIDatabaseFormat(entity)
-  }
-
-  async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-    const entities = await this.rdb.list(type, options)
-    return entities.map((e) => this.toAIDatabaseFormat(e))
-  }
-
-  async search(
-    type: string,
-    query: string,
-    options?: SearchOptions
-  ): Promise<Record<string, unknown>[]> {
-    // RDB uses Filter-based search, but ai-database uses string queries
-    // We'll do a basic text search by listing all and filtering
-    const all = await this.rdb.list(type, options)
-    const queryLower = query.toLowerCase()
-
-    return all
-      .filter((entity) => {
-        const text = JSON.stringify(entity).toLowerCase()
-        return text.includes(queryLower)
-      })
-      .map((e) => this.toAIDatabaseFormat(e))
-  }
-
-  async create(
-    type: string,
-    id: string | undefined,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    // RDB signature: create(type, data, id?)
-    // ai-database signature: create(type, id | undefined, data)
-    const entity = await this.rdb.create(type, data, id)
-    return this.toAIDatabaseFormat(entity)
-  }
-
-  async update(
-    type: string,
-    id: string,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    const entity = await this.rdb.update(type, id, data)
-    return this.toAIDatabaseFormat(entity)
-  }
-
-  async delete(type: string, id: string): Promise<boolean> {
-    // RDB delete returns void, but we need to return boolean for ai-database
-    try {
-      // Check if entity exists first
-      const exists = await this.rdb.get(type, id)
-      if (!exists) return false
-
-      await this.rdb.delete(type, id)
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
-    const entities = await this.rdb.related(type, id, relation)
-    return entities.map((e) => this.toAIDatabaseFormat(e))
-  }
-
-  async relate(
-    fromType: string,
-    fromId: string,
-    relation: string,
-    toType: string,
-    toId: string,
-    metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
-  ): Promise<void> {
-    await this.rdb.relate(fromType, fromId, relation, toType, toId, metadata)
-  }
-
-  async unrelate(
-    fromType: string,
-    fromId: string,
-    relation: string,
-    toType: string,
-    toId: string
-  ): Promise<void> {
-    await this.rdb.unrelate(fromType, fromId, relation, toType, toId)
-  }
-
-  /**
-   * Convert RDB entity format to ai-database format.
-   * RDB returns { id, type, ...data }, ai-database expects { $id, $type, ...data }
-   */
-  private toAIDatabaseFormat(entity: Record<string, unknown>): Record<string, unknown> {
-    const { id, type, ...data } = entity
-    return {
-      $id: id,
-      $type: type,
-      ...data,
-    }
-  }
-}
-
-// =============================================================================
-// Integration Tests
-// =============================================================================
-
-describe('RDB + ai-database Integration', () => {
-  let sqlStorage: SqlStorage
+describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create }) => {
   let rdbProvider: RDBProviderAdapter
 
   beforeEach(() => {
-    // Create fresh storage and provider for each test
-    sqlStorage = createMockSqlStorage()
-    rdbProvider = new RDBProviderAdapter(sqlStorage)
+    rdbProvider = new RDBProviderAdapter(create())
     setProvider(rdbProvider)
   })
 
@@ -466,14 +43,14 @@ describe('RDB + ai-database Integration', () => {
       })
 
       // ai-database format uses $id and $type
-      expect(created.$id).toBeDefined()
-      expect(created.$type).toBe('TestType')
-      expect(created.name).toBe('Test Entity')
-      expect(created.value).toBe(42)
+      expect(created['$id']).toBeDefined()
+      expect(created['$type']).toBe('TestType')
+      expect(created['name']).toBe('Test Entity')
+      expect(created['value']).toBe(42)
 
       // Should NOT have raw id/type fields
-      expect(created.id).toBeUndefined()
-      expect(created.type).toBeUndefined()
+      expect(created['id']).toBeUndefined()
+      expect(created['type']).toBeUndefined()
     })
 
     it('handles create with explicit ID', async () => {
@@ -481,8 +58,8 @@ describe('RDB + ai-database Integration', () => {
         name: 'Custom User',
       })
 
-      expect(created.$id).toBe('custom-user-id')
-      expect(created.$type).toBe('User')
+      expect(created['$id']).toBe('custom-user-id')
+      expect(created['$type']).toBe('User')
     })
 
     it('handles update correctly', async () => {
@@ -491,14 +68,14 @@ describe('RDB + ai-database Integration', () => {
         count: 1,
       })
 
-      const updated = await rdbProvider.update('Item', created.$id as string, {
+      const updated = await rdbProvider.update('Item', created['$id'] as string, {
         name: 'Updated',
         count: 2,
       })
 
-      expect(updated.$id).toBe(created.$id)
-      expect(updated.name).toBe('Updated')
-      expect(updated.count).toBe(2)
+      expect(updated['$id']).toBe(created['$id'])
+      expect(updated['name']).toBe('Updated')
+      expect(updated['count']).toBe(2)
     })
 
     it('delete returns false for non-existent entity', async () => {
@@ -508,11 +85,11 @@ describe('RDB + ai-database Integration', () => {
 
     it('delete returns true for existing entity', async () => {
       const created = await rdbProvider.create('ToDelete', undefined, { name: 'delete me' })
-      const result = await rdbProvider.delete('ToDelete', created.$id as string)
+      const result = await rdbProvider.delete('ToDelete', created['$id'] as string)
       expect(result).toBe(true)
 
       // Verify it's gone
-      const retrieved = await rdbProvider.get('ToDelete', created.$id as string)
+      const retrieved = await rdbProvider.get('ToDelete', created['$id'] as string)
       expect(retrieved).toBeNull()
     })
   })
@@ -520,7 +97,7 @@ describe('RDB + ai-database Integration', () => {
   describe('Phase 1: Basic Integration (RED -> GREEN)', () => {
     describe('Schema creation with RDB backend', () => {
       it('creates ai-database schema that uses RDB for storage', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             content: 'markdown',
@@ -548,7 +125,7 @@ describe('RDB + ai-database Integration', () => {
 
     describe('CRUD operations through ai-database using RDB storage', () => {
       it('creates an entity through ai-database stored in RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             content: 'markdown',
@@ -569,7 +146,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('reads an entity through ai-database from RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           User: {
             name: 'string',
             email: 'string',
@@ -592,7 +169,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('updates an entity through ai-database in RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             published: 'boolean',
@@ -621,7 +198,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('deletes an entity through ai-database from RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
           },
@@ -641,7 +218,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('lists entities through ai-database from RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Tag: {
             name: 'string',
           },
@@ -662,7 +239,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('searches entities through ai-database using RDB text search', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Article: {
             title: 'string',
             content: 'string',
@@ -694,7 +271,7 @@ describe('RDB + ai-database Integration', () => {
 
     describe('Relationships with exact operators (-> and <-)', () => {
       it('creates relationships using exact forward operator (->)', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             author: '->Author.posts', // Exact forward reference
@@ -729,11 +306,11 @@ describe('RDB + ai-database Integration', () => {
         // Verify relationship
         const relatedAuthors = await rdbProvider.related('Post', post.$id as string, 'author')
         expect(relatedAuthors.length).toBe(1)
-        expect(relatedAuthors[0]?.name).toBe('John Doe')
+        expect(relatedAuthors[0]?.['name']).toBe('John Doe')
       })
 
       it('creates bi-directional relationships with backref', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             author: '->Author.posts',
@@ -786,7 +363,7 @@ describe('RDB + ai-database Integration', () => {
         // Query forward
         const authorOfPost1 = await rdbProvider.related('Post', post1.$id as string, 'author')
         expect(authorOfPost1.length).toBe(1)
-        expect(authorOfPost1[0]?.name).toBe('Jane Smith')
+        expect(authorOfPost1[0]?.['name']).toBe('Jane Smith')
 
         // Query reverse (backref)
         const postsOfAuthor = await rdbProvider.related('Author', author.$id as string, 'posts')
@@ -794,7 +371,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('creates many-to-many relationships', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             tags: ['->Tag.posts'], // Many-to-many with exact operator
@@ -804,7 +381,7 @@ describe('RDB + ai-database Integration', () => {
           },
         }
 
-        const { db } = DB(schema)
+        const { db } = dynamicDB(schema)
 
         const tag1 = await db.Tag.create({ name: 'typescript' })
         const tag2 = await db.Tag.create({ name: 'javascript' })
@@ -821,8 +398,8 @@ describe('RDB + ai-database Integration', () => {
         // Query relationships
         const tagsOfPost = await rdbProvider.related('Post', post.$id as string, 'tags')
         expect(tagsOfPost.length).toBe(2)
-        expect(tagsOfPost.map((t) => t.name)).toContain('typescript')
-        expect(tagsOfPost.map((t) => t.name)).toContain('javascript')
+        expect(tagsOfPost.map((t) => t['name'])).toContain('typescript')
+        expect(tagsOfPost.map((t) => t['name'])).toContain('javascript')
       })
     })
 
@@ -834,7 +411,7 @@ describe('RDB + ai-database Integration', () => {
         // - Users should use exact operators (->) instead
         // - Or use MemoryProvider which has semantic search support
 
-        const schema: DatabaseSchema = {
+        const schema = {
           SimpleProduct: {
             name: 'string',
             // Use exact operator which works with RDB
@@ -845,7 +422,7 @@ describe('RDB + ai-database Integration', () => {
           },
         }
 
-        const { db } = DB(schema)
+        const { db } = dynamicDB(schema)
 
         await db.SimpleCategory.create({ name: 'Electronics' })
         await db.SimpleCategory.create({ name: 'Clothing' })
@@ -863,7 +440,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('documents that semantic search is not available with RDB backend', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Document: {
             title: 'string',
             content: 'markdown',
@@ -896,7 +473,7 @@ describe('RDB + ai-database Integration', () => {
   describe('Phase 2: Advanced Integration', () => {
     describe('Entity lifecycle with relationships', () => {
       it('deleting an entity removes its relationships', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             author: '->Author.posts',
@@ -921,7 +498,7 @@ describe('RDB + ai-database Integration', () => {
         )
 
         // Verify relationship exists
-        let related = await rdbProvider.related('Post', post.$id as string, 'author')
+        const related = await rdbProvider.related('Post', post.$id as string, 'author')
         expect(related.length).toBe(1)
 
         // Delete post - RDB automatically removes relationships
@@ -935,7 +512,7 @@ describe('RDB + ai-database Integration', () => {
 
     describe('Complex schema with multiple entity types', () => {
       it('handles a blog-like schema with posts, authors, tags, and comments', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             content: 'markdown',
@@ -959,7 +536,7 @@ describe('RDB + ai-database Integration', () => {
           },
         }
 
-        const { db } = DB(schema)
+        const { db } = dynamicDB(schema)
 
         // Create author
         const author = await db.Author.create({
@@ -1047,24 +624,24 @@ describe('RDB + ai-database Integration', () => {
         // Verify relationships
         const postAuthor = await rdbProvider.related('Post', post.$id as string, 'author')
         expect(postAuthor.length).toBe(1)
-        expect(postAuthor[0]?.name).toBe('Alice Developer')
+        expect(postAuthor[0]?.['name']).toBe('Alice Developer')
 
         const postTags = await rdbProvider.related('Post', post.$id as string, 'tags')
         expect(postTags.length).toBe(2)
 
         const authorPosts = await rdbProvider.related('Author', author.$id as string, 'posts')
         expect(authorPosts.length).toBe(1)
-        expect(authorPosts[0]?.title).toBe('Understanding TypeScript')
+        expect(authorPosts[0]?.['title']).toBe('Understanding TypeScript')
 
         const postComments = await rdbProvider.related('Post', post.$id as string, 'comments')
         expect(postComments.length).toBe(1)
-        expect(postComments[0]?.content).toBe('Great article!')
+        expect(postComments[0]?.['content']).toBe('Great article!')
       })
     })
 
     describe('List options (pagination, ordering)', () => {
       it('supports pagination with limit and offset', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Item: {
             name: 'string',
           },
@@ -1096,7 +673,7 @@ describe('RDB + ai-database Integration', () => {
   describe('Phase 3: Edge Cases and Limitations', () => {
     describe('Error handling', () => {
       it('returns null for non-existent entity', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Entity: { name: 'string' },
         }
 
@@ -1107,7 +684,7 @@ describe('RDB + ai-database Integration', () => {
       })
 
       it('returns empty array for list on empty type', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Empty: { name: 'string' },
         }
 
@@ -1120,7 +697,7 @@ describe('RDB + ai-database Integration', () => {
 
     describe('Data type preservation', () => {
       it('preserves different data types through RDB storage', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           DataTypes: {
             str: 'string',
             num: 'number',
@@ -1169,7 +746,7 @@ describe('RDB + ai-database Integration', () => {
   describe('Real-world usage patterns', () => {
     describe('CRM-like schema', () => {
       it('handles contacts, companies, and deals', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Contact: {
             firstName: 'string',
             lastName: 'string',
@@ -1245,13 +822,13 @@ describe('RDB + ai-database Integration', () => {
         // Query relationships
         const dealContact = await rdbProvider.related('Deal', deal.$id as string, 'contact')
         expect(dealContact.length).toBe(1)
-        expect(dealContact[0]?.firstName).toBe('John')
+        expect(dealContact[0]?.['firstName']).toBe('John')
       })
     })
 
     describe('E-commerce schema', () => {
       it('handles products, categories, and orders', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Product: {
             name: 'string',
             price: 'number',

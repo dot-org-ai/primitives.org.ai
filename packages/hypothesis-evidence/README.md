@@ -8,15 +8,15 @@ the builders and the `autonomous-startups` capstone can share one honest ledger
 of what has actually been proven versus merely asserted — the same evidence-not-
 aspiration discipline ADR 0001 enforces at every binding party test.
 
-## Status — defensive name-claim stub (0.1.0, pre-1.0)
+## Status — type-only stub (0.1.0), not on npm yet
 
-This is a **type-only placeholder** published under ADR 0001's fixation gate:
-everything stays `0.x` until **≥2 real external binders prove the shape**. Nothing
-here is entrenched — the four exported nouns are a marker for the eventual surface,
-not a committed contract. The package exists so the bare `hypothesis-evidence` name
-(verified unclaimed on npm) is held by this monorepo before a squatter takes it,
-matching the framework-primitive family (`storybrand`, `lean-canvas`,
-`positioning`, `pricing`).
+This is a **type-only placeholder**, not published to npm yet. ADR 0001's fixation
+gate applies: everything stays `0.x` until **≥2 real external binders prove the
+shape**. Nothing here is entrenched — the four exported nouns are a marker for the
+eventual surface, not a committed contract.
+
+The name `hypothesis-evidence` is therefore not reserved. To publish the package, remove it
+from `EXCLUDED_PACKAGES` in `scripts/packages.ts`.
 
 There is **no implementation** yet. Do not depend on the type shapes; they will
 change without a major bump while the package is `0.x`.

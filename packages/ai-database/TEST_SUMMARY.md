@@ -4,7 +4,7 @@
 
 Comprehensive test suite for the ai-database package with **1,409 tests** across **50 test files**, all passing.
 
-*Last updated: 2026-01-15*
+*A snapshot of 2026-01-15. Run `pnpm test` and `pnpm test:workers` for current results.*
 
 ## Test Results Summary
 
@@ -19,18 +19,18 @@ Duration    ~50s tests (~5 min with transform/collect)
 | Test File | Tests | Time |
 |-----------|-------|------|
 | `test/regex-bypass.test.ts` | 89 | 14ms |
-| `src/schema.test.ts` | 89 | 2260ms |
-| `src/memory-provider.test.ts` | 81 | 207ms |
+| `test/schema.test.ts` | 89 | 2260ms |
+| `test/memory-provider.test.ts` | 81 | 207ms |
 | `test/security.test.ts` | 64 | 8ms |
 | `test/verb-derivation.test.ts` | 63 | 2ms |
-| `src/__tests__/schema-validation.test.ts` | 57 | 5ms |
-| `src/index.test.ts` | 47 | 12ms |
+| `test/schema-validation.test.ts` | 57 | 5ms |
+| `test/index.test.ts` | 47 | 12ms |
 | `test/value-generator.test.ts` | 44 | 14ms |
 | `test/edge-cases.test.ts` | 43 | 82ms |
 | `test/digital-objects-integration.test.ts` | 42 | 6ms |
 | `test/generation-context.test.ts` | 40 | 4ms |
 | `test/provider-resolution.test.ts` | 38 | 4ms |
-| `src/actions.test.ts` | 37 | 36ms |
+| `test/actions.test.ts` | 37 | 36ms |
 | `test/union-fallback-integration.test.ts` | 35 | 6ms |
 | `test/wrapEntityOperations-types.test.ts` | 34 | 7ms |
 | `test/schema/dependency-graph.test.ts` | 34 | 3ms |
@@ -39,7 +39,7 @@ Duration    ~50s tests (~5 min with transform/collect)
 | `test/modules/nl-query.test.ts` | 32 | 4ms |
 | `test/instructions-resolution.test.ts` | 29 | 4389ms |
 | `test/modules/entity-operations.test.ts` | 26 | 9ms |
-| `src/__tests__/nl-queries.test.ts` | 24 | 7ms |
+| `test/nl-queries.test.ts` | 24 | 7ms |
 | `test/seed-loading.test.ts` | 20 | 14ms |
 | `test/two-phase.test.ts` | 19 | 16691ms |
 | `test/semantic-search.test.ts` | 19 | 13ms |
@@ -47,7 +47,7 @@ Duration    ~50s tests (~5 min with transform/collect)
 | `test/union-types.test.ts` | 18 | 681ms |
 | `test/search-utils.test.ts` | 18 | 4ms |
 | `test/nl-queries-integration.test.ts` | 18 | 1991ms |
-| `src/events.test.ts` | 18 | 453ms |
+| `test/events.test.ts` | 18 | 453ms |
 | `test/schema-operators.test.ts` | 17 | 162ms |
 | `test/cascade.test.ts` | 17 | 11ms |
 | `test/edge-direction.test.ts` | 16 | 5ms |

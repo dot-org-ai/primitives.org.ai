@@ -160,21 +160,42 @@ export function parseDefaultValue(value: string): unknown {
 type NounOptions = { profile: 'noun@1' }
 type NounInput = Record<string, string | Record<string, unknown>>
 
+/** Where a noun@1 field is declared, for errors and for names shared with a primitive. */
+interface NounContext {
+  path: string
+  nouns: NounInput
+}
+
+/**
+ * Noun documents may spell primitive names as Text, Bool, Decimal(10,2) or List<Text>.
+ * A bare name that matches a declared Noun is still a link to that Noun.
+ */
+function nounType(type: string, nouns: NounInput): string {
+  if (Object.hasOwn(nouns, type)) return type
+  const [, name = '', rest = ''] = /^(\w+)([(<].*)?$/.exec(type) ?? []
+  const base = name.toLowerCase()
+  if (rest) {
+    const accepts = rest.startsWith('<') ? GENERIC_TYPES : PARAMETRIC_TYPES
+    return accepts.has(base) ? base + rest : type
+  }
+  return isPrimitiveType(base) || Object.hasOwn(TYPE_ALIASES, base) ? base : type
+}
+
 /**
  * Read the explicit reference form as data. An identifier containing a dot is
  * still the complete reference, not a GraphDL back-reference expression.
  */
-function parseNounField(entity: string, name: string, value: unknown): ParsedField {
-  const path = `${entity}.${name}`
+function parseNounField(name: string, value: unknown, context: NounContext): ParsedField {
+  const { path } = context
   if (Array.isArray(value)) {
     if (value.length !== 1 || typeof value[0] !== 'string') {
       throw new TypeError(`${path}: expected one field type in the array`)
     }
-    return { ...parseNounField(entity, name, value[0]), isArray: true }
+    return { ...parseNounField(name, value[0], context), isArray: true }
   }
 
   if (typeof value === 'string' && value.trim()) {
-    return parseField(name, value.trim(), path)
+    return parseField(name, value.trim(), context)
   }
 
   if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'ref')) {
@@ -204,10 +225,40 @@ function parseNounField(entity: string, name: string, value: unknown): ParsedFie
   }
 }
 
+const LINE_END = /[\n\r\u2028\u2029]/
+
+/**
+ * Splits `type = value` at the first `=` that has a type before it and a value after it, each on one line.
+ * Not with one pattern, because that would try each way to divide a long run of blanks.
+ */
+function splitDefault(text: string): { typePart: string; valuePart: string } | undefined {
+  // The value starts after the last line break, with only blanks between the `=` and that
+  let first = text.length
+  while (first > 0 && !LINE_END.test(text[first - 1]!)) first--
+  first = text.slice(0, first).trimEnd().length
+  const at = text.indexOf('=', Math.max(1, first - 1))
+  if (at < 0) return undefined
+  const typePart = text.slice(0, at).trimEnd() || text[0]!
+  const valuePart = text.slice(at + 1).trimStart() || text.slice(at + 1).slice(-1)
+  if (!valuePart || LINE_END.test(typePart) || LINE_END.test(valuePart)) return undefined
+  return { typePart, valuePart }
+}
+
+/** Whether `##` is among the marks at the end of a type, such as `string##!` */
+function hasUniqueMark(type: string): boolean {
+  let start = type.length
+  while (start > 0) {
+    if ('!?#'.includes(type[start - 1]!)) start--
+    else if (type.startsWith('[]', start - 2)) start -= 2
+    else break
+  }
+  return type.includes('##', start)
+}
+
 /**
  * Parse a single field definition into a ParsedField
  */
-function parseField(name: string, definition: string | [string], nounPath?: string): ParsedField {
+function parseField(name: string, definition: string | [string], noun?: NounContext): ParsedField {
   // Handle array literal syntax: ['->Author.posts']
   if (Array.isArray(definition)) {
     const inner = parseField(name, definition[0])
@@ -219,10 +270,11 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
   // Parse default value: 'type = value' syntax
   // Must be done BEFORE operator parsing since '=' could appear in prompts
   let defaultValue: unknown | undefined
+  let defaultText = ''
   let hasDefault = false
-  const defaultMatch = type.match(/^(.+?)\s*=\s*(.+)$/)
+  const defaultMatch = splitDefault(type)
   if (defaultMatch) {
-    const [, typePart, valuePart] = defaultMatch
+    const { typePart, valuePart } = defaultMatch
     // Only treat as default if the type part doesn't contain relationship operators
     if (
       typePart &&
@@ -233,6 +285,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
       !typePart.includes('<~')
     ) {
       type = typePart.trim()
+      defaultText = valuePart.trim()
       defaultValue = parseDefaultValue(valuePart)
       hasDefault = true
     }
@@ -257,19 +310,21 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
     if (operatorResult.unionTypes !== undefined) result.unionTypes = operatorResult.unionTypes
     if (operatorResult.prompt !== undefined) result.prompt = operatorResult.prompt
     if (operatorResult.isRequired) result.isRequired = true
-    if (nounPath ? /##(?:[!?#]|\[\])*$/.test(type) : operatorResult.isUnique) result.isUnique = true
+    if (noun ? hasUniqueMark(type) : operatorResult.isUnique) result.isUnique = true
     if (operatorResult.isIndexed) result.isIndexed = true
     return result
   }
 
   // Parse after defaults and operators so quoted pipes and relation unions keep their meaning.
-  if (nounPath && type.includes('|')) {
+  if (noun && type.includes('|')) {
     const enumValues = type.split('|').map((part) => part.trim())
     if (enumValues.includes('') || new Set(enumValues).size !== enumValues.length) {
-      throw new TypeError(`${nounPath}: expected distinct non-empty choices`)
+      throw new TypeError(`${noun.path}: expected distinct non-empty choices`)
     }
-    if (hasDefault && (typeof defaultValue !== 'string' || !enumValues.includes(defaultValue))) {
-      throw new TypeError(`${nounPath}: default must match a declared choice`)
+    // Choices are labels, so an unquoted 1, true or null is text here rather than a value.
+    const choice = typeof defaultValue === 'string' ? defaultValue : defaultText
+    if (hasDefault && !enumValues.includes(choice)) {
+      throw new TypeError(`${noun.path}: default must match a declared choice`)
     }
     return {
       name,
@@ -278,7 +333,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
       isArray: false,
       isOptional: false,
       isRelation: false,
-      ...(hasDefault && { default: defaultValue }),
+      ...(hasDefault && { default: choice }),
     }
   }
 
@@ -300,7 +355,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
   if (!type.includes(' ') || hasGenericBrackets) {
     let parsing = true
     while (parsing) {
-      if (nounPath && type.endsWith('##')) {
+      if (noun && type.endsWith('##')) {
         isUnique = true
         isIndexed = true
         type = type.slice(0, -2)
@@ -309,7 +364,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
         type = type.slice(0, -1)
       } else if (type.endsWith('!')) {
         isRequired = true
-        if (!nounPath) isUnique = true
+        if (!noun) isUnique = true
         type = type.slice(0, -1)
       } else if (type.endsWith('?')) {
         isOptional = true
@@ -322,6 +377,8 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
       }
     }
   }
+
+  if (noun) type = nounType(type, noun.nouns)
 
   // Parse parametric types: decimal(10,2), varchar(255), char(10), fixed(256)
   let precision: number | undefined
@@ -355,7 +412,10 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
     const [, baseType, content] = genericMatch
     if (baseType && GENERIC_TYPES.has(baseType)) {
       type = baseType
-      const params = splitGenericParams(content!)
+      let params = splitGenericParams(content!)
+      if (noun && (baseType === 'map' || baseType === 'list')) {
+        params = params.map((param) => nounType(param, noun.nouns))
+      }
       if (baseType === 'map' && params.length >= 2) {
         keyType = params[0]
         valueType = params[1]
@@ -371,11 +431,8 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
     }
   }
 
-  // Noun documents may spell primitive names as Text, Date or Boolean.
-  if (nounPath && isPrimitiveType(type.toLowerCase())) type = type.toLowerCase()
-
   // Resolve type aliases (e.g., bool -> boolean)
-  if (type in TYPE_ALIASES) {
+  if (Object.hasOwn(TYPE_ALIASES, type)) {
     type = TYPE_ALIASES[type]!
   }
 
@@ -434,11 +491,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
  * @param definition - Entity definition (string URI or object with fields)
  * @returns Parsed entity with fields and directives
  */
-function parseEntity(
-  name: string,
-  definition: NounInput[string],
-  options?: NounOptions
-): ParsedEntity {
+function parseEntity(name: string, definition: NounInput[string], nouns?: NounInput): ParsedEntity {
   // Simple type URI string
   if (typeof definition === 'string') {
     const entity: ParsedEntity = {
@@ -449,7 +502,7 @@ function parseEntity(
     return entity
   }
 
-  if (options && (!definition || typeof definition !== 'object' || Array.isArray(definition))) {
+  if (nouns && (!definition || typeof definition !== 'object' || Array.isArray(definition))) {
     throw new TypeError(`${name}: expected a Noun declaration`)
   }
 
@@ -461,7 +514,7 @@ function parseEntity(
   for (const [fieldName, fieldDef] of Object.entries(definition)) {
     // Handle $type metadata
     if (fieldName === '$type') {
-      if (options && typeof fieldDef !== 'string') {
+      if (nouns && typeof fieldDef !== 'string') {
         throw new TypeError(`${name}.$type: expected a string`)
       }
       $type = fieldDef as string
@@ -475,8 +528,9 @@ function parseEntity(
     }
 
     // Parse field definition
-    if (options) {
-      fields.set(fieldName, parseNounField(name, fieldName, fieldDef))
+    if (nouns) {
+      const context = { path: `${name}.${fieldName}`, nouns }
+      fields.set(fieldName, parseNounField(fieldName, fieldDef, context))
     } else if (typeof fieldDef === 'string' || Array.isArray(fieldDef)) {
       fields.set(fieldName, parseField(fieldName, fieldDef as string | [string]))
     }
@@ -495,10 +549,25 @@ function parseEntity(
 // Graph Function
 // =============================================================================
 
+/** Throws for `->Person.deals|Company`. The text after an arrow can also be no list of types. */
+function refuseInnerBackref(path: string, field: ParsedField): void {
+  const before = (field.unionTypes ?? [field.relatedType]).join('|')
+  const members = `${before}.${field.backref}`.split('|').map((member) => member.trim())
+  if (!members.every((member) => /^[A-Z]\w*(?:\.\w+)?$/.test(member))) return
+  const types = members.map((member) => member.split('.')[0]).join('|')
+  const name = members.find((member) => member.includes('.'))!.split('.')[1]
+  throw new TypeError(
+    `${path}: write the back reference once, after the last type. Every type gets it. Use '${types}.${name}'.`
+  )
+}
+
 /**
  * Opt into the noun@1 data profile for Noun fields. A single ! requires a
- * value. Use ## for an indexed, unique value. Choices use A | B, references
- * support { ref, required?, array? } and $ directives stay separate.
+ * value. Use ## for an indexed, unique value. Inline choices are literal,
+ * as in Digital Objects. In "A | B!" the second label is "B!". Use a
+ * named enum such as "enum<Status>!" to apply a field modifier.
+ * Primitive names may be capitalized. A declared Noun takes a capitalized name first.
+ * References support { ref, required?, array? } and $ directives stay separate.
  * Validate the resulting graph against the supplied entity set with validateGraph.
  */
 export function Graph(input: NounInput, options: NounOptions): ParsedGraph
@@ -596,7 +665,7 @@ export function Graph(input: NounInput, options: NounOptions | undefined = undef
 
   // First pass: parse all entities
   for (const [entityName, definition] of Object.entries(input)) {
-    const entity = parseEntity(entityName, definition, options)
+    const entity = parseEntity(entityName, definition, options && input)
     entities.set(entityName, entity)
 
     // Collect type URIs
@@ -605,23 +674,33 @@ export function Graph(input: NounInput, options: NounOptions | undefined = undef
     }
   }
 
+  for (const [entityName, entity] of entities) {
+    for (const [fieldName, field] of entity.fields) {
+      if (field.operator && field.backref?.includes('|')) {
+        refuseInnerBackref(`${entityName}.${fieldName}`, field)
+      }
+    }
+  }
+
   // Second pass: create bi-directional relationships from backrefs
   for (const [entityName, entity] of entities) {
     for (const [fieldName, field] of entity.fields) {
       if (field.isRelation && field.relatedType && field.backref) {
-        const relatedEntity = entities.get(field.relatedType)
-        if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
-          // Auto-create the inverse relation
-          // If Post.author -> User.posts, then User.posts -> Post[]
-          relatedEntity.fields.set(field.backref, {
-            name: field.backref,
-            type: entityName,
-            isArray: true, // Backref is always an array
-            isOptional: false,
-            isRelation: true,
-            relatedType: entityName,
-            backref: fieldName, // Points back to the original field
-          })
+        for (const type of field.unionTypes ?? [field.relatedType]) {
+          const relatedEntity = entities.get(type)
+          if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
+            // Auto-create the inverse relation
+            // If Post.author -> User.posts, then User.posts -> Post[]
+            relatedEntity.fields.set(field.backref, {
+              name: field.backref,
+              type: entityName,
+              isArray: true, // Backref is always an array
+              isOptional: false,
+              isRelation: true,
+              relatedType: entityName,
+              backref: fieldName, // Points back to the original field
+            })
+          }
         }
       }
     }
@@ -683,7 +762,7 @@ export function getReferencingEntities(
 
   for (const [name, entity] of graph.entities) {
     for (const [fieldName, field] of entity.fields) {
-      if (field.isRelation && field.relatedType === entityName) {
+      if (field.isRelation && (field.unionTypes ?? [field.relatedType]).includes(entityName)) {
         result.push({ entity: name, field: fieldName })
       }
     }

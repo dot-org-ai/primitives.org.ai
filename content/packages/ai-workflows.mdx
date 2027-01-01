@@ -13,7 +13,7 @@ Handle events, schedule tasks, and orchestrate processes through the unified `$`
 import { Workflow } from 'ai-workflows'
 
 const workflow = Workflow($ => {
-  $.on.Customer.created(async (customer, $) => {
+  $.on.Customer.created(async (customer: any, $) => {
     $.log('New customer:', customer.name)
     await $.send('Email.welcome', { to: customer.email })
   })
@@ -28,7 +28,7 @@ await workflow.start()
 
 ## Event Handling
 
-Events follow the `Noun.verb` pattern:
+Events follow the `Noun.verb` pattern. Their data has the type `unknown`, so give the parameter a type of `any`, or check the data. Inside `Workflow()`:
 
 ```typescript
 $.on.Order.placed(handler)
@@ -38,7 +38,7 @@ $.on.Customer.upgraded(handler)
 
 ## Scheduling
 
-Natural language scheduling:
+Natural language scheduling. A text such as `'first Monday of the month'` needs a function of yours in `setCronConverter()`:
 
 ```typescript
 $.every.hour(handler)

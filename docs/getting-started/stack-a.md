@@ -8,12 +8,13 @@ Wire `ai-database` against the **portable** stack — Postgres for transactional
 
 ## 1. Prerequisites
 
-- **Node 18+** (or a Cloudflare Worker with `compatibility_date >= 2024-09-23` for `nodejs_compat`).
+- **Node 18+** (or a Cloudflare Worker with the flag `nodejs_compat` and a `compatibility_date` of `2025-04-01` or later, because the API keys are read from `process.env`).
 - **A Postgres instance** with the `pgvector` extension. Recommended:
   - **[Neon](https://neon.tech)** — serverless Postgres with HTTP driver. **Recommended for cascade workloads** per ADR-0003: ~2× faster than Hyperdrive for short-burst writes; the only driver/shape combination that achieves sublinear scaling above N=100 (substrate-write-probes Phase 1 verdict — 91 ms p50 for 500 things + 499 actions in one round-trip).
   - Any managed Postgres (Supabase, RDS, etc.) with `CREATE EXTENSION vector`.
 - **A ClickHouse instance** reachable over HTTP. ClickHouse Cloud, self-hosted, or `chDB` for embedded use.
-- An **API key** for at least one LLM provider (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.).
+- An **API key** of OpenRouter (`OPENROUTER_API_KEY`). The model `sonnet` below goes through it.
+- For [step 6](#6-vector-search-via-pgvector), an **API key** of OpenAI (`OPENAI_API_KEY`), which makes the embeddings there.
 
 ```bash
 pnpm add ai-database ai-functions @neondatabase/serverless
@@ -131,7 +132,7 @@ export default {
 # wrangler.toml
 name = "my-worker"
 main = "src/worker.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2025-04-01"    # or later: from then on, process.env has your keys
 compatibility_flags = ["nodejs_compat"]
 
 [[hyperdrive]]

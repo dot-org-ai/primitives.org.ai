@@ -2,7 +2,7 @@
  * Tests for ai-props cache
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   MemoryPropsCache,
   LRUPropsCache,
@@ -52,6 +52,9 @@ describe('createCacheKey', () => {
 })
 
 describe('MemoryPropsCache', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
   let cache: MemoryPropsCache
 
   beforeEach(() => {
@@ -100,24 +103,24 @@ describe('MemoryPropsCache', () => {
     expect(cache.size).toBe(1)
   })
 
-  it('respects TTL', async () => {
+  it('respects TTL', () => {
     const shortCache = new MemoryPropsCache(50) // 50ms TTL
     shortCache.set('key1', { value: 1 })
 
+    vi.advanceTimersByTime(50)
     expect(shortCache.get('key1')).toBeDefined()
 
-    // Wait for expiration
-    await new Promise(resolve => setTimeout(resolve, 60))
+    vi.advanceTimersByTime(1)
 
     expect(shortCache.get('key1')).toBeUndefined()
   })
 
-  it('cleans up expired entries', async () => {
+  it('cleans up expired entries', () => {
     const shortCache = new MemoryPropsCache(50)
     shortCache.set('key1', { value: 1 })
     shortCache.set('key2', { value: 2 })
 
-    await new Promise(resolve => setTimeout(resolve, 60))
+    vi.advanceTimersByTime(51)
 
     const removed = shortCache.cleanup()
     expect(removed).toBe(2)
@@ -135,7 +138,41 @@ describe('MemoryPropsCache', () => {
   })
 })
 
+describe('the size of MemoryPropsCache', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  it('drops what expired with each new entry', () => {
+    const cache = new MemoryPropsCache(50)
+    for (const key of ['a', 'b']) cache.set(key, {})
+    vi.advanceTimersByTime(30)
+    cache.set('a', {})
+    vi.advanceTimersByTime(30)
+    cache.set('c', {})
+    expect([...cache.entries()].map(([key]) => key)).toEqual(['a', 'c'])
+  })
+
+  it('drops the oldest entry over its limit', () => {
+    const cache = new MemoryPropsCache(50, 2)
+    for (const key of ['a', 'b', 'a', 'c']) cache.set(key, {})
+    expect([...cache.entries()].map(([key]) => key)).toEqual(['a', 'c'])
+  })
+
+  it('has a limit in the default cache', () => {
+    configureCache(1000)
+    for (let i = 0; i < 1100; i++) getDefaultCache().set(`${i}`, {})
+    expect(getDefaultCache().size).toBe(1000)
+    configureCache(1000, 5)
+    for (let i = 0; i < 10; i++) getDefaultCache().set(`${i}`, {})
+    expect(getDefaultCache().size).toBe(5)
+    configureCache(DEFAULT_CACHE_TTL)
+  })
+})
+
 describe('LRUPropsCache', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
   let cache: LRUPropsCache
 
   beforeEach(() => {
@@ -178,11 +215,11 @@ describe('LRUPropsCache', () => {
     expect(cache.get('key4')).toBeDefined()
   })
 
-  it('respects TTL in addition to capacity', async () => {
+  it('respects TTL in addition to capacity', () => {
     const shortCache = new LRUPropsCache(10, 50) // 50ms TTL
     shortCache.set('key1', { value: 1 })
 
-    await new Promise(resolve => setTimeout(resolve, 60))
+    vi.advanceTimersByTime(51)
 
     expect(shortCache.get('key1')).toBeUndefined()
   })

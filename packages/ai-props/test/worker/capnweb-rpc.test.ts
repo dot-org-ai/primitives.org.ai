@@ -5,7 +5,7 @@
  * when accessed via capnweb RPC protocol through service bindings.
  *
  * Uses @cloudflare/vitest-pool-workers for real Workers environment testing.
- * NO MOCKS - all tests run against real Workers runtime.
+ * All tests run against the real Workers runtime. Models are answered by the fixture gateway.
  *
  * These tests will FAIL until RPC methods are properly exposed via capnweb.
  *
@@ -14,7 +14,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { env, SELF } from 'cloudflare:test'
 
 // Import types for type checking
@@ -28,7 +28,7 @@ import type {
 } from '../../src/types.js'
 
 // Import for direct instantiation tests
-import { PropsService, PropsServiceCore } from '../../src/worker.js'
+import { clearFixtureCalls, fixtureCalls } from './support/fixture-calls.js'
 
 // ============================================================================
 // Type definitions for expected RPC interfaces
@@ -280,7 +280,7 @@ describe('RPC communication', () => {
     it('handles errors gracefully over RPC', async () => {
       // Attempt to get sync props that don't exist (should throw)
       try {
-        const result = service.getSync({ nonExistent: 'value' })
+        service.getSync({ nonExistent: 'value' })
         // If we get here, the error wasn't thrown
         expect.fail('Expected error to be thrown')
       } catch (error) {
@@ -334,6 +334,7 @@ describe('generate() method via RPC', () => {
     service = testEnv.PROPS.getService()
     // Clear cache before each test
     await service.clearCache()
+    await clearFixtureCalls()
   })
 
   it('generates props from schema via RPC', async () => {
@@ -375,23 +376,17 @@ describe('generate() method via RPC', () => {
 
     const result = await service.generate({ schema, context })
 
-    expect(result.props).toBeDefined()
     expect(result.props.greeting).toBeDefined()
+    expect((await fixtureCalls())[0]?.prompt).toContain('"userName": "Alice"')
   })
 
   it('respects custom model parameter', async () => {
     const schema = { content: 'Generated content' }
 
-    // Use a valid model ID format for the AI Gateway
-    // Note: The exact model name may vary by environment
-    const result = await service.generate({
-      schema,
-      // Use default model instead of specifying a potentially invalid one
-    })
+    const result = await service.generate({ schema, model: 'openai/gpt-4o' })
 
-    expect(result.props).toBeDefined()
-    // Model used should be reflected in metadata
-    expect(result.metadata?.model).toBeDefined()
+    expect(result.metadata?.model).toBe('openai/gpt-4o')
+    expect((await fixtureCalls()).map((call) => call.model)).toEqual(['openai/gpt-4o'])
   })
 
   it('caches results for subsequent calls', async () => {
@@ -406,6 +401,7 @@ describe('generate() method via RPC', () => {
     const result2 = await service.generate({ schema, context })
     expect(result2.cached).toBe(true)
     expect(result2.props.title).toBe(result1.props.title)
+    expect(await fixtureCalls()).toHaveLength(1)
   })
 
   it('generates different results for different contexts', async () => {
@@ -424,6 +420,7 @@ describe('generate() method via RPC', () => {
     // Different contexts should produce different results (not cached)
     expect(result1.props.description).toBeDefined()
     expect(result2.props.description).toBeDefined()
+    expect(result2.props.description).not.toBe(result1.props.description)
   })
 })
 
@@ -713,8 +710,12 @@ describe('streaming props generation via RPC', () => {
 
       // Results should be in same order as requests
       expect(results.length).toBe(2)
-      expect(results[0]).toBeDefined()
-      expect(results[1]).toBeDefined()
+      for (const [index, request] of requests.entries()) {
+        const cached = await service.generate(request)
+        expect(cached.cached).toBe(true)
+        expect(results[index]?.props).toEqual(cached.props)
+      }
+      expect(results[0]?.props).not.toEqual(results[1]?.props)
     })
 
     it('handles empty request array', async () => {
@@ -732,7 +733,7 @@ describe('streaming props generation via RPC', () => {
       const results = await service.generateMany(requests)
 
       expect(results).toHaveLength(10)
-      results.forEach((result, i) => {
+      results.forEach((result) => {
         expect(result.props).toBeDefined()
       })
     })
@@ -773,12 +774,15 @@ describe('streaming props generation via RPC', () => {
         bio: 'User biography',
       }
       const partialProps = { name: 'John Doe', email: 'john@example.com' }
+      await clearFixtureCalls()
 
       const result = await service.mergeWithGenerated(schema, partialProps)
 
       expect(result.name).toBe('John Doe') // Preserved
       expect(result.email).toBe('john@example.com') // Preserved
       expect(result.bio).toBeDefined() // Generated
+      const [call] = await fixtureCalls()
+      expect(Object.keys(call!.schema.properties!)).toEqual(['bio'])
     })
 
     it('preserves all provided props', async () => {

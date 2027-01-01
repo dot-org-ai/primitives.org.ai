@@ -157,3 +157,8 @@ Thumbs.db
 .source
 .wrangler
 .claude/settings.local.json
+
+# Local Worker secrets. Never commit these.
+.dev.vars
+.dev.vars.*
+!.dev.vars.example

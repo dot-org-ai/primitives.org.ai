@@ -36,6 +36,14 @@ to any record owned by the same writer. A retry returns its original receipt
 before either comparison. `get` returns the latest record version. Use `links`
 for live edges and `history` for replay. The version journal retains tombstones.
 
+Owners that enable `maxBatchSize` also support `getMany(route, keys)`. Verify
+read permission and routing for every `{ type, id }` at the gateway. One read
+grant covers up to `maxBatchSize` keys, at most 64, and returns `{ committed, rows }` at one owner head.
+Rows preserve order, duplicates, tombstones and `null` for missing records.
+Responses above 1 MiB of UTF-8 JSON fail with `batch_too_large`. Guard a
+dependent write with `expectedHead: committed` and retry the whole decision
+after a head conflict.
+
 History and delivery stop at the largest requested prefix fitting 2 MiB of
 serialized UTF-8 rows, including array punctuation. Continue from the last
 returned sequence up to the pinned head, even after a short page. Empty
@@ -93,7 +101,7 @@ const coverage = auditJournal(pin, privateStreamFiles, prior)
   page before delivery. An independent head is still needed to detect a
   missing tail or a rolled-back owner.
 
-The [v1 fixture](test/fixtures/cdc-v1.json) was generated once with the original
+The [v1 fixture](https://github.com/dot-org-ai/primitives.org.ai/blob/main/packages/digital-objects/test/fixtures/cdc-v1.json) was generated once with the original
 writer from `264d0cf`, also preserved in [`55fa1ae`](https://github.com/dot-org-ai/primitives.org.ai/blob/55fa1ae1d901bc6857460a9d2c7270d97883dd6f/packages/digital-objects/src/durable-contract.ts).
 Its four linked rows cover creation, reservation,
 unlinking and deletion. The UInt64 maximum is a separate sample. The file
@@ -169,6 +177,86 @@ as a business identifier. Exclude tokens and binding configuration. Journal
 rows include private content and session metadata. The evidence API exposes
 no command import or mechanism to create, unfreeze or reroute a writer.
 
+### Effects outside the owner
+
+A receipt proves what the owner committed. It cannot prove that a card was charged. If a process
+stops between the charge and its receipt, a plain retry may charge twice.
+`digital-objects/durable-effects` records the intent and a budget reservation before the call, and
+one outcome after it.
+
+```ts
+import { createEffectRunner } from 'digital-objects/durable-effects'
+
+const effects = createEffectRunner({
+  owner, // a DurableOwner with maxBatchSize of at least 2, or its stub
+  route,
+  actor,
+  session,
+  replaces: null, // the previous route, after a move
+  authorize: (effect) => grants.check(effect), // 'granted', 'denied' or 'waiting'
+  provider: (operation, version) => providers[`${operation}@${version}`],
+})
+
+await effects.setLimit('cards/2026-12', { currency: 'USD', amount: '10000' })
+const effect = await effects.run({
+  key: 'order-7/charge',
+  operation: 'Card.charge',
+  version: 'v1',
+  input: { order: 'order-7' },
+  reserve: { budget: 'cards/2026-12', currency: 'USD', amount: '250' },
+})
+```
+
+`run` starts the Action or recovers it, so repeat it after any error. Give the key a business
+meaning and keep it for retries. A workflow step does not replace this, because a step whose result
+was never stored runs again.
+
+| The same key with | Result |
+| --- | --- |
+| The same arguments, from any session, process, batch or release | The one Action, under the version that accepted it |
+| Other arguments, or another actor | `idempotency_conflict` |
+
+A new key is a new Action, even with equal arguments.
+
+The provider declares `idempotentForMs`, which is how long it deduplicates a repeated key. Within
+that time an unanswered call is repeated with the same provider key, after checking the grant again.
+After it, or with 0, the call is never repeated. The effect stays `active` with the reason
+`awaiting-evidence` until `lookup` finds a receipt or `reconcile` supplies evidence:
+
+```ts
+await effects.reconcile('order-7/charge', { outcome: 'absent', source: 'statement:2026-12-22' })
+```
+
+Statuses are those of `digital-objects/action-status`. Only a provider receipt or `reconcile` gives
+`completed`. A reply without a usable receipt, or one that costs more than was reserved, also awaits
+evidence. A `waiting` grant leaves the effect `pending`. A denied grant makes a pending effect
+`refused` and releases its reservation. If the provider may already have acted, denial stops further
+calls and the effect awaits evidence. The one exception is a caller that is denied while another
+one starts the effect: it gets the effect as it is, and the next retry checks the grant again.
+
+If a receipt arrives after an effect was recorded as `failed`, `run` throws `outcome_conflict` and
+keeps the receipt in `conflict`. The budget is not adjusted. A person has to resolve it.
+
+The host has these duties:
+
+- Throw `EffectRejected` only if the provider states that the key has no effect and never will.
+  Every other error is treated as ambiguous.
+- Authenticate reconciliation evidence, and who may call `reconcile` and `setLimit`.
+- Never pass on commands for the types `Effect`, `EffectBudget` and `EffectCarry` from a caller.
+- Keep a provider for each version until its Actions have ended.
+- Name the period in the budget ID. A new period is a new budget.
+
+**Moving to a new route.** Copy the other records first, drain the old owner, then call
+`carryEffects(from, to)`. It copies every key and budget, fences the old owner permanently and only
+then lets the new one act. Pass the old route as `replaces`. Until the move completes, the new
+runner throws `effects_not_carried`. Repeat the call after any failure. Tenant and environment
+cannot change.
+
+**Checking the result.** `auditEffects(pin, rows, statement, prior)` replays the whole journal and
+compares it with the provider's own statement. It rejects a completion without a receipt, without
+evidence, or without its own statement line, and any reservation that does not balance. `unmatched`
+lists charges that have no completed effect yet.
+
 ### Reservations and SQLite upgrade
 
 Reserve against integer `remaining` and `next` fields. An accepted sale records the
@@ -233,6 +321,16 @@ const post = await provider.create('Post', {
 })
 ```
 
+`Noun()` also records each noun in a registry shared by the whole process. To give nouns to one `$` only, build them with `defineNoun` and extend it:
+
+```typescript
+import { $ } from 'business-as-code'
+import { defineNoun, nouns } from 'digital-objects'
+
+const crm = $.extend(nouns([defineNoun('Contact', { name: 'string!', qualify: 'Qualified' })]))
+crm.nouns.get('Contact')?.plural // 'contacts'
+```
+
 ### Verbs and Actions
 
 **Verbs** define action types. **Actions** represent events, graph edges, and audit records - unified.
@@ -278,6 +376,47 @@ const allRelated = await provider.related(post.id, undefined, 'both')
 // Get edge details (the actions themselves)
 const publishActions = await provider.edges(author.id, 'publish', 'out')
 ```
+
+## DO() Definitions
+
+`DO()` describes the records of a Durable Object. `bind()` returns the definition with its records in one storage. Keep that result and use it, because all Durable Objects of an isolate share a definition in a module:
+
+```typescript
+import { DurableObject } from 'cloudflare:workers'
+import { DO, type DOStorage } from 'digital-objects'
+
+const Startup = DO({ $type: 'Startup', name: 'Name of the startup' })
+
+const toStorage = ({ kv }: DurableObjectStorage): DOStorage => ({
+  get: <T>(key: string) => kv.get<T>(key) ?? null,
+  put: (key, value) => kv.put(key, value),
+  delete: (key) => kv.delete(key),
+  list: (options) => new Map(kv.list(options)),
+})
+
+export class StartupObject extends DurableObject {
+  startups: typeof Startup
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    // One adapter for each instance of the class
+    this.startups = Startup.bind(toStorage(ctx.storage))
+    // Only needed for async migrations
+    ctx.blockConcurrencyWhile(() => this.startups.ready())
+  }
+
+  add(id: string, name: string) {
+    return this.startups.create(id, { name })
+  }
+}
+```
+
+`Startup.create()` also works after `bind()`, but only until a second object binds `Startup`. It throws then. Until then it also works after that object restarts, unless its `$bound` was lost: after `deleteAll()`, or if the constructor failed for another reason. The definition itself then throws. What `bind()` returns always works.
+
+- `bind()` returns a copy, so assignments such as `Startup.$version = 5` after it do not reach that copy.
+- An extension of what `bind()` returns, such as `startups({ … })`, has no storage until you bind it too. Until then it keeps its records in memory.
+- A subclass of `DigitalObjectDefinition` with `#private` fields does not work with `bind()`, because the copy does not have them.
+- Tests that bind one definition of a module to a new storage each time must use what `bind()` returns.
 
 ## Linguistic Derivation
 
@@ -325,6 +464,8 @@ deriveVerb('write')
 
 ## Providers
 
+**Several customers in one process:** give each Noun its store, `Noun('Deal', { title: 'string' }, { provider })`, and make the Nouns for each customer. `setProvider()` and `setProviderFactory()` set one store for the whole process, so with them a call can write to the store of another customer. `setEntityRegistry()` and `subscribeToEvents()` are for the whole process too: hooks get the entities that were registered last, and each subscriber gets the events of every customer.
+
 ### MemoryProvider
 
 In-memory implementation for testing and development:
@@ -344,28 +485,86 @@ await provider.close()
 
 ### NS (Namespace Durable Object)
 
-SQLite-backed implementation for Cloudflare Workers with multi-tenant support:
+SQLite-backed implementation for Cloudflare Workers. Each namespace is one
+Durable Object, named by the namespace itself.
+
+Callers never choose the namespace. A Worker that serves one namespace reads it
+from the `NS_NAMESPACE` variable:
+
+```jsonc
+// wrangler.jsonc
+{
+  "main": "src/worker.ts",
+  "durable_objects": { "bindings": [{ "name": "NS", "class_name": "NS" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NS"] }],
+  "vars": { "NS_NAMESPACE": "shop" }
+}
+```
 
 ```typescript
-// In wrangler.toml:
-// [[durable_objects.bindings]]
-// name = "NS"
-// class_name = "NS"
+// src/worker.ts
+export { NS, default } from 'digital-objects/ns'
+```
 
-// Import for Workers
-import { NS } from 'digital-objects/ns'
+This handler does not authenticate anyone. Whoever can send it a request can read
+and change that namespace, so set `workers_dev` to `false`, add no public route
+and call it over a service binding, or put an authenticating proxy in front.
 
-// Access via HTTP
+A host with several tenants authenticates each caller and supplies a grant.
+`authorize` runs on every request, so revoked access stops at once:
+
+```typescript
+import { fetchNamespace, type Env } from 'digital-objects/ns'
+export { NS } from 'digital-objects/ns'
+
 export default {
   async fetch(request: Request, env: Env) {
-    const namespace = 'tenant-123'
-    const id = env.NS.idFromName(namespace)
-    const stub = env.NS.get(id)
-    return stub.fetch(request)
-  }
+    const session = await authenticate(request)
+    if (!session) return new Response('Unauthorized', { status: 401 })
+    return fetchNamespace(request, env, {
+      namespace: session.namespace, // from the verified session, never from request input
+      authorize: () => sessions.isActive(session.id),
+    })
+  },
 }
+```
 
-// HTTP API endpoints:
+The namespace is the whole boundary. Tenants that are granted the same name share
+its data, so give each tenant, environment and branch its own.
+
+| Response | Cause |
+|----------|-------|
+| `500 NAMESPACE_NOT_CONFIGURED` | `NS_NAMESPACE` or the grant's namespace is missing or malformed |
+| `403 NAMESPACE_DENIED` | `authorize` did not return `true`, or `?ns=` names another namespace |
+| `400 INVALID_NAMESPACE` | `?ns=` is not 1-64 letters, digits, hyphens or underscores |
+
+`DigitalObjectsWorker` in `digital-objects/worker` follows the same rules over RPC.
+`open()` serves `NS_NAMESPACE` and refuses any other name. A host with several
+tenants constructs `new DigitalObjectsService({ namespace, authorize })`. This
+service keeps its data in memory.
+
+#### Upgrading
+
+Earlier versions opened whichever namespace the caller put in `?ns=`, or `default`
+when it sent none. Object names have not changed, so no data moves. Keep the same
+Worker name, binding and migrations, then:
+
+- **One namespace.** Set `NS_NAMESPACE` to the name you already use. If callers
+  never sent `ns`, that is `default`.
+- **Several namespaces.** Replace the default handler with a host like the one
+  above. Grant each caller the name its data is stored under.
+
+Until you do one of these, every request fails with `NAMESPACE_NOT_CONFIGURED`.
+`NSClient` now omits `ns` when you give it no `namespace`, and the server uses the
+granted one. Upgrade clients that rely on the old default, because they still send
+`ns=default`. A client that names a namespace must name the granted one.
+
+A Worker that selects the object itself with `env.NS.idFromName(name)` is
+unaffected by the upgrade. Check that `name` does not come from the request.
+
+#### HTTP API
+
+```typescript
 // POST /nouns        - Define a noun
 // GET  /nouns/:name  - Get a noun
 // GET  /nouns        - List nouns
@@ -373,9 +572,11 @@ export default {
 // POST /things       - Create a thing
 // GET  /things/:id   - Get a thing
 // PATCH /things/:id  - Update a thing
+// PUT /things/:id    - Create a thing or replace all of it
 // DELETE /things/:id - Delete a thing
 // POST /actions      - Perform an action
 // GET  /related/:id  - Get related things
+// GET  /export/things and /export/actions - A page of an export, after ?after=
 ```
 
 ### NS Client
@@ -387,11 +588,19 @@ import { createNSClient } from 'digital-objects'
 
 const client = createNSClient({
   baseUrl: 'https://ns.example.com',
-  namespace: 'my-namespace',
+  // Send the credentials that your host authenticates
+  fetch: (input, init) => {
+    const headers = new Headers(init?.headers)
+    headers.set('authorization', `Bearer ${token}`)
+    return fetch(input, { ...init, headers })
+  },
 })
 
 const post = await client.create('Post', { title: 'Hello' })
 ```
+
+`namespace` is optional. It states which namespace the client expects, and the
+server refuses the request with a 403 if the caller was granted another.
 
 ## R2 Persistence
 
@@ -414,6 +623,31 @@ await restoreSnapshot(provider, r2, 'my-namespace')
 await restoreSnapshot(provider, r2, 'my-namespace', 'snapshots/my-namespace/1234567890.json')
 ```
 
+A provider can refuse a record that another one accepted, for example because it is too large for a
+row of a Durable Object. The restore then stops, and the error names the record. The same holds for
+`replayWAL()` and `importJSONL()`.
+
+A backup from a newer version can hold records of a type that this version does not know.
+`restoreSnapshot()`, `importJSONL()` and `importFromR2()` skip them, and say how many there were:
+
+```typescript
+const { skipped, newerVersion } = await restoreSnapshot(provider, r2, 'my-namespace')
+// skipped = { later: 2 }, or undefined if nothing was skipped
+// newerVersion = 2, or undefined. If it is set, something new in the snapshot can be lost
+
+// Or refuse such a backup before anything is written
+await importJSONL(provider, jsonl, { strict: true })
+await restoreSnapshot(provider, r2, 'my-namespace', undefined, { strict: true })
+```
+
+With `strict`, both check the whole backup before they write anything. They refuse a type that this
+version does not know, and a record without a field that it needs, such as a thing without a noun. An
+import also refuses a line that is not valid. A snapshot is also refused if a newer version made it. An
+import holds the lines of a stream in memory, and stops reading at the first bad one. The provider can
+still refuse a record later, for example because it is too large, or with `NSClient` because its data is
+no object, such as a text or a list. Then the records before it stay.
+`replayWAL()` always stops at an entry of an unknown type.
+
 ### Write-Ahead Log (WAL)
 
 ```typescript
@@ -428,17 +662,29 @@ await appendWAL(r2, 'my-namespace', {
   timestamp: Date.now(),
 })
 
-// Replay WAL entries
-const replayed = await replayWAL(provider, r2, 'my-namespace', lastSnapshotTimestamp)
+// A field that is undefined in an update is removed, also when the entry is replayed
+await appendWAL(r2, 'my-namespace', {
+  type: 'update',
+  id: post.id,
+  data: { subtitle: undefined },
+  timestamp: Date.now(),
+})
 
-// Clean up old WAL entries
-const deleted = await compactWAL(r2, 'my-namespace', snapshotTimestamp)
+// Replay the WAL entries that the snapshot does not cover
+const replayed = await replayWAL(provider, r2, 'my-namespace', snapshot)
+
+// Delete the WAL entries that it covers
+const deleted = await compactWAL(r2, 'my-namespace', snapshot)
 ```
+
+Await each append before the next write to the same records. This matters most for an action that is
+deleted soon: if its `perform` entry is written only after its `deleteAction` entry, and a snapshot
+starts between the two, a replay on top of that snapshot brings the action back without an error.
 
 ### JSONL Export/Import
 
 ```typescript
-import { exportJSONL, importJSONL, exportToR2, importFromR2 } from 'digital-objects'
+import { exportJSONL, exportLines, importJSONL, exportToR2, importFromR2 } from 'digital-objects'
 
 // Export to string
 const jsonl = await exportJSONL(provider)
@@ -447,12 +693,19 @@ const jsonl = await exportJSONL(provider)
 const stats = await importJSONL(provider, jsonl)
 // stats = { nouns: 5, verbs: 3, things: 100, actions: 250 }
 
+// Export line by line, without holding everything in memory
+await importJSONL(otherProvider, exportLines(provider))
+
 // Export directly to R2
 await exportToR2(provider, r2, 'exports/backup.jsonl')
 
 // Import directly from R2
 await importFromR2(provider, r2, 'exports/backup.jsonl')
 ```
+
+Exports and snapshots hold every noun, verb, thing and action that stays from start to end. They
+are not a moment in time: what is written meanwhile may be missing. See
+[R2 Persistence](https://primitives.org.ai/digital-objects/r2-persistence#what-an-export-holds).
 
 ## ai-database Adapter
 
@@ -484,9 +737,21 @@ const admins = await dbProvider.list('User', {
 // Create relationships
 await dbProvider.relate('User', user.$id, 'author', 'Post', post.$id)
 
-// Query relationships
-const userPosts = await dbProvider.related('Post', user.$id, 'author')
+// Query relationships: the type is that of `user`, and the result has every type
+const userPosts = await dbProvider.related('User', user.$id, 'author')
 ```
+
+Without a `limit`, `list()`, `search()` and `related()` return every record. `list()` and `search()`
+then read from a stable position, so if a record is deleted during the read, no other is skipped.
+`related()`, a call with `orderBy`, and a provider without `exportPage()` read page by page from an
+offset: there a deletion during the read can skip another record. A call with a `limit` of at most
+1,000 is one read. A provider of your own can have a lower limit per call, but not below 100: the
+adapter takes a shorter page for the last one.
+
+`search()` with `fields` reads every record of the type that meets `where`, and looks in those fields.
+
+A `search()` with an `orderBy` on `NS` sorts in memory, and holds up to 2 × (`offset` + `limit`)
+records while it reads. With large records, keep the offset small, or export without an order.
 
 ## Type Definitions
 
@@ -545,10 +810,16 @@ interface Action<T = Record<string, unknown>> {
   status: ActionStatus
   createdAt: Date
   completedAt?: Date
+  reason?: string     // Why it is pending, or why it ended
+  approval?: 'approved'
 }
 
-type ActionStatus = 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+type ActionStatus = 'pending' | 'active' | 'completed' | 'failed' | 'cancelled' | 'refused'
 ```
+
+This is the only Action status list. `digital-objects/action-status` exports it, with
+`normalizeActionStatus` to read the words used before it. The mapping is in
+[ADR 0016](../../docs/adr/0016-action-status-and-business-primitives.md).
 
 ### Field Types
 

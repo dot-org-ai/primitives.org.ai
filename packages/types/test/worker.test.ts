@@ -16,6 +16,21 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import { FunctionKinds, WorkerKindByFunction, WorkerKinds, isWorkerKind } from '../src/index.js'
+
+describe('WorkerKind', () => {
+  it('names one kind of worker per kind of function', () => {
+    expect(Object.keys(WorkerKindByFunction)).toEqual([...FunctionKinds])
+    expect(WorkerKinds).toEqual(['code', 'generative', 'agent', 'human'])
+  })
+
+  it('guards untrusted values', () => {
+    for (const kind of WorkerKinds) expect(isWorkerKind(kind)).toBe(true)
+    for (const other of ['agentic', 'team', 'any', '', undefined, null, 1]) {
+      expect(isWorkerKind(other)).toBe(false)
+    }
+  })
+})
 
 describe('Worker Types (schema.org.ai)', () => {
   // ==========================================================================

@@ -6,7 +6,7 @@
  */
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
 import { env } from 'cloudflare:test'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { evaluate, createEvaluator } from '../../src/evaluate.js'
 import { SANDBOX_URL } from '../../src/shared.js'
 import type { SandboxEnv } from '../../src/types.js'
@@ -21,6 +21,15 @@ import { SCRIPT_RESULT_KEYS, TESTS_RESULT_KEYS, resultKeys } from '../fixtures/r
 const BLOCKED_FETCH = /Network|blocked|outbound|not permitted/i
 
 describe('evaluate (workerd, real worker_loaders binding)', () => {
+  it('keeps the result of a script with the SDK that takes Promise away', async () => {
+    const script = `console.log('before'); globalThis.Promise = undefined
+      ;(async () => { throw 'lost' })()
+      return 42`
+    const { success, value, logs } = await evaluate({ script, sdk: true }, env)
+    expect({ success, value }).toEqual({ success: true, value: 42 })
+    expect(logs.map(({ message }) => message)).toEqual(['before', 'Unhandled rejection: lost'])
+  })
+
   describe('binding', () => {
     it('env.loader is a worker_loaders binding', () => {
       const sandbox: SandboxEnv = env
@@ -371,12 +380,7 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
       expect(result.value).toBe(1)
 
       // Tail events are delivered after the response, asynchronously
-      let count = 0
-      for (let i = 0; i < 40 && count === 0; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        count = await env.TAIL.count()
-      }
-      expect(count).toBeGreaterThanOrEqual(1)
+      await vi.waitFor(async () => expect(await env.TAIL.count()).toBeGreaterThanOrEqual(1), 10_000)
       const events = await env.TAIL.drain()
       const logged = events.flatMap((event) => event.logs.map((log) => log.message.join(' ')))
       expect(logged).toContain('hello tail')

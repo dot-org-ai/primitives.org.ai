@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+import { checkDelay } from './delay.js'
 import type { WorkerStatus, Contacts } from './types.js'
 
 // ============================================================================
@@ -294,6 +295,8 @@ export function createMetricsCollector(): MetricsCollector {
 /**
  * Default metrics collector singleton for backward compatibility.
  * Used when no explicit collector is provided to balancer factories.
+ * It is shared by the whole process and its metrics hold agent IDs, so a process that
+ * serves several customers must give each balancer the collector of its customer.
  */
 const defaultMetricsCollector = createMetricsCollector()
 
@@ -627,7 +630,7 @@ export function createCapabilityRouter(
     const available = getAvailableAgents()
 
     // Find agents with all required skills
-    let candidates = available.filter((a) => hasAllSkills(a, task.requiredSkills))
+    const candidates = available.filter((a) => hasAllSkills(a, task.requiredSkills))
 
     if (candidates.length === 0) {
       const result: RouteResult = {
@@ -936,6 +939,7 @@ export function createPriorityQueueBalancer(
 // ============================================================================
 
 interface AvailabilityTrackerOptions {
+  /** How long an agent may send no heartbeat (ms). 0 or `Infinity` means no limit. */
   heartbeatTimeout?: number
 }
 
@@ -978,6 +982,7 @@ export function createAgentAvailabilityTracker(
   const availability = new Map<string, AgentAvailability>()
   const handlers: Array<(event: StatusChangeEvent) => void> = []
   const { heartbeatTimeout = 30000 } = options
+  checkDelay('heartbeatTimeout', heartbeatTimeout)
 
   // Initialize
   initialAgents.forEach((a) => {
@@ -1044,6 +1049,7 @@ export function createAgentAvailabilityTracker(
   }
 
   function checkTimeouts(): void {
+    if (heartbeatTimeout === 0) return
     const now = Date.now()
     availability.forEach((avail, agentId) => {
       if (avail.status !== 'offline') {
@@ -1320,9 +1326,8 @@ export function createRoutingRuleEngine(
 // Composite Balancer
 // ============================================================================
 
-interface CompositeBalancer extends LoadBalancer {
-  // No additional methods for now
-}
+// No additional methods for now
+type CompositeBalancer = LoadBalancer
 
 /**
  * Create a composite load balancer
@@ -1392,7 +1397,7 @@ export function createCompositeBalancer(
 
       // Handle custom strategies
       if (strategy === 'custom' && config.customStrategies) {
-        for (const [name, fn] of Object.entries(config.customStrategies)) {
+        for (const fn of Object.values(config.customStrategies)) {
           const agent = fn(task, agents)
           if (agent) {
             const result: RouteResult = {

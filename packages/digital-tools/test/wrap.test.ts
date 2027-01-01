@@ -160,6 +160,25 @@ describe('wrapTool', () => {
     expect(body).toEqual({ doubled: 42 })
   })
 
+  it('says what went wrong if a tool throws an object that is no Error', async () => {
+    const tool = defineTool({
+      id: 'svo.throws',
+      name: 'Throws',
+      description: 'Throws an object',
+      category: 'data',
+      input: { type: 'object', properties: {} },
+      handler: async () => {
+        throw { error: { message: 'refused' }, code: 'E1', headers: { key: 'sk-secret' } }
+      },
+    })
+    const request = new Request('https://example.com/tool', { method: 'POST', body: '{}' })
+    const res = await wrapTool(undefined, undefined, tool)(request)
+    expect(res.status).toBe(500)
+    const body = await res.text()
+    expect(body).toContain('refused (code E1)')
+    expect(body).not.toContain('sk-secret')
+  })
+
   it('calls AuthBroker.gate() and threads Identity into ctx on success', async () => {
     const tool = defineTool({
       id: 'svo.auth.ok',

@@ -7,57 +7,23 @@
  * @packageDocumentation
  */
 
+import { withoutLogins, type NamedRecord } from './context-text.js'
 import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
-import { hasSemanticSearch } from './provider.js'
-import type { ReferenceSpec } from './types.js'
+import { markLoader, markReference } from './reference-ids.js'
 import { loadEntity, matchedType, lookupReference } from '../dataloader.js'
-import { findBestMatchAcrossTypes } from './search-utils.js'
 
 // =============================================================================
 // Context Resolution - Template Variables and $instructions
 // =============================================================================
 
 /**
- * Check if a string looks like an entity ID (UUID format or type-prefixed)
- */
-export function isEntityId(value: string): boolean {
-  // UUID pattern
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  if (uuidPattern.test(value)) return true
-  // Type-prefixed ID pattern (e.g., "post-123")
-  if (/^[a-z]+-[a-z0-9-]+$/i.test(value)) return true
-  return false
-}
-
-/**
- * Infer the entity type from a field name using schema relationships
- */
-export function inferTypeFromField(
-  fieldName: string,
-  entity: ParsedEntity,
-  schema: ParsedSchema
-): string | undefined {
-  // First check if field is a relation in the current entity
-  const field = entity.fields.get(fieldName)
-  if (field?.isRelation && field.relatedType) {
-    return field.relatedType
-  }
-
-  // Check for camelCase field name that might match a type (e.g., "occupation" -> "Occupation")
-  const capitalizedName = fieldName.charAt(0).toUpperCase() + fieldName.slice(1)
-  if (schema.entities.has(capitalizedName)) {
-    return capitalizedName
-  }
-
-  return undefined
-}
-
-/**
  * Resolve a context path like "task.occupation.industry.name" against an entity
  *
- * This traverses relationships and fetches related entities as needed.
+ * This traverses relationships and fetches related entities as needed. Only a
+ * field declared as a relation is followed, so any ID format works and a scalar
+ * keeps its value even when it matches a record.
  */
 export async function resolveContextPath(
   path: string,
@@ -66,42 +32,48 @@ export async function resolveContextPath(
   schema: ParsedSchema,
   provider: DBProvider
 ): Promise<unknown> {
-  const parts = path.split('.')
   let current: unknown = entity
   let currentType = schema.entities.get(currentTypeName)
 
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!
+  for (const part of path.split('.')) {
     if (current == null || typeof current !== 'object') return undefined
 
     const record = current as Record<string, unknown>
-    const value = record[part]
+    const field = currentType?.fields.get(part)
+    const relatedType = field?.isRelation ? field.relatedType : undefined
+    current = record[part]
 
-    // If it's a string that looks like an entity ID, try to fetch the entity
-    if (typeof value === 'string' && isEntityId(value) && currentType) {
-      const typeName = inferTypeFromField(part, currentType, schema)
-      if (typeName) {
-        const fetched = await provider.get(typeName, value)
-        if (fetched) {
-          current = fetched
-          currentType = schema.entities.get(typeName)
-          continue
-        }
+    if (relatedType && typeof current === 'string' && current) {
+      const types = field?.unionTypes?.length ? field.unionTypes : [relatedType]
+      const found = await lookupReference(
+        current,
+        types,
+        matchedType(record, part, types),
+        (type, id) => loadEntity(provider, type, id)
+      )
+      if (found) {
+        current = found.row
+        currentType = schema.entities.get(found.type)
+        continue
       }
     }
 
-    current = value
-
-    // Update currentType for next iteration if we have a valid field reference
-    if (currentType) {
-      const nextTypeName = inferTypeFromField(part, currentType, schema)
-      if (nextTypeName) {
-        currentType = schema.entities.get(nextTypeName)
-      }
-    }
+    // Pre-fetched entities carry their own type, including those merged under a
+    // key that the current entity does not declare.
+    const loadedType = (current as Record<string, unknown> | null | undefined)?.['$type']
+    const nextType = typeof loadedType === 'string' ? loadedType : relatedType
+    currentType = nextType ? schema.entities.get(nextType) : undefined
   }
 
   return current
+}
+
+/** A value for a prompt, without the logins of URLs. A resolved entity is written as its ID. */
+function templateText(value: unknown): string {
+  // Each by itself, because joined they can look like a URL with a login
+  if (Array.isArray(value)) return value.map(templateText).join(',')
+  if (value !== null && typeof value === 'object' && '$id' in value) return templateText(value.$id)
+  return withoutLogins(String(value ?? ''))
 }
 
 /**
@@ -115,7 +87,8 @@ export async function resolveContextPath(
  * @param typeName - The current entity type name
  * @param schema - The parsed schema
  * @param provider - The database provider for fetching related entities
- * @returns The instructions with all template variables resolved
+ * @returns The instructions with all template variables resolved, for a prompt: without the logins of
+ *   URLs in the values
  */
 export async function resolveInstructions(
   instructions: string,
@@ -124,34 +97,34 @@ export async function resolveInstructions(
   schema: ParsedSchema,
   provider: DBProvider
 ): Promise<string> {
-  const pattern = /\{([^}]+)\}/g
-  let resolved = instructions
+  // Substitute in one pass, so text inserted for one variable is never read again
+  let resolved = ''
+  let end = 0
 
-  // Find all matches first to avoid issues with modifying string during iteration
-  const matches = [...instructions.matchAll(pattern)]
-
-  for (const match of matches) {
-    const path = match[1]!
-    const value = await resolveContextPath(path, entity, typeName, schema, provider)
-    resolved = resolved.replace(match[0], String(value ?? ''))
+  for (const match of instructions.matchAll(/\{([^}]+)(\})?/g)) {
+    if (!match[2]) break // The text ends first
+    const value = await resolveContextPath(match[1]!, entity, typeName, schema, provider)
+    resolved += instructions.slice(end, match.index) + templateText(value)
+    end = match.index + match[0].length
   }
 
-  return resolved
+  return resolved + instructions.slice(end)
 }
 
 /**
- * Find the field in the entity that references a given type
+ * Find the field in the entity that references a given type. One whose only or first type it is comes
+ * before one that has it as another type of a union.
  */
 function findFieldByRelatedType(
   entityDef: ParsedEntity,
   relatedType: string
 ): { fieldName: string; field: ParsedField } | undefined {
-  for (const [fieldName, field] of entityDef.fields) {
-    if (field.isRelation && field.relatedType === relatedType) {
-      return { fieldName, field }
-    }
-  }
-  return undefined
+  const relations = [...entityDef.fields].filter(([, field]) => field.isRelation)
+  const [fieldName, field] =
+    relations.find(([, { relatedType: first }]) => first === relatedType) ??
+    relations.find(([, { unionTypes }]) => unionTypes?.includes(relatedType)) ??
+    []
+  return fieldName && field ? { fieldName, field } : undefined
 }
 
 /**
@@ -179,94 +152,85 @@ export async function prefetchContextPaths(
   schema: ParsedSchema,
   provider: DBProvider
 ): Promise<Map<string, Record<string, unknown>>> {
-  const contextData = new Map<string, Record<string, unknown>>()
-  const currentEntity = schema.entities.get(typeName)
-  if (!currentEntity) return contextData
+  const { loaded } = await loadContext(contextDeps, entity, typeName, schema, new Map(), provider)
+  return loaded
+}
 
-  // Track already fetched entities to avoid duplicate fetches
-  // Key: "TypeName:entityId", Value: fetched entity data
-  const fetchCache = new Map<string, Record<string, unknown>>()
+/** The key of a record in `known` */
+export const knownKey = (type: string, id: string): string => `${type}:${id}`
 
-  // Deduplicate context deps
-  const uniqueDeps = [...new Set(contextDeps)]
+/**
+ * Follow the paths in $context. `loaded` has each record on the way, and `named` those at the end of
+ * a path, which is what $context names. A path can also end in a field of a record.
+ *
+ * @param known - Records that were read before, by knownKey(). Gets those that are read here.
+ * @param provider - Without one, only the known records are found
+ */
+export async function loadContext(
+  contextDeps: string[],
+  entity: Record<string, unknown>,
+  typeName: string,
+  schema: ParsedSchema,
+  known: Map<string, Record<string, unknown>>,
+  provider?: DBProvider
+): Promise<{ loaded: Map<string, Record<string, unknown>>; named: Map<string, NamedRecord> }> {
+  const loaded = new Map<string, Record<string, unknown>>()
+  const named = new Map<string, NamedRecord>()
 
-  for (const dep of uniqueDeps) {
-    // Parse the path - could be "Startup" or "Startup.icp.industry"
+  for (const dep of new Set(contextDeps)) {
     const pathParts = dep.split('.')
-
-    // Start from the current entity and traverse the path
-    let currentData: Record<string, unknown> = entity
-    let currentEntityDef = currentEntity
+    let current: { type: string; record: Record<string, unknown> } = {
+      type: typeName,
+      record: entity,
+    }
     let currentPath = ''
 
-    for (let i = 0; i < pathParts.length; i++) {
-      const part = pathParts[i]!
-      // Try two approaches:
-      // 1. Convert PascalCase type name to camelCase field name
-      // 2. Find field by related type
+    for (const [index, part] of pathParts.entries()) {
+      const definition = schema.entities.get(current.type)
+      if (!definition) break
+      const isLast = index === pathParts.length - 1
+
+      // The name of a field, or else the type that it refers to
       const camelCaseFieldName = part.charAt(0).toLowerCase() + part.slice(1)
-
-      let fieldInfo: { fieldName: string; field: ParsedField } | undefined
-
-      // First try exact field name match
-      const directField = currentEntityDef.fields.get(camelCaseFieldName)
-      if (directField?.isRelation && directField.relatedType) {
-        fieldInfo = { fieldName: camelCaseFieldName, field: directField }
-      }
-
-      // If no direct match, try to find field by related type (e.g., 'Related' -> find field that points to Related)
-      if (!fieldInfo) {
-        fieldInfo = findFieldByRelatedType(currentEntityDef, part)
-      }
+      const directField = definition.fields.get(camelCaseFieldName)
+      const fieldInfo =
+        directField?.isRelation && directField.relatedType
+          ? { fieldName: camelCaseFieldName, field: directField }
+          : findFieldByRelatedType(definition, part)
 
       if (!fieldInfo) {
-        // Path invalid - no field found
+        // A field of a related record. Those of the record itself are for $instructions.
+        if (isLast && currentPath && definition.fields.get(part)?.isRelation === false) {
+          const before = named.get(currentPath)
+          if (!before) named.set(currentPath, { ...current, fields: new Set([part]) })
+          else before.fields?.add(part)
+        }
         break
       }
 
       const { fieldName, field } = fieldInfo
+      const id = current.record[fieldName]
+      if (typeof id !== 'string') break
+
+      // As it is read. Without a stored type only the first one of a union counts, because a record
+      // that nobody referred to would go to the model.
+      const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType!]
+      const type = matchedType(current.record, fieldName, types) ?? types[0]!
+      // The path names the type, and this is a record of another one
+      if (part !== fieldName && types.includes(part) && type !== part) break
+      const key = knownKey(type, id)
+      const record = known.get(key) ?? (await provider?.get(type, id))
+      if (!record) break
+      known.set(key, record)
+
       currentPath = currentPath ? `${currentPath}.${fieldName}` : fieldName
-
-      // Get the entity ID from current data
-      const entityId = currentData[fieldName]
-      if (typeof entityId !== 'string') {
-        // Path invalid - no entity ID
-        break
-      }
-
-      // Check cache first
-      const cacheKey = `${field.relatedType}:${entityId}`
-      let fetched = fetchCache.get(cacheKey)
-
-      if (!fetched) {
-        // Fetch the related entity
-        const fetchedResult = await provider.get(field.relatedType!, entityId)
-        if (fetchedResult) {
-          fetched = fetchedResult
-          fetchCache.set(cacheKey, fetched)
-        }
-      }
-
-      if (!fetched) {
-        // Path invalid - entity not found
-        break
-      }
-
-      // Store the result with the actual field name path
-      contextData.set(currentPath, fetched)
-
-      // Update for next iteration
-      currentData = fetched
-      const nextEntityDef = schema.entities.get(field.relatedType!)
-      if (!nextEntityDef) {
-        // Path invalid - entity type not in schema
-        break
-      }
-      currentEntityDef = nextEntityDef
+      loaded.set(currentPath, record)
+      current = { type, record }
+      if (isLast) named.set(currentPath, current)
     }
   }
 
-  return contextData
+  return { loaded, named }
 }
 
 /**
@@ -348,192 +312,6 @@ export async function resolveNestedPending(
 }
 
 // =============================================================================
-// Reference Resolution
-// =============================================================================
-
-/**
- * Resolve a single reference specification to an entity ID
- *
- * For exact matches (-> and <-), creates new entities.
- * For fuzzy matches (~> and <~), searches for existing entities first.
- */
-export async function resolveReferenceSpec(
-  spec: ReferenceSpec,
-  contextData: Record<string, unknown>,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  generateContextAwareValue: (
-    fieldName: string,
-    type: string,
-    fullContext: string,
-    hint: string | undefined,
-    parentData: Record<string, unknown>
-  ) => string,
-  generateEntityWithAI?: (
-    type: string,
-    prompt: string | undefined,
-    context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
-    schema: ParsedSchema
-  ) => Promise<Record<string, unknown>>
-): Promise<string | null> {
-  const targetEntity = schema.entities.get(spec.type)
-  if (!targetEntity) {
-    throw new Error(`Unknown target type: ${spec.type}`)
-  }
-
-  if (spec.matchMode === 'fuzzy') {
-    // For fuzzy references, try to find an existing entity first
-    if (hasSemanticSearch(provider)) {
-      const searchQuery = spec.generatedText || spec.prompt || spec.field
-      // Use threshold from spec, or default to 0.75
-      const threshold = spec.threshold ?? 0.75
-
-      // Determine which types to search - all union types or just the primary type
-      const typesToSearch =
-        spec.unionTypes && spec.unionTypes.length > 0 ? spec.unionTypes : [spec.type]
-
-      // Search all types and find the best match using shared utility
-      const bestMatchResult = await findBestMatchAcrossTypes(typesToSearch, searchQuery, {
-        threshold,
-        limit: 5,
-        schema,
-        provider,
-      })
-
-      if (bestMatchResult) {
-        // Update the matched entity with metadata
-        await provider.update(bestMatchResult.type, bestMatchResult.match.$id, {
-          $matchedType: bestMatchResult.type,
-          $similarity: bestMatchResult.match.$score,
-        })
-        // Also set metadata on contextData for edge creation later
-        contextData[`${spec.field}$matchedType`] = bestMatchResult.type
-        contextData[`${spec.field}$score`] = bestMatchResult.match.$score
-        return bestMatchResult.match.$id
-      }
-    }
-
-    // If no match found for fuzzy, fall through to create
-  }
-
-  // Create a new entity
-  let generatedData: Record<string, unknown> = {}
-  const hint = spec.generatedText || spec.prompt || spec.field
-  const parentType = contextData['$type'] as string | undefined
-  const parentId = contextData['$id'] as string | undefined
-
-  // Try AI generation first if available
-  if (generateEntityWithAI && parentType) {
-    try {
-      const aiData = await generateEntityWithAI(
-        spec.type,
-        hint,
-        {
-          parent: parentType,
-          parentData: contextData,
-          ...(parentId !== undefined ? { parentId } : {}),
-        },
-        schema
-      )
-      if (aiData && Object.keys(aiData).length > 0) {
-        // Resolve any nested pending relations (from generateEntity)
-        generatedData = await resolveNestedPending(aiData, targetEntity, schema, provider)
-      }
-    } catch {
-      // AI generation failed - fall through to placeholder generation
-    }
-  }
-
-  // If AI generation didn't produce data, fall back to placeholder generation
-  if (Object.keys(generatedData).length === 0) {
-    // Build context for generation
-    const parentContextFields: string[] = []
-    for (const [key, value] of Object.entries(contextData)) {
-      if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-        parentContextFields.push(`${key}: ${value}`)
-      }
-    }
-
-    // Include source entity's $instructions (parent context) and target entity's $instructions
-    const sourceInstructions = spec.sourceInstructions
-    const targetInstructions = targetEntity.schema?.['$instructions'] as string | undefined
-    const contextParts: string[] = []
-    // Source instructions first (parent context propagation)
-    if (sourceInstructions) {
-      contextParts.push(sourceInstructions)
-    }
-    // Then target instructions (child entity's own context)
-    if (targetInstructions) {
-      contextParts.push(targetInstructions)
-    }
-    if (hint) {
-      contextParts.push(hint)
-    }
-    contextParts.push(...parentContextFields)
-    const fullContext = contextParts.filter(Boolean).join(' | ')
-
-    // Generate default values for the target entity's fields
-    for (const [fieldName, field] of targetEntity.fields) {
-      if (!field.isRelation && !field.isOptional) {
-        const isPrompt = isPromptField(field)
-
-        if (field.type === 'string' || isPrompt) {
-          // For prompt fields, use the type as additional context for generation
-          const fieldHint = isPrompt ? field.type : hint
-          generatedData[fieldName] = generateContextAwareValue(
-            fieldName,
-            spec.type,
-            fullContext,
-            fieldHint,
-            contextData
-          )
-        } else if (field.type === 'number') {
-          generatedData[fieldName] = 0
-        } else if (field.type === 'boolean') {
-          generatedData[fieldName] = false
-        }
-      } else if (
-        field.isRelation &&
-        field.operator === '->' &&
-        !field.isArray &&
-        !field.isOptional
-      ) {
-        // Recursively resolve nested forward exact relations
-        const nestedSpec: ReferenceSpec = {
-          field: fieldName,
-          operator: '->',
-          type: field.relatedType!,
-          matchMode: 'exact',
-          resolved: false,
-          ...(field.prompt !== undefined ? { prompt: field.prompt } : {}),
-        }
-        const nestedId = await resolveReferenceSpec(
-          nestedSpec,
-          generatedData,
-          schema,
-          provider,
-          generateContextAwareValue,
-          generateEntityWithAI
-        )
-        if (nestedId) {
-          generatedData[fieldName] = nestedId
-        }
-      }
-    }
-  }
-
-  // Use parent ID if available, otherwise use a descriptive string
-  const created = await provider.create(spec.type, undefined, {
-    ...generatedData,
-    $generated: true,
-    $generatedBy:
-      parentId || (spec.matchMode === 'fuzzy' ? 'fuzzy-resolution' : 'reference-resolution'),
-    $sourceField: spec.field,
-  })
-  return created['$id'] as string
-}
-
-// =============================================================================
 // Entity Hydration
 // =============================================================================
 
@@ -546,6 +324,75 @@ function edgeType(row: Row, types: readonly string[]) {
   return typeof type === 'string' && types.includes(type) ? type : undefined
 }
 
+const PAGE_SIZE = 1000
+
+const idOf = (row: Row | undefined) => row && (row['$id'] ?? row['id'])
+
+/** Every record of a type once, without holding all of them unless the last one is reached */
+async function* eachRecord(provider: DBProvider, type: string) {
+  const seen = new Set<unknown>()
+  let first: unknown
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await provider.list(type, { limit: PAGE_SIZE, offset })
+    // A provider that ignores the offset sends the same page again
+    if (offset > 0 && idOf(page[0]) === first) break
+    first = idOf(page[0])
+    for (const row of page) {
+      if (seen.has(idOf(row))) continue
+      seen.add(idOf(row))
+      yield row
+    }
+    if (page.length === PAGE_SIZE) continue
+    // One page is a complete answer
+    if (offset === 0) return
+    break
+  }
+  // A record deleted between two pages moves a later one to a page that was read already
+  for (const row of await provider.list(type)) if (!seen.has(idOf(row))) yield row
+}
+
+/**
+ * The fields that store the ids of `entity` and name `field` as their back reference. A back
+ * reference that the schema spells out holds only the types it declares.
+ */
+function linksBehind(schema: ParsedSchema, entity: ParsedEntity, field: ParsedField) {
+  if (!field.backref) return []
+  const isDeclared = (owner: ParsedEntity, name: string) => !owner.schema || name in owner.schema
+  const types = field.unionTypes ?? [field.relatedType]
+  const links: Array<{ target: ParsedEntity; link: string }> = []
+  for (const target of schema.entities.values()) {
+    const isType = types.includes(target.name)
+    if (!isType && isDeclared(entity, field.name)) continue
+    for (const [link, other] of target.fields) {
+      const members = other.unionTypes ?? [other.relatedType]
+      if (!other.isRelation || !members.includes(entity.name)) continue
+      // A field that only stands for the other side stores nothing
+      if (other.direction === 'backward' || !isDeclared(target, link)) continue
+      if (other.backref === field.name || (isType && link === field.backref)) {
+        links.push({ target, link })
+      }
+    }
+  }
+  return links
+}
+
+/** Whether the ids in a list field of a row have this one, or undefined if it stores no list */
+function listHolds(
+  row: Row,
+  fieldName: string,
+  members: string[] | undefined,
+  type: string,
+  id: string
+): boolean | undefined {
+  const ids: unknown = row[fieldName]
+  if (!Array.isArray(ids)) return undefined
+  return ids.some(
+    (key, index) =>
+      key === id && (!members || (matchedType(row, fieldName, members, index) ?? type) === type)
+  )
+}
+
+/** The records of `target` that have `id`, a record of `type`, in their field `backref` */
 async function inverseRows(
   provider: DBProvider,
   target: ParsedEntity,
@@ -553,8 +400,16 @@ async function inverseRows(
   type: string,
   id: string
 ) {
+  const field = target.fields.get(backref)
+  const members = field?.unionTypes
+  if (field?.isArray) {
+    // Providers cannot filter by an item of a list, so try each record. Without a limit, list()
+    // returns them all, and the provider pages as suits it best.
+    return (await provider.list(target.name)).filter((row) =>
+      listHolds(row, backref, members, type, id)
+    )
+  }
   const rows = await provider.list(target.name, { where: { [backref]: id } })
-  const members = target.fields.get(backref)?.unionTypes
   if (!members) return rows
 
   // Every backref points at the same ID. A legacy row can only resolve to
@@ -587,10 +442,27 @@ export function createRelationHydrator(
   }
 }
 
+/** A promise whose work starts when it is first awaited, so that copying a record reads nothing */
+function whenAwaited<T>(load: () => Promise<T>): Promise<T> {
+  let result: Promise<T> | undefined
+  // catch() and finally() of a promise call then()
+  const promise = Object.create(Promise.prototype, {
+    then: {
+      value: (...handlers: Parameters<Promise<T>['then']>) => (result ??= load()).then(...handlers),
+    },
+  }) as Promise<T>
+  return markLoader(promise)
+}
+
 // References behave like IDs until awaited. Keep their implementation details
 // non-enumerable so spreading an entity does not start a read.
-function reference(id: string, type: string, load: () => Promise<Row | null>) {
-  return new Proxy(
+function reference(
+  id: string,
+  type: string,
+  stored: string | undefined,
+  load: () => Promise<Row | null>
+) {
+  const proxy = new Proxy(
     {},
     {
       get(_, key) {
@@ -614,6 +486,7 @@ function reference(id: string, type: string, load: () => Promise<Row | null>) {
       },
     }
   )
+  return markReference(proxy, id, stored)
 }
 
 /** Hydrate stored references lazily. DB arrays support awaiting individual
@@ -648,7 +521,7 @@ export function hydrateEntity(
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
-      hydrated[name] = reference(stored, member() ?? related.name, async () =>
+      hydrated[name] = reference(stored, member() ?? related.name, member(), async () =>
         lookup(await resolveProvider(), stored)
       )
       continue
@@ -661,13 +534,17 @@ export function hydrateEntity(
         return results.filter((row) => row !== null)
       }
       if (backward) {
-        Object.defineProperty(hydrated, name, { enumerable: true, configurable: true, get: load })
+        Object.defineProperty(hydrated, name, {
+          enumerable: true,
+          configurable: true,
+          get: () => markReference(whenAwaited(load), stored),
+        })
       } else {
         const entries =
           arrayItems === 'ids'
             ? stored.slice()
             : stored.map((key, i) =>
-                reference(key, member(i) ?? related.name, async () =>
+                reference(key, member(i) ?? related.name, member(i), async () =>
                   lookup(await resolveProvider(), key, i)
                 )
               )
@@ -683,54 +560,69 @@ export function hydrateEntity(
 
     // Without stored IDs, only exact inverse links and explicit forward
     // relation lists need a lookup. Fuzzy matches were resolved at creation.
-    Object.defineProperty(hydrated, name, {
-      enumerable: true,
-      configurable: true,
-      async get() {
-        if (!backward) {
-          if (!field.isArray) return null
-          const rows = await (await resolveProvider()).related(entity.name, id, name)
-          return rows
-            .map((row) => {
-              const type = edgeType(row, types)
-              return type ? hydrateRelated(row, type, !!union) : null
-            })
-            .filter((row) => row !== null)
-        }
-        if (union && field.operator === '<~') return field.isArray ? [] : null
+    const find = async () => {
+      if (!backward) {
+        if (!field.isArray) return null
         const provider = await resolveProvider()
-        const results: Row[] = []
-        for (const type of types) {
-          const target = schema.entities.get(type)
-          if (!target) continue
-          const inverse = [...target.fields].filter(
-            ([, other]) =>
-              other.isRelation &&
-              (other.relatedType === entity.name || other.unionTypes?.includes(entity.name)) &&
-              other.direction !== 'backward' &&
-              other.isArray !== field.isArray
-          )
-          if (field.isArray) {
-            const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
-            const rows = await inverseRows(provider, target, backref, entity.name, id)
-            for (const row of rows) results.push(hydrateRelated(row, target.name, !!union)!)
-          } else {
-            for (const [link, forward] of inverse) {
-              const targets = forward.unionTypes ?? [entity.name]
-              for (const candidate of await provider.list(type)) {
+        const found = new Map<string, Row>()
+        const add = (row: Row, type: string) => {
+          const key = JSON.stringify([type, idOf(row)])
+          if (!found.has(key)) found.set(key, hydrateRelated(row, type, !!union)!)
+        }
+        for (const row of await provider.related(entity.name, id, name)) {
+          const type = edgeType(row, types)
+          if (type && schema.entities.has(type)) add(row, type)
+        }
+        // The other side of `author: 'Author.posts'` stores the ids
+        for (const { target, link } of linksBehind(schema, entity, field)) {
+          const rows = await inverseRows(provider, target, link, entity.name, id)
+          for (const row of rows) add(row, target.name)
+        }
+        return [...found.values()]
+      }
+      if (union && field.operator === '<~') return field.isArray ? [] : null
+      const provider = await resolveProvider()
+      const results: Row[] = []
+      for (const type of types) {
+        const target = schema.entities.get(type)
+        if (!target) continue
+        const inverse = [...target.fields].filter(
+          ([, other]) =>
+            other.isRelation &&
+            (other.relatedType === entity.name || other.unionTypes?.includes(entity.name)) &&
+            other.direction !== 'backward' &&
+            other.isArray !== field.isArray
+        )
+        if (field.isArray) {
+          const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
+          const rows = await inverseRows(provider, target, backref, entity.name, id)
+          for (const row of rows) results.push(hydrateRelated(row, target.name, !!union)!)
+        } else {
+          for (const [link, forward] of inverse) {
+            const targets = forward.unionTypes ?? [entity.name]
+            // Providers cannot look up a link from its target, so try each record
+            for await (const candidate of eachRecord(provider, type)) {
+              // The stored ids count. Relations of an earlier version can be out of date.
+              let matches = listHolds(candidate, link, forward.unionTypes, entity.name, id)
+              if (matches === undefined) {
                 const from = (candidate['$id'] || candidate['id']) as string
                 const rows = await provider.related(type, from, link)
-                const matches = rows.some(
+                matches = rows.some(
                   (row) =>
                     (row['$id'] || row['id']) === id && edgeType(row, targets) === entity.name
                 )
-                if (matches) return hydrateRelated(candidate, target.name, !!union)
               }
+              if (matches) return hydrateRelated(candidate, target.name, !!union)
             }
           }
         }
-        return field.isArray ? results : null
-      },
+      }
+      return field.isArray ? results : null
+    }
+    Object.defineProperty(hydrated, name, {
+      enumerable: true,
+      configurable: true,
+      get: () => whenAwaited(find),
     })
   }
   return hydrated

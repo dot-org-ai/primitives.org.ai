@@ -5,7 +5,12 @@
  */
 
 import type { EvaluateOptions, FetchConfig } from './types.js'
-import { isPackageName, parseImportSpecifier, PACKAGE_JSON_MODULE } from './shared.js'
+import {
+  isPackageName,
+  isPackageVersion,
+  parseImportSpecifier,
+  PACKAGE_JSON_MODULE,
+} from './shared.js'
 import { OUTBOUND_JSON_MODULE, OUTBOUND_RPC_CACHED_ERROR } from './outbound.js'
 import {
   SANDBOX_HOST_BINDING_KEY,
@@ -74,6 +79,9 @@ export function isReservedModuleName(name: string): boolean {
   )
 }
 
+/** The error for a `fetch` that is not a `FetchConfig` */
+export const INVALID_FETCH_ERROR = 'fetch must be true, false, null or an array of host patterns'
+
 /** Whether `value` is a well-formed `FetchConfig`: a boolean, null, or host patterns */
 export function isFetchConfig(value: unknown): value is FetchConfig {
   if (value === null || typeof value === 'boolean') return true
@@ -101,6 +109,13 @@ function validatePositiveNumber(name: string, value: unknown, max?: number): voi
   }
 }
 
+/** Throws unless `options` is an object */
+export function assertOptionsObject(options: unknown): void {
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+    throw new ValidationError('options must be an object')
+  }
+}
+
 /**
  * Validate EvaluateOptions
  *
@@ -111,9 +126,7 @@ function validatePositiveNumber(name: string, value: unknown, max?: number): voi
  * @throws ValidationError if any validation fails
  */
 export function validateOptions(options: EvaluateOptions): void {
-  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
-    throw new ValidationError('options must be an object')
-  }
+  assertOptionsObject(options)
 
   // Validate timeout
   if (options.timeout !== undefined) {
@@ -140,7 +153,7 @@ export function validateOptions(options: EvaluateOptions): void {
   // open to "allow all": the option reaches the host worker as JSON, so the
   // type is no protection for the caller
   if (options.fetch !== undefined && !isFetchConfig(options.fetch)) {
-    throw new ValidationError('fetch must be true, false, null or an array of host patterns')
+    throw new ValidationError(INVALID_FETCH_ERROR)
   }
 
   if (options.outboundRpc !== undefined && typeof options.outboundRpc !== 'function') {
@@ -152,6 +165,25 @@ export function validateOptions(options: EvaluateOptions): void {
     (typeof options.jsx !== 'object' || options.jsx === null || Array.isArray(options.jsx))
   ) {
     throw new ValidationError('jsx must be an object')
+  }
+
+  // Not repeated in the error, because it can hold a login. An empty one is none.
+  const aiGatewayUrl: unknown =
+    typeof options.sdk === 'object' && options.sdk !== null ? options.sdk.aiGatewayUrl : undefined
+  if (
+    aiGatewayUrl &&
+    (typeof aiGatewayUrl !== 'string' || /\s/.test(aiGatewayUrl) || !isValidUrl(aiGatewayUrl))
+  ) {
+    throw new ValidationError('sdk.aiGatewayUrl must be an http(s) URL')
+  }
+  if (aiGatewayUrl) {
+    const { username, password } = new URL(aiGatewayUrl as string)
+    if (username || password) {
+      // The runtime leaves it out of the request without a word
+      throw new ValidationError(
+        'sdk.aiGatewayUrl must not have a login, which is not sent; use sdk.aiGatewayToken'
+      )
+    }
   }
 
   // Validate limits (Dynamic Workers resource limits)
@@ -292,7 +324,7 @@ export function validateOptions(options: EvaluateOptions): void {
       if (!isPackageName(name)) {
         throw new ValidationError(`dependencies has an invalid package name: ${name}`)
       }
-      if (typeof version !== 'string' || version.length === 0 || /\s/.test(version)) {
+      if (typeof version !== 'string' || !isPackageVersion(version)) {
         throw new ValidationError(
           `dependencies.${name} must be a version or range string (e.g. "4.17.21", "^4")`
         )

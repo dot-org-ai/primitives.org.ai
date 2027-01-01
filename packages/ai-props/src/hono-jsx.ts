@@ -5,14 +5,15 @@
  * - Hydration data collection during server render
  * - Streaming render support with hono/jsx
  * - AI-powered component prop generation
- * - Context-aware rendering with Suspense support
+ * - Context-aware rendering
  *
  * Bead: aip-fxpy (tests), aip-z57t (implementation)
  *
  * @packageDocumentation
  */
 
-import { generateProps, mergeWithGenerated } from './generate.js'
+import { warnOfFallback } from './fallback.js'
+import { generateProps } from './generate.js'
 
 // ============================================================================
 // Types
@@ -58,14 +59,8 @@ export interface HydrationContext {
 export interface StreamingOptions {
   /** Include hydration data in stream */
   includeHydration?: boolean
-  /** Suspense configuration */
-  suspense?: {
-    fallback: string
-  }
   /** Error handler */
   onError?: (error: Error) => string
-  /** Enable progressive enhancement */
-  progressive?: boolean
   /** Custom headers for response */
   headers?: Record<string, string>
   /** Enable streaming mode */
@@ -96,8 +91,6 @@ export interface AIComponentProps<P = Record<string, unknown>> {
   render: (props: P) => string | Promise<string>
   /** Fallback props on error */
   fallback?: Partial<P>
-  /** Enable progressive enhancement */
-  progressive?: boolean
 }
 
 /**
@@ -114,12 +107,6 @@ export interface WithAIPropsOptions {
  * Props for AIPropsProvider
  */
 export interface AIPropsProviderProps {
-  /** AI props configuration */
-  config: {
-    model?: string
-    cache?: boolean
-    system?: string
-  }
   /** Children to render */
   children: unknown
 }
@@ -528,7 +515,7 @@ export function createStreamingRenderer(options: StreamingRendererOptions): {
 export function createAIComponent<P extends Record<string, unknown>>(
   options: AIComponentProps<P>
 ): AIComponentFunction<P> {
-  const { name, schema, render, fallback, progressive } = options
+  const { name, schema, render, fallback } = options
 
   const aiComponent = async (
     props: Partial<P> & { context?: Record<string, unknown> }
@@ -569,6 +556,7 @@ export function createAIComponent<P extends Record<string, unknown>>(
       } catch (error) {
         // Use fallback on error
         if (fallback) {
+          warnOfFallback(error)
           finalProps = {
             ...fallback,
             ...partialProps,
@@ -640,6 +628,7 @@ export function withAIProps<P extends Record<string, unknown>>(
         } as P
       } catch (error) {
         if (fallback) {
+          warnOfFallback(error)
           finalProps = {
             ...fallback,
             ...partialProps,
@@ -663,13 +652,10 @@ export function withAIProps<P extends Record<string, unknown>>(
 }
 
 /**
- * Provider component for AI props configuration
+ * Gives its children as they are
  *
- * @param props - Provider props with config and children
- * @returns Rendered output with AI props context
+ * @deprecated Has no effect. Set the model, the system prompt and the cache with `configureAIProps()`.
  */
 export function AIPropsProvider(props: AIPropsProviderProps): unknown {
-  // Store configuration globally (in a real implementation, use React Context)
-  // For now, we just pass through children
   return props.children
 }

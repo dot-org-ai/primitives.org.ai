@@ -13,9 +13,22 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
+  ExportPage,
+  ExportFilter,
 } from './types.js'
-import { NotFoundError, ServerError, NetworkError } from './errors.js'
+import { validateListOptions } from './list-options.js'
+import { validateExportKind } from './types.js'
+import {
+  NotFoundError,
+  ServerError,
+  NetworkError,
+  UnsupportedError,
+  ValidationError,
+} from './errors.js'
+import { toJSON } from './record-json.js'
+import { encodeUpdate } from './removed-fields.js'
 
 type ActionJSON<T> = Omit<Action<T>, 'createdAt' | 'completedAt'> & {
   createdAt: string
@@ -33,10 +46,67 @@ function decodeAction<T>({ createdAt, completedAt, ...action }: ActionJSON<T>): 
 export interface NSClientOptions {
   /** Base URL of the NS worker */
   baseUrl: string
-  /** Namespace ID */
+  /** Namespace ID. The server refuses any but the one it grants, and uses that when this is absent. */
   namespace?: string
-  /** Custom fetch function (useful for Workers Service Bindings) */
+  /** Custom fetch function, for Workers Service Bindings or to send the caller's credentials */
   fetch?: typeof fetch
+}
+
+/** The own fields of a record, so that a name such as `toString` is absent */
+const fields = (data: unknown): Record<string, unknown> => Object.assign(Object.create(null), data)
+
+/** An address drops `.` and `..`, also if they are encoded, so a request would go to another route */
+function requireAddressable(id: string): void {
+  if (id === '.' || id === '..')
+    throw new ValidationError(`An address cannot have "${id}" as an id or name`, [
+      { field: 'id', message: 'Must not be "." or ".."' },
+    ])
+}
+
+/** An id or a name as a part of the path */
+function segment(id: string): string {
+  requireAddressable(id)
+  return encodeURIComponent(id)
+}
+
+/** Older namespaces ignore some filters. Keep unrelated rows out of their responses. */
+function meets(
+  { noun, data }: { noun?: string; data?: unknown },
+  filter: ExportFilter = {}
+): boolean {
+  return (
+    (filter.noun === undefined || noun === filter.noun) &&
+    Object.entries(filter.where ?? {}).every(([key, value]) => fields(data)[key] === value)
+  )
+}
+
+/** Older namespaces ignore the names of removed fields, and answer with the thing as it is now */
+function requireRemoved({ id, data }: Thing<unknown>, remove: string[] = []): void {
+  const kept = remove.filter((name) => Object.hasOwn(data as object, name))
+  if (kept.length > 0)
+    throw new ServerError(
+      `${id} still has ${kept.join(
+        ', '
+      )}, because this NS cannot remove a field. It stored the rest of the update. Update the NS Worker.`,
+      501
+    )
+}
+
+function setWhere(params: URLSearchParams, where: Record<string, unknown> = {}): void {
+  for (const [key, value] of Object.entries(where)) {
+    params.set(`where.${key}`, JSON.stringify(value) ?? '')
+  }
+}
+
+function setOptions(params: URLSearchParams, options: ListOptions = {}): void {
+  // An older NS does not refuse all of them
+  validateListOptions(options)
+  const { limit, offset, orderBy, order, where } = options
+  if (limit !== undefined) params.set('limit', String(limit))
+  if (offset) params.set('offset', String(offset))
+  if (orderBy) params.set('orderBy', orderBy)
+  if (order) params.set('order', order)
+  setWhere(params, where)
 }
 
 /**
@@ -68,22 +138,23 @@ export interface NSClientOptions {
  */
 export class NSClient implements DigitalObjectsProvider {
   private readonly baseUrl: string
-  private readonly namespace: string
+  private readonly namespace: string | undefined
   private readonly fetchFn: typeof fetch
 
   constructor(options: NSClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, '')
-    this.namespace = options.namespace ?? 'default'
+    this.namespace = options.namespace
     this.fetchFn = options.fetch ?? fetch
   }
 
   private url(path: string, extraParams?: URLSearchParams): string {
     const params = new URLSearchParams()
-    params.set('ns', this.namespace)
+    if (this.namespace !== undefined) params.set('ns', this.namespace)
     if (extraParams) {
-      extraParams.forEach((value, key) => params.set(key, value))
+      extraParams.forEach((value, key) => params.append(key, value))
     }
-    return `${this.baseUrl}${path}?${params}`
+    const query = params.toString()
+    return `${this.baseUrl}${path}${query && `?${query}`}`
   }
 
   private async request<T>(
@@ -111,6 +182,10 @@ export class NSClient implements DigitalObjectsProvider {
 
       // 404 - Not Found
       if (res.status === 404) {
+        // NS answers so only if it does not know the route. Putting a thing never misses one.
+        if (init?.method === 'PUT' && text.includes('Endpoint not found')) {
+          throw new UnsupportedError('This NS has no PUT /things/:id. Update the NS Worker.')
+        }
         throw new NotFoundError('Resource', path)
       }
 
@@ -131,13 +206,13 @@ export class NSClient implements DigitalObjectsProvider {
   async defineNoun(def: NounDefinition): Promise<Noun> {
     return this.request('/nouns', {
       method: 'POST',
-      body: JSON.stringify(def),
+      body: toJSON(def),
     })
   }
 
   async getNoun(name: string): Promise<Noun | null> {
     try {
-      return await this.request(`/nouns/${encodeURIComponent(name)}`)
+      return await this.request(`/nouns/${segment(name)}`)
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -155,13 +230,13 @@ export class NSClient implements DigitalObjectsProvider {
   async defineVerb(def: VerbDefinition): Promise<Verb> {
     return this.request('/verbs', {
       method: 'POST',
-      body: JSON.stringify(def),
+      body: toJSON(def),
     })
   }
 
   async getVerb(name: string): Promise<Verb | null> {
     try {
-      return await this.request(`/verbs/${encodeURIComponent(name)}`)
+      return await this.request(`/verbs/${segment(name)}`)
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -177,15 +252,16 @@ export class NSClient implements DigitalObjectsProvider {
   // ==================== Things ====================
 
   async create<T>(noun: string, data: T, id?: string): Promise<Thing<T>> {
+    if (id !== undefined) requireAddressable(id)
     return this.request('/things', {
       method: 'POST',
-      body: JSON.stringify({ noun, data, id }),
+      body: toJSON({ noun, data, id }),
     })
   }
 
   async get<T>(id: string): Promise<Thing<T> | null> {
     try {
-      return await this.request(`/things/${encodeURIComponent(id)}`)
+      return await this.request(`/things/${segment(id)}`)
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -195,46 +271,65 @@ export class NSClient implements DigitalObjectsProvider {
   }
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
-    const params = new URLSearchParams({ noun })
-    if (options?.limit !== undefined) params.set('limit', String(options.limit))
-    if (options?.offset) params.set('offset', String(options.offset))
-    if (options?.orderBy) params.set('orderBy', options.orderBy)
-    if (options?.order) params.set('order', options.order)
-    const filters = Object.entries(options?.where ?? {})
-    for (const [key, value] of filters) {
-      params.set(`where.${key}`, JSON.stringify(value) ?? '')
-    }
+    return this.requestThings('/things', new URLSearchParams({ noun }), options)
+  }
 
-    const results = await this.request<Thing<T>[]>('/things', undefined, params)
-    // Older namespaces ignore typed filters. Keep unrelated rows out of their responses.
-    if (!filters.length) return results
-    return results.filter(({ data }) =>
-      filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
-    )
+  /** Request things with these options. */
+  private async requestThings<T>(
+    path: string,
+    params: URLSearchParams,
+    options?: ThingSearchOptions
+  ): Promise<Thing<T>[]> {
+    if (options?.noun !== undefined) params.set('noun', options.noun)
+    setOptions(params, options)
+
+    const results = await this.request<Thing<T>[]>(path, undefined, params)
+    return results.filter((thing) => meets(thing, options))
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
-    return this.list<T>(noun, { where: where as Record<string, unknown> })
+    const filter = { noun, where: where as Record<string, unknown> }
+    const things: Thing<T>[] = []
+    let after: number | undefined
+    do {
+      const page = await this.exportPage('things', after, filter)
+      things.push(...(page.items as Thing<T>[]))
+      after = page.next
+    } while (after !== undefined)
+    return things
   }
 
   async update<T>(id: string, data: Partial<T>): Promise<Thing<T>> {
-    return this.request(`/things/${encodeURIComponent(id)}`, {
+    const update = encodeUpdate(data)
+    const thing = await this.request<Thing<T>>(`/things/${segment(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ data }),
+      body: toJSON(update),
+    })
+    requireRemoved(thing, update.remove)
+    return thing
+  }
+
+  /**
+   * Creates the thing with this id, or replaces all of it.
+   *
+   * @throws UnsupportedError if the NS Worker is too old for this. It has changed nothing then.
+   */
+  async put<T>(noun: string, data: T, id: string): Promise<Thing<T>> {
+    return this.request(`/things/${segment(id)}`, {
+      method: 'PUT',
+      body: toJSON({ noun, data }),
     })
   }
 
   async delete(id: string): Promise<boolean> {
-    const result = await this.request<{ deleted: boolean }>(`/things/${encodeURIComponent(id)}`, {
+    const result = await this.request<{ deleted: boolean }>(`/things/${segment(id)}`, {
       method: 'DELETE',
     })
     return result.deleted
   }
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
-    const params = new URLSearchParams({ q: query })
-    if (options?.limit) params.set('limit', String(options.limit))
-    return this.request('/search', undefined, params)
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
+    return this.requestThings('/search', new URLSearchParams({ q: query }), options)
   }
 
   // ==================== Actions ====================
@@ -242,14 +337,14 @@ export class NSClient implements DigitalObjectsProvider {
   async perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>> {
     const action = await this.request<ActionJSON<T>>('/actions', {
       method: 'POST',
-      body: JSON.stringify({ verb, subject, object, data }),
+      body: toJSON({ verb, subject, object, data }),
     })
     return decodeAction(action)
   }
 
   async getAction<T>(id: string): Promise<Action<T> | null> {
     try {
-      return decodeAction(await this.request<ActionJSON<T>>(`/actions/${encodeURIComponent(id)}`))
+      return decodeAction(await this.request<ActionJSON<T>>(`/actions/${segment(id)}`))
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -263,18 +358,27 @@ export class NSClient implements DigitalObjectsProvider {
     if (options?.verb) params.set('verb', options.verb)
     if (options?.subject) params.set('subject', options.subject)
     if (options?.object) params.set('object', options.object)
-    if (options?.limit) params.set('limit', String(options.limit))
-    if (options?.offset) params.set('offset', String(options.offset))
     if (options?.status) {
-      const status = Array.isArray(options.status) ? options.status[0] : options.status
-      if (status) params.set('status', status)
+      const statuses = [options.status].flat()
+      // Without the parameter, the namespace would answer with every status
+      if (statuses.length === 0) return []
+      for (const status of statuses) params.append('status', status)
     }
-    const actions = await this.request<ActionJSON<T>[]>('/actions', undefined, params)
-    return actions.map(decodeAction)
+    return this.requestActions('/actions', params, options)
+  }
+
+  private async requestActions<T>(
+    path: string,
+    params: URLSearchParams,
+    options?: ListOptions
+  ): Promise<Action<T>[]> {
+    setOptions(params, options)
+    const actions = await this.request<ActionJSON<T>[]>(path, undefined, params)
+    return actions.filter((action) => meets(action, { where: options?.where })).map(decodeAction)
   }
 
   async deleteAction(id: string): Promise<boolean> {
-    const result = await this.request<{ deleted: boolean }>(`/actions/${encodeURIComponent(id)}`, {
+    const result = await this.request<{ deleted: boolean }>(`/actions/${segment(id)}`, {
       method: 'DELETE',
     })
     return result.deleted
@@ -285,28 +389,65 @@ export class NSClient implements DigitalObjectsProvider {
   async related<T>(
     id: string,
     verb?: string,
-    direction?: 'out' | 'in' | 'both'
+    direction?: 'out' | 'in' | 'both',
+    options?: ListOptions
   ): Promise<Thing<T>[]> {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
-    return this.request(`/related/${encodeURIComponent(id)}`, undefined, params)
+    return this.requestThings(`/related/${segment(id)}`, params, options)
   }
 
   async edges<T>(
     id: string,
     verb?: string,
-    direction?: 'out' | 'in' | 'both'
+    direction?: 'out' | 'in' | 'both',
+    options?: ListOptions
   ): Promise<Action<T>[]> {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
-    const edges = await this.request<ActionJSON<T>[]>(
-      `/edges/${encodeURIComponent(id)}`,
-      undefined,
-      params
-    )
-    return edges.map(decodeAction)
+    return this.requestActions(`/edges/${segment(id)}`, params, options)
+  }
+
+  // ==================== Export ====================
+
+  async exportPage(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    validateExportKind(kind, filter)
+    const params = new URLSearchParams()
+    if (after !== undefined) params.set('after', String(after))
+    if (filter?.noun !== undefined) params.set('noun', filter.noun)
+    if (filter?.query !== undefined) params.set('q', filter.query)
+    setWhere(params, filter?.where)
+    try {
+      if (kind === 'things') {
+        const page = await this.request<ExportPage<Thing<unknown>>>(
+          '/export/things',
+          undefined,
+          params
+        )
+        return { ...page, items: page.items.filter((thing) => meets(thing, filter)) }
+      }
+      const page = await this.request<ExportPage<ActionJSON<unknown>>>(
+        '/export/actions',
+        undefined,
+        params
+      )
+      return { ...page, items: page.items.map(decodeAction) }
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error
+      throw new UnsupportedError('This NS has no GET /export. Update the NS Worker.')
+    }
   }
 
   // ==================== Batch Operations ====================
@@ -314,21 +455,24 @@ export class NSClient implements DigitalObjectsProvider {
   async createMany<T>(noun: string, items: T[]): Promise<Thing<T>[]> {
     return this.request('/batch/things', {
       method: 'POST',
-      body: JSON.stringify({ noun, items }),
+      body: toJSON({ noun, items }),
     })
   }
 
   async updateMany<T>(updates: Array<{ id: string; data: Partial<T> }>): Promise<Thing<T>[]> {
-    return this.request('/batch/things', {
+    const encoded = updates.map(({ id, data }) => ({ id, ...encodeUpdate(data) }))
+    const things = await this.request<Thing<T>[]>('/batch/things', {
       method: 'PATCH',
-      body: JSON.stringify({ updates }),
+      body: toJSON({ updates: encoded }),
     })
+    things.forEach((thing, i) => requireRemoved(thing, encoded[i]?.remove))
+    return things
   }
 
   async deleteMany(ids: string[]): Promise<boolean[]> {
     return this.request('/batch/things', {
       method: 'DELETE',
-      body: JSON.stringify({ ids }),
+      body: toJSON({ ids }),
     })
   }
 
@@ -337,7 +481,7 @@ export class NSClient implements DigitalObjectsProvider {
   ): Promise<Action<T>[]> {
     const results = await this.request<ActionJSON<T>[]>('/batch/actions', {
       method: 'POST',
-      body: JSON.stringify({ actions }),
+      body: toJSON({ actions }),
     })
     return results.map(decodeAction)
   }

@@ -16,10 +16,11 @@ import type {
   MeetingData,
   MeetingListOptions,
   PaginatedResult,
-  ParticipantData,
-  MeetingRecordingData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
+import { readJson } from '../read-json.js'
 
 const GRAPH_API_URL = 'https://graph.microsoft.com/v1.0'
 
@@ -168,9 +169,8 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
    */
   async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const token = await getAccessToken()
-    const url = endpoint.startsWith('http') ? endpoint : `${GRAPH_API_URL}${endpoint}`
 
-    const response = await fetch(url, {
+    const response = await fetch(`${GRAPH_API_URL}${endpoint}`, {
       ...options,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -181,14 +181,13 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        `Microsoft Graph API error: ${response.status} - ${
-          (errorData as any)?.error?.message || response.statusText
-        }`
-      )
+      const message = `Microsoft Graph API error: ${response.status} - ${
+        (errorData as any)?.error?.message || response.statusText
+      }`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
-    return response.json() as Promise<T>
+    return readJson<T>(response)
   }
 
   /**
@@ -211,23 +210,28 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     const startTime = new Date(meeting.startDateTime)
     const endTime = new Date(meeting.endDateTime)
     const duration = Math.round((endTime.getTime() - startTime.getTime()) / 60000) // minutes
+    const joinUrl = meeting.joinWebUrl || meeting.joinUrl
+    const hostId = meeting.participants?.organizer?.identity?.user?.id
 
     return {
       id: meeting.id,
       topic: meeting.subject,
       startTime,
       duration,
-      joinUrl: meeting.joinWebUrl || meeting.joinUrl || '',
-      hostId: meeting.participants?.organizer?.identity?.user?.id || '',
+      ...(joinUrl && { joinUrl }),
+      ...(hostId && { hostId }),
       status: 'waiting',
       createdAt: new Date(meeting.creationDateTime),
     }
   }
 
+  // This adapter cannot end a live meeting or read participants and recordings,
+  // so those optional operations are absent. Use deleteMeeting to cancel a meeting.
   return {
     info: teamsInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       clientId = cfg['clientId'] as string | undefined
       clientSecret = cfg['clientSecret'] as string | undefined
@@ -268,6 +272,7 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async createMeeting(meeting: CreateMeetingOptions): Promise<MeetingData> {
+      refuseOptions('teams.createMeeting', meeting, ['timezone', 'agenda', 'password', 'settings'])
       const userId = await getUserId()
       const startTime = meeting.startTime || new Date()
       const endTime = new Date(startTime.getTime() + (meeting.duration || 60) * 60000)
@@ -290,24 +295,20 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async getMeeting(meetingId: string): Promise<MeetingData | null> {
-      try {
+      return orNull(async () => {
         const userId = await getUserId()
         const response = await apiRequest<GraphOnlineMeeting>(
           `/users/${userId}/onlineMeetings/${meetingId}`
         )
         return convertMeeting(response)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async updateMeeting(
       meetingId: string,
       updates: Partial<CreateMeetingOptions>
     ): Promise<MeetingData> {
+      refuseOptions('teams.updateMeeting', updates, ['timezone', 'agenda', 'password', 'settings'])
       const userId = await getUserId()
 
       // First get the current meeting
@@ -320,11 +321,13 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
 
       if (updates.topic) body['subject'] = updates.topic
 
-      if (updates.startTime) {
+      // The end and the time zone are stored with the start
+      const startTime = updates.startTime ?? (updates.duration ? current.startTime : undefined)
+      if (startTime) {
         const endTime = new Date(
-          updates.startTime.getTime() + (updates.duration || current.duration || 60) * 60000
+          startTime.getTime() + (updates.duration || current.duration || 60) * 60000
         )
-        body['startDateTime'] = updates.startTime.toISOString()
+        body['startDateTime'] = startTime.toISOString()
         body['endDateTime'] = endTime.toISOString()
       }
 
@@ -340,21 +343,16 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async deleteMeeting(meetingId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         const userId = await getUserId()
         await apiRequest(`/users/${userId}/onlineMeetings/${meetingId}`, {
           method: 'DELETE',
         })
-        return true
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return false
-        }
-        throw error
-      }
+      })
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {
+      refuseOptions('teams.listMeetings', options, ['type', 'offset'])
       const userId = await getUserId()
       const params = new URLSearchParams()
 
@@ -367,10 +365,15 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
         endpoint += `?${params.toString()}`
       }
 
-      // Handle pagination cursor
-      const url = options.cursor || endpoint
+      // The cursor is the whole address of the next page. Another host would get the token.
+      if (options.cursor) {
+        if (!options.cursor.startsWith(`${GRAPH_API_URL}/`)) {
+          throw new Error('The cursor must be the nextCursor of teams.listMeetings()')
+        }
+        endpoint = options.cursor.slice(GRAPH_API_URL.length)
+      }
 
-      const response = await apiRequest<GraphOnlineMeetingList>(url)
+      const response = await apiRequest<GraphOnlineMeetingList>(endpoint)
 
       return {
         items: response.value.map(convertMeeting),
@@ -379,24 +382,6 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
           nextCursor: response['@odata.nextLink'],
         }),
       }
-    },
-
-    endMeeting: async function (meetingId: string): Promise<boolean> {
-      // Microsoft Teams doesn't support programmatically ending meetings
-      // We can delete the meeting instead
-      return await this.deleteMeeting!(meetingId)
-    },
-
-    async getParticipants(meetingId: string): Promise<ParticipantData[]> {
-      // Microsoft Graph API doesn't provide detailed participant data
-      // This would require Teams Meeting Recording APIs with admin consent
-      return []
-    },
-
-    async getRecordings(meetingId: string): Promise<MeetingRecordingData[]> {
-      // Microsoft Teams recordings are stored in OneDrive/SharePoint
-      // This would require additional Graph API calls with different permissions
-      return []
     },
   }
 }

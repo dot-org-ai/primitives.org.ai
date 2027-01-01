@@ -20,7 +20,7 @@
  * const evaluated = await ideas.map(idea => ({
  *   idea,
  *   viable: is`${idea} is viable`,
- *   market: ai`market size for ${idea}`,
+ *   market: write`market size for ${idea}`,
  * }))
  *
  * // Only await at the end
@@ -31,16 +31,30 @@
  */
 
 import { generateObject, streamObject, streamText } from './generate.js'
+import { completeText, streamEnd } from './output-limit.js'
+import { LISTS_SCHEMA, listsFrom, partialListsFrom } from './lists.js'
+import { shareStream } from './shared-stream.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
 import {
   isInRecordingMode,
-  getCurrentItemPlaceholder,
   captureOperation,
   createBatchMap,
   BatchMapPromise,
+  type Answers,
+  type BatchMapOptions,
 } from './batch-map.js'
-import { getModel } from './context.js'
+import {
+  createPlaceholder,
+  assertFilled,
+  fill,
+  notSettled,
+  orLater,
+  placeholdersIn,
+  promisesIn,
+  promptText,
+  settle,
+} from './prompt.js'
 
 // ============================================================================
 // Streaming Types
@@ -90,16 +104,19 @@ export const RECORDING_MODE = Symbol.for('ai-promise-recording')
 interface Dependency {
   promise: AIPromise<unknown>
   path: string[]
+  /** What the prompt has in its place. Without it: `${dep_0}` by position, or `${path}`. */
+  placeholder?: string
 }
 
-/** Map callback recording */
-interface MapRecording {
-  operations: Array<{
-    type: 'ai' | 'is' | 'list' | 'lists' | 'extract' | 'other'
-    prompt: string
-    dependencies: Dependency[]
-  }>
-  capturedStubs: AIPromise<unknown>[]
+/** The fields that were read, and the fields that were read of them */
+type Fields = Map<string, Fields>
+
+/** What a function asks of the model, and what it makes of the answer, however it is called */
+export interface ResultRules {
+  /** The schema, given the fields that the caller reads. It replaces the inferred one. */
+  schema: (accessedProps: ReadonlySet<string>) => SimpleSchema
+  /** The value for what the model generated. `done` is false for a part of a stream. */
+  finish: (generated: unknown, done: boolean) => unknown
 }
 
 /** Options for AIPromise creation */
@@ -108,24 +125,13 @@ export interface AIPromiseOptions extends FunctionOptions {
   type?: 'text' | 'object' | 'list' | 'lists' | 'boolean' | 'extract'
   /** Base schema (can be extended by property access) */
   baseSchema?: SimpleSchema
+  /** Fixed rules for the schema and the result */
+  rules?: ResultRules
   /** Parent promise this was derived from */
   parent?: AIPromise<unknown>
   /** Property path from parent */
   propertyPath?: string[]
 }
-
-// ============================================================================
-// Global State
-// ============================================================================
-
-/** Current recording context for map() */
-let currentRecording: MapRecording | null = null
-
-/** Pending promises for batch resolution */
-const pendingPromises = new Set<AIPromise<unknown>>()
-
-/** Promise resolution queue */
-let resolutionScheduled = false
 
 // ============================================================================
 // AIPromise Implementation
@@ -152,6 +158,9 @@ export class AIPromise<T> implements PromiseLike<T> {
   /** Properties accessed on this promise (for schema inference) */
   private _accessedProps = new Set<string>()
 
+  /** The same with the properties accessed on those, which each new promise for a field shares */
+  private _fields: Fields = new Map()
+
   /** Property path from parent (for nested access) */
   private _propertyPath: string[]
 
@@ -164,6 +173,9 @@ export class AIPromise<T> implements PromiseLike<T> {
   /** Cached resolver promise */
   private _resolver: Promise<T> | null = null
 
+  /** Resolution in progress, shared by every caller of resolve() */
+  private _resolution: Promise<T> | null = null
+
   /** Resolved value (cached after first resolution) */
   private _resolvedValue: T | undefined
 
@@ -173,14 +185,26 @@ export class AIPromise<T> implements PromiseLike<T> {
   /** Whether we're in recording mode */
   private _isRecording = false
 
+  /** For an operation of `.map()`: who asks the model for it, so that only one does */
+  private _asker: 'callback' | 'map' | undefined
+
+  /** Whether a failure stays until the map is done, so that nobody asks again meanwhile */
+  private _keepsFailure = false
+
+  /** Whether somebody waits for the value with then(), and so gets a failure for good */
+  private _isAwaited = false
+
+  /** The promises of the fields that were read of an operation of `.map()` */
+  private _fieldPromises: AIPromise<unknown>[] = []
+
+  /** For an operation of `.map()` with a stream, which gives the value */
+  private _untilAnswered: (() => Promise<void>) | undefined
+
   constructor(prompt: string, options: AIPromiseOptions = {}) {
     this._prompt = prompt
     this._options = options
     this._propertyPath = options.propertyPath || []
     this._parent = options.parent || null
-
-    // Track this promise for batch resolution
-    pendingPromises.add(this)
 
     // Return a proxy that intercepts property access
     return new Proxy(this, PROXY_HANDLERS) as AIPromise<T>
@@ -208,42 +232,55 @@ export class AIPromise<T> implements PromiseLike<T> {
 
   /**
    * Add a dependency (another AIPromise used in this one's prompt)
+   *
+   * @param placeholder - What the prompt has in its place. By default `${dep_0}`, with the number of
+   *   this dependency, or `${path}` if it has a path.
    */
-  addDependency(promise: AIPromise<unknown>, path: string[] = []): void {
-    this._dependencies.push({ promise, path })
+  addDependency(promise: AIPromise<unknown>, path: string[] = [], placeholder?: string): void {
+    this._dependencies.push({ promise, path, ...(placeholder !== undefined && { placeholder }) })
+  }
+
+  /** A template or a text that is not for an AI function cannot wait for the value */
+  [Symbol.toPrimitive](): never {
+    throw notSettled()
   }
 
   /**
    * Resolve this promise
+   *
+   * Callers that arrive while the model is answering share its answer, so reading several
+   * properties of one promise makes one model call. A failure is not kept: resolving again retries.
    */
   async resolve(): Promise<T> {
     if (this._isResolved) {
       return this._resolvedValue as T
     }
+    this._asker ??= 'callback'
+    this._resolution ??= this._generate().finally(() => {
+      if (!this._keepsFailure || this._isResolved) this._resolution = null
+    })
+    return this._resolution
+  }
 
+  /** Get the value from the parent promise or from the model */
+  private async _generate(): Promise<T> {
     // If this is a property access on a parent, resolve the parent first
     if (this._parent) {
       const parentValue = await this._parent.resolve()
-      const value = getNestedValue(parentValue, this._propertyPath)
+      // The parent has the value of its own path
+      const ownPath = this._propertyPath.slice(this._parent.path.length)
+      const value = getNestedValue(parentValue, ownPath)
       this._resolvedValue = value as T
       this._isResolved = true
       return this._resolvedValue
     }
 
-    // Resolve dependencies first
-    const resolvedDeps: Record<string, unknown> = {}
-    for (const dep of this._dependencies) {
-      const value = await dep.promise.resolve()
-      const key =
-        dep.path.length > 0 ? dep.path.join('.') : `dep_${this._dependencies.indexOf(dep)}`
-      resolvedDeps[key] = value
+    if (this._untilAnswered) {
+      await this._untilAnswered()
+      return this._resolvedValue as T
     }
 
-    // Substitute resolved dependencies into prompt
-    let finalPrompt = this._prompt
-    for (const [key, value] of Object.entries(resolvedDeps)) {
-      finalPrompt = finalPrompt.replace(new RegExp(`\\$\\{${key}\\}`, 'g'), String(value))
-    }
+    const finalPrompt = await this._fillPrompt()
 
     // Build schema from accessed properties
     const schema = this._buildSchema()
@@ -258,54 +295,71 @@ export class AIPromise<T> implements PromiseLike<T> {
       ...(this._options.maxTokens !== undefined && { maxTokens: this._options.maxTokens }),
     })
 
-    // Extract the value based on type
-    // Type assertions here are safe because:
-    // 1. Runtime type checking validates the response structure
-    // 2. The type parameter T corresponds to the expected output type for each mode
-    let value = result.object as T
-    if (
-      this._options.type === 'text' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'text' in value
-    ) {
-      value = (value as { text: T }).text
-    } else if (
-      this._options.type === 'boolean' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'answer' in value
-    ) {
-      const answer = (value as { answer: string | boolean }).answer
-      // When type === 'boolean', T is constrained to boolean at the call site.
-      // TypeScript can't express this dependent relationship, so we use a simple cast.
-      // Runtime validation: answer is verified to be 'true', 'false', or boolean.
-      const booleanValue = answer === 'true' || answer === true
-      value = booleanValue as T
-    } else if (
-      (this._options.type === 'list' || this._options.type === 'extract') &&
-      typeof value === 'object' &&
-      value !== null &&
-      'items' in value
-    ) {
-      value = (value as { items: T }).items
-    }
+    return this._accept(result.object)
+  }
+
+  /** Take what the model generated as the answer of this promise */
+  private _accept(generated: unknown): T {
+    let value = this._valueOf(generated)
+    if (this._options.rules) value = this._options.rules.finish(value, true) as T
 
     this._resolvedValue = value
     this._isResolved = true
-    pendingPromises.delete(this)
 
     return this._resolvedValue
+  }
+
+  /** Whether the model was asked for `LISTS_SCHEMA`. Somebody can read a field after that. */
+  private readonly _asked = { forLists: false }
+
+  /** The value for this type of promise in what the model generated */
+  private _valueOf(generated: unknown): T {
+    // The type parameter T corresponds to the type of the promise, which TypeScript cannot express
+    if (this._asked.forLists) return listsFrom(generated) as T
+    if (typeof generated !== 'object' || generated === null) return generated as T
+    const { type } = this._options
+    if (type === 'text' && 'text' in generated) return generated.text as T
+    if (type === 'boolean' && 'answer' in generated) {
+      return (generated.answer === 'true' || generated.answer === true) as T
+    }
+    if ((type === 'list' || type === 'extract') && 'items' in generated) return generated.items as T
+    return generated as T
+  }
+
+  /** The prompt with the values of its dependencies. Throws if one is missing. */
+  private async _fillPrompt(): Promise<string> {
+    const own = placeholdersIn(this._prompt)
+    const texts = new Map<string, string>()
+    for (const [i, { promise, path, placeholder }] of this._dependencies.entries()) {
+      const text = promptText(await settle(promise))
+      const byPosition = [own[i], `\${${path.length > 0 ? path.join('.') : `dep_${i}`}}`]
+      for (const key of placeholder === undefined ? byPosition : [placeholder]) {
+        if (key !== undefined && !texts.has(key)) texts.set(key, text)
+      }
+    }
+    const prompt = fill(this._prompt, texts)
+    assertFilled(prompt)
+    return prompt
   }
 
   /**
    * Build schema from accessed properties and base schema
    */
   private _buildSchema(): SimpleSchema {
+    const schema = this._schemaOfFields()
+    this._asked.forLists = schema === LISTS_SCHEMA
+    return schema
+  }
+
+  private _schemaOfFields(): SimpleSchema {
+    if (this._options.rules) return this._options.rules.schema(this._accessedProps)
     const baseSchema = this._options.baseSchema || {}
 
-    // If no properties accessed, use base schema or infer from type
-    if (this._accessedProps.size === 0) {
+    const isList = this._options.type === 'list' || this._options.type === 'extract'
+    const item = isList ? itemFields(this._fields) : undefined
+
+    // If no properties accessed, use base schema or infer from type. An item is not a property.
+    if (this._accessedProps.size === 0 || item) {
       if (typeof baseSchema === 'object' && Object.keys(baseSchema).length > 0) {
         return baseSchema
       }
@@ -313,15 +367,17 @@ export class AIPromise<T> implements PromiseLike<T> {
       // Infer from type
       switch (this._options.type) {
         case 'list':
-          return { items: ['List items'] }
+          return { items: [item?.size ? inferSchema(item) : 'List items'] }
         case 'extract':
           return {
             items: [
-              'Array of extracted items as strings - extract ALL matching items from the text',
+              item?.size
+                ? inferSchema(item)
+                : 'Array of extracted items as strings - extract ALL matching items from the text',
             ],
           }
         case 'lists':
-          return { categories: ['Category names'], data: 'JSON object with categorized lists' }
+          return LISTS_SCHEMA
         case 'boolean':
           return { answer: 'true | false' }
         case 'text':
@@ -331,56 +387,16 @@ export class AIPromise<T> implements PromiseLike<T> {
       }
     }
 
-    // Build schema from accessed properties
-    const schema: { [key: string]: SimpleSchema } = {}
-
-    for (const prop of this._accessedProps) {
-      // Check if base schema has this property
-      if (typeof baseSchema === 'object' && !Array.isArray(baseSchema) && prop in baseSchema) {
-        const propSchema = (baseSchema as { [key: string]: SimpleSchema })[prop]
-        if (propSchema !== undefined) {
-          schema[prop] = propSchema
-          continue
-        }
-      }
-
-      // Infer type from property name patterns
-      const lowerProp = prop.toLowerCase()
-      if (
-        lowerProp.endsWith('s') ||
-        lowerProp.includes('list') ||
-        lowerProp.includes('items') ||
-        lowerProp.includes('array')
-      ) {
-        schema[prop] = [`List of ${prop}`]
-      } else if (
-        lowerProp.includes('is') ||
-        lowerProp.includes('has') ||
-        lowerProp.includes('can') ||
-        lowerProp.includes('should')
-      ) {
-        schema[prop] = `Whether ${prop} (true/false)`
-      } else if (
-        lowerProp.includes('count') ||
-        lowerProp.includes('number') ||
-        lowerProp.includes('total') ||
-        lowerProp.includes('amount')
-      ) {
-        schema[prop] = `The ${prop} (number)`
-      } else {
-        schema[prop] = `The ${prop}`
-      }
-    }
-
-    return schema
+    const isLists = this._options.type === 'lists'
+    return inferSchema(this._fields, baseSchema, isLists ? listOf : inferFromName)
   }
 
   /**
    * Map over array results - automatically batches operations!
    *
    * When you map over a list, the operations are captured and
-   * automatically batched when resolved. Uses provider batch APIs
-   * for cost savings (50% discount) when beneficial.
+   * automatically batched when resolved. Many items can go to the batch API of
+   * OpenAI or Anthropic, for half the price.
    *
    * @example
    * ```ts
@@ -394,31 +410,34 @@ export class AIPromise<T> implements PromiseLike<T> {
    * const evaluated = await ideas.map(idea => ({
    *   idea,
    *   viable: is`${idea} is viable`,
-   *   market: ai`market size for ${idea}`,
+   *   market: write`market size for ${idea}`,
    * }))
    * ```
    */
-  map<U>(callback: (item: T extends (infer I)[] ? I : T, index: number) => U): BatchMapPromise<U> {
+  map<U>(
+    callback: (item: T extends (infer I)[] ? I : T, index: number) => U
+  ): BatchMapPromise<Answers<U>> {
+    return this._mapWith(callback, {})
+  }
+
+  private _mapWith<U>(
+    callback: (item: T extends (infer I)[] ? I : T, index: number) => U,
+    options: BatchMapOptions
+  ): BatchMapPromise<Answers<U>> {
     // Create a wrapper that resolves this promise first, then maps
-    const mapPromise = new BatchMapPromise<U>([], [], {})
+    const mapPromise = new BatchMapPromise<Answers<U>>([], [], options)
+    /** The map of the list, which a second run goes on with */
+    let actual: BatchMapPromise<Answers<U>> | undefined
 
     // Override the resolve to first get the list items
-    // Type assertion: BatchMapPromise.resolve is a public method that we're replacing
-    // with a compatible async function returning Promise<U[]>
-    const self = this
     Object.defineProperty(mapPromise, 'resolve', {
-      value: async function (): Promise<U[]> {
-        // First, resolve the list
-        const items = await self.resolve()
-
+      value: async (): Promise<Answers<U>[]> => {
+        const items = await this.resolve()
         if (!Array.isArray(items)) {
           throw new Error('Cannot map over non-array result')
         }
-
-        // Now create the actual batch map with the resolved items
-        const actualBatchMap = createBatchMap(items as (T extends (infer I)[] ? I : T)[], callback)
-
-        return actualBatchMap.resolve()
+        actual ??= createBatchMap(items as (T extends (infer I)[] ? I : T)[], callback, options)
+        return actual.resolve()
       },
       writable: true,
       configurable: true,
@@ -441,54 +460,14 @@ export class AIPromise<T> implements PromiseLike<T> {
    */
   mapImmediate<U>(
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
-  ): BatchMapPromise<U> {
-    const mapPromise = new BatchMapPromise<U>([], [], { immediate: true })
-    const self = this
-
-    Object.defineProperty(mapPromise, 'resolve', {
-      value: async function (): Promise<U[]> {
-        const items = await self.resolve()
-        if (!Array.isArray(items)) {
-          throw new Error('Cannot map over non-array result')
-        }
-        const actualBatchMap = createBatchMap(
-          items as (T extends (infer I)[] ? I : T)[],
-          callback,
-          { immediate: true }
-        )
-        return actualBatchMap.resolve()
-      },
-      writable: true,
-      configurable: true,
-    })
-
-    return mapPromise
+  ): BatchMapPromise<Answers<U>> {
+    return this._mapWith(callback, { immediate: true })
   }
 
   mapDeferred<U>(
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
-  ): BatchMapPromise<U> {
-    const mapPromise = new BatchMapPromise<U>([], [], { deferred: true })
-    const self = this
-
-    Object.defineProperty(mapPromise, 'resolve', {
-      value: async function (): Promise<U[]> {
-        const items = await self.resolve()
-        if (!Array.isArray(items)) {
-          throw new Error('Cannot map over non-array result')
-        }
-        const actualBatchMap = createBatchMap(
-          items as (T extends (infer I)[] ? I : T)[],
-          callback,
-          { deferred: true }
-        )
-        return actualBatchMap.resolve()
-      },
-      writable: true,
-      configurable: true,
-    })
-
-    return mapPromise
+  ): BatchMapPromise<Answers<U>> {
+    return this._mapWith(callback, { deferred: true })
   }
 
   /**
@@ -554,6 +533,10 @@ export class AIPromise<T> implements PromiseLike<T> {
    *
    * // Get final result after streaming
    * const finalResult = await stream.result
+   *
+   * // Read a stream as often as you like: each reader gets all of it, from one request. It stops when
+   * // all readers stopped, and so does the request to the model. Then the result and later readers get
+   * // an error.
    * ```
    */
   stream(options?: StreamOptions): StreamingAIPromise<T> {
@@ -568,6 +551,12 @@ export class AIPromise<T> implements PromiseLike<T> {
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
   ): Promise<TResult1 | TResult2> {
     if (!this._resolver) {
+      // Before the next microtask, when a map may already collect what to ask
+      const root = getRoot(this as AIPromise<unknown>)
+      if (!root._isResolved) {
+        root._asker ??= 'callback'
+        root._isAwaited = true
+      }
       // Schedule batch resolution on next microtask
       this._resolver = new Promise<T>((resolve, reject) => {
         queueMicrotask(async () => {
@@ -614,6 +603,21 @@ export class AIPromise<T> implements PromiseLike<T> {
 // Proxy Handlers
 // ============================================================================
 
+/** What JSON.stringify(), React and test tools read of every object. It is no use of a field. */
+const PROBED = new Set(['toJSON', '$$typeof'])
+
+/** Whether a schema has a field at a path. The items of a list have the schema of the first. */
+function isInSchema(schema: unknown, path: string[]): boolean {
+  let current = schema
+  for (const key of path) {
+    if (typeof current !== 'object' || current === null) return false
+    if (Array.isArray(current)) current = current[0]
+    else if (Object.hasOwn(current, key)) current = (current as Record<string, unknown>)[key]
+    else return false
+  }
+  return true
+}
+
 const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
   get(target, prop: string | symbol, _receiver) {
     // Handle symbols
@@ -655,20 +659,31 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
       return (target as unknown as Record<string, unknown>)[prop]
     }
 
-    // Track property access for schema inference
-    target.accessedProps.add(prop)
-
-    // If we're in recording mode, record this access
-    if (currentRecording) {
-      // Just track the access, don't create new promise
+    const isOfObject = Object.hasOwn(Object.prototype, prop)
+    if (
+      (isOfObject || PROBED.has(prop)) &&
+      !isInSchema(target['_options'].baseSchema, [...target.path, prop])
+    ) {
+      // Which throws, because there is no text yet
+      if (prop === 'toString' || prop === 'toLocaleString') return target[Symbol.toPrimitive]
+      return isOfObject ? (target as unknown as Record<string, unknown>)[prop] : undefined
     }
 
+    // Track property access for schema inference
+    target.accessedProps.add(prop)
+    const fields: Fields = target['_fields'].get(prop) ?? new Map()
+    target['_fields'].set(prop, fields)
+
     // Return a new AIPromise for the property path
-    return new AIPromise<unknown>(target.prompt, {
+    const field = new AIPromise<unknown>(target.prompt, {
       ...target['_options'],
       parent: target,
       propertyPath: [...target.path, prop],
     })
+    getRawPromise(field)['_fields'] = fields
+    const root = getRoot(target)
+    if (root['_keepsFailure']) root['_fieldPromises'].push(getRawPromise(field))
+    return field
   },
 
   // Prevent mutation
@@ -695,6 +710,68 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
 // Helper Functions
 // ============================================================================
 
+/** The fields read of the items of a list, or undefined if the fields are not those of a list */
+function itemFields(fields: Fields): Fields | undefined {
+  const items = [...fields].filter(([name]) => /^\d+$/.test(name))
+  const others = [...fields.keys()].filter((name) => !/^\d+$|^length$/.test(name))
+  if (items.length === 0 || others.length > 0) return undefined
+  const merged: Fields = new Map()
+  const merge = (into: Fields, from: Fields): void => {
+    for (const [name, inner] of from) {
+      const known = into.get(name) ?? new Map()
+      into.set(name, known)
+      merge(known, inner)
+    }
+  }
+  for (const [, inner] of items) merge(merged, inner)
+  return merged
+}
+
+const listOf = (prop: string): SimpleSchema => [`List of ${prop}`]
+
+/**
+ * A schema for the fields that were read. The type of each comes from its use and its name.
+ *
+ * @param infer - Gives the schema of a field of which only the name is known
+ */
+function inferSchema(
+  fields: Fields,
+  baseSchema: SimpleSchema = {},
+  infer: (prop: string) => SimpleSchema = inferFromName
+): SimpleSchema {
+  const schema: { [key: string]: SimpleSchema } = {}
+  for (const [prop, inner] of fields) {
+    const base =
+      typeof baseSchema === 'object' &&
+      !Array.isArray(baseSchema) &&
+      Object.hasOwn(baseSchema, prop)
+        ? (baseSchema as { [key: string]: SimpleSchema })[prop]
+        : undefined
+    const item = itemFields(inner)
+    if (base !== undefined) schema[prop] = base
+    else if (item) schema[prop] = [item.size > 0 ? inferSchema(item) : `List of ${prop}`]
+    else if ([...inner.keys()].some((name) => name !== 'length')) schema[prop] = inferSchema(inner)
+    else schema[prop] = infer(prop)
+  }
+  return schema
+}
+
+function inferFromName(prop: string): SimpleSchema {
+  const name = prop.toLowerCase()
+  const has = (...parts: string[]) => parts.some((part) => name.includes(part))
+  if (name.endsWith('s') || has('list', 'items', 'array')) return listOf(prop)
+  if (has('is', 'has', 'can', 'should')) return `Whether ${prop} (true/false)`
+  if (has('count', 'number', 'total', 'amount')) return `The ${prop} (number)`
+  return `The ${prop}`
+}
+
+/** The promise that asks the model, for a promise of one of its fields */
+function getRoot(promise: AIPromise<unknown>): AIPromise<unknown> {
+  let root = getRawPromise(promise)
+  while (root['_parent']) root = getRawPromise(root['_parent'])
+  return root
+}
+
 /**
  * Get a nested value from an object by path
  */
@@ -706,55 +783,6 @@ function getNestedValue(obj: unknown, path: string[]): unknown {
     current = (current as Record<string, unknown>)[key]
   }
   return current
-}
-
-/**
- * Analyze the result of a map callback to build batch schema
- */
-function analyzeRecordingResult(result: unknown, recording: MapRecording): SimpleSchema {
-  if (result === null || result === undefined) {
-    return { result: 'The result' }
-  }
-
-  if (typeof result !== 'object') {
-    return { result: 'The result' }
-  }
-
-  // Build schema from the result structure
-  const schema: Record<string, SimpleSchema> = {}
-
-  for (const [key, value] of Object.entries(result)) {
-    if (isAIPromise(value)) {
-      // This is a reference to an AI operation
-      const aiPromise = getRawPromise(value as AIPromise<unknown>)
-
-      // Infer schema from the promise's accessed properties or type
-      if (aiPromise.accessedProps.size > 0) {
-        schema[key] = Object.fromEntries(
-          Array.from(aiPromise.accessedProps).map((p) => [p, `The ${p}`])
-        )
-      } else {
-        // Access private _options through type-safe assertion
-        const options = (aiPromise as unknown as { _options: AIPromiseOptions })._options
-        const type = options?.type
-        if (type === 'boolean') {
-          schema[key] = 'true | false'
-        } else if (type === 'list') {
-          schema[key] = ['List items']
-        } else {
-          schema[key] = `The ${key}`
-        }
-      }
-    } else if (typeof value === 'object' && value !== null) {
-      // Recursively analyze nested objects
-      schema[key] = analyzeRecordingResult(value, recording) as SimpleSchema
-    } else {
-      // Literal value - include as-is
-      schema[key] = `Value: ${JSON.stringify(value)}`
-    }
-  }
-
-  return schema
 }
 
 /**
@@ -847,36 +875,151 @@ export function parseTemplateWithDependencies(
   ...values: unknown[]
 ): { prompt: string; dependencies: Dependency[] } {
   const dependencies: Dependency[] = []
-  let prompt = ''
+  let prompt = strings[0] ?? ''
 
-  for (let i = 0; i < strings.length; i++) {
-    prompt += strings[i]
-
-    if (i < values.length) {
-      const value = values[i]
-
-      if (isAIPromise(value)) {
-        // Track as dependency
-        const rawPromise = getRawPromise(value)
-        const depKey = `dep_${dependencies.length}`
-        dependencies.push({ promise: rawPromise, path: rawPromise.path })
-        prompt += `\${${depKey}}`
-      } else {
-        // Inline the value
-        prompt += String(value)
-      }
+  for (const [i, given] of values.entries()) {
+    const text = promisesIn(given).length === 0 ? orLater(() => promptText(given)) : undefined
+    if (typeof text === 'string') {
+      prompt += text
+    } else {
+      // The failure of promptText(), if that is what it gave
+      const value = text ?? given
+      const promises = promisesIn(value)
+      // A rejection is reported when the prompt needs the value
+      for (const each of promises) if (each instanceof Promise) each.catch(() => {})
+      const promise = isAIPromise(value) ? getRawPromise(value) : laterValue(value)
+      const placeholder = createPlaceholder(`dep_${dependencies.length}`)
+      dependencies.push({ promise, path: isAIPromise(value) ? promise.path : [], placeholder })
+      prompt += placeholder
     }
+    prompt += strings[i + 1] ?? ''
   }
 
   return { prompt, dependencies }
 }
 
+/** A value with promises in it, or another thenable. Only `_fillPrompt` reads it, with settle(). */
+const laterValue = (value: unknown): AIPromise<unknown> => value as AIPromise<unknown>
+
+/**
+ * An AIPromise for a prompt with dependencies. In the callback of `.map()` it is also one of the
+ * operations of the batch.
+ */
+export function createPromptPromise<T>(
+  { prompt, dependencies }: { prompt: string; dependencies: Dependency[] },
+  options: AIPromiseOptions
+): AIPromise<T> {
+  const promise = new AIPromise<T>(prompt, options)
+  for (const { promise: other, path, placeholder } of dependencies) {
+    promise.addDependency(other, path, placeholder)
+  }
+
+  if (isInRecordingMode()) {
+    const { type, rules } = options
+    const raw = getRawPromise(promise)
+    raw['_keepsFailure'] = true
+    /** Settles the resolution that waits for the map */
+    let waiting: { resolve: (value: T) => void; reject: (error: unknown) => void } | undefined
+    /** Why there is no answer. It has the value `undefined` until the map is done. */
+    let failure: { error: unknown } | undefined
+    captureOperation({
+      prompt,
+      type: type === 'text' || type === 'boolean' || type === 'list' ? type : 'object',
+      schema: rules ? rules.schema(new Set()) : options.baseSchema,
+      system: options.system,
+      maxTokens: options.maxTokens,
+      finish: rules?.finish,
+      source: {
+        promise: raw,
+        uses: dependencies.flatMap((dep) =>
+          promisesIn(dep.promise).filter(isAIPromise).map(getRoot)
+        ),
+        fillPrompt: () => raw['_fillPrompt'](),
+        resolve: () => raw.resolve(),
+        schema: () => raw['_buildSchema'](),
+        needsFields: () => !rules && raw['_accessedProps'].size > 0,
+        hasAnswer: () => raw['_isResolved'],
+        isAsked: () => raw['_asker'] === 'callback',
+        reserve: () => {
+          raw['_asker'] ??= 'map'
+        },
+        claim: () => {
+          // Again when a run falls back to another way to ask
+          if (waiting) return
+          raw['_asker'] = 'map'
+          const resolution = new Promise<T>((resolve, reject) => {
+            waiting = { resolve, reject }
+          })
+          // Often nobody waits
+          resolution.catch(() => {})
+          raw['_resolution'] = resolution
+        },
+        accept: (generated) => {
+          const value = raw['_accept'](generated)
+          waiting?.resolve(value)
+          return value
+        },
+        acceptNothing: (error) => {
+          failure = { error }
+          raw['_isResolved'] = true
+          waiting?.reject(error)
+        },
+        release: (error) => {
+          const isFailed = failure !== undefined || (waiting !== undefined && !raw['_isResolved'])
+          const reason = failure ? failure.error : error
+          waiting?.reject(reason)
+          waiting = undefined
+          failure = undefined
+          // There is an answer, or the callback has its own failure
+          if (!isFailed && (raw['_isResolved'] || raw['_asker'] === 'callback')) return
+
+          // Forget the failure, also in the fields
+          for (const each of [raw, ...raw['_fieldPromises']]) {
+            each['_isResolved'] = false
+            each['_resolver'] = null
+            each['_resolution'] = null
+          }
+          if (isFailed && raw['_isAwaited']) {
+            // The promise of the callback failed for good, so another answer would be of no use
+            raw['_asker'] = 'callback'
+            raw['_resolution'] = Promise.reject(reason)
+            raw['_resolution'].catch(() => {})
+          } else raw['_asker'] = undefined
+        },
+      },
+    })
+  }
+  return promise
+}
+
+/**
+ * A promise with a field for each name that you read, as in `const { title } = ai\`…\``. The names tell the
+ * model what to write, so TypeScript cannot know the type of a value.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AIPromiseWithFields<T, TField = any> = AIPromise<T> & PromisedFields<TField>
+
+// An interface, because a type that contains itself loses its fields on the second level
+export interface PromisedFields<TField> {
+  readonly [field: string]: AIPromise<TField> & PromisedFields<TField>
+}
+
+/** A template function whose promise has the fields that you read */
+export type FieldsFunction<T, TField> = ((
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => AIPromiseWithFields<T, TField>) &
+  ((prompt: string, options?: FunctionOptions) => AIPromiseWithFields<T, TField>)
+
 /**
  * Create a template function that returns AIPromise
+ *
+ * @param makeRules - Called once for each call of the function, with its options
  */
 export function createAITemplateFunction<T>(
   type: AIPromiseOptions['type'],
-  baseOptions?: FunctionOptions
+  baseOptions?: FunctionOptions & { baseSchema?: SimpleSchema },
+  makeRules?: (options: FunctionOptions) => ResultRules
 ): ((strings: TemplateStringsArray, ...values: unknown[]) => AIPromise<T>) &
   ((prompt: string, options?: FunctionOptions) => AIPromise<T>) {
   function templateFn(
@@ -900,30 +1043,13 @@ export function createAITemplateFunction<T>(
       }
     }
 
-    // If we're in recording mode (inside a .map() callback), capture this operation
-    if (isInRecordingMode()) {
-      const batchType =
-        type === 'text'
-          ? 'text'
-          : type === 'boolean'
-          ? 'boolean'
-          : type === 'list'
-          ? 'list'
-          : 'object'
-      captureOperation(prompt, batchType, options.baseSchema, options.system)
-    }
+    // Last, so that no option of the caller can replace them
+    const rules = makeRules?.(options)
 
-    const promise = new AIPromise<T>(prompt, {
-      ...options,
-      ...(type !== undefined && { type }),
-    })
-
-    // Add dependencies
-    for (const dep of dependencies) {
-      promise.addDependency(dep.promise, dep.path)
-    }
-
-    return promise
+    return createPromptPromise<T>(
+      { prompt, dependencies },
+      { ...options, ...(type !== undefined && { type }), ...(rules && { rules }) }
+    )
   }
 
   // Return type matches the declared intersection type
@@ -934,6 +1060,20 @@ export function createAITemplateFunction<T>(
 // ============================================================================
 // Streaming Implementation
 // ============================================================================
+
+/** One of the two requests that a stream can make: for its text and for its partial objects */
+interface StreamRequest {
+  /** Of the caller and of `unread` */
+  abortSignal: AbortSignal
+  /** Aborted when all readers stopped before the end */
+  unread: AbortSignal
+  /**
+   * Ends it with the value for the result, and with what the model generated if that is an answer to the
+   * promise itself
+   */
+  complete: (value: unknown, generated?: unknown) => void
+  fail: (error: unknown) => void
+}
 
 /**
  * Create a streaming wrapper for an AIPromise
@@ -949,8 +1089,15 @@ function createStreamingAIPromise<T>(
   options?: StreamOptions
 ): StreamingAIPromise<T> {
   const rawPromise = getRawPromise(promise)
-  const promiseOptions = (rawPromise as unknown as { _options: AIPromiseOptions })._options
-  const dependencies = (rawPromise as unknown as { _dependencies: Dependency[] })._dependencies
+  // A field streams from the answer to the prompt of its root
+  const root = getRoot(rawPromise)
+  const { path } = rawPromise
+  const promiseOptions = root['_options']
+  const isText = promiseOptions.type === 'text' && path.length === 0
+  /** Else the text is not in the form of the answer: its request had no schema */
+  const isTextAnswer = promiseOptions.type === 'text'
+  /** Not if somebody asked already, or for a second stream */
+  const isOfMap = root['_keepsFailure'] && root['_asker'] === undefined
 
   // Result promise state
   let resultResolve: (value: T) => void
@@ -959,92 +1106,48 @@ function createStreamingAIPromise<T>(
     resultResolve = resolve
     resultReject = reject
   })
+  // Whoever reads the stream gets the failure from that, and may never look at the result
+  resultPromise.catch(() => {})
 
   // Shared state to prevent multiple API calls
-  let streamStarted = false
-  let cachedTextChunks: string[] | null = null
-  let cachedPartialObjects: Partial<T>[] | null = null
-  let streamError: unknown = null
-  let finalValue: T | undefined
+  /** Reads the stream that somebody read first, of the text or of the partial objects */
+  let readStarted: (() => AsyncGenerator<unknown>) | undefined
+  let streamError: { error: unknown } | undefined
+  /** The ends of the streams that were read, in this order, without a text that is no answer */
+  const answers: Promise<void>[] = []
 
-  // Resolve dependencies and prepare the final prompt
-  const preparePrompt = async (): Promise<string> => {
-    const resolvedDeps: Record<string, unknown> = {}
+  // Apply the rules of the function
+  const finish = (value: unknown, done: boolean): unknown =>
+    promiseOptions.rules ? promiseOptions.rules.finish(value, done) : value
 
-    for (const dep of dependencies) {
-      const value = await dep.promise.resolve()
-      const key = dep.path.length > 0 ? dep.path.join('.') : `dep_${dependencies.indexOf(dep)}`
-      resolvedDeps[key] = value
-    }
-
-    let finalPrompt = rawPromise.prompt
-    for (const [key, value] of Object.entries(resolvedDeps)) {
-      finalPrompt = finalPrompt.replace(new RegExp(`\\$\\{${key}\\}`, 'g'), String(value))
-    }
-
-    return finalPrompt
-  }
-
-  // Build schema from accessed properties
-  const buildSchema = (): SimpleSchema => {
-    return (rawPromise as unknown as { _buildSchema: () => SimpleSchema })._buildSchema()
-  }
-
-  // Extract value based on type (same logic as resolve())
-  // Type assertions here are safe because:
-  // 1. Runtime type checking validates the response structure
-  // 2. The type parameter T corresponds to the expected output type for each mode
   const extractFinalValue = (obj: unknown): T => {
-    let value = obj as T
-    if (
-      promiseOptions.type === 'text' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'text' in value
-    ) {
-      value = (value as { text: T }).text
-    } else if (
-      promiseOptions.type === 'boolean' &&
-      typeof value === 'object' &&
-      value !== null &&
-      'answer' in value
-    ) {
-      const answer = (value as { answer: string | boolean }).answer
-      // When type === 'boolean', T is constrained to boolean at the call site.
-      // TypeScript can't express this dependent relationship, so we use a simple cast.
-      // Runtime validation: answer is verified to be 'true', 'false', or boolean.
-      const booleanValue = answer === 'true' || answer === true
-      value = booleanValue as T
-    } else if (
-      (promiseOptions.type === 'list' || promiseOptions.type === 'extract') &&
-      typeof value === 'object' &&
-      value !== null &&
-      'items' in value
-    ) {
-      value = (value as { items: T }).items
-    }
-    return value
+    const value = root['_valueOf'](obj)
+    return getNestedValue(finish(value, true), path) as T
+  }
+
+  // When all readers stopped, `unread` is aborted. The stream then ends in either way, with a part of the
+  // answer or an error. The readers and the result have their error already, and the other stream can
+  // still ask for itself, so both streams below only return.
+
+  /** An aborted stream ends without an error, but what a map got of it is no answer */
+  const assertNotAborted = (): void => {
+    const signal = options?.abortSignal
+    if (!isOfMap || !signal?.aborted) return
+    throw new Error('The stream was aborted before the end of the answer', { cause: signal.reason })
   }
 
   // Create text stream that collects chunks for result
-  async function* createTextStream(): AsyncGenerator<string> {
-    if (cachedTextChunks !== null) {
-      // Return cached chunks if we already streamed
-      for (const chunk of cachedTextChunks) {
-        yield chunk
-      }
-      return
-    }
-
-    if (streamStarted && streamError) {
-      throw streamError
-    }
-
-    streamStarted = true
-    cachedTextChunks = []
-
+  async function* createTextStream({
+    abortSignal,
+    unread,
+    complete,
+    fail,
+  }: StreamRequest): AsyncGenerator<string> {
     try {
-      const finalPrompt = await preparePrompt()
+      // Of the other stream
+      if (streamError) throw streamError.error
+
+      const finalPrompt = await root['_fillPrompt']()
 
       const result = await streamText({
         model: promiseOptions.model || 'sonnet',
@@ -1054,45 +1157,42 @@ function createStreamingAIPromise<T>(
           temperature: promiseOptions.temperature,
         }),
         ...(promiseOptions.maxTokens !== undefined && { maxTokens: promiseOptions.maxTokens }),
-        ...(options?.abortSignal !== undefined && { abortSignal: options.abortSignal }),
+        abortSignal,
       })
 
       let fullText = ''
       for await (const chunk of result.textStream) {
-        cachedTextChunks!.push(chunk)
         fullText += chunk
         yield chunk
       }
 
-      finalValue = fullText as T
-      resultResolve!(finalValue)
+      // An abort while this waits hides why the text ended, so look for one after it
+      const end = await streamEnd(result)
+      if (unread.aborted) return
+      assertNotAborted()
+      completeText({ text: fullText, ...end }, promiseOptions.maxTokens)
+      const generated = isTextAnswer ? { text: fullText } : undefined
+      complete(finish(fullText, true), generated)
     } catch (error) {
-      streamError = error
-      resultReject!(error)
+      if (unread.aborted) return
+      fail(error)
       throw error
     }
   }
 
   // Create partial object stream that collects objects for result
-  async function* createPartialObjectStream(): AsyncGenerator<Partial<T>> {
-    if (cachedPartialObjects !== null) {
-      // Return cached partials if we already streamed
-      for (const partial of cachedPartialObjects) {
-        yield partial
-      }
-      return
-    }
-
-    if (streamStarted && streamError) {
-      throw streamError
-    }
-
-    streamStarted = true
-    cachedPartialObjects = []
-
+  async function* createPartialObjectStream({
+    abortSignal,
+    unread,
+    complete,
+    fail,
+  }: StreamRequest): AsyncGenerator<Partial<T>> {
     try {
-      const finalPrompt = await preparePrompt()
-      const schema = buildSchema()
+      // Of the other stream
+      if (streamError) throw streamError.error
+
+      const finalPrompt = await root['_fillPrompt']()
+      const schema = root['_buildSchema']()
 
       const result = await streamObject({
         model: promiseOptions.model || 'sonnet',
@@ -1103,36 +1203,89 @@ function createStreamingAIPromise<T>(
           temperature: promiseOptions.temperature,
         }),
         ...(promiseOptions.maxTokens !== undefined && { maxTokens: promiseOptions.maxTokens }),
-        ...(options?.abortSignal !== undefined && { abortSignal: options.abortSignal }),
+        abortSignal,
       })
 
       let lastPartial: Partial<T> = {} as Partial<T>
       for await (const partial of result.partialObjectStream) {
-        cachedPartialObjects!.push(partial as Partial<T>)
+        const value = root['_asked'].forLists
+          ? await partialListsFrom(partial)
+          : finish(partial, false)
+        const part = getNestedValue(value, path) as Partial<T>
         lastPartial = partial as Partial<T>
-        yield partial as Partial<T>
+        if (part === undefined) continue // The field is not there yet
+        yield part
       }
 
-      finalValue = extractFinalValue(lastPartial)
-      resultResolve!(finalValue)
+      if (unread.aborted) return
+      assertNotAborted()
+      complete(extractFinalValue(lastPartial), lastPartial)
     } catch (error) {
-      streamError = error
-      resultReject!(error)
+      if (unread.aborted) return
+      fail(error)
       throw error
     }
   }
 
+  /** The first reader of either stream decides which one the result comes from */
+  const share = <C>(
+    start: (request: StreamRequest) => AsyncGenerator<C>,
+    isAnswer: boolean
+  ): (() => AsyncGenerator<C>) => {
+    // Stops the request when nobody reads its answer any more, so that no more tokens are paid for
+    const unread = new AbortController()
+    // The other one does nothing to the result
+    const isForResult = () => readStarted === read
+    let end!: { resolve: () => void; reject: (error: unknown) => void }
+    const isComplete = new Promise<void>((resolve, reject) => (end = { resolve, reject }))
+    isComplete.catch(() => {})
+    const signals = [unread.signal, ...(options?.abortSignal ? [options.abortSignal] : [])]
+    const read: () => AsyncGenerator<C> = shareStream(
+      () => {
+        readStarted ??= read
+        if (isAnswer) answers.push(isComplete)
+        return start({
+          abortSignal: AbortSignal.any(signals),
+          unread: unread.signal,
+          complete: (value, generated) => {
+            if (isOfMap && isAnswer && !root.isResolved) root['_accept'](generated)
+            end.resolve()
+            if (isForResult()) resultResolve(value as T)
+          },
+          fail: (error) => {
+            end.reject(error)
+            if (!isForResult()) return
+            streamError = { error }
+            resultReject(error)
+          },
+        })
+      },
+      // The result of a map can need the answer although the callback leaves the stream open
+      {
+        isEager: isOfMap,
+        onStop: (error) => {
+          end.reject(error)
+          if (isForResult()) resultReject(error)
+          unread.abort()
+        },
+      }
+    )
+    return read
+  }
+  const readText = share(createTextStream, isTextAnswer)
+  const readObjects = share(createPartialObjectStream, true)
+
   // Create main stream based on type
   async function* createMainStream(): AsyncGenerator<T extends string ? string : Partial<T>> {
-    if (promiseOptions.type === 'text') {
-      for await (const chunk of createTextStream()) {
+    if (isText) {
+      for await (const chunk of readText()) {
         // When type is 'text', T is string, so the conditional type resolves to string
         yield chunk as T extends string ? string : Partial<T>
       }
-    } else if (promiseOptions.type === 'list') {
+    } else if (promiseOptions.type === 'list' && path.length === 0) {
       // For lists, yield new items as they appear
       let lastLength = 0
-      for await (const partial of createPartialObjectStream()) {
+      for await (const partial of readObjects()) {
         const items = (partial as { items?: string[] }).items || []
         for (let i = lastLength; i < items.length; i++) {
           // List items are strings, cast to the conditional return type
@@ -1141,39 +1294,42 @@ function createStreamingAIPromise<T>(
         lastLength = items.length
       }
     } else {
-      for await (const partial of createPartialObjectStream()) {
+      for await (const partial of readObjects()) {
         // For object types, T is not string, so conditional type resolves to Partial<T>
         yield partial as T extends string ? string : Partial<T>
       }
     }
   }
 
-  // Start the stream collection in background if result is awaited
-  const ensureStreamStarted = (): void => {
-    if (!streamStarted) {
-      // Start consuming the appropriate stream to populate result
-      if (promiseOptions.type === 'text') {
-        ;(async () => {
-          try {
-            for await (const _ of createTextStream()) {
-              // consume
-            }
-          } catch {
-            // Error already handled in stream
-          }
-        })()
-      } else {
-        ;(async () => {
-          try {
-            for await (const _ of createPartialObjectStream()) {
-              // consume
-            }
-          } catch {
-            // Error already handled in stream
-          }
-        })()
+  const consume = async (read: () => AsyncGenerator<unknown>): Promise<void> => {
+    try {
+      for await (const _ of read()) {
+        // consume
       }
+    } catch {
+      // The result has the error
     }
+  }
+
+  // Who waits for the result is a reader too: it goes on when the others stop
+  let isReadForResult = false
+  const readForResult = (): void => {
+    if (isReadForResult) return
+    isReadForResult = true
+    void consume(readStarted ?? (isText ? readText : readObjects))
+  }
+
+  /**
+   * Until the promise of a map has its answer: from the first stream that gets to its end, or from a
+   * request of its own. This does not keep a stream going that the callback stops.
+   */
+  const untilAnswered = async (): Promise<void> => {
+    if (answers.length === 0) void consume(isTextAnswer ? readText : readObjects)
+    let failure: { error: unknown } | undefined
+    for (let i = 0; !root.isResolved && i < answers.length; i++) {
+      await answers[i]!.catch((error) => (failure ??= { error }))
+    }
+    if (!root.isResolved && failure) throw failure.error
   }
 
   // Create a lazy result promise that starts streaming when accessed
@@ -1182,17 +1338,17 @@ function createStreamingAIPromise<T>(
       onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
       onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
     ): Promise<TResult1 | TResult2> {
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.then(onfulfilled, onrejected)
     },
     catch<TResult = never>(
       onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null
     ): Promise<T | TResult> {
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.catch(onrejected)
     },
     finally(onfinally?: (() => void) | null): Promise<T> {
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.finally(onfinally)
     },
     [Symbol.toStringTag]: 'Promise' as const,
@@ -1201,11 +1357,11 @@ function createStreamingAIPromise<T>(
   // Create the streaming object
   const streamingPromise: StreamingAIPromise<T> = {
     textStream: {
-      [Symbol.asyncIterator]: createTextStream,
+      [Symbol.asyncIterator]: readText,
     },
 
     partialObjectStream: {
-      [Symbol.asyncIterator]: createPartialObjectStream,
+      [Symbol.asyncIterator]: readObjects,
     },
 
     result: lazyResult,
@@ -1217,10 +1373,15 @@ function createStreamingAIPromise<T>(
       onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
     ): Promise<TResult1 | TResult2> {
       // If result is awaited before stream consumption, start the stream
-      ensureStreamStarted()
+      readForResult()
       return resultPromise.then(onfulfilled, onrejected)
     },
   }
 
+  // In the callback of a map, the stream asks instead of the map
+  if (isOfMap) {
+    root['_asker'] = 'callback'
+    root['_untilAnswered'] = untilAnswered
+  }
   return streamingPromise
 }

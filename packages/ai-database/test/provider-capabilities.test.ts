@@ -6,15 +6,16 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import type { ProviderCapabilities } from '../src/provider-capabilities.js'
 import {
-  ProviderCapabilities,
   detectCapabilities,
   CapabilityNotSupportedError,
   requireCapability,
   isCapabilityNotSupportedError,
   clearWarningHistory,
 } from '../src/provider-capabilities.js'
-import { MemoryProvider, createMemoryProvider } from '../src/memory-provider.js'
+import type { MemoryProvider } from '../src/memory-provider.js'
+import { createMemoryProvider } from '../src/memory-provider.js'
 import type { DBProvider } from '../src/schema.js'
 import { setLogger, type Logger } from '../src/logger.js'
 
@@ -53,13 +54,13 @@ describe('ProviderCapabilities', () => {
     it('detects basic DBProvider capabilities as false for advanced features', async () => {
       // Create a minimal DBProvider implementation (like RDB)
       const basicProvider: DBProvider = {
-        async get(type: string, id: string) {
+        async get(_type: string, _id: string) {
           return null
         },
-        async list(type: string) {
+        async list(_type: string) {
           return []
         },
-        async search(type: string, query: string) {
+        async search(_type: string, _query: string) {
           return []
         },
         async create(type: string, id: string | undefined, data: Record<string, unknown>) {
@@ -68,25 +69,25 @@ describe('ProviderCapabilities', () => {
         async update(type: string, id: string, data: Record<string, unknown>) {
           return { $id: id, $type: type, ...data }
         },
-        async delete(type: string, id: string) {
+        async delete(_type: string, _id: string) {
           return true
         },
-        async related(type: string, id: string, relation: string) {
+        async related(_type: string, _id: string, _relation: string) {
           return []
         },
         async relate(
-          fromType: string,
-          fromId: string,
-          relation: string,
-          toType: string,
-          toId: string
+          _fromType: string,
+          _fromId: string,
+          _relation: string,
+          _toType: string,
+          _toId: string
         ) {},
         async unrelate(
-          fromType: string,
-          fromId: string,
-          relation: string,
-          toType: string,
-          toId: string
+          _fromType: string,
+          _fromId: string,
+          _relation: string,
+          _toType: string,
+          _toId: string
         ) {},
       }
 
@@ -223,7 +224,6 @@ describe('ProviderCapabilities', () => {
 
   describe('runtime warnings', () => {
     let warnings: string[] = []
-    let originalLogger: Logger | null = null
 
     beforeEach(() => {
       warnings = []
@@ -271,13 +271,13 @@ describe('ProviderCapabilities', () => {
 // Helper to create a basic DBProvider for testing
 function createBasicProvider(): DBProvider {
   return {
-    async get(type: string, id: string) {
+    async get(_type: string, _id: string) {
       return null
     },
-    async list(type: string) {
+    async list(_type: string) {
       return []
     },
-    async search(type: string, query: string) {
+    async search(_type: string, _query: string) {
       return []
     },
     async create(type: string, id: string | undefined, data: Record<string, unknown>) {
@@ -286,25 +286,25 @@ function createBasicProvider(): DBProvider {
     async update(type: string, id: string, data: Record<string, unknown>) {
       return { $id: id, $type: type, ...data }
     },
-    async delete(type: string, id: string) {
+    async delete(_type: string, _id: string) {
       return true
     },
-    async related(type: string, id: string, relation: string) {
+    async related(_type: string, _id: string, _relation: string) {
       return []
     },
     async relate(
-      fromType: string,
-      fromId: string,
-      relation: string,
-      toType: string,
-      toId: string
+      _fromType: string,
+      _fromId: string,
+      _relation: string,
+      _toType: string,
+      _toId: string
     ) {},
     async unrelate(
-      fromType: string,
-      fromId: string,
-      relation: string,
-      toType: string,
-      toId: string
+      _fromType: string,
+      _fromId: string,
+      _relation: string,
+      _toType: string,
+      _toId: string
     ) {},
   }
 }

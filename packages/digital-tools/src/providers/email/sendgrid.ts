@@ -13,11 +13,8 @@ import type {
   ProviderInfo,
   SendEmailOptions,
   SendEmailResult,
-  EmailData,
-  EmailListOptions,
-  PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const SENDGRID_API_URL = 'https://api.sendgrid.com/v3'
 
@@ -46,6 +43,7 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
     info: sendgridInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
       defaultFrom = cfg['defaultFrom'] as string | undefined
 
@@ -124,6 +122,10 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
         }))
       }
 
+      if (options.headers) {
+        body['headers'] = options.headers
+      }
+
       if (options.sendAt) {
         body['send_at'] = Math.floor(options.sendAt.getTime() / 1000)
       }
@@ -161,7 +163,7 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
           const messageId = response.headers.get('X-Message-Id')
           return {
             success: true,
-            ...(messageId !== null && { messageId }),
+            ...(messageId != null && { messageId }),
           }
         }
 

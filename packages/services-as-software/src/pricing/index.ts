@@ -92,6 +92,11 @@ export function createProjectPricing(input: ProjectPricingInput): ProjectPricing
 // Subscription Pricing
 // ============================================================================
 
+/**
+ * `calculatePrice()` gives the price of one month, whatever the `billingInterval` is: it reads only
+ * `monthlyPrice`, `limits` and `overageRates`. `calculateAnnualPrice()` applies the `annualDiscount`,
+ * in percent. The trial and the features are only stored for you.
+ */
 export interface SubscriptionPricingConfig {
   model: 'subscription'
   monthlyPrice: number
@@ -106,6 +111,11 @@ export interface SubscriptionPricingConfig {
   calculateAnnualPrice: () => number
 }
 
+/**
+ * `calculatePrice()` gives the price of one month, whatever the `billingInterval` is: it reads only
+ * `monthlyPrice`, `limits` and `overageRates`. `calculateAnnualPrice()` applies the `annualDiscount`,
+ * in percent. The trial and the features are only stored for you.
+ */
 export interface SubscriptionPricingInput {
   monthlyPrice: number
   currency: Currency

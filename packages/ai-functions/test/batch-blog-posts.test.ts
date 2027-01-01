@@ -15,45 +15,57 @@
  * ```
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { createBatch, withBatchQueue, generateObject, generateText } from '../src/index.js'
+import { describe, it, expect, expectTypeOf, beforeEach, afterEach, vi } from 'vitest'
+import {
+  createBatch,
+  withBatchQueue,
+  generateObject,
+  generateText,
+  getBatchAdapter,
+  registerBatchAdapter,
+} from '../src/index.js'
+import type { BatchItem, BatchQueue, BatchResult } from '../src/index.js'
 import { z } from 'zod'
 
 // Memory adapter for testing - simulates batch processing locally
 // Import from .ts file for proper vite resolution
 import { configureMemoryAdapter, clearBatches } from '../src/batch/memory.ts'
+import { liveProviderSkipReason, liveTitle } from './support/model-environment.js'
 
-// Skip AI-dependent tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL
+// They ask `haiku`
+const skipReason = liveProviderSkipReason('anthropic')
 
 // ============================================================================
-// Real AI Tests (require gateway)
+// Real AI Tests
 // ============================================================================
 
-describe.skipIf(!hasGateway)('Batch Blog Post Generation with Real AI', () => {
-  it('generates blog post titles using real AI', async () => {
-    const result = await generateObject({
-      model: 'haiku',
-      schema: z.object({
-        titles: z.array(z.string()).describe('List of blog post titles'),
-      }),
-      prompt: 'Generate exactly 3 blog post titles about building startups.',
+describe.skipIf(skipReason)(
+  liveTitle('Batch Blog Post Generation with Real AI', skipReason),
+  () => {
+    it('generates blog post titles using real AI', async () => {
+      const result = await generateObject({
+        model: 'haiku',
+        schema: z.object({
+          titles: z.array(z.string()).describe('List of blog post titles'),
+        }),
+        prompt: 'Generate exactly 3 blog post titles about building startups.',
+      })
+
+      expect(result.object.titles).toHaveLength(3)
+      expect(result.object.titles.every((t: string) => typeof t === 'string')).toBe(true)
     })
 
-    expect(result.object.titles).toHaveLength(3)
-    expect(result.object.titles.every((t: string) => typeof t === 'string')).toBe(true)
-  })
+    it('generates a single blog post using real AI', async () => {
+      const result = await generateText({
+        model: 'haiku',
+        prompt: 'Write a very short blog post intro (2-3 sentences) about TypeScript.',
+      })
 
-  it('generates a single blog post using real AI', async () => {
-    const result = await generateText({
-      model: 'haiku',
-      prompt: 'Write a very short blog post intro (2-3 sentences) about TypeScript.',
+      expect(result.text).toBeDefined()
+      expect(result.text.length).toBeGreaterThan(50)
     })
-
-    expect(result.text).toBeDefined()
-    expect(result.text.length).toBeGreaterThan(50)
-  })
-})
+  }
+)
 
 // ============================================================================
 // Batch Queue Mechanics Tests (use memory adapter - no AI needed)
@@ -153,6 +165,129 @@ describe('Batch Queue Mechanics', () => {
 
       expect(results).toHaveLength(3)
       expect(results.every((r) => r.status === 'completed')).toBe(true)
+    })
+
+    it('returns the results of the items that the function returns, in their order', async () => {
+      const results = await withBatchQueue((batch) => {
+        const [a, , c] = ['a', 'b', 'c'].map((id) => batch.add<string>(id, { customId: id }))
+        return [c!, a!]
+      })
+      expectTypeOf(results).toEqualTypeOf<BatchResult<string>[]>()
+      expect(results.map(({ id }) => id)).toEqual(['c', 'a'])
+    })
+
+    it('returns the result of each item if they have the same customId', async () => {
+      configureMemoryAdapter({ handler: async (item) => `about ${item.prompt}` })
+      let queue!: BatchQueue
+      const results = await withBatchQueue((batch) => {
+        queue = batch
+        const [a, b] = ['a', 'b'].map((text) => batch.add(text, { customId: 'same' }))
+        return [b!, a!]
+      })
+      expect(results.map(({ result }) => result)).toEqual(['about b', 'about a'])
+      expect(queue.getItems().map(({ result }) => result)).toEqual(['about a', 'about b'])
+      expect(queue.getItems().map(({ status }) => status)).toEqual(['completed', 'completed'])
+    })
+
+    describe('with a provider that answers in its own way', () => {
+      const memory = getBatchAdapter('openai')
+      afterEach(() => registerBatchAdapter('openai', memory))
+
+      /** Answers what `answer` makes of the results, and remembers the IDs that it got */
+      function provider(answer: (results: BatchResult[]) => BatchResult[]) {
+        const ids: string[] = []
+        const complete = (items: BatchItem[]) =>
+          answer(
+            items.map(({ id, prompt }) => ({
+              id,
+              customId: id,
+              status: 'completed',
+              result: `about ${prompt}`,
+            }))
+          )
+        let results: BatchResult[] = []
+        registerBatchAdapter('openai', {
+          ...memory,
+          async submit(items, options) {
+            ids.push(...items.map(({ id }) => id))
+            results = complete(items)
+            const { job } = await memory.submit(items, options)
+            return { job, completion: Promise.resolve(results) }
+          },
+          waitForCompletion: async () => results,
+        })
+        return ids
+      }
+
+      const queueOf = (customIds: (string | undefined)[]) => {
+        const batch = createBatch()
+        customIds.forEach((customId, i) =>
+          batch.add(`${i}`, { ...(customId !== undefined && { customId }) })
+        )
+        return batch
+      }
+
+      it('gives each item its result in any order, under the customId of the caller', async () => {
+        const ids = provider((results) => results.reverse())
+        const given = [
+          'same',
+          'same',
+          'same_2',
+          'x'.repeat(64),
+          'x'.repeat(64),
+          'item_1',
+          undefined,
+        ]
+        const batch = queueOf(given)
+        const { completion } = await batch.submit()
+        expect(new Set(ids).size).toBe(given.length)
+        expect(ids.every((id) => /^[\w-]{1,64}$/.test(id))).toBe(true)
+        expect(ids.filter((id) => given.includes(id)).sort()).toEqual(
+          ['item_1', 'same', 'same_2', 'x'.repeat(64)].sort()
+        )
+
+        const expected = batch
+          .getItems()
+          .map(({ id }, i) => ({ id, customId: id, status: 'completed', result: `about ${i}` }))
+        expect(expected.map(({ id }) => id)).toEqual([...given.slice(0, -1), 'item_1'])
+        expect(await completion).toEqual(expected)
+        expect(await batch.wait()).toEqual(expected)
+        expect(batch.getItems()).toMatchObject(
+          expected.map(({ id, status, result }) => ({ id, status, result }))
+        )
+      })
+
+      it('fails an item without a result, and only that one', async () => {
+        provider((results) => results.slice(1))
+        const batch = queueOf(['same', 'same'])
+        const failures = vi.fn()
+        batch.on('partial-failure', failures)
+        const { completion } = await batch.submit()
+        const missing = {
+          id: 'same',
+          customId: 'same',
+          status: 'failed',
+          error: 'The batch returned no result',
+        }
+        expect(await completion).toMatchObject([missing, { id: 'same', result: 'about 1' }])
+        const { customId: _, ...item } = missing
+        expect(batch.getItems()).toMatchObject([item, { status: 'completed' }])
+        expect(batch.getFailedItems()).toHaveLength(1)
+        expect(failures).toHaveBeenCalledWith([expect.objectContaining(missing)])
+      })
+    })
+
+    it('returns every result if the function returns something else', async () => {
+      const add = (batch: BatchQueue) =>
+        void ['a', 'b'].map((id) => batch.add(id, { customId: id }))
+      for (const fn of [
+        (batch: BatchQueue) => [add(batch)],
+        (batch: BatchQueue) => (add(batch), []),
+        add as (batch: BatchQueue) => never,
+      ]) {
+        const results = await withBatchQueue(fn)
+        expect(results.map(({ id }) => id)).toEqual(['a', 'b'])
+      }
     })
   })
 
@@ -320,9 +455,8 @@ describe('Provider-specific batch behavior', () => {
     const { job: oaiJob } = await openAIBatch.submit()
     const { job: antJob } = await anthropicBatch.submit()
 
-    // Memory adapter simulates OpenAI for all providers
     expect(oaiJob.provider).toBe('openai')
-    expect(antJob.provider).toBe('openai')
+    expect(antJob.provider).toBe('anthropic')
   })
 
   it('respects model configuration', async () => {

@@ -12,106 +12,143 @@ Goals represent desired outcomes - the "why" behind work. Goals break down into 
 
 A **Goal** is a high-level objective with measurable success criteria. Goals provide direction and context for all downstream work.
 
+In code, a goal is an objective with key results. Each key result names a metric and one limit. You supply measurements, and `evaluateObjectives` says which key results are met.
+
 ```typescript
-import { Goal } from 'business-as-code'
+import { evaluateObjectives, type ObjectiveGraph } from 'business-as-code/objectives'
 
-const goal = Goal('Increase customer retention', {
-  metric: 'retention_rate',
-  target: 0.95,        // 95% retention
-  baseline: 0.82,      // Current 82%
-  deadline: '2024-Q4',
-})
+const goals: ObjectiveGraph = {
+  $type: 'ObjectiveGraph',
+  period: '2026-Q4',
+  objectives: [
+    {
+      id: 'retention',
+      level: 'startup',
+      owner: 'Acme',
+      objective: 'Increase customer retention',
+      keyResults: [{ id: 'retained', metric: 'retentionRate', atLeast: 0.95 }],
+    },
+  ],
+}
 
-// Track progress
-goal.progress  // 0.65 (65% of the way to target)
-goal.onTrack   // true/false based on trajectory
+const results = evaluateObjectives(goals, [
+  {
+    owner: 'Acme',
+    metric: 'retentionRate',
+    period: '2026-Q4',
+    value: 0.88,
+    observations: 400,
+    source: 'ledger://retention/2026-Q4',
+  },
+])
+
+results[0]?.status // 'missed'
 ```
 
 ## Defining Goals
 
+You can also write goals as text. `parseObjectives` returns the same graph:
+
 ```typescript
-import { Goal } from 'business-as-code'
+import { parseObjectives } from 'business-as-code/objectives'
 
-const goal = Goal('Launch mobile app', {
-  description: 'Ship iOS and Android apps to production',
+const launch = parseObjectives(`
+Period: 2027-Q1
 
-  // Success criteria
-  criteria: [
-    'App approved in App Store',
-    'App approved in Play Store',
-    '1000+ downloads in first week',
-    'Rating above 4.0 stars',
-  ],
-
-  // Timeline
-  deadline: '2024-06-01',
-
-  // Owner
-  owner: 'mobile-team',
-})
+Objective launch: Launch the mobile app
+  Owner: team Mobile
+  Key result rating: App store rating at least 4 over 100 observations
+  Key result crashes: Crash rate at most 1%
+`)
 ```
+
+A percentage becomes a fraction, so `1%` is stored as `0.01`. Write each measured value as a fraction too.
 
 ## Goal Hierarchies
 
-Goals can have sub-goals:
+Goals can contribute to other goals, or depend on them:
 
 ```typescript
-const companyGoal = Goal('Become market leader', {
-  subgoals: [
-    Goal('Double revenue', { target: 2_000_000 }),
-    Goal('Expand to 3 new markets'),
-    Goal('Achieve 50 NPS'),
+const hierarchy: ObjectiveGraph = {
+  $type: 'ObjectiveGraph',
+  period: '2026-Q4',
+  objectives: [
+    {
+      id: 'revenue',
+      level: 'startup',
+      owner: 'Acme',
+      objective: 'Double revenue',
+      keyResults: [{ id: 'arr', metric: 'annualRevenue', atLeast: 2_000_000 }],
+    },
+    {
+      id: 'markets',
+      level: 'team',
+      owner: 'Growth',
+      objective: 'Expand to 3 new markets',
+      contributesTo: ['revenue'],
+      dependsOn: ['support'],
+      keyResults: [{ id: 'opened', metric: 'marketsOpened', atLeast: 3 }],
+    },
+    {
+      id: 'support',
+      level: 'team',
+      owner: 'Support',
+      objective: 'Answer customers quickly',
+      keyResults: [{ id: 'late', metric: 'lateReplies', atMost: 0 }],
+    },
   ],
-})
-
-// Progress rolls up
-companyGoal.progress  // Average of subgoal progress
+}
 ```
+
+`contributesTo` records how goals line up. It does not add up progress, so each goal has its own measurements. `dependsOn` is stricter: a key result within its limit is `blocked` until every key result of the goal it depends on is met.
 
 ## Goals to Plans
 
-Goals break down into actionable plans:
+Goals break down into actionable plans. A [Plan](/plan) lists the work, and a [Project](/project) holds the tasks:
 
 ```typescript
-import { Plan } from 'business-as-code'
+import { createProject, task } from 'digital-tasks'
 
-const goal = Goal('Reduce churn by 20%')
-
-const plan = Plan.for(goal, {
-  strategies: [
-    'Improve onboarding experience',
-    'Add proactive customer success',
-    'Build self-service help center',
-  ],
+const onboarding = createProject({
+  name: 'Improve onboarding',
+  tasks: [task('Interview ten new customers'), task('Rewrite the welcome email')],
+  metadata: { objectiveId: 'retention' },
 })
 ```
 
+`metadata` is yours to define. Here it records which goal the project serves.
+
 ## Tracking Progress
 
+Progress comes from measurements, not from a number that someone types in. Pass new snapshots each time you measure:
+
 ```typescript
-// Quantitative goals
-goal.current = 0.88  // Current metric value
-goal.progress        // (0.88 - 0.82) / (0.95 - 0.82) = 0.46
+const latest = evaluateObjectives(hierarchy, [
+  {
+    owner: 'Growth',
+    metric: 'marketsOpened',
+    period: '2026-Q4',
+    value: 3,
+    observations: 3,
+    source: 'crm://markets/2026-Q4',
+  },
+])
 
-// Criteria-based goals
-await goal.complete('App approved in App Store')
-goal.progress  // 0.25 (1 of 4 criteria met)
-
-// Time-based tracking
-goal.daysRemaining   // 45
-goal.velocity        // Progress per day
-goal.projectedDate   // When goal will be met at current velocity
+const opened = latest.find((result) => result.id === 'opened')
+opened?.measurement // 'met'
+opened?.status // 'blocked', because Support has no measurement yet
+opened?.blockedBy // ['support']
 ```
 
 ## Goal States
 
-```typescript
-goal.status  // 'not_started' | 'in_progress' | 'at_risk' | 'achieved' | 'missed'
-
-// Automatic status based on progress and timeline
-goal.isAtRisk    // Behind trajectory
-goal.isAchieved  // Met or exceeded target
-```
+| Status | Meaning |
+|--------|---------|
+| `met` | The measurement is within the limit |
+| `missed` | The measurement is outside the limit |
+| `pending` | There is no measurement yet |
+| `insufficient` | There are fewer observations than the key result needs |
+| `blocked` | The measurement is within the limit, but a goal it depends on is not met |
 
 ## See Also
 

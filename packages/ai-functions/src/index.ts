@@ -57,6 +57,7 @@ export type {
   FunctionDefinition,
   DefinedFunction,
   FunctionRegistry,
+  AutoDefineOptions,
   AutoDefineResult,
   SandboxEnv,
 } from './types.js'
@@ -94,12 +95,21 @@ export {
   AI_PROMISE_SYMBOL,
   RAW_PROMISE_SYMBOL,
   type AIPromiseOptions,
+  type AIPromiseWithFields,
+  type PromisedFields,
+  type FieldsFunction,
   type StreamingAIPromise,
   type StreamOptions,
 } from './ai-promise.js'
 
 // Generation exports
 export { generateObject, generateText, streamObject, streamText } from './generate.js'
+export { BlockedAnswerError } from './blocked-answer.js'
+export { BrokenStreamError } from './broken-stream.js'
+export { cutOffReason, OutputLimitError } from './output-limit.js'
+
+// Tools in the form that a provider accepts
+export { toolNamesForModel, toolInputForModel, type ToolNames } from './model-tools.js'
 
 // Primitives
 export {
@@ -127,6 +137,7 @@ export {
   approve,
   review,
   type HumanOptions,
+  type HumanRequestOptions,
   type HumanResult,
 } from './primitives.js'
 
@@ -144,6 +155,9 @@ export {
 
 // Type guards
 export { isZodSchema } from './type-guards.js'
+
+// Export the text of anything that was thrown, without its other fields
+export { thrownMessage } from '@org.ai/types'
 
 // ============================================================================
 // Export AI Proxy (the AI class/proxy from ai.ts)
@@ -234,6 +248,7 @@ export {
   BatchMapPromise,
   createBatchMap,
   isBatchMapPromise,
+  type Answers,
   BATCH_MAP_SYMBOL,
   type CapturedOperation,
   type BatchMapOptions,
@@ -267,10 +282,15 @@ export {
   type RequestInfo,
   type RequestContextOptions,
   type ModelPricing,
+  type LongPromptPricing,
   type WithBudgetOptions,
   type RemainingBudget,
   type CheckBudgetOptions,
 } from './budget.js'
+export { findModelPricing } from './model-pricing.js'
+export { reportedCost } from './reported-cost.js'
+export { cacheTokens, type CacheTokens } from './cache-tokens.js'
+export { surcharge } from './surcharge.js'
 
 // Export agentic tool orchestration
 export {

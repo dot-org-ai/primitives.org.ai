@@ -5,7 +5,8 @@
 Runtime sandboxed execution of AI-generated (or otherwise untrusted) code in V8 isolates, backed by Cloudflare Workers `worker_loaders` in production and Miniflare locally.
 
 > **Upgrading from 2.x?** 3.0 runs the same `evaluate()` locally and in
-> production, requires Node >= 22 and Miniflare 5, drops the `LOADER` / `TEST`
+> production, requires Node >= 22 (>= 22.19 and Miniflare 5 for
+> `ai-evaluate/node`), drops the `LOADER` / `TEST`
 > env aliases and the miniflare-pool API, and enforces fetch allowlists with a
 > host-side gateway. See [MIGRATION.md](./MIGRATION.md) for every breaking
 > change and what to do about it.
@@ -30,7 +31,7 @@ What if you could run any code with confidence?
 
 ## The Solution
 
-`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system. No network (by default). No risk.
+`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system, and no network if you say `fetch: false`.
 
 ```typescript
 // Before: Dangerous eval
@@ -39,8 +40,8 @@ const result = eval(userCode) // Could do ANYTHING
 // After: Sandboxed execution
 import { evaluate } from 'ai-evaluate'
 
-const result = await evaluate({ script: userCode }, env)
-// Runs in isolated V8 context - your system is protected
+const result = await evaluate({ script: userCode, fetch: false }, env)
+// Runs in isolated V8 context, without network - your system is protected
 ```
 
 ## Quick Start
@@ -81,15 +82,30 @@ curl -X POST https://eval.workers.do \
 # {"success":true,"value":"2026-01-25","logs":[],"duration":35}
 ```
 
+This API does not identify its callers, so scripts there have no network access,
+and options such as `isolation`, `facet` and `fetch` are refused. They work in a
+Worker of your own; read the notes at the top of
+[`example/src/index.ts`](https://github.com/dot-org-ai/primitives.org.ai/blob/main/packages/ai-evaluate/example/src/index.ts) before you offer them to others.
+
 ### Deploy Your Own
 
+The example is in the repository, not in the npm package:
+
 ```bash
-cd example
+git clone https://github.com/dot-org-ai/primitives.org.ai.git
+cd primitives.org.ai
 pnpm install
-pnpm deploy
+pnpm --filter ai-evaluate build
+cd packages/ai-evaluate/example
 ```
 
-See [`example/`](./example) for a complete working Worker.
+In `wrangler.jsonc`, set `account_id` to your account and remove `routes`. Then deploy:
+
+```bash
+npx wrangler@4 deploy
+```
+
+See [`example/`](https://github.com/dot-org-ai/primitives.org.ai/tree/main/packages/ai-evaluate/example) for a complete working Worker.
 
 ### Cloudflare Workers (Production)
 
@@ -127,7 +143,7 @@ export { OutboundGateway, SandboxHost } from 'ai-evaluate/worker'
 
 export default {
   async fetch(request: Request, env: Env) {
-    const result = await evaluate({ script: '1 + 1' }, env)
+    const result = await evaluate({ script: 'return 1 + 1' }, env)
     return Response.json(result)
     // { success: true, value: 2, logs: [], duration: 5 }
   },
@@ -146,24 +162,24 @@ For local development, import from the `/node` subpath. It runs the **same
 Workers behaviour rather than a separate dev template.
 
 ```bash
-pnpm add ai-evaluate miniflare   # Miniflare 5 requires Node >= 22
+pnpm add ai-evaluate   # Miniflare 5 requires Node >= 22.19
 ```
 
-`miniflare` is an optional dependency of ai-evaluate, pinned to
-`^5.20260907.0-alpha`: every Miniflare 5 release so far is an `-alpha`
-prerelease (it is the `latest` dist-tag), and under npm semver a bare `^5`
-matches no prerelease, so the range names the alpha tuple explicitly. It also
-admits the first stable 5.x once one ships; re-pin to plain `^5` then. Miniflare
-5 declares `engines.node >= 22`, so on older Node your package manager skips
-the optional dependency at install time and the first `evaluate()` fails with
+`miniflare` is an optional dependency of ai-evaluate, pinned to the exact
+version that ai-evaluate is tested with, `5.20261217.1`. Miniflare changes how a
+worker is described between releases of 5.x, and each release brings another
+`workerd`, so a range could break local evaluation without a change here. If you
+name `miniflare` in your own package.json, use the same version. Miniflare 5
+declares `engines.node >= 22.19.0` (on Node 23, it needs 23.8), so on older Node
+your package manager can skip the optional dependency at install time, and the
+first `evaluate()` fails with
 `MINIFLARE_UNAVAILABLE_ERROR` (exported from `ai-evaluate/node`) saying so.
-`ai-evaluate` declares `engines.node >= 22` for the same reason; the `.`
-export runs inside Workers and is unaffected.
+The `.` export runs inside Workers and is unaffected.
 
 ```typescript
 import { evaluate, dispose } from 'ai-evaluate/node'
 
-const result = await evaluate({ script: '1 + 1' })
+const result = await evaluate({ script: 'return 1 + 1' })
 // { success: true, value: 2, logs: [], duration: 50 }
 
 await dispose() // optional: release the process-wide host worker early (test teardown)
@@ -228,8 +244,12 @@ stalls the host's own timers. The Node side is the local contract for that case:
   retried.
 - `dispose()` while evaluations are in flight fails them with
   `DISPOSED_HOST_ERROR`; the runtime is reusable afterwards.
-- Host startup never counts against `timeout`: both clocks start once the host
-  is ready.
+- The time before the script starts never counts against `timeout`. The start
+  of the host has its own limit of 60 seconds, and so has what the host does
+  before each script, such as the download of packages. After that limit the
+  downloads end and the script never starts, so you can safely try again. If
+  the host does not say so within a few seconds, it is replaced, and `error`
+  says that the script may have run.
 
 The backstop only exists on the Node side. When `evaluate()` from `ai-evaluate`
 is called directly inside a local workerd with a loader binding (e.g. under
@@ -282,6 +302,24 @@ interface EvaluateOptions {
   isolation?: 'fresh' | 'cached' // Isolate reuse policy (default: 'fresh', see below)
 }
 ```
+
+With `sdk: true`, the script has its own `db`, `on`, `send`, `queue`, `actions`, `artifacts`,
+`events` and `track`. They work in memory, and end with the script.
+
+`every('5m', handler)` runs while the script does. The duration is a number with `ms`, `s`, `m`,
+`h`, `d` or `w`. All other forms are only registered and never run: a cron expression,
+`every.hour(handler)`, `every.Monday.at9am(handler)`, `every.minutes(5)(handler)` and
+`every('5 minutes', handler)`. `stop()` removes a job of either kind.
+
+`ai` and `db` never make up an answer:
+
+- `ai` and `db.search({ semantic: true })` need `sdk: { aiGatewayUrl }`, the address of a Cloudflare
+  AI Gateway, and throw without it. They also throw when the gateway fails or gives no usable answer.
+  A login in the address (`https://user:password@…`) is refused, because it would not be sent: use
+  `aiGatewayToken`.
+- `ai.classify()` throws when the model names none of the labels, or more than one.
+- `ai.extract()` throws when the answer is not JSON. It does not check the JSON against the schema.
+- `db.generate()` and `actor().send()` throw, because the local SDK does not have them.
 
 Every option is validated at the top of `evaluate()` (`validateOptions`):
 sizes, `timeout`, `limits`, `compatibilityFlags`, `compatibilityDate`, `tails`,
@@ -408,6 +446,9 @@ await evaluate({ ...options, sandboxId: 'user-43' }, env) // value: 1 - isolated
 | `facet.binding` | The env key of the facet in the script (default `State` -> `STATE`). May not collide with `env`, `bindings` or `TEST`.                                                                                                                         |
 | `sandboxId`     | Which `SandboxHost` owns the facet: evaluations with the same id share storage. Required with `facet`.                                                                                                                                         |
 
+Whoever chooses `sandboxId` can read and change that sandbox's state. Set it from
+an identity that you verified, never from the request itself.
+
 How it is wired (see `src/facets.ts`): `evaluate()` builds a second,
 content-addressed **facet worker** from `module` and its imports (no script,
 no capnweb; the module plus the sandbox identity) and attaches it to `ctx.exports.SandboxHost.getByName(sandboxId)`;
@@ -448,14 +489,14 @@ Every evaluation is one `WorkerCode` spec (modules, compatibility date and
 flags, limits). `isolation` decides how the Dynamic Workers loader turns that
 spec into an isolate:
 
-| `isolation`         | Loader call                               | When                                                                                                                                                                                       |
-| ------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `'fresh'` (default) | `loader.load(spec)`                       | A new, uncached isolate every call: nothing at module scope survives between evaluations, so identical calls return identical results.                                                     |
+| `isolation`         | Loader call                               | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `'fresh'` (default) | `loader.load(spec)`                       | A new, uncached isolate every call: nothing at module scope survives between evaluations, so identical calls return identical results.                                                                                                                                                                                                                                                                                                                                   |
 | `'cached'`          | `loader.get(workerCodeId(spec), factory)` | Identical specs share one isolate, and its module-scope state. Dynamic Workers are billed per unique worker per day, so this is the opt-in cost control for code that is safe to re-enter. The isolate keeps the `env`, `bindings` and `tails` of the call that loaded it (none is part of the id): a later call with the same spec but other values is served by that isolate, and its own values are ignored. Do not pass per-caller secrets or stubs with `'cached'`. |
 
 `workerCodeId(spec)` content-addresses the spec - `mainModule`, `modules`,
 `compatibilityDate`, `compatibilityFlags`, `allowExperimental`, `limits`, and
-whether outbound fetch is blocked. Bindings (`env`, `tails`, a `globalOutbound`
+whether outbound fetch is blocked - with SHA-256. Bindings (`env`, `tails`, a `globalOutbound`
 service) never change the id, so the same code with different bindings is still
 one unique worker. What must not be shared across callers goes into `modules`
 instead, where it is hashed: the fetch allowlist as `outbound.json`, and with a
@@ -511,7 +552,7 @@ const result = await evaluate(
 )
 ```
 
-Versions are anything npm accepts (`4.17.21`, `^4`, `latest`); subpaths
+Versions are versions, ranges without spaces, or tags (`4.17.21`, `^4`, `latest`), not URLs or paths; subpaths
 (`import { cors } from 'hono/cors'`) and scoped packages work. A package the
 code imports but does not declare is resolved at `latest` and reported in
 `logs` as a warning - pin it. `dependencies` are part of the content-addressed
@@ -525,16 +566,24 @@ generated entry (esbuild-wasm) into one module - real packages, CommonJS
 interop, no CDN in the loop. The bundler runs only inside workerd with package
 resolution (a wrangler-bundled deployment, `@cloudflare/vitest-pool-workers`);
 its warnings (an install failure, a package it could not fully resolve)
-appear in `result.logs` at `warn` level. Resolved bundles are cached per
+appear in `result.logs` at `warn` level, also when the evaluation fails. If npm
+does not deliver a package (404, 503, no such version), `error` names the
+missing module and gives the reason; esm.sh is not asked then. Resolved bundles are cached per
 isolate by their input, and installed `node_modules` per set of dependencies,
-so repeated evaluations over the same packages do not touch the registry.
+so repeated evaluations over the same packages do not touch the registry. The
+caches hold at most 48 MiB, and nothing that came with a warning. An install
+over 32 MiB is not cached, so each new script over it installs again. Source
+maps, Markdown and type declarations do not count: they are left out, and
+installed again only for a script that imports one.
 
 **esm.sh is the fallback, not the path.** Where the bundler cannot load -
 the local Miniflare host of `ai-evaluate/node`, which runs `evaluate()` as a
-plain module graph - or when it fails, or with `bundler: false`, each
+plain module graph - or when it cannot bundle a package, or with `bundler: false`, each
 dependency is fetched from `https://esm.sh/<name>@<version>` as a single
 bundled module and registered under its bare name, so the same `import`
-syntax keeps working. The fallback is announced with a `warn` log entry
+syntax keeps working. A syntax error in your own code is reported at once
+instead, but an import that a package does not export uses the fallback,
+because the bundler can have installed another version. The fallback is announced with a `warn` log entry
 (except under an explicit `bundler: false`). Its limits: no subpath imports
 (`hono/cors`), and packages whose esm.sh bundle pulls Node polyfills
 (`/node/buffer.mjs`) will not load; on the bundler path these work.
@@ -586,7 +635,7 @@ import { createEvaluator } from 'ai-evaluate'
 export default {
   async fetch(request, env) {
     const sandbox = createEvaluator(env)
-    const result = await sandbox({ script: '1 + 1' })
+    const result = await sandbox({ script: 'return 1 + 1' })
     return Response.json(result)
   },
 }
@@ -733,6 +782,7 @@ const result = await evaluate(
       })
     })
   `,
+    fetch: false, // Users' code gets no network
   },
   env
 )
@@ -891,7 +941,7 @@ interface ReplSessionConfig {
   sdk?: SDKConfig | boolean // Enable platform primitives ($, db, ai)
   prelude?: string // Module code every eval runs with (its exports are in scope)
   timeout?: number // Eval timeout in ms (default: 5000)
-  allowNetwork?: boolean // Allow fetch (default: true)
+  allowNetwork?: boolean // Allow fetch, locally also to localhost (default: true)
   sandboxId?: string // Sandbox holding the session's variables (default: random, dropped on close)
 }
 ```
@@ -909,10 +959,10 @@ console.log(result.value) // 7
 
 ## Requirements
 
-| Environment                  | Requirement                                                       |
-| ---------------------------- | ----------------------------------------------------------------- |
-| Cloudflare Workers           | wrangler v4+, `worker_loaders` binding                            |
-| Node.js (`ai-evaluate/node`) | Node >= 22, `miniflare@^5.20260907.0-alpha` (optional dependency) |
+| Environment                  | Requirement                                                   |
+| ---------------------------- | ------------------------------------------------------------- |
+| Cloudflare Workers           | wrangler v4+, `worker_loaders` binding                        |
+| Node.js (`ai-evaluate/node`) | Node >= 22.19, `miniflare@5.20261217.1` (optional dependency) |
 
 ## Security Model
 
@@ -929,6 +979,10 @@ console.log(result.value) // 7
 | Dependencies      | `dependencies` come from the npm registry via `@cloudflare/worker-bundler` (esm.sh only as fallback); `imports` accept bare package names and http(s) URLs only (`file:` and other schemes are rejected)                                                                                                                                                                  |
 
 ### Network Access Control
+
+**Without the `fetch` option, a script can reach the network.** With
+`ai-evaluate/node`, that includes `localhost` and the private network of your
+machine. Use `fetch: false` or an allowlist for code that you do not trust.
 
 ```typescript
 // Allow all network (default)
@@ -1023,7 +1077,7 @@ Ensure your wrangler.jsonc has the worker_loaders config and you're passing `env
 ```
 
 ```typescript
-await evaluate({ script: code }, env) // Don't forget env!
+await evaluate({ script: code, fetch: false }, env) // Don't forget env!
 ```
 
 ## Exports
@@ -1034,24 +1088,24 @@ The runtime exports of each entry, as `test/index.test.ts` pins them. Types
 
 ### `ai-evaluate` (inside a Worker)
 
-| Group          | Exports                                                                                                                                                                                                                                                              |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Evaluate       | `evaluate`, `createEvaluator`, `buildWorkerCode`, `buildWorkerCodeWithWarnings`, `loadWorker`, `planImports`, `entrypointLimits`, `DEFAULT_ISOLATION`, `DEFAULT_TIMEOUT`, `VERSION`                                                                                     |
-| Spec and ids   | `workerCodeId`, `packageJsonModule`, `COMPATIBILITY_DATE`, `PACKAGE_JSON_MODULE`, `normalizeImport`, `normalizeImports`, `parseImportSpecifier`, `partitionImports`                                                                                                     |
-| Dependencies   | `resolveImports`, `dependenciesHash`, `clearBundlerCache`, `BundlerUnavailableError`                                                                                                                                                                                  |
-| Validation     | `validateOptions`, `ValidationError`, `buildSandboxEnv`, `isRpcStubLike`, `isStructuredCloneable`, `isEvaluateResult`, `assertEvaluateResult`, `TEST_BINDING_KEY`, `MAX_TIMEOUT`                                                                                       |
-| Outbound       | `createOutboundGateway`, `outboundPolicy`, `blockedHostError`, `OUTBOUND_GATEWAY_EXPORT`, `OUTBOUND_JSON_MODULE`, `OUTBOUND_GATEWAY_UNAVAILABLE_ERROR`, `INTERCEPTOR_UNAVAILABLE_ERROR`, `OUTBOUND_RPC_CACHED_ERROR`                                                    |
-| Facets         | `createFacetHost`, `facetBindingName`, `facetEnvSource`, `generateFacetWorkerCode`, `loopbackSandboxHost`, `loopbackExport`, `facetNotAttachedError`, `isIdentifier`, `SANDBOX_ENV_FUNCTION`, `SANDBOX_HOST_EXPORT`, `SANDBOX_HOST_BINDING_KEY`, `SANDBOX_JSON_MODULE`, `SANDBOX_HOST_UNAVAILABLE_ERROR` |
-| Transform      | `transformSource`, `transformOptions`, `containsJSX`                                                                                                                                                                                                                  |
+| Group        | Exports                                                                                                                                                                                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Evaluate     | `evaluate`, `createEvaluator`, `buildWorkerCode`, `buildWorkerCodeWithWarnings`, `loadWorker`, `planImports`, `entrypointLimits`, `DEFAULT_ISOLATION`, `DEFAULT_TIMEOUT`, `VERSION`                                                                                                                      |
+| Spec and ids | `workerCodeId`, `packageJsonModule`, `COMPATIBILITY_DATE`, `PACKAGE_JSON_MODULE`, `normalizeImport`, `normalizeImports`, `parseImportSpecifier`, `partitionImports`                                                                                                                                      |
+| Dependencies | `resolveImports`, `dependenciesHash`, `clearBundlerCache`, `BundlerUnavailableError`                                                                                                                                                                                                                     |
+| Validation   | `validateOptions`, `ValidationError`, `buildSandboxEnv`, `isRpcStubLike`, `isStructuredCloneable`, `isEvaluateResult`, `assertEvaluateResult`, `TEST_BINDING_KEY`, `MAX_TIMEOUT`                                                                                                                         |
+| Outbound     | `createOutboundGateway`, `outboundPolicy`, `blockedHostError`, `OUTBOUND_GATEWAY_EXPORT`, `OUTBOUND_JSON_MODULE`, `OUTBOUND_GATEWAY_UNAVAILABLE_ERROR`, `INTERCEPTOR_UNAVAILABLE_ERROR`, `OUTBOUND_RPC_CACHED_ERROR`                                                                                     |
+| Facets       | `createFacetHost`, `facetBindingName`, `facetEnvSource`, `generateFacetWorkerCode`, `loopbackSandboxHost`, `loopbackExport`, `facetNotAttachedError`, `isIdentifier`, `SANDBOX_ENV_FUNCTION`, `SANDBOX_HOST_EXPORT`, `SANDBOX_HOST_BINDING_KEY`, `SANDBOX_JSON_MODULE`, `SANDBOX_HOST_UNAVAILABLE_ERROR` |
+| Transform    | `transformSource`, `transformOptions`, `containsJSX`                                                                                                                                                                                                                                                     |
 
 ### Other entries
 
-| Entry                  | Exports                                                                                                                                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ai-evaluate/node`     | `evaluate`, `createEvaluator`, `createLocalRuntime`, `dispose`, `WEDGED_HOST_ERROR`, `DISPOSED_HOST_ERROR`, `MINIFLARE_UNAVAILABLE_ERROR`            |
-| `ai-evaluate/worker`   | `OutboundGateway`, `SandboxHost` (the entrypoints a host Worker re-exports)                                                                          |
-| `ai-evaluate/codemode` | `createExecutor`, `CODEMODE_CACHED_ERROR`, `CODEMODE_DISPATCH_HOST`, `DEFAULT_CODEMODE_TIMEOUT` and the helpers it is built from                      |
-| `ai-evaluate/repl`     | `createReplSession`, `quickEval`, `REPL_FACET_CLASS`, `REPL_FACET_BINDING`, `REPL_STATE_MODULE` and the script helpers                               |
+| Entry                  | Exports                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai-evaluate/node`     | `evaluate`, `createEvaluator`, `createLocalRuntime`, `dispose`, `WEDGED_HOST_ERROR`, `DISPOSED_HOST_ERROR`, `MINIFLARE_UNAVAILABLE_ERROR`                                                   |
+| `ai-evaluate/worker`   | `OutboundGateway`, `SandboxHost` (the entrypoints a host Worker re-exports)                                                                                                                 |
+| `ai-evaluate/codemode` | `createExecutor`, `CODEMODE_CACHED_ERROR`, `CODEMODE_DISPATCH_HOST`, `DEFAULT_CODEMODE_TIMEOUT` and the helpers it is built from                                                            |
+| `ai-evaluate/repl`     | `createReplSession`, `quickEval`, `REPL_FACET_CLASS`, `REPL_FACET_BINDING`, `REPL_STATE_MODULE` and the script helpers                                                                      |
 | `ai-evaluate/static`   | `VERSION`, `WORKER_TEMPLATE`, `SCAFFOLD_TEMPLATE`, `CAPNWEB_BUNDLE`, `buildWorkerTemplate`, `buildWorkerBundle`, `getTestFrameworkCode`, `getTestRunnerCode`, `getSDKCode`, `getShouldCode` |
 
 `VERSION` is the package version (kept equal to `package.json` by

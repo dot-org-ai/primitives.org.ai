@@ -9,11 +9,13 @@
  *
  * Properties:
  *   - Idempotent: re-evaluating an already-escalated or terminal item is a no-op.
+ *   - Requests only: a notification needs no answer, so it is never escalated.
  *   - Timeout-vs-not: only triggers if the SLA deadline has passed.
  *   - Policy-driven routing: the Vantage ladder IC→Team→Business→Studio.
  *   - Pure: no side effects — the caller is responsible for applying the decision.
  */
 
+import { dateAfter } from 'digital-workers/delay'
 import type { LifecycleItem, LifecyclePriority } from './request-lifecycle.js'
 
 // ============================================================================
@@ -178,6 +180,11 @@ export function evaluateEscalation(
       escalate: false,
       reason: `item "${item.id}" is already in terminal status "${item.status}" — no-op`,
     }
+  }
+
+  // Nobody has to answer a notification. One that is still pending was not delivered.
+  if (item.kind === 'notify') {
+    return { escalate: false, reason: `item "${item.id}" is a notification, which needs no answer` }
   }
 
   // 2. Priority threshold check.
@@ -435,7 +442,7 @@ export function buildEscalatedItem(
 ): LifecycleItem {
   // Preserve original SLA duration for the new item's deadline
   const originalSlaDuration = original.slaDeadline.getTime() - original.createdAt.getTime()
-  const newSlaDeadline = new Date(now.getTime() + originalSlaDuration)
+  const newSlaDeadline = dateAfter(now, originalSlaDuration)
 
   // Strip optional fields that must not carry over (exactOptionalPropertyTypes compliance)
   const {

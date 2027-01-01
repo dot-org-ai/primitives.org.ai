@@ -123,6 +123,7 @@ import { createCronJob, stopCronJob } from './cron-scheduler.js'
 import { parseDuration } from './durable-duration.js'
 import { localDelay, setLocalTimeout } from './local-timer.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 import type { WorkflowRuntime } from './runtime.js'
 
 // =============================================================================
@@ -136,8 +137,11 @@ import type { WorkflowRuntime } from './runtime.js'
  *
  * The context is bound to one workflow run; calls on it are routed to the
  * adapter that started the run.
+ *
+ * This is not `$`. It describes one replayable run, with an input and steps. The
+ * `WorkflowContext` in `ai-workflows` describes a long-lived event registry.
  */
-export interface WorkflowContext<TInput = unknown> {
+export interface DurableRunContext<TInput = unknown> {
   /** The input value the workflow was invoked with. */
   readonly input: TInput
 
@@ -170,6 +174,12 @@ export interface WorkflowContext<TInput = unknown> {
 }
 
 /**
+ * @deprecated Renamed to {@link DurableRunContext}. `WorkflowContext` now means
+ * only the `$` handed to event and schedule handlers.
+ */
+export type WorkflowContext<TInput = unknown> = DurableRunContext<TInput>
+
+/**
  * A user-authored workflow body.
  *
  * The body must be deterministic across replays — see the "Rules of
@@ -178,12 +188,42 @@ export interface WorkflowContext<TInput = unknown> {
  * executions converge on the same outcome.
  */
 export type WorkflowFn<TResult = unknown, TInput = unknown> = (
-  ctx: WorkflowContext<TInput>
+  ctx: DurableRunContext<TInput>
 ) => Promise<TResult>
 
 // =============================================================================
 // Step configuration
 // =============================================================================
+
+/** How often a failing step is called: `attempts`, or `limit` in older code */
+export type RetryCount =
+  | {
+      /** The most calls of the step, also the first one, with every adapter. At least 1. */
+      attempts: number
+      limit?: never
+    }
+  | {
+      attempts?: never
+      /**
+       * Total attempts (>= 1) for the adapters in this process. The Cloudflare adapter passes it to
+       * Workflows, which counts retries: there 3 means up to 4 calls, and 0 means one.
+       *
+       * @deprecated Use `attempts`, which means the same with every adapter. For the Cloudflare
+       * adapter, that is `limit` + 1.
+       */
+      limit: number
+    }
+
+/** The `attempts` of a step, or undefined if it has only a `limit` or neither */
+export function attemptsOf(retries: StepConfig['retries']): number | undefined {
+  if (retries?.attempts === undefined) return undefined
+  const { attempts, limit } = retries as { attempts: number; limit?: number }
+  if (limit !== undefined) throw new TypeError('Set either attempts or limit of retries, not both')
+  if (!Number.isSafeInteger(attempts) || attempts < 1) {
+    throw new TypeError(`attempts must be a whole number of at least 1, not ${String(attempts)}`)
+  }
+  return attempts
+}
 
 /**
  * Per-step configuration. Adapters that do not support a given option treat
@@ -192,16 +232,18 @@ export type WorkflowFn<TResult = unknown, TInput = unknown> = (
  * synchronous from the adapter's perspective).
  */
 export interface StepConfig {
-  /** Maximum total attempts including the first. Default: adapter-specific (typically 1). */
-  retries?: {
-    /** Total attempts (>= 1). */
-    limit: number
+  /**
+   * Retries of a failing step. Without it, the adapters in this process call the step once. The
+   * Cloudflare adapter leaves it to Workflows, which calls it up to 6 times: 5 retries, 10 seconds
+   * apart at first, then twice as long each time. Set it if a call costs money.
+   */
+  retries?: RetryCount & {
     /** Delay between attempts. String forms: '1 second', '500ms'. */
     delay?: string | number
     /** Backoff curve. Default: 'constant'. */
     backoff?: 'constant' | 'linear' | 'exponential'
   }
-  /** Per-attempt timeout. String or ms. */
+  /** Timeout of each attempt. String or ms. The attempt fails, but what it runs is not stopped. */
   timeout?: string | number
 }
 
@@ -305,7 +347,7 @@ export interface DurableExecutionAdapter {
   /**
    * Run a workflow body to completion. The adapter assigns the run a
    * stable `instanceId`, persists it (where applicable), and invokes `fn`
-   * with a {@link WorkflowContext}.
+   * with a {@link DurableRunContext}.
    *
    * Resolves with the workflow's return value. Rejects with whatever the
    * body or its steps reject with — callers must handle both
@@ -335,7 +377,8 @@ export interface DurableExecutionAdapter {
    * Outside of `run()` (e.g. when the adapter is called directly without a
    * surrounding workflow body) implementations may either: (a) treat
    * `step` as a thin wrapper that calls `fn` once with no replay, or (b)
-   * throw. The in-memory stub picks (a) because it is convenient for tests.
+   * throw. The in-memory stub picks (a) because it is convenient for tests. So does the Cloudflare
+   * adapter, which then ignores `config`: no retries, and no timeout.
    *
    * Step bodies must be idempotent — see the Rules of Workflows.
    */
@@ -405,6 +448,17 @@ export interface InMemoryDurableExecutionOptions {
    * that want to fast-forward time can replace this with a no-op.
    */
   delay?: (ms: number) => Promise<void>
+}
+
+/** Internal: one attempt of a step. What takes too long goes on, but its result is not used. */
+function withinTime<T>(name: string, ms: number, fn: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const cancel = setLocalTimeout(
+      () => reject(new Error(`Step "${name}" took longer than ${ms} ms`)),
+      ms
+    )
+    new Promise<T>((start) => start(fn())).then(resolve, reject).finally(cancel)
+  })
 }
 
 /** Internal: compute backoff delay for retry attempt n (1-based). */
@@ -483,7 +537,7 @@ function createLocalExecution(
 
   // Each workflow context owns its memo. Cache the whole attempt, including
   // retries and instrumentation, so concurrent callers observe the same work.
-  function makeStep(memo?: Map<string, Promise<unknown>>): WorkflowContext['step'] {
+  function makeStep(memo?: Map<string, Promise<unknown>>): DurableRunContext['step'] {
     return function step<T>(
       name: string,
       configOrFn: StepConfig | (() => Promise<T>),
@@ -514,11 +568,12 @@ function createLocalExecution(
     fn: () => Promise<T>
   ): Promise<T> {
     const retries = config?.retries
-    const maxAttempts = retries?.limit ?? 1
+    const maxAttempts = attemptsOf(retries) ?? retries?.limit ?? 1
+    const timeout = config?.timeout === undefined ? undefined : parseDuration(config.timeout)
     let lastErr: unknown
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        return await fn()
+        return await (timeout === undefined ? fn() : withinTime(name, timeout, fn))
       } catch (err) {
         lastErr = err
         if (attempt < maxAttempts && retries) {
@@ -563,10 +618,14 @@ function createLocalExecution(
         },
       }
       if (timeout !== undefined) {
-        cancelTimeout = setLocalTimeout(() => {
-          waiter.remove()
-          reject(new WaitForEventTimeoutError(name, timeout))
-        }, parseDuration(timeout), true)
+        cancelTimeout = setLocalTimeout(
+          () => {
+            waiter.remove()
+            reject(new WaitForEventTimeoutError(name, timeout))
+          },
+          parseDuration(timeout),
+          true
+        )
       }
       queue.add(waiter)
       waiters.set(name, queue)
@@ -591,7 +650,11 @@ function createLocalExecution(
       try {
         await run(name, fn, undefined)
       } catch (err) {
-        if (runtime) getLogger().error(`[durable-execution] Scheduled run "${name}" failed:`, err)
+        if (runtime)
+          getLogger().error(
+            `[durable-execution] Scheduled run "${name}" failed:`,
+            thrownError(err, 'The step')
+          )
       }
     }
 
@@ -702,13 +765,13 @@ export interface InProcessDurableExecutionOptions extends InMemoryDurableExecuti
 
 /**
  * Workflow context handed to bodies invoked through
- * {@link createInProcessDurableExecution}. Identical to {@link WorkflowContext}
+ * {@link createInProcessDurableExecution}. Identical to {@link DurableRunContext}
  * but with an optional `runtime` reference exposing the wrapping
  * {@link WorkflowRuntime} (when one was supplied at construction time).
  *
  * `runtime` is `undefined` when the adapter was constructed without a runtime.
  */
-export interface InProcessWorkflowContext<TInput = unknown> extends WorkflowContext<TInput> {
+export interface InProcessWorkflowContext<TInput = unknown> extends DurableRunContext<TInput> {
   /** The `WorkflowRuntime` wrapped by the adapter, if any. */
   readonly runtime?: WorkflowRuntime
 }
@@ -797,7 +860,10 @@ async function instrumentedStep<T>(
       })
       actionId = id ?? stepName
     } catch (err) {
-      getLogger().error(`[durable-execution] Failed to record action for step "${stepName}":`, err)
+      getLogger().error(
+        `[durable-execution] Failed to record action for step "${stepName}":`,
+        thrownError(err, 'The step')
+      )
     }
   }
 
@@ -806,7 +872,10 @@ async function instrumentedStep<T>(
     result = await execute()
   } catch (err) {
     cascadeStep.fail(err instanceof Error ? err : new Error(String(err)))
-    getLogger().error(`[durable-execution] Step "${stepName}" failed:`, err)
+    getLogger().error(
+      `[durable-execution] Step "${stepName}" failed:`,
+      thrownError(err, 'The step')
+    )
     throw err
   }
 
@@ -817,7 +886,7 @@ async function instrumentedStep<T>(
     } catch (err) {
       getLogger().error(
         `[durable-execution] Failed to complete action for step "${stepName}":`,
-        err
+        thrownError(err, 'The step')
       )
     }
   }

@@ -5,26 +5,16 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import {
-  // Cache storage interface and implementations
+import type {
   CacheStorage,
+} from '../src/index.js'
+import {
   MemoryCache,
-
-  // Specialized caches
   EmbeddingCache,
   GenerationCache,
-
-  // Cache wrapper
   withCache,
-
-  // Utilities
   hashKey,
   createCacheKey,
-
-  // Types
-  CacheEntry,
-  CacheOptions,
-  CacheStats,
 } from '../src/index.js'
 
 describe('CacheStorage interface', () => {

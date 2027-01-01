@@ -6,29 +6,22 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Worker, WorkerRef } from '../src/types.js'
+import type { AgentMessageBus } from '../src/agent-comms.js'
 import {
-  // Types
   type AgentMessage,
   type MessageEnvelope,
   type MessageAck,
   type HandoffRequest,
-  type HandoffResult,
-  type CoordinationPattern,
-  // Message Bus
-  AgentMessageBus,
   createMessageBus,
-  // Core Functions
   sendToAgent,
   broadcastToGroup,
   requestFromAgent,
   onMessage,
   acknowledge,
-  // Coordination Patterns
   requestResponse,
   fanOut,
   fanIn,
   pipeline,
-  // Handoff Protocol
   initiateHandoff,
   acceptHandoff,
   rejectHandoff,
@@ -57,22 +50,6 @@ const agentB: Worker = {
   contacts: {
     api: { endpoint: 'https://api.internal/agent-b', auth: 'bearer' },
   },
-}
-
-const agentC: Worker = {
-  id: 'agent-c',
-  name: 'Agent C',
-  type: 'agent',
-  status: 'available',
-  contacts: {
-    api: { endpoint: 'https://api.internal/agent-c', auth: 'bearer' },
-  },
-}
-
-const agentGroup = {
-  id: 'group-processors',
-  name: 'Processors',
-  members: [agentA, agentB, agentC],
 }
 
 // =============================================================================
@@ -451,6 +428,71 @@ describe('AgentMessageBus', () => {
 
       const pending = bus.getPendingAcks('agent-a')
       expect(pending).not.toContain('msg_014')
+    })
+
+    describe('acknowledgment status', () => {
+      const request = (ttl?: number): AgentMessage => ({
+        id: 'msg_ack',
+        type: 'request',
+        sender: 'agent-a',
+        recipient: 'agent-b',
+        payload: {},
+        timestamp: new Date(),
+        ...(ttl !== undefined && { ttl }),
+      })
+
+      it.each([
+        ['received', 'acknowledged'],
+        ['processed', 'acknowledged'],
+        ['failed', 'failed'],
+      ] as const)('records %s as %s', async (status, expected) => {
+        bus.subscribe('agent-b', vi.fn())
+        await bus.send(request())
+        await bus.acknowledge('msg_ack', 'agent-b', status)
+
+        expect(bus.getMessageStatus('msg_ack')).toBe(expected)
+        expect(bus.getPendingAcks('agent-a')).toEqual([])
+      })
+
+      it.each([
+        ['processed', 'acknowledged'],
+        ['failed', 'failed'],
+      ] as const)('keeps %s when the handler acknowledges', async (status, expected) => {
+        bus.subscribe('agent-b', (message) => bus.acknowledge(message.id, 'agent-b', status))
+        await bus.send(request())
+
+        expect(bus.getMessageStatus('msg_ack')).toBe(expected)
+      })
+
+      it('does not expire a failed message', async () => {
+        vi.useFakeTimers()
+        try {
+          bus.subscribe('agent-b', vi.fn())
+          await bus.send(request(100))
+          await bus.acknowledge('msg_ack', 'agent-b', 'failed')
+          vi.advanceTimersByTime(200)
+
+          expect(bus.getMessageStatus('msg_ack')).toBe('failed')
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it('tells the sender about a failure', async () => {
+        const sender = vi.fn()
+        bus.subscribe('agent-a', sender)
+        bus.subscribe('agent-b', vi.fn())
+        await bus.send(request())
+        await acknowledge(bus, request(), 'failed', undefined, 'disk full')
+
+        expect(sender).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'ack',
+            payload: expect.objectContaining({ status: 'failed', error: 'disk full' }),
+          })
+        )
+        expect(bus.getMessageStatus('msg_ack')).toBe('failed')
+      })
     })
 
     it('should timeout unacknowledged messages', async () => {

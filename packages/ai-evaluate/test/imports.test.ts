@@ -13,8 +13,7 @@
  * - `evaluate()` falls back to esm.sh when the bundler is unavailable or
  *   throws, and with `bundler: false`, with a fetch spy on the URL.
  */
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
-import { gzipSync } from 'node:zlib'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
 import type {
   CreateWorkerOptions,
   CreateWorkerResult,
@@ -38,6 +37,7 @@ import {
 } from '../src/evaluate.js'
 import { PACKAGE_JSON_MODULE } from '../src/shared.js'
 import { createLoaderBridge } from './helpers/loader-bridge.js'
+import { tarball } from './support/packages.js'
 
 const LODASH = { lodash: '4.17.21' }
 const ENTRY =
@@ -49,7 +49,7 @@ const ENTRY =
  * already there), then returns the entry with its bare specifier rewritten
  * to the installed file - the shape of the bundler's transform-only output.
  */
-function fakeRegistryBundler() {
+function fakeRegistryBundler(warnings: string[] = []) {
   const calls: { options: CreateWorkerOptions; hadNodeModules: boolean; files: string[] }[] = []
   const createWorker = async (options: CreateWorkerOptions): Promise<CreateWorkerResult> => {
     const fs = options.files as FileSystem
@@ -74,7 +74,7 @@ function fakeRegistryBundler() {
       /from\s*'([^'./][^']*)'/g,
       (_m, name: string) => `from './node_modules/${name}/index.js'`
     )
-    return { mainModule: entryPoint, modules, warnings: ['fake: flat node_modules'] }
+    return { mainModule: entryPoint, modules, warnings }
   }
   return { createWorker, calls }
 }
@@ -83,7 +83,7 @@ describe('resolveImports', () => {
   beforeEach(() => clearBundlerCache())
 
   it('hands the bundler package.json, the entry and the externals; returns the module map', async () => {
-    const { createWorker, calls } = fakeRegistryBundler()
+    const { createWorker, calls } = fakeRegistryBundler(['fake: flat node_modules'])
     const result = await resolveImports({
       entry: ENTRY,
       dependencies: LODASH,
@@ -223,40 +223,6 @@ describe('MemoryFiles (the bundler FileSystem layer)', () => {
   })
 })
 
-/**
- * A minimal USTAR writer: enough of a tarball for the bundler's installer.
- */
-function tarball(files: Record<string, string>): Uint8Array {
-  const blocks: Uint8Array[] = []
-  const encoder = new TextEncoder()
-  for (const [name, content] of Object.entries(files)) {
-    const data = encoder.encode(content)
-    const header = new Uint8Array(512)
-    const put = (offset: number, text: string) => header.set(encoder.encode(text), offset)
-    put(0, `package/${name}`)
-    put(100, '0000644\0')
-    put(108, '0000000\0')
-    put(116, '0000000\0')
-    put(124, data.length.toString(8).padStart(11, '0') + '\0')
-    put(136, '00000000000\0')
-    put(148, '        ')
-    put(156, '0')
-    put(257, 'ustar\0')
-    put(263, '00')
-    const checksum = header.reduce((sum, byte) => sum + byte, 0)
-    put(148, checksum.toString(8).padStart(6, '0') + '\0 ')
-    blocks.push(header, data, new Uint8Array((512 - (data.length % 512)) % 512))
-  }
-  blocks.push(new Uint8Array(1024))
-  const out = new Uint8Array(blocks.reduce((n, b) => n + b.length, 0))
-  let offset = 0
-  for (const block of blocks) {
-    out.set(block, offset)
-    offset += block.length
-  }
-  return gzipSync(out)
-}
-
 describe('the real installer against a mocked registry (transform-only, no esbuild)', () => {
   const REGISTRY = 'https://registry.example.test'
   const requested: string[] = []
@@ -283,7 +249,7 @@ describe('the real installer against a mocked registry (transform-only, no esbui
       }
       if (url === `${REGISTRY}/lodash/-/lodash-4.17.21.tgz`) {
         return new Response(
-          tarball({
+          await tarball({
             'package.json': JSON.stringify({
               name: 'lodash',
               version: '4.17.21',
@@ -352,6 +318,7 @@ describe('evaluate(): esm.sh fallback', () => {
     vi.restoreAllMocks()
     overrideBundler(null)
   })
+  beforeAll(() => bridge.start(), 60_000)
   afterAll(() => bridge.dispose())
 
   const esmShUrls = () =>
@@ -409,7 +376,7 @@ describe('evaluate(): esm.sh fallback', () => {
   })
 
   it('a bundler result is used as-is, with its warnings surfaced', async () => {
-    const { createWorker } = fakeRegistryBundler()
+    const { createWorker } = fakeRegistryBundler(['fake: flat node_modules'])
     overrideBundler(createWorker)
     const { code, warnings } = await buildWorkerCodeWithWarnings({
       script: "import _ from 'lodash'; return 1",
@@ -423,7 +390,7 @@ describe('evaluate(): esm.sh fallback', () => {
   })
 
   it('bundler warnings reach the caller as warn-level logs', async () => {
-    const { createWorker } = fakeRegistryBundler()
+    const { createWorker } = fakeRegistryBundler(['fake: flat node_modules'])
     overrideBundler(createWorker)
     const result = await evaluate(
       { script: "import _ from 'lodash'; return _.name", dependencies: LODASH },

@@ -19,7 +19,7 @@ import {
 import type { TeamMember } from '../src/index.js'
 
 // Mock the ai-functions module for Agent tests
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockResolvedValue({
     object: { result: 'mocked result' },
   }),
@@ -350,6 +350,34 @@ describe('Team', () => {
 
       expect(result).toBe(true)
       expect(team.getGoals()).toHaveLength(0)
+    })
+  })
+
+  describe('sendTo()', () => {
+    it.each<[string | undefined, string[]]>([
+      [undefined, ['[Team: Ops] To Ann: Hi']],
+      ['slack', ['[Team: Ops] [slack:ops] To Ann: Hi', '[Team: Ops] [slack:oncall] To Ann: Hi']],
+      ['sms', ['[Team: Ops] To Ann: Hi']],
+    ])('writes a line for each channel of the type %s', async (type, lines) => {
+      const role = Role({ name: 'Engineer', description: 'Runs it', skills: [] })
+      const team = Team({
+        name: 'Ops',
+        members: [{ id: 'ann', name: 'Ann', type: 'human', role }],
+        channels: [
+          { id: 'ops', type: 'slack', config: {} },
+          { id: 'oncall', type: 'slack', config: {} },
+          { id: 'list', type: 'email', config: {} },
+        ],
+      })
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      try {
+        const unsent = { sent: false, notes: expect.stringMatching(/console/) }
+        expect(await team.sendTo(['ann'], 'Hi', type)).toEqual(unsent)
+        expect(log.mock.calls.flat()).toEqual(lines)
+        expect(await team.broadcast('Hi', type)).toEqual(unsent)
+      } finally {
+        log.mockRestore()
+      }
     })
   })
 

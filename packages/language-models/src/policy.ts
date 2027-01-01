@@ -13,14 +13,14 @@
  *   data into a policy by applying heuristics (newest frontier model is best,
  *   price within a family is inversely correlated with capability, etc.)
  *
- * Source of truth: OpenRouter raw catalog (data/models.json) + heuristics.
+ * Source of truth: OpenRouter raw catalog (data/models.js) + heuristics.
  * Strategy: runtime derivation, cached. A static snapshot generator could be
  * added later (see `derivePolicy` — it's pure, so you can pre-compute it).
  *
  * @packageDocumentation
  */
 
-import { resolve, get, list, type ModelInfo } from './models.js'
+import { resolve, get, isVariant, list, type ModelInfo } from './models.js'
 import { ALIASES } from './aliases.js'
 
 // ============================================================================
@@ -67,10 +67,11 @@ export interface CircuitBreakerPolicyData {
  * Tiers a model is eligible for.
  *
  * - `immediate`: synchronous online inference (always available)
- * - `flex`: faster-than-batch processing (~minutes, ~50% discount)
- *   — only OpenAI/Bedrock currently
- * - `batch`: batch API processing (~hours, ~50% discount)
- *   — OpenAI/Anthropic/Google/Bedrock/Cloudflare
+ * - `flex`: faster-than-batch processing (~minutes) — only OpenAI/Bedrock currently.
+ *   ai-functions sends ordinary requests for it, at the full price
+ * - `batch`: batch processing (~hours) — OpenAI/Anthropic/Google/Bedrock/Cloudflare.
+ *   ai-functions uses the batch APIs of OpenAI and Anthropic, at half the price. For the
+ *   others it sends ordinary requests, at the full price
  */
 export type BatchTier = 'immediate' | 'flex' | 'batch'
 
@@ -196,6 +197,9 @@ function familyKey(id: string): string {
  * 1. Prefer same-family siblings (e.g. sonnet → opus → haiku within Claude)
  *    ordered by `created` (newer first), then by price descending (more
  *    expensive within a family is usually more capable).
+ *    A model without `added` keeps to siblings without it, so its chain does not change when the list
+ *    gets newer models. The others skip variants, models that are gone and
+ *    those that cost more, such as `gpt-6.2-cyber` at 20 times the price of `gpt-6.2-sol`.
  * 2. Then fall back to frontier-lab seeds, skipping the model itself and
  *    anything from the same family already included.
  * 3. Cap at 4 entries to keep latency bounded.
@@ -204,10 +208,13 @@ function deriveFallbackChain(model: ModelInfo, allModels: ModelInfo[]): string[]
   const chain: string[] = []
   const seen = new Set<string>([model.id])
   const fam = familyKey(model.id)
+  const costsMore = (m: ModelInfo) =>
+    parsePrice(m.pricing.completion) > parsePrice(model.pricing.completion)
 
   // Step 1: same-family siblings, sorted newest-first then by price desc.
   const siblings = allModels
     .filter((m) => m.id !== model.id && familyKey(m.id) === fam)
+    .filter((m) => (model.added ? !isVariant(m) && !m.delisted && !costsMore(m) : !m.added))
     .map((m) => ({
       m,
       created: (m as ModelInfo & { created?: number }).created ?? 0,

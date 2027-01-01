@@ -271,6 +271,7 @@ export {
   type DueTimer,
   type RunStoredMachineOptions,
   type DurableObjectStorageLike,
+  type DurableObjectTransactionLike,
   type DurableObjectStateLike,
   type StateMachineBootOptions,
   type PersistedMachineSnapshot,

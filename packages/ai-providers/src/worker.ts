@@ -15,7 +15,10 @@ import {
   type ProviderId,
   type ProviderConfig,
 } from './registry.js'
-import { cloudflareEmbedding } from './providers/cloudflare.js'
+import { workersAIName } from 'language-models/workers-ai'
+import { cloudflareEmbedding, cloudflareLanguageModel } from './providers/cloudflare.js'
+import { cloudflareGateway } from './gateway-address.js'
+import { firstToken } from './keys.js'
 
 /**
  * Environment bindings for the worker
@@ -71,7 +74,7 @@ export class ProviderServiceCore extends RpcTarget {
   private getConfig(): ProviderConfig {
     return {
       gatewayUrl: this.env.AI_GATEWAY_URL,
-      gatewayToken: this.env.AI_GATEWAY_TOKEN || this.env.DO_TOKEN,
+      gatewayToken: firstToken(this.env.AI_GATEWAY_TOKEN, this.env.DO_TOKEN),
       openaiApiKey: this.env.OPENAI_API_KEY,
       anthropicApiKey: this.env.ANTHROPIC_API_KEY,
       googleApiKey: this.env.GOOGLE_GENERATIVE_AI_API_KEY,
@@ -103,6 +106,7 @@ export class ProviderServiceCore extends RpcTarget {
    * Supports multiple formats:
    * - Provider:model format: 'anthropic:claude-sonnet-4-20250514', 'openai:gpt-4o'
    * - Aliases: 'sonnet', 'opus', 'gpt-4o'
+   * - Cloudflare Workers AI: '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
    * - OpenRouter format: 'meta-llama/llama-3.3-70b-instruct'
    *
    * @example
@@ -113,6 +117,19 @@ export class ProviderServiceCore extends RpcTarget {
    * ```
    */
   async model(id: string): Promise<LanguageModel> {
+    const onWorkersAI = workersAIName(id) ?? /^cloudflare:(.+)/s.exec(id)?.[1]
+    if (onWorkersAI) {
+      const { cloudflareAccountId: accountId, cloudflareApiToken: apiToken } = this.getConfig()
+      const gateway = cloudflareGateway(this.env.AI_GATEWAY_URL)
+      return cloudflareLanguageModel(onWorkersAI, {
+        accountId,
+        apiToken,
+        // Only a gateway of this account can take the call
+        ...(gateway?.accountId === accountId &&
+          gateway && { gateway: undefined, gatewayId: gateway.name }),
+      })
+    }
+
     const registry = await this.getRegistry()
 
     // Check for direct provider:model format (e.g., anthropic:claude-sonnet-4-20250514)
@@ -173,7 +190,9 @@ export class ProviderServiceCore extends RpcTarget {
    * const cf = await core.embeddingModel('cloudflare:@cf/baai/bge-m3')
    * ```
    */
-  async embeddingModel(id: string): Promise<EmbeddingModel<string>> {
+  async embeddingModel(model: string): Promise<EmbeddingModel<string>> {
+    const onWorkersAI = workersAIName(model)
+    const id = onWorkersAI ? `cloudflare:${onWorkersAI}` : model
     const registry = await this.getRegistry()
 
     // Check for cloudflare provider - use AI binding if available
@@ -213,7 +232,7 @@ export class ProviderServiceCore extends RpcTarget {
  * Main provider service exposed via RPC as WorkerEntrypoint
  *
  * Usage:
- *   const providers = await env.PROVIDERS.connect()
+ *   const providers = await env.PROVIDERS.open()
  *   const model = await providers.model('anthropic:claude-sonnet-4-20250514')
  *   const embed = await providers.embeddingModel('cloudflare:@cf/baai/bge-m3')
  */
@@ -221,8 +240,19 @@ export class ProviderService extends WorkerEntrypoint<Env> {
   /**
    * Get a provider service instance - returns an RpcTarget that can be used directly
    */
-  connect(): ProviderServiceCore {
+  open(): ProviderServiceCore {
     return new ProviderServiceCore(this.env)
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): ProviderServiceCore {
+    return this.open()
   }
 }
 

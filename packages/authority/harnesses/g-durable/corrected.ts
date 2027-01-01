@@ -7,9 +7,22 @@
 // the SAME gate. Two-sided harness: every guard MUST error; EXIT 0 proves both halves.
 // =====================================================================================
 import {
-  type Principal, type SeatName, type Seat, type Passed, type DecisionRecord,
-  type GateDecision, type AuthorityGate, type Commitment, type Escalation, type SerializedPassed,
-  executor, authorityGate, escalate, commitThroughSoftware, serialize, remint, stackOf,
+  type Principal,
+  type SeatName,
+  type Seat,
+  type Passed,
+  type DecisionRecord,
+  type AuthorityGate,
+  type Commitment,
+  type Escalation,
+  type SerializedPassed,
+  executor,
+  authorityGate,
+  escalate,
+  commitThroughSoftware,
+  serialize,
+  remint,
+  stackOf,
 } from '../../src/index'
 
 // =====================================================================================

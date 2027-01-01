@@ -1,0 +1,996 @@
+{
+  "format": "support-lab/snapshot@1",
+  "synthetic": true,
+  "attested": false,
+  "source": {
+    "path": "examples/support.mdx",
+    "sha256": "6907779d4a76f341fdeaf2b64f8811d59ccd615cebcce6e1e992af979cd7372d"
+  },
+  "runner": {
+    "sha256": "9558ff156e73c5f94bf5fca2ea8cb05ce83f13e8b10ca265be7e2d55a180bfda"
+  },
+  "reference": {
+    "behavior": {
+      "uri": "examples/support.mdx",
+      "attested": false,
+      "passed": true,
+      "cases": [
+        {
+          "name": "Still waiting",
+          "line": 76,
+          "exampleLine": 76,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 2,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is pending",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "pending",
+              "actual": "pending",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 2,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "First lasting answer",
+          "line": 77,
+          "exampleLine": 77,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is earned",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "earned",
+              "actual": "earned",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "Human assistance",
+          "line": 78,
+          "exampleLine": 78,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": true,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "excluded",
+              "evidence": {
+                "assisted": true,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "Reopened on day three",
+          "line": 79,
+          "exampleLine": 79,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 3
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "excluded",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 3
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "Last day of window",
+          "line": 80,
+          "exampleLine": 80,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 7
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "excluded",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 7
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "Later issue",
+          "line": 81,
+          "exampleLine": 81,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 8,
+                "open": false,
+                "reopened": 8
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is earned",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "earned",
+              "actual": "earned",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 8,
+                "open": false,
+                "reopened": 8
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "No confirmation",
+          "line": 82,
+          "exampleLine": 82,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 0 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 0,
+              "actual": 0,
+              "evidence": {
+                "assisted": false,
+                "confirmed": false,
+                "days": 7,
+                "open": true,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "excluded",
+              "evidence": {
+                "assisted": false,
+                "confirmed": false,
+                "days": 7,
+                "open": true,
+                "reopened": null
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        }
+      ]
+    },
+    "results": [
+      {
+        "id": "durable",
+        "objectiveId": "support",
+        "owner": "Support",
+        "period": "2027-Q1",
+        "metric": "Durable agent resolution rate",
+        "value": 0.83,
+        "evidence": {
+          "owner": "Support",
+          "metric": "Durable agent resolution rate",
+          "value": 0.83,
+          "observations": 100,
+          "source": "fixture://ticket-ledger",
+          "period": "2027-Q1"
+        },
+        "measurement": "met",
+        "status": "blocked",
+        "blockedBy": [
+          "cloud",
+          "review"
+        ]
+      },
+      {
+        "id": "renewals",
+        "objectiveId": "retention",
+        "owner": "Helpdesk",
+        "period": "2027-Q1",
+        "metric": "Paid renewal rate",
+        "value": 0.92,
+        "evidence": {
+          "owner": "Helpdesk",
+          "metric": "Paid renewal rate",
+          "value": 0.92,
+          "observations": 50,
+          "source": "fixture://billing/renewals",
+          "period": "2027-Q1"
+        },
+        "measurement": "met",
+        "status": "met",
+        "blockedBy": []
+      },
+      {
+        "id": "revenue",
+        "objectiveId": "growth",
+        "owner": "Services",
+        "period": "2027-Q1",
+        "metric": "External revenue growth",
+        "value": 0.12,
+        "evidence": {
+          "owner": "Services",
+          "metric": "External revenue growth",
+          "value": 0.12,
+          "observations": 2,
+          "source": "fixture://settlements/external",
+          "period": "2027-Q1"
+        },
+        "measurement": "met",
+        "status": "met",
+        "blockedBy": []
+      },
+      {
+        "id": "earnings",
+        "objectiveId": "profit",
+        "owner": "Foundry",
+        "period": "2027-Q1",
+        "metric": "Operating profit in USD",
+        "measurement": "pending",
+        "status": "pending",
+        "blockedBy": []
+      },
+      {
+        "id": "helpful",
+        "objectiveId": "replies",
+        "owner": "Sam",
+        "period": "2027-Q1",
+        "metric": "Answers rated helpful",
+        "value": 0.94,
+        "evidence": {
+          "owner": "Sam",
+          "metric": "Answers rated helpful",
+          "value": 0.94,
+          "observations": 50,
+          "source": "fixture://survey",
+          "period": "2027-Q1"
+        },
+        "measurement": "met",
+        "status": "met",
+        "blockedBy": []
+      },
+      {
+        "id": "onTime",
+        "objectiveId": "handoffs",
+        "owner": "Jo",
+        "period": "2027-Q1",
+        "metric": "Escalations accepted within one hour",
+        "value": 0.95,
+        "evidence": {
+          "owner": "Jo",
+          "metric": "Escalations accepted within one hour",
+          "value": 0.95,
+          "observations": 20,
+          "source": "fixture://dispatch",
+          "period": "2027-Q1"
+        },
+        "measurement": "met",
+        "status": "met",
+        "blockedBy": []
+      },
+      {
+        "id": "uptime",
+        "objectiveId": "cloud",
+        "owner": "Edge",
+        "period": "2027-Q1",
+        "metric": "Availability",
+        "value": 0.999,
+        "evidence": {
+          "owner": "Edge",
+          "metric": "Availability",
+          "value": 0.999,
+          "observations": 10000,
+          "source": "fixture://probes/uptime",
+          "period": "2027-Q1"
+        },
+        "measurement": "met",
+        "status": "met",
+        "blockedBy": []
+      },
+      {
+        "id": "latency",
+        "objectiveId": "cloud",
+        "owner": "Edge",
+        "period": "2027-Q1",
+        "metric": "p95 latency in ms",
+        "value": 380,
+        "evidence": {
+          "owner": "Edge",
+          "metric": "p95 latency in ms",
+          "value": 380,
+          "observations": 10000,
+          "source": "fixture://probes/latency",
+          "period": "2027-Q1"
+        },
+        "measurement": "missed",
+        "status": "missed",
+        "blockedBy": []
+      },
+      {
+        "id": "routing",
+        "objectiveId": "triage",
+        "owner": "AI triage",
+        "period": "2027-Q1",
+        "metric": "Audited routing accuracy",
+        "value": 0.97,
+        "evidence": {
+          "owner": "AI triage",
+          "metric": "Audited routing accuracy",
+          "value": 0.97,
+          "observations": 100,
+          "source": "fixture://routing-audit",
+          "period": "2027-Q1"
+        },
+        "measurement": "met",
+        "status": "met",
+        "blockedBy": []
+      },
+      {
+        "id": "signed",
+        "objectiveId": "review",
+        "owner": "api.lawyer",
+        "period": "2027-Q1",
+        "metric": "Reviews signed within 24 hours",
+        "value": 0.95,
+        "evidence": {
+          "owner": "api.lawyer",
+          "metric": "Reviews signed within 24 hours",
+          "value": 0.95,
+          "observations": 20,
+          "source": "fixture://review-receipts",
+          "period": "2027-Q1"
+        },
+        "measurement": "insufficient",
+        "status": "insufficient",
+        "blockedBy": []
+      }
+    ],
+    "graph": {
+      "$type": "ObjectiveGraph",
+      "period": "2027-Q1",
+      "objectives": [
+        {
+          "id": "support",
+          "objective": "Resolve problems the first time",
+          "keyResults": [
+            {
+              "id": "durable",
+              "metric": "Durable agent resolution rate",
+              "unit": "percent",
+              "atLeast": 0.8,
+              "minObservations": 100
+            }
+          ],
+          "contributesTo": [
+            "retention"
+          ],
+          "dependsOn": [
+            "cloud",
+            "triage",
+            "review"
+          ],
+          "level": "team",
+          "owner": "Support"
+        },
+        {
+          "id": "retention",
+          "objective": "Keep customers",
+          "keyResults": [
+            {
+              "id": "renewals",
+              "metric": "Paid renewal rate",
+              "unit": "percent",
+              "atLeast": 0.9,
+              "minObservations": 30
+            }
+          ],
+          "contributesTo": [
+            "growth"
+          ],
+          "level": "startup",
+          "owner": "Helpdesk"
+        },
+        {
+          "id": "growth",
+          "objective": "Grow recurring business",
+          "keyResults": [
+            {
+              "id": "revenue",
+              "metric": "External revenue growth",
+              "unit": "percent",
+              "atLeast": 0.1
+            }
+          ],
+          "contributesTo": [
+            "profit"
+          ],
+          "level": "portfolio",
+          "owner": "Services"
+        },
+        {
+          "id": "profit",
+          "objective": "Fund new companies from operations",
+          "keyResults": [
+            {
+              "id": "earnings",
+              "metric": "Operating profit in USD",
+              "atLeast": 50000
+            }
+          ],
+          "level": "studio",
+          "owner": "Foundry"
+        },
+        {
+          "id": "replies",
+          "objective": "Give useful answers without intervention",
+          "keyResults": [
+            {
+              "id": "helpful",
+              "metric": "Answers rated helpful",
+              "unit": "percent",
+              "atLeast": 0.9,
+              "minObservations": 50
+            }
+          ],
+          "contributesTo": [
+            "support"
+          ],
+          "level": "role",
+          "owner": "Sam",
+          "actor": "agent"
+        },
+        {
+          "id": "handoffs",
+          "objective": "Give difficult cases to a specialist",
+          "keyResults": [
+            {
+              "id": "onTime",
+              "metric": "Escalations accepted within one hour",
+              "unit": "percent",
+              "atLeast": 0.95,
+              "minObservations": 10
+            }
+          ],
+          "contributesTo": [
+            "support"
+          ],
+          "level": "role",
+          "owner": "Jo",
+          "actor": "human"
+        },
+        {
+          "id": "cloud",
+          "objective": "Keep the inbox responsive",
+          "keyResults": [
+            {
+              "id": "uptime",
+              "metric": "Availability",
+              "unit": "percent",
+              "atLeast": 0.999
+            },
+            {
+              "id": "latency",
+              "metric": "p95 latency in ms",
+              "atMost": 250
+            }
+          ],
+          "level": "service",
+          "owner": "Edge"
+        },
+        {
+          "id": "triage",
+          "objective": "Route requests correctly",
+          "keyResults": [
+            {
+              "id": "routing",
+              "metric": "Audited routing accuracy",
+              "unit": "percent",
+              "atLeast": 0.95,
+              "minObservations": 100
+            }
+          ],
+          "level": "service",
+          "owner": "AI triage"
+        },
+        {
+          "id": "review",
+          "objective": "Get human sign-off on escalations",
+          "keyResults": [
+            {
+              "id": "signed",
+              "metric": "Reviews signed within 24 hours",
+              "unit": "percent",
+              "atLeast": 0.95,
+              "minObservations": 30
+            }
+          ],
+          "level": "service",
+          "owner": "api.lawyer"
+        }
+      ]
+    }
+  },
+  "faulty": {
+    "behavior": {
+      "uri": "examples/support.mdx",
+      "attested": false,
+      "passed": false,
+      "cases": [
+        {
+          "name": "Still waiting",
+          "line": 76,
+          "exampleLine": 76,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 2,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is pending",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "pending",
+              "actual": "earned",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 2,
+                "open": false,
+                "reopened": null
+              },
+              "passed": false
+            }
+          ],
+          "passed": false
+        },
+        {
+          "name": "First lasting answer",
+          "line": 77,
+          "exampleLine": 77,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is earned",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "earned",
+              "actual": "earned",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "Human assistance",
+          "line": 78,
+          "exampleLine": 78,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": true,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "earned",
+              "evidence": {
+                "assisted": true,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": null
+              },
+              "passed": false
+            }
+          ],
+          "passed": false
+        },
+        {
+          "name": "Reopened on day three",
+          "line": 79,
+          "exampleLine": 79,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 3
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "earned",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 3
+              },
+              "passed": false
+            }
+          ],
+          "passed": false
+        },
+        {
+          "name": "Last day of window",
+          "line": 80,
+          "exampleLine": 80,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 7
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "earned",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 7,
+                "open": false,
+                "reopened": 7
+              },
+              "passed": false
+            }
+          ],
+          "passed": false
+        },
+        {
+          "name": "Later issue",
+          "line": 81,
+          "exampleLine": 81,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 99 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 99,
+              "actual": 99,
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 8,
+                "open": false,
+                "reopened": 8
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is earned",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "earned",
+              "actual": "earned",
+              "evidence": {
+                "assisted": false,
+                "confirmed": true,
+                "days": 8,
+                "open": false,
+                "reopened": 8
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        },
+        {
+          "name": "No confirmation",
+          "line": 82,
+          "exampleLine": 82,
+          "tags": [
+            "@vocabulary(support:1)",
+            "@measures(durable)"
+          ],
+          "checks": [
+            {
+              "line": 71,
+              "text": "the fee is 0 cents",
+              "vocabulary": "support@1",
+              "op": "Fee.check",
+              "expected": 0,
+              "actual": 0,
+              "evidence": {
+                "assisted": false,
+                "confirmed": false,
+                "days": 7,
+                "open": true,
+                "reopened": null
+              },
+              "passed": true
+            },
+            {
+              "line": 72,
+              "text": "agent credit is excluded",
+              "vocabulary": "support@1",
+              "op": "Credit.check",
+              "expected": "excluded",
+              "actual": "excluded",
+              "evidence": {
+                "assisted": false,
+                "confirmed": false,
+                "days": 7,
+                "open": true,
+                "reopened": null
+              },
+              "passed": true
+            }
+          ],
+          "passed": true
+        }
+      ]
+    }
+  }
+}

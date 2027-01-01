@@ -95,6 +95,15 @@ describe('language-models/pricing — required slugs present', () => {
   })
 })
 
+describe('language-models/pricing — Gemini 3 Flash', () => {
+  it('has its own list price, not the one of 3.1 Flash-Lite', () => {
+    const tokens = { inputTokens: 1_000_000, outputTokens: 1_000_000 }
+    const slug = 'vertex/gemini-3-flash'
+    expect(priceFor({ slug, tier: 'standard', ...tokens }).totalUsd).toBeCloseTo(3.5)
+    expect(priceFor({ slug, tier: 'batch', ...tokens }).totalUsd).toBeCloseTo(1.75)
+  })
+})
+
 describe('language-models/pricing — synthetic rate anchors', () => {
   // priceFor() is per-call: the 200K breakpoint applies to a single call's
   // inputTokens. For aggregate cost rollups across many calls, callers

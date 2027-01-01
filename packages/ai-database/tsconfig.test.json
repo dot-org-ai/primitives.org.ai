@@ -1,7 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": ".",
+    // Some tests import the helpers in ../ai-functions/test/support
+    "rootDir": "..",
     "noEmit": true
   },
   "include": ["src/**/*", "test/**/*"],

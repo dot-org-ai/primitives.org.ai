@@ -20,6 +20,17 @@
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
 import { env } from 'cloudflare:test'
 
+const bindings = {
+  ...env,
+  HUMAN_REVIEW_SCOPE: {
+    tenant: 'one',
+    env: 'test',
+    ns: 'shop',
+    branch: 'main',
+    variant: 'control',
+  },
+}
+
 // Types for the expected service interface
 interface ReviewRequest {
   id: string
@@ -249,7 +260,7 @@ describe('HumanReviewServiceCore via connect()', () => {
     // Create a helper function to get a service
     getService = async () => {
       // In real tests this would use env from cloudflare:test
-      const worker = new HumanReviewWorker({ env } as any, {} as any)
+      const worker = new HumanReviewWorker({} as any, bindings as any)
       return worker.connect() as HumanReviewServiceInterface
     }
 
@@ -958,7 +969,8 @@ describe('HumanReviewServiceCore via connect()', () => {
       const inProgress = await service.updateStatus(request.id, 'in_progress')
       expect(inProgress.status).toBe('in_progress')
 
-      const completed = await service.updateStatus(request.id, 'completed')
+      await service.approve(request.id, { decidedBy: 'worker@example.com' })
+      const completed = (await service.getRequest(request.id))!
       expect(completed.status).toBe('completed')
       expect(completed.completedAt).toBeInstanceOf(Date)
     })
@@ -1094,7 +1106,7 @@ describe('Data Persistence', () => {
     const { HumanReviewWorker } = await import('../src/worker.js')
 
     // First connection - create data
-    const worker1 = new HumanReviewWorker({ env } as any, {} as any)
+    const worker1 = new HumanReviewWorker({} as any, bindings as any)
     const service1 = worker1.connect() as HumanReviewServiceInterface
     const created = await service1.requestReview({
       type: 'approval',
@@ -1105,7 +1117,7 @@ describe('Data Persistence', () => {
     const createdId = created.id
 
     // Second connection - verify data persists
-    const worker2 = new HumanReviewWorker({ env } as any, {} as any)
+    const worker2 = new HumanReviewWorker({} as any, bindings as any)
     const service2 = worker2.connect() as HumanReviewServiceInterface
     const retrieved = await service2.getRequest(createdId)
 
@@ -1116,7 +1128,7 @@ describe('Data Persistence', () => {
   it('should persist decisions', async () => {
     const { HumanReviewWorker } = await import('../src/worker.js')
 
-    const worker1 = new HumanReviewWorker({ env } as any, {} as any)
+    const worker1 = new HumanReviewWorker({} as any, bindings as any)
     const service1 = worker1.connect() as HumanReviewServiceInterface
     const request = await service1.requestReview({
       type: 'approval',
@@ -1130,7 +1142,7 @@ describe('Data Persistence', () => {
     })
 
     // New connection
-    const worker2 = new HumanReviewWorker({ env } as any, {} as any)
+    const worker2 = new HumanReviewWorker({} as any, bindings as any)
     const service2 = worker2.connect() as HumanReviewServiceInterface
     const decision = await service2.getDecision(request.id)
 
@@ -1141,7 +1153,7 @@ describe('Data Persistence', () => {
   it('should persist feedback', async () => {
     const { HumanReviewWorker } = await import('../src/worker.js')
 
-    const worker1 = new HumanReviewWorker({ env } as any, {} as any)
+    const worker1 = new HumanReviewWorker({} as any, bindings as any)
     const service1 = worker1.connect() as HumanReviewServiceInterface
     const request = await service1.requestReview({
       type: 'review',
@@ -1156,7 +1168,7 @@ describe('Data Persistence', () => {
     })
 
     // New connection
-    const worker2 = new HumanReviewWorker({ env } as any, {} as any)
+    const worker2 = new HumanReviewWorker({} as any, bindings as any)
     const service2 = worker2.connect() as HumanReviewServiceInterface
     const feedbacks = await service2.listFeedback(request.id)
 
@@ -1170,7 +1182,7 @@ describe('Real AI Gateway integration', () => {
 
   beforeAll(async () => {
     const { HumanReviewWorker } = await import('../src/worker.js')
-    const worker = new HumanReviewWorker({ env } as any, {} as any)
+    const worker = new HumanReviewWorker({} as any, bindings as any)
     service = worker.connect() as HumanReviewServiceInterface
   })
 
@@ -1202,7 +1214,7 @@ describe('Error handling', () => {
 
   beforeEach(async () => {
     const { HumanReviewWorker } = await import('../src/worker.js')
-    const worker = new HumanReviewWorker({ env } as any, {} as any)
+    const worker = new HumanReviewWorker({} as any, bindings as any)
     service = worker.connect() as HumanReviewServiceInterface
   })
 

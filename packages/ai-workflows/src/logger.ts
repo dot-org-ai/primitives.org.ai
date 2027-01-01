@@ -29,6 +29,8 @@
  * ```
  */
 
+import { printableValue } from '@org.ai/types'
+
 /**
  * Logger interface for ai-workflows
  *
@@ -61,12 +63,14 @@ export interface Logger {
 /**
  * Default console logger implementation
  *
- * Uses console.log, console.warn, and console.error.
+ * Uses console.log, console.warn, and console.error. It prints only the name, message, stack, code,
+ * status, cause and inner errors of an error, also of one inside the data: the others can hold secrets,
+ * such as the headers of a request. A logger of the host gets the whole error.
  */
 export const consoleLogger: Logger = {
   log(msg: string, data?: unknown): void {
     if (data !== undefined) {
-      console.log(msg, data)
+      console.log(msg, printableValue(data))
     } else {
       console.log(msg)
     }
@@ -74,7 +78,7 @@ export const consoleLogger: Logger = {
 
   warn(msg: string, data?: unknown): void {
     if (data !== undefined) {
-      console.warn(msg, data)
+      console.warn(msg, printableValue(data))
     } else {
       console.warn(msg)
     }
@@ -82,7 +86,7 @@ export const consoleLogger: Logger = {
 
   error(msg: string, error?: unknown): void {
     if (error !== undefined) {
-      console.error(msg, error)
+      console.error(msg, printableValue(error))
     } else {
       console.error(msg)
     }

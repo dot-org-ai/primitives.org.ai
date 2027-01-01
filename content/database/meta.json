@@ -7,7 +7,7 @@
     "index",
     "---Core---",
     "DB",
-    "...db",
+    "db-instance",
     "schema",
     "---CRUD---",
     "create",

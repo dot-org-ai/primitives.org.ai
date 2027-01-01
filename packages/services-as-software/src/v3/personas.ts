@@ -119,7 +119,7 @@ export interface PedanticPersonaOpts {
    * `parallel-multi-call` mode so each persona can pick its own model
    * (e.g. `Personas.skeptic({ modelHint: 'opus' })` for high-stakes review).
    * Honoured only in `parallel-multi-call`; ignored in `aggregate-single-call`
-   * (the single LLM call uses the panel-level model).
+   * (the single LLM call uses the panel-level model, which `define` requires).
    */
   modelHint?: string
 }
@@ -509,12 +509,7 @@ export interface TimelineRealismPersonaOpts {
  * arbitrary artifact slugs (e.g. `'rfp'`, `'design-doc'`) without a library
  * bump.
  */
-export type ScopeArtifactType =
-  | 'prd'
-  | 'sow'
-  | 'project-brief'
-  | 'epic'
-  | (string & {})
+export type ScopeArtifactType = 'prd' | 'sow' | 'project-brief' | 'epic' | (string & {})
 
 /**
  * Options for {@link Personas.scopeClarity}.
@@ -1020,13 +1015,7 @@ export interface HandoffReadinessPersonaOpts {
  * contract-type slugs (e.g. `'reseller-agreement'`, `'data-processing-agreement'`)
  * without a library bump.
  */
-export type ContractType =
-  | 'msa'
-  | 'sow'
-  | 'nda'
-  | 'employment'
-  | 'sales-order'
-  | (string & {})
+export type ContractType = 'msa' | 'sow' | 'nda' | 'employment' | 'sales-order' | (string & {})
 
 /**
  * Ambiguity-tolerance tier surfaced by {@link Personas.contractualClarity}.

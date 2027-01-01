@@ -35,6 +35,8 @@ The injected binding validates input, obtains the actor and tenant from trusted
 session state and executes a scoped command. It can also wrap a read or an
 external provider. A GitHub, npm or Stripe effect needs its own retry and
 reconciliation semantics. A local receipt alone cannot prove an external effect.
+[Durable effects](../../packages/digital-objects/README.md#effects-outside-the-owner)
+provide them on top of an owner.
 
 ## Ownership and reads
 

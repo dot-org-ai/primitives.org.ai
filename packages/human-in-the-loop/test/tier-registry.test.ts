@@ -9,13 +9,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import {
-  TierRegistry,
-  CascadeTier,
-  TierConfig,
-  FailureType,
-  TierHandler,
-} from '../src/tier-registry.js'
+import type { TierConfig, TierHandler } from '../src/tier-registry.js'
+import { TierRegistry } from '../src/tier-registry.js'
 
 describe('TierRegistry', () => {
   let registry: TierRegistry
@@ -86,7 +81,7 @@ describe('TierRegistry', () => {
     it('should register tier with handlers', () => {
       const handler: TierHandler = {
         canHandle: (failure) => failure.type === 'timeout',
-        handle: async (failure) => ({ handled: true, result: 'retried' }),
+        handle: async (_failure) => ({ handled: true, result: 'retried' }),
       }
 
       registry.registerTier('code', {

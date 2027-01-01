@@ -153,6 +153,40 @@ describe('fallback chain derivation', () => {
   })
 })
 
+describe('fallback chain of the catalog', () => {
+  // What these ran before the list grew on 2026-12-22. A chain that moves changes what people pay.
+  it.each([
+    ['opus', ['anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5']],
+    ['sonnet', ['anthropic/claude-opus-4.5', 'anthropic/claude-haiku-4.5']],
+    ['gpt', ['openai/gpt-5.1', 'openai/gpt-5.1-chat']],
+  ])('keeps the siblings of %s', (alias, siblings) => {
+    expect(policyFor(alias).fallbackChain.slice(0, 2)).toEqual(siblings)
+  })
+
+  it('gives a newer model siblings that the list still has, no variant and none that costs more', () => {
+    const sibling = (id: string, more = {}) => ({
+      id,
+      name: id,
+      context_length: 1,
+      pricing: { prompt: '1', completion: '1' },
+      added: '2026-12-22',
+      ...more,
+    })
+    const model = sibling('anthropic/claude-opus-5.6')
+    const { fallbackChain } = derivePolicy(model, [
+      model,
+      sibling('anthropic/claude-opus-5.6:batch'),
+      sibling('~anthropic/claude-opus-latest'),
+      sibling('anthropic/claude-opus-4', { delisted: true }),
+      sibling('anthropic/claude-fable-5.2', { pricing: { prompt: '2', completion: '2' } }),
+      sibling('anthropic/claude-opus-5.6-pro', { pricing: { prompt: '2', completion: '2' } }),
+      sibling('anthropic/claude-sonnet-5.6'),
+    ])
+    expect(fallbackChain[0]).toBe('anthropic/claude-sonnet-5.6')
+    expect(fallbackChain[1]).toBe('openai/gpt-4o')
+  })
+})
+
 describe('policyFor caching', () => {
   it('returns the same policy instance for the same alias', () => {
     const a = policyFor('sonnet')

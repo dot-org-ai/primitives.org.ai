@@ -1,15 +1,6 @@
-/**
- * Integration tests for human-in-the-loop package
- *
- * These tests use REAL AI calls via the Cloudflare AI Gateway.
- * The gateway caches responses, so repeated test runs are fast and free.
- *
- * Required env vars:
- * - AI_GATEWAY_URL: Cloudflare AI Gateway URL
- * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
- */
+/** The parts of human-in-the-loop, without a model: this package calls none. */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 // Import directly from source files to avoid module resolution issues in Workers
 import { Human, HumanManager } from '../src/human.js'
 import { InMemoryHumanStore } from '../src/store.js'
@@ -37,12 +28,6 @@ import { createWebhookRegistry } from '../src/webhooks.js'
 // Note: helpers.ts creates a global Human instance at module load,
 // which may not work in the Workers test environment
 // import { defineRole, defineTeam, defineGoals, approve, ask, decide, generate, is, notify } from '../src/helpers.js'
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
-
-// Use haiku model for fast/cheap tests
-const TEST_MODEL = 'haiku'
 
 describe('human-in-the-loop exports', () => {
   it('should export Human and HumanManager', () => {
@@ -375,54 +360,68 @@ describe('HumanCircuitBreaker', () => {
   })
 
   it('should close from half-open on success', () => {
-    const breaker = new HumanCircuitBreaker({
-      failureThreshold: 2,
-      resetTimeoutMs: 1, // Immediate transition
-    })
+    vi.useFakeTimers()
+    try {
+      const breaker = new HumanCircuitBreaker({
+        failureThreshold: 2,
+        resetTimeoutMs: 50,
+      })
 
-    breaker.recordFailure()
-    breaker.recordFailure()
-    expect(breaker.state).toBe('open')
+      breaker.recordFailure()
+      breaker.recordFailure()
+      expect(breaker.state).toBe('open')
 
-    // Wait for auto-transition to half-open
-    // Note: state getter auto-transitions after resetTimeoutMs
+      vi.advanceTimersByTime(50)
+      expect(breaker.state).toBe('half_open')
+
+      breaker.recordSuccess()
+      expect(breaker.state).toBe('closed')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
-  it('should transition to half-open after timeout', async () => {
-    const breaker = new HumanCircuitBreaker({
-      failureThreshold: 2,
-      resetTimeoutMs: 50, // Very short for testing
-    })
+  it('should transition to half-open after timeout', () => {
+    vi.useFakeTimers()
+    try {
+      const breaker = new HumanCircuitBreaker({
+        failureThreshold: 2,
+        resetTimeoutMs: 50,
+      })
 
-    breaker.recordFailure()
-    breaker.recordFailure()
-    expect(breaker.state).toBe('open')
+      breaker.recordFailure()
+      breaker.recordFailure()
+      vi.advanceTimersByTime(49)
+      expect(breaker.state).toBe('open')
 
-    // Wait for reset timeout
-    await new Promise((resolve) => setTimeout(resolve, 100))
-
-    // Next state check should show half_open (note underscore)
-    const state = breaker.state
-    expect(['half_open', 'closed']).toContain(state)
+      vi.advanceTimersByTime(1)
+      expect(breaker.state).toBe('half_open')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
 describe('SLATracker', () => {
   it('should track request deadlines', () => {
-    const tracker = new SLATracker({
-      deadlineMs: 60000,
-      warningThresholdMs: 30000,
-    })
+    vi.useFakeTimers()
+    try {
+      const tracker = new SLATracker({
+        deadlineMs: 60000,
+        warningThresholdMs: 30000,
+      })
 
-    const requestId = 'req-123'
-    const result = tracker.track(requestId)
+      const requestId = 'req-123'
+      const result = tracker.track(requestId)
 
-    expect(result.deadline).toBeInstanceOf(Date)
-    expect(result.remainingMs).toBe(60000)
+      expect(result.deadline).toBeInstanceOf(Date)
+      expect(result.remainingMs).toBe(60000)
 
-    const remaining = tracker.getRemainingTime(requestId)
-    expect(remaining).toBeGreaterThan(59000) // Close to 60000
-    expect(remaining).toBeLessThanOrEqual(60000)
+      vi.advanceTimersByTime(500)
+      expect(tracker.getRemainingTime(requestId)).toBe(59500)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('should detect SLA violations', async () => {
@@ -675,56 +674,6 @@ describe('Webhook Registry', () => {
 
 // Note: Helper functions (defineRole, defineTeam, etc.) are tested in other test files.
 // They create a global Human instance at module load, which has environment-specific behavior.
-
-describe.skipIf(!hasGateway)('Human-in-the-loop request handling', () => {
-  let human: HumanManager
-
-  beforeEach(() => {
-    human = Human({
-      defaultTimeout: 60000,
-      autoEscalate: false,
-    })
-  })
-
-  it('should create approval workflow', async () => {
-    // approve() method creates and returns a pending approval response
-    // In a real scenario, this would block until human response
-    // For testing, we just verify the API works
-    expect(human.approve).toBeDefined()
-    expect(typeof human.approve).toBe('function')
-  })
-
-  it('should support ask workflow', async () => {
-    expect(human.ask).toBeDefined()
-    expect(typeof human.ask).toBe('function')
-  })
-
-  it('should support do workflow', async () => {
-    expect(human.do).toBeDefined()
-    expect(typeof human.do).toBe('function')
-  })
-
-  it('should support decide workflow', async () => {
-    expect(human.decide).toBeDefined()
-    expect(typeof human.decide).toBe('function')
-  })
-
-  it('should support review workflow', async () => {
-    expect(human.review).toBeDefined()
-    expect(typeof human.review).toBe('function')
-  })
-
-  it('should support notify workflow', async () => {
-    expect(human.notify).toBeDefined()
-    expect(typeof human.notify).toBe('function')
-  })
-
-  it('should get request queue', async () => {
-    const queue = await human.getQueue({ status: 'pending' })
-    expect(queue).toBeDefined()
-    expect(Array.isArray(queue)).toBe(true)
-  })
-})
 
 describe('Escalation flow', () => {
   it('should handle escalation routing', async () => {

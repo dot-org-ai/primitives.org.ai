@@ -31,6 +31,7 @@ import {
   type ForEachProgress,
   type ForEachActionsAPI,
 } from '../src/ai-promise-db.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe('ai-promise-db', () => {
   beforeEach(() => {
@@ -1583,11 +1584,11 @@ describe('ai-promise-db', () => {
   describe('forEach persistence', () => {
     it('resumes from the public action checkpoint after a notification fails', async () => {
       const provider = createMemoryProvider()
-      const { db } = DB({ Lead: { name: 'string' } }, { provider })
+      const { db } = dynamicDB({ Lead: { name: 'string' } }, { provider })
       await db.Lead.create({ name: 'Ada' })
       await db.Lead.create({ name: 'Ben' })
       const visits: string[] = []
-      const process = (lead: { name: string }) => visits.push(lead.name)
+      const process = (lead: { name: unknown }) => visits.push(lead.name as string)
       await expect(
         db.Lead.forEach(process, {
           persist: true,

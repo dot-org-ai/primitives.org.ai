@@ -1,17 +1,19 @@
 /**
- * Worker Export Tests (RED phase)
- *
- * Tests for the /worker export that provides AgentService as a WorkerEntrypoint.
- * AgentService.connect() returns AgentServiceCore (RpcTarget) for agent operations.
- *
- * IMPORTANT: NO MOCKS - These tests run against real AI Gateway (with cache: true)
- * and real Durable Objects for agent state/memory using @cloudflare/vitest-pool-workers.
- *
- * These tests should FAIL initially because src/worker.ts doesn't exist yet.
+ * AgentService of the /worker export, with real Durable Objects. `model` of the fixtures answers in
+ * place of Workers AI.
  */
 
-import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
-import { env } from 'cloudflare:test'
+import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest'
+import { createExecutionContext, env } from 'cloudflare:test'
+import { model, planSteps } from './fixtures/host.js'
+
+const hostEnv = { ...env, AI: model }
+
+/** A model that stops at the limit of the request */
+const cutOff = (response: string) => async (_model: string, input: { max_tokens: number }) => ({
+  response,
+  usage: { completion_tokens: input.max_tokens },
+})
 
 // Types for expected agent interfaces
 interface AgentConfig {
@@ -190,7 +192,7 @@ describe('AgentServiceCore via connect()', () => {
     const { AgentService } = await import('../src/worker.js')
 
     getService = async () => {
-      const worker = new AgentService({ env } as any, {} as any)
+      const worker = new AgentService(createExecutionContext(), hostEnv as any)
       return worker.connect() as AgentServiceInterface
     }
   })
@@ -475,6 +477,55 @@ describe('AgentServiceCore via connect()', () => {
         expect(plan.steps.length).toBeGreaterThan(0)
       })
 
+      it('has exactly the steps of the model', async () => {
+        const plan = await service.plan(agentId, 'Decide')
+        expect(plan.steps).toEqual([
+          { ...planSteps[0], id: 'step-1', status: 'pending', dependencies: [] },
+          { ...planSteps[1], id: 'step-2', status: 'pending', dependencies: ['step-1'] },
+        ])
+      })
+
+      it.each<[string, (() => Promise<unknown>) | undefined, RegExp]>([
+        ['there is no model', undefined, /AI binding/],
+        [
+          'the model fails',
+          async () => {
+            throw new Error('overloaded')
+          },
+          /overloaded/,
+        ],
+        ['the model says nothing', async () => ({ response: '' }), /no answer/],
+        ['the answer is no JSON', async () => ({ response: 'First, think.' }), /no valid plan/],
+        ['the plan is empty', async () => ({ response: '{"steps":[]}' }), /no valid plan/],
+        [
+          'a step has no action',
+          async () => ({ response: '{"steps":[{"description":"Go"}]}' }),
+          /no valid plan/,
+        ],
+        ['the plan was cut off', cutOff('{"steps":[{"action":"go"}]}'), /cut off/],
+        ...[
+          '"description":5',
+          '"description":{"a":1}',
+          '"dependencies":"step-1"',
+          '"dependencies":{}',
+          '"dependencies":[1]',
+        ].map((field): [string, () => Promise<unknown>, RegExp] => [
+          `a step has ${field}`,
+          async () => ({ response: `{"steps":[{"action":"go",${field}}]}` }),
+          /no valid plan/,
+        ]),
+      ])('throws and keeps the old plan when %s', async (_name, run, error) => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'p', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const grant = { scope, authorize: () => true }
+        const { id } = await new AgentServiceCore(hostEnv as any, grant).create({ name: 'A' })
+        const old = await new AgentServiceCore(hostEnv as any, grant).plan(id, 'Old')
+
+        const mute = new AgentServiceCore({ ...env, AI: run && { run } } as any, grant)
+        await expect(mute.plan(id, 'New')).rejects.toThrow(error)
+        expect(await mute.getPlan(id)).toEqual(old)
+      })
+
       it('should create plan steps with dependencies', async () => {
         const plan = await service.plan(agentId, 'Complex multi-step task')
 
@@ -538,16 +589,82 @@ describe('AgentServiceCore via connect()', () => {
         expect(result.id).toBeDefined()
         expect(result.action).toBe('think')
         expect(result.status).toBe('success')
+        expect(result.result).toBe('An answer of the model')
         expect(result.duration).toBeGreaterThan(0)
       })
 
-      it('should execute with tool invocation', async () => {
-        const result = await service.execute(agentId, 'analyze', {
-          data: 'Test data for analysis',
-        })
+      it('does not pretend to run a tool, because a tool here has no code', async () => {
+        const result = await service.execute(agentId, 'analyze', { data: 'Test data' })
+        expect(result).toMatchObject({ action: 'analyze', status: 'failure' })
+        expect(result.error).toMatch(/"analyze".*no code/)
+        expect(result.result).toBeUndefined()
+      })
 
-        expect(result.action).toBe('analyze')
-        expect(result.result).toBeDefined()
+      it.each([
+        ['there is no model', undefined, /AI binding/],
+        ['the model says nothing', async () => ({ response: '' }), /no answer/],
+        ['the model says only spaces', async () => ({ response: ' \n' }), /no answer/],
+        ['the answer was cut off', cutOff('Life is'), /cut off/],
+      ])('fails when %s', async (_name, run, error) => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const host = { ...env, AI: run && { run } }
+        const mute = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const ids = [(await mute.create({ name: 'A' })).id, (await mute.create({ name: 'B' })).id]
+
+        const thought = await mute.execute(ids[0]!, 'think', { about: 'life' })
+        expect(thought.status).toBe('failure')
+        expect(thought.error).toMatch(error)
+        expect(thought.result).toBeUndefined()
+
+        const team = await mute.coordinate({ type: 'collaborative', agents: ids, goal: 'Agree' })
+        expect(team).toMatchObject({ status: 'failed', results: {} })
+        expect(team.errors?.[ids[1]!]).toMatch(error)
+        expect(team.consensus).toBeUndefined()
+      })
+
+      it.each([
+        [{}, '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
+        [{ WORKERS_AI_MODEL: '@cf/own/model' }, '@cf/own/model'],
+      ])('with the variables %j asks %s', async (vars, model) => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const run = vi.fn(async () => ({ response: 'Hello' }))
+        const host = { ...env, ...vars, AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        expect((await core.execute(id, 'think', {})).status).toBe('success')
+        expect(run).toHaveBeenCalledWith(model, expect.anything())
+      })
+
+      it('uses the context window of the chosen model', async () => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const usage = { completion_tokens: 100, total_tokens: 40_100 }
+        const run = vi.fn(async () => ({ response: 'Yes.', usage }))
+        const WORKERS_AI_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'
+        const host = { ...env, WORKERS_AI_MODEL, AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        const thought = await core.execute(id, 'think', { about: 'word '.repeat(32_000) })
+        expect(thought).toMatchObject({ status: 'success', result: 'Yes.' })
+        expect(run).toHaveBeenCalledWith(
+          WORKERS_AI_MODEL,
+          expect.objectContaining({ max_tokens: 2048 })
+        )
+      })
+
+      it('names the model and the variable and keeps the error of the AI when the request fails', async () => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const run = async () => Promise.reject(new Error('5007: No such model'))
+        const host = { ...env, WORKERS_AI_MODEL: '@cf/own/model', AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        const { status, error } = await core.execute(id, 'think', {})
+        expect(status).toBe('failure')
+        expect(error).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
+        expect(error).toContain('5007: No such model')
       })
 
       it('should handle action failure gracefully', async () => {
@@ -559,7 +676,7 @@ describe('AgentServiceCore via connect()', () => {
 
       it('should update agent status during execution', async () => {
         // Start action (don't await yet)
-        const actionPromise = service.execute(agentId, 'longRunningTask', {})
+        const actionPromise = service.execute(agentId, 'think', {})
 
         // Check if agent status changes (may need timing adjustment)
         const agent = await service.get(agentId)
@@ -575,7 +692,10 @@ describe('AgentServiceCore via connect()', () => {
           description: 'Test objective',
           priority: 'high',
         })
-        const plan = await service.plan(agentId)
+        const { steps } = await service.plan(agentId)
+        const plan = await service.updatePlan(agentId, {
+          steps: steps.map((step) => ({ ...step, action: 'think' })),
+        })
         const stepId = plan.steps[0]!.id
 
         const result = await service.executeStep(agentId, stepId)
@@ -588,7 +708,10 @@ describe('AgentServiceCore via connect()', () => {
           description: 'Step test objective',
           priority: 'high',
         })
-        const plan = await service.plan(agentId)
+        const { steps } = await service.plan(agentId)
+        const plan = await service.updatePlan(agentId, {
+          steps: steps.map((step) => ({ ...step, action: 'think' })),
+        })
         const stepId = plan.steps[0]!.id
 
         await service.executeStep(agentId, stepId)
@@ -762,6 +885,36 @@ describe('AgentServiceCore via connect()', () => {
         expect(result.duration).toBeGreaterThan(0)
       })
 
+      it.each(['sequential', 'parallel'] as const)(
+        'fails when an agent of a %s team does not exist',
+        async (type) => {
+          const agents = ['nobody', agent1Id]
+          const result = await service.coordinate({ type, agents, goal: 'Go' })
+          expect(result.status).toBe('failed')
+          expect(result.errors).toEqual({ nobody: 'Agent not found: nobody' })
+          expect(Object.keys(result.results)).toEqual([agent1Id])
+        }
+      )
+
+      it.each(['sequential', 'parallel', 'hierarchical', 'collaborative', 'competitive'] as const)(
+        'refuses a %s team of nobody',
+        async (type) => {
+          const team = service.coordinate({ type, agents: [], goal: 'Agree' })
+          await expect(team).rejects.toThrow(/at least one agent/)
+        }
+      )
+
+      it('refuses a type of team that it does not know', async () => {
+        const team = service.coordinate({ type: 'swarm' as never, agents: [agent1Id] })
+        await expect(team).rejects.toThrow('Unknown type of coordination: swarm')
+      })
+
+      it('runs a lead who is not in the list of agents', async () => {
+        const config = { lead: agent1Id }
+        const team = await service.coordinate({ type: 'hierarchical', agents: [], config })
+        expect(Object.keys(team.results)).toEqual([agent1Id])
+      })
+
       it('should coordinate agents in parallel', async () => {
         const result = await service.coordinate({
           type: 'parallel',
@@ -796,7 +949,8 @@ describe('AgentServiceCore via connect()', () => {
         })
 
         expect(result.pattern.type).toBe('collaborative')
-        expect(result.consensus).toBeDefined()
+        expect(result.status).toBe('completed')
+        expect(result.consensus).toBe('An answer of the model')
       })
 
       it('should coordinate competitive selection', async () => {
@@ -869,7 +1023,7 @@ describe('Data Persistence', () => {
     const { AgentService } = await import('../src/worker.js')
 
     // First connection - create agent
-    const worker1 = new AgentService({ env } as any, {} as any)
+    const worker1 = new AgentService(createExecutionContext(), hostEnv as any)
     const service1 = worker1.connect() as AgentServiceInterface
     const created = await service1.create({ name: 'PersistentAgent' })
     const createdId = created.id
@@ -880,7 +1034,7 @@ describe('Data Persistence', () => {
     })
 
     // Second connection - verify persistence
-    const worker2 = new AgentService({ env } as any, {} as any)
+    const worker2 = new AgentService(createExecutionContext(), hostEnv as any)
     const service2 = worker2.connect() as AgentServiceInterface
     const retrieved = await service2.get(createdId)
 
@@ -890,52 +1044,6 @@ describe('Data Persistence', () => {
     const goals = await service2.getGoals(createdId)
     expect(goals.length).toBe(1)
     expect(goals[0]!.description).toBe('Persistent goal')
-  })
-})
-
-describe('Real AI Gateway Integration', () => {
-  let service: AgentServiceInterface
-
-  beforeAll(async () => {
-    const { AgentService } = await import('../src/worker.js')
-    const worker = new AgentService({ env } as any, {} as any)
-    service = worker.connect() as AgentServiceInterface
-  })
-
-  it('should access AI Gateway through env binding', () => {
-    expect(env).toBeDefined()
-    // env.AI should be available in workers environment
-  })
-
-  it('should use real AI for planning (cached response)', async () => {
-    const agent = await service.create({
-      name: 'AIAgent',
-      model: 'claude-sonnet-4-20250514',
-    })
-
-    await service.setGoal(agent.id, {
-      description: 'Write a haiku about clouds',
-      priority: 'medium',
-    })
-
-    const plan = await service.plan(agent.id)
-
-    expect(plan).toBeDefined()
-    expect(plan.steps.length).toBeGreaterThan(0)
-  })
-
-  it('should use real AI for action execution', async () => {
-    const agent = await service.create({
-      name: 'ActionAIAgent',
-      model: 'claude-sonnet-4-20250514',
-    })
-
-    const result = await service.execute(agent.id, 'reason', {
-      about: 'why the sky is blue',
-    })
-
-    expect(result.status).toBe('success')
-    expect(result.result).toBeDefined()
   })
 })
 

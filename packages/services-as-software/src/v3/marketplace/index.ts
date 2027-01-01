@@ -11,6 +11,7 @@ export type {
   MarketplaceListingRendered,
   MarketplaceVisibility,
 } from './listing.js'
+export { listingAudiences } from './listing.js'
 
 export type {
   RuntimeUnit,

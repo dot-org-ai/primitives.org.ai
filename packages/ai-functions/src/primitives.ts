@@ -19,7 +19,7 @@
  * const evaluated = await ideas.map(idea => ({
  *   idea,
  *   viable: is`${idea} is viable`,
- *   market: ai`market size for ${idea}`,
+ *   market: write`market size for ${idea}`,
  * }))
  *
  * // Only await at the end
@@ -31,16 +31,23 @@
  * @packageDocumentation
  */
 
+import type { AIPromise } from './ai-promise.js'
 import {
-  AIPromise,
   createAITemplateFunction,
+  type FieldsFunction,
+  createPromptPromise,
   parseTemplateWithDependencies,
-  isAIPromise,
+  type ResultRules,
 } from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
+import { LISTS_SCHEMA, listsFrom } from './lists.js'
+import { jsonText, Later, orLater, promisesIn, settle } from './prompt.js'
 import type { SimpleSchema } from './schema.js'
+import type { FunctionOptions } from './template.js'
+import { completeText } from './output-limit.js'
 import type {
   AgenticFunctionDefinition,
+  AutoDefineOptions,
   AutoDefineResult,
   CodeFunctionDefinition,
   DefinedFunction,
@@ -49,6 +56,7 @@ import type {
   GenerativeFunctionDefinition,
   HumanChannel,
   HumanFunctionDefinition,
+  DefineOfType,
 } from './types.js'
 import {
   createDefinedFunction,
@@ -56,6 +64,7 @@ import {
   functions,
   generateCode,
 } from './function-registry.js'
+import { readFetchConfig } from './sandbox.js'
 
 // ============================================================================
 // Types
@@ -150,7 +159,7 @@ async function generateTextContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  return result.text
+  return completeText(result, options.maxTokens)
 }
 
 async function generateJsonContent(
@@ -211,10 +220,7 @@ async function generateListsContent(
 ): Promise<Record<string, string[]>> {
   const result = await generateObject({
     model,
-    schema: {
-      categories: ['Category names as strings'],
-      data: 'JSON string containing the categorized lists',
-    },
+    schema: LISTS_SCHEMA,
     prompt: `Generate categorized lists for: ${prompt}\n\nFirst identify appropriate category names, then provide the lists as a JSON object.`,
     system:
       options.system ||
@@ -222,16 +228,7 @@ async function generateListsContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  const obj = result.object as { categories: string[]; data: string }
-  try {
-    return JSON.parse(obj.data) as Record<string, string[]>
-  } catch {
-    const lists: Record<string, string[]> = {}
-    for (const cat of obj.categories || []) {
-      lists[cat] = []
-    }
-    return lists
-  }
+  return listsFrom(result.object)
 }
 
 async function generateBooleanContent(
@@ -355,8 +352,8 @@ async function generateSlidesContent(
  *
  * @example
  * ```ts
- * // Simple text generation
- * const text = await ai`write a poem about ${topic}`
+ * // Without a field, the answer is in `result`. For a text, use `write`
+ * const { result } = await ai`write a poem about ${topic}`
  *
  * // Dynamic schema from destructuring - no await needed!
  * const { summary, keyPoints, conclusion } = ai`write about ${topic}`
@@ -367,7 +364,10 @@ async function generateSlidesContent(
  * const improved = ai`improve ${conclusion}`
  * ```
  */
-export const ai = createAITemplateFunction<unknown>('object')
+export const ai = createAITemplateFunction<Record<string, any>>('object') as FieldsFunction<
+  Record<string, any>,
+  any
+>
 
 /**
  * Generate text content
@@ -384,7 +384,7 @@ export const write = createAITemplateFunction<string>('text')
  *
  * @example
  * ```ts
- * const code = await code`email validation function`
+ * const source = await code`email validation function`
  * ```
  */
 export const code = createAITemplateFunction<string>('text', {
@@ -403,7 +403,7 @@ export const code = createAITemplateFunction<string>('text', {
  * const evaluated = await list`startup ideas`.map(idea => ({
  *   idea,
  *   viable: is`${idea} is viable`,
- *   market: ai`market size for ${idea}`,
+ *   market: write`market size for ${idea}`,
  * }))
  *
  * // Async iteration
@@ -419,27 +419,32 @@ export const list = createAITemplateFunction<string[]>('list')
  *
  * @example
  * ```ts
- * // Destructuring infers the schema!
- * const { pros, cons } = await lists`pros and cons of ${topic}`
+ * // Destructuring infers the schema, so do it before `await`
+ * const { pros, cons } = lists`pros and cons of ${topic}`
+ * console.log(await pros, await cons)
  *
- * // No await - pipeline with other functions
+ * // Pipeline with other functions
  * const { benefits, risks, costs } = lists`analysis of ${project}`
- * const summary = ai`summarize: benefits=${benefits}, risks=${risks}`
+ * const summary = write`summarize: benefits=${benefits}, risks=${risks}`
  * console.log(await summary)
  * ```
  */
-export const lists = createAITemplateFunction<Record<string, string[]>>('lists')
+export const lists = createAITemplateFunction<Record<string, string[]>>('lists') as FieldsFunction<
+  Record<string, string[]>,
+  string[]
+>
 
 /**
- * Extract structured data with dynamic schema
+ * Extract a list of texts
  *
  * @example
  * ```ts
- * // Dynamic schema from destructuring
- * const { name, email, phone } = await extract`contact info from ${document}`
- *
- * // As array
  * const emails = await extract`email addresses from ${text}`
+ *
+ * // For objects, use `generate`
+ * const contacts = await generate('extract', `contacts from ${text}`, {
+ *   schema: { items: [{ name: 'Full name', email: 'Email address' }] },
+ * })
  * ```
  */
 export const extract = createAITemplateFunction<unknown[]>('extract')
@@ -477,7 +482,7 @@ export const is = createAITemplateFunction<boolean>('boolean')
  *
  * @example
  * ```ts
- * const diagram = await diagram`user authentication flow`
+ * const authentication = await diagram`user authentication flow`
  * ```
  */
 export const diagram = createAITemplateFunction<string>('text', {
@@ -489,7 +494,7 @@ export const diagram = createAITemplateFunction<string>('text', {
  *
  * @example
  * ```ts
- * const slides = await slides`quarterly review`
+ * const deck = await slides`quarterly review`
  * ```
  */
 export const slides = createAITemplateFunction<string>('text', {
@@ -498,61 +503,50 @@ export const slides = createAITemplateFunction<string>('text', {
 
 /**
  * Generate an image
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `image()` of `digital-workers` generates images.
  */
-export const image = createAITemplateFunction<Buffer>('text')
+export const image: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('image() is not supported yet: it cannot generate an image.')
+}
 
 /**
  * Generate a video
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `video()` of `digital-workers` generates videos.
  */
-export const video = createAITemplateFunction<Buffer>('text')
+export const video: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('video() is not supported yet: it cannot generate a video.')
+}
 
 // ============================================================================
 // Agentic Functions
 // ============================================================================
 
 /**
- * Execute a task
+ * Describe how a task would be done. Calls no tools and does nothing itself
  *
  * @example
  * ```ts
- * const { summary, actions } = await do`send welcome email to ${user}`
+ * import { do as act } from 'ai-functions'
+ *
+ * const { summary, actions } = await act`send welcome email to ${user}`
  * ```
  */
-function doImpl(
-  promptOrStrings: string | TemplateStringsArray,
-  ...args: unknown[]
-): AIPromise<{ summary: string; actions: string[] }> {
-  let prompt: string
-  let dependencies: { promise: AIPromise<unknown>; path: string[] }[] = []
-
-  if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
-    const parsed = parseTemplateWithDependencies(promptOrStrings, ...args)
-    prompt = parsed.prompt
-    dependencies = parsed.dependencies
-  } else {
-    prompt = promptOrStrings as string
-  }
-
-  const promise = new AIPromise<{ summary: string; actions: string[] }>(prompt, {
-    type: 'object',
-    baseSchema: {
-      summary: 'Summary of what was done',
-      actions: ['List of actions taken'],
-    },
-    system: 'You are a task executor. Describe what actions you would take.',
-  })
-
-  for (const dep of dependencies) {
-    promise.addDependency(dep.promise, dep.path)
-  }
-
-  return promise
-}
+const doImpl = createAITemplateFunction<{ summary: string; actions: string[] }>('object', {
+  baseSchema: {
+    summary: 'Summary of what was done',
+    actions: ['List of actions taken'],
+  },
+  system: 'You are a task executor. Describe what actions you would take.',
+})
 
 export { doImpl as do }
 
 /**
- * Conduct research on a topic
+ * Write what a model knows about a topic. Does not search or read the web
  *
  * @example
  * ```ts
@@ -564,6 +558,11 @@ export const research = createAITemplateFunction<{
   findings: string[]
   sources: string[]
 }>('object', {
+  baseSchema: {
+    summary: 'Summary of the research',
+    findings: ['List of findings'],
+    sources: ['List of sources'],
+  },
   system: 'You are a research analyst. Provide thorough research.',
 })
 
@@ -573,46 +572,32 @@ export const research = createAITemplateFunction<{
 
 /**
  * Read a URL and convert to markdown
+ *
+ * Not supported yet: it always throws. It used to ask a model, which cannot open the URL and made the
+ * content up. Fetch the page yourself and pass its text to another function, such as `summarize`.
  */
-export const read = createAITemplateFunction<string>('text')
+export const read: ReturnType<typeof createAITemplateFunction<string>> = () => {
+  throw new Error(
+    'read() is not supported yet: it cannot open a URL. Fetch the page and pass its text instead.'
+  )
+}
 
 /**
  * Browse a URL with browser automation
  *
- * @experimental This function is experimental and returns mock data.
- * The actual implementation will use Stagehand or Playwright for browser automation.
- * Do not rely on this function in production code until it is fully implemented.
- *
- * @param urlOrStrings - URL string or template literal
- * @param args - Template literal values
- * @returns Browser automation interface with do, extract, screenshot, and close methods
- *
- * @example
- * ```ts
- * const browser = await browse`https://example.com`
- * await browser.do('click the login button')
- * const data = await browser.extract('user profile information')
- * const screenshot = await browser.screenshot()
- * await browser.close()
- * ```
+ * Not supported yet: it always rejects. It used to return an object whose methods did nothing and
+ * returned made-up data.
  */
 export async function browse(
-  urlOrStrings: string | TemplateStringsArray,
-  ...args: unknown[]
+  _urlOrStrings: string | TemplateStringsArray,
+  ..._args: unknown[]
 ): Promise<{
   do: (action: string) => Promise<void>
   extract: (query: string) => Promise<unknown>
   screenshot: () => Promise<Buffer>
   close: () => Promise<void>
 }> {
-  // EXPERIMENTAL: This is a placeholder implementation returning mock data.
-  // Actual implementation would use Stagehand or Playwright for browser automation.
-  return {
-    do: async () => {},
-    extract: async () => ({}),
-    screenshot: async () => Buffer.from('screenshot'),
-    close: async () => {},
-  }
+  throw new Error('browse() is not supported yet: it has no browser to open a page with.')
 }
 
 // ============================================================================
@@ -621,6 +606,8 @@ export async function browse(
 
 /**
  * LLM as judge - compare options and pick the best
+ *
+ * Throws if the model does not give the number of one of the options.
  *
  * @example
  * ```ts
@@ -631,62 +618,85 @@ export function decide(
   criteriaOrStrings: string | TemplateStringsArray,
   ...templateArgs: unknown[]
 ): <T>(...options: T[]) => AIPromise<T> {
-  let criteria: string
-
-  if (Array.isArray(criteriaOrStrings) && 'raw' in criteriaOrStrings) {
-    criteria = criteriaOrStrings.reduce((acc, str, i) => acc + str + (templateArgs[i] ?? ''), '')
-  } else {
-    criteria = criteriaOrStrings as string
-  }
+  const isTemplate = Array.isArray(criteriaOrStrings) && 'raw' in criteriaOrStrings
+  const strings: readonly string[] = isTemplate ? criteriaOrStrings : [criteriaOrStrings as string]
+  const values = isTemplate ? templateArgs.map((value) => value ?? '') : []
 
   return <T>(...options: T[]): AIPromise<T> => {
-    const optionDescriptions = options
-      .map((opt, i) => `Option ${i + 1}: ${JSON.stringify(opt)}`)
-      .join('\n')
+    const descriptions = options.map((option) => {
+      const promises = promisesIn(option)
+      return promises.length > 0
+        ? new Later(async () => jsonText(await settle(option)), promises)
+        : orLater(() => jsonText(option))
+    })
+    const parts = [
+      'Given these options:\n',
+      ...options.map((_option, i) => `${i > 0 ? '\n' : ''}Option ${i + 1}: `),
+    ]
+    const [start = '', ...rest] = strings
+    parts.push(`\n\nChoose the best option based on: ${start}`, ...rest)
+    // The first two texts have no value between them
+    const texts = [`${parts[0]}${parts[1]}`, ...parts.slice(2)]
 
-    const promise = new AIPromise<T>(
-      `Given these options:\n${optionDescriptions}\n\nChoose the best option based on: ${criteria}`,
+    return createPromptPromise<T>(
+      parseTemplateWithDependencies(
+        texts as unknown as TemplateStringsArray,
+        ...descriptions,
+        ...values
+      ),
       {
         type: 'object',
-        baseSchema: {
-          chosenIndex: 'The index (1-based) of the best option as a number',
-          reasoning: 'Brief explanation of why this option is best',
+        rules: {
+          schema: () => ({
+            chosenIndex: 'The index (1-based) of the best option as a number',
+            reasoning: 'Brief explanation of why this option is best',
+          }),
+          finish: (generated, done) => (done ? chosenOption(options, generated) : generated),
         },
       }
     )
-
-    // Override resolve to return the actual option
-    const originalResolve = promise.resolve.bind(promise)
-    ;(promise as { resolve: () => Promise<T> }).resolve = async () => {
-      const result = (await originalResolve()) as { chosenIndex: string | number }
-      const index =
-        typeof result.chosenIndex === 'string'
-          ? parseInt(result.chosenIndex, 10)
-          : result.chosenIndex
-      return options[index - 1] as T
-    }
-
-    return promise
   }
+}
+
+/** The option with the 1-based number that a model gave. Throws if there is none. */
+function chosenOption<T>(options: T[], generated: unknown): T {
+  const { chosenIndex } = (generated ?? {}) as { chosenIndex?: unknown }
+  const index =
+    typeof chosenIndex === 'string' && /^\s*\d+\s*$/.test(chosenIndex)
+      ? Number(chosenIndex)
+      : chosenIndex
+  if (Number.isInteger(index) && (index as number) >= 1 && (index as number) <= options.length) {
+    return options[(index as number) - 1] as T
+  }
+  throw new Error(
+    `The model chose none of the ${options.length} options: ${JSON.stringify(chosenIndex)}`
+  )
 }
 
 // ============================================================================
 // Human-in-the-Loop Functions
 // ============================================================================
 
-export interface HumanOptions extends GenerateOptions {
-  channel?: HumanChannel
-  assignee?: string
-  timeout?: number
-  webhook?: string
-}
-
+/**
+ * A request for a person, which nobody has received or answered.
+ *
+ * `ask`, `approve` and `review` only write it. Send it yourself, or use `digital-workers` or
+ * `human-in-the-loop`, which ask a person and return the answer.
+ */
 export interface HumanResult<T = unknown> {
-  pending: boolean
+  /** Always true: nobody was asked */
+  pending: true
+  /** An ID for this request, to match an answer with it. Not made by the model. */
   requestId: string
+  /** The request, as the person will read it. A part of a stream may not have it yet. */
+  text?: string
+  /** Never set. No model can answer for a person. */
   response?: T
+  /** Never set */
   respondedBy?: string
+  /** Never set */
   respondedAt?: Date
+  /** The request for one channel: see `channel` of `HumanRequestOptions` */
   artifacts?: {
     slackBlocks?: unknown[]
     emailHtml?: string
@@ -695,31 +705,104 @@ export interface HumanResult<T = unknown> {
   }
 }
 
-/**
- * Ask a human for input
- */
-export const ask = createAITemplateFunction<HumanResult<string>>('object', {
-  system: 'Generate content for human interaction.',
-})
+export interface HumanRequestOptions extends FunctionOptions {
+  /**
+   * Also write `artifacts` for this channel: `slackBlocks` for workspace, `emailHtml` for email,
+   * `smsText` for sms, and `webComponent` for web and chat. Nothing is sent.
+   */
+  channel?: HumanChannel
+}
+
+/** @deprecated Use `HumanRequestOptions`. `ask`, `approve` and `review` take no other options. */
+export type HumanOptions = HumanRequestOptions
+
+type Artifact = keyof NonNullable<HumanResult['artifacts']>
+
+const ARTIFACTS: Record<Artifact, SimpleSchema> = {
+  slackBlocks: ['Slack Block Kit block, as JSON'],
+  emailHtml: 'The request as the HTML body of an email',
+  webComponent: 'The request as a React component',
+  smsText: 'The request as an SMS of at most 160 characters',
+}
+
+const CHANNEL_ARTIFACT: Partial<Record<HumanChannel, Artifact>> = {
+  workspace: 'slackBlocks',
+  email: 'emailHtml',
+  sms: 'smsText',
+  web: 'webComponent',
+  chat: 'webComponent',
+}
+
+/** Let the model write a request, and take nothing else from it */
+function humanRequestRules({ channel }: HumanRequestOptions): ResultRules {
+  const requestId = crypto.randomUUID()
+  const artifact = channel && CHANNEL_ARTIFACT[channel]
+  return {
+    schema: (accessedProps) => {
+      const text = 'The request, as the person will read it'
+      if (artifact) return { text, artifacts: { [artifact]: ARTIFACTS[artifact] } }
+      return accessedProps.has('artifacts') ? { text, artifacts: ARTIFACTS } : { text }
+    },
+    finish: (generated): HumanResult => {
+      const { text, artifacts } = (
+        typeof generated === 'string' ? { text: generated } : generated ?? {}
+      ) as { text?: unknown; artifacts?: Record<string, unknown> | null }
+      const written = Object.keys(ARTIFACTS).flatMap((key) =>
+        artifacts?.[key] === undefined ? [] : [[key, artifacts[key]]]
+      )
+      return {
+        pending: true,
+        requestId,
+        ...(typeof text === 'string' && { text }),
+        ...(written.length > 0 && { artifacts: Object.fromEntries(written) }),
+      }
+    },
+  }
+}
+
+type HumanRequestFunction<T> = ((
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => AIPromise<HumanResult<T>>) &
+  ((prompt: string, options?: HumanRequestOptions) => AIPromise<HumanResult<T>>)
+
+const createHumanRequestFunction = <T>(what: string): HumanRequestFunction<T> =>
+  createAITemplateFunction<HumanResult<T>>(
+    'object',
+    {
+      system: `Write ${what} for a person. Nobody has read or answered it yet, so state no answer.`,
+    },
+    humanRequestRules
+  )
 
 /**
- * Request human approval
+ * Write a question for a person. **This asks nobody**, so the result is always `pending`.
+ *
+ * For an answer, use `ask` of `digital-workers`, or `human-in-the-loop`.
  */
-export const approve = createAITemplateFunction<HumanResult<{ approved: boolean; notes?: string }>>(
-  'object',
-  {
-    system: 'Generate an approval request.',
-  }
+export const ask = createHumanRequestFunction<string>('a question')
+
+/**
+ * Write an approval request for a person. **This asks nobody**, so the result is always
+ * `pending` and never an approval. The result is an object, so `if (await approve(…))` is
+ * always true.
+ *
+ * For a decision, use `approve` of `digital-workers`, or `human-in-the-loop`.
+ */
+export const approve = createHumanRequestFunction<{ approved: boolean; notes?: string }>(
+  'an approval request'
 )
 
 /**
- * Request human review
+ * Write a review request for a person. **This asks nobody**, so the result is always `pending`.
+ *
+ * For a review, use `human-in-the-loop`.
  */
-export const review = createAITemplateFunction<
-  HumanResult<{ rating?: number; feedback: string; approved?: boolean }>
->('object', {
-  system: 'Generate a review request.',
-})
+export const review = createHumanRequestFunction<{
+  rating?: number
+  feedback: string
+  approved?: boolean
+}>('a review request')
 
 // ============================================================================
 // Auto-Define Functions
@@ -731,12 +814,31 @@ export const review = createAITemplateFunction<
 // generateObject().
 // ============================================================================
 
+const FUNCTION_TYPES = ['code', 'generative', 'agentic', 'human'] as const
+const HUMAN_CHANNELS = ['chat', 'email', 'phone', 'sms', 'workspace', 'web'] as const
+
+/** The type that a model chose. Throws if there is none, because a guess could answer for a person. */
+function chosenType(name: string, type: unknown): AutoDefineResult['type'] {
+  const text = typeof type === 'string' ? type.trim().toLowerCase() : undefined
+  const chosen = FUNCTION_TYPES.find((each) => each === text)
+  if (chosen) return chosen
+  throw new Error(
+    `The model gave no known type for the function '${name}': ${JSON.stringify(type)}. ` +
+      'Define it with define.code(), define.generative(), define.agentic() or define.human().'
+  )
+}
+
+/** The channel that a model chose, or web */
+const chosenChannel = (channel: unknown): HumanChannel =>
+  channel === 'slack' ? 'workspace' : HUMAN_CHANNELS.find((each) => each === channel) ?? 'web'
+
 /**
  * Analyze a function call and determine what type of function it should be
  */
 async function analyzeFunction(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  fetch: AutoDefineOptions['fetch']
 ): Promise<AutoDefineResult> {
   // Convert camelCase/snake_case to readable name
   const readableName = name
@@ -755,7 +857,7 @@ async function analyzeFunction(
   const result = await generateObject({
     model: 'sonnet',
     schema: {
-      type: 'code | generative | agentic | human',
+      type: FUNCTION_TYPES.join(' | '),
       reasoning: 'Why this function type is appropriate (1-2 sentences)',
       description: 'What this function does',
       output: 'string | object | image | video | audio',
@@ -765,7 +867,7 @@ async function analyzeFunction(
       instructions: 'Instructions for agentic/human functions',
       needsTools: 'true | false',
       suggestedTools: ['Names of tools that might be needed'],
-      channel: 'slack | email | web | sms | custom',
+      channel: HUMAN_CHANNELS.join(' | '),
     },
     system: `You are an expert at designing AI functions. Analyze the function name and arguments to determine the best function type.
 
@@ -779,7 +881,7 @@ Guidelines:
 - Most functions should be "generative" - they generate content or structured data
 - Use "code" ONLY when the task is a deterministic algorithm expressible as a self-contained function body (no model, no external state). If it needs a model at run time, it is "generative", not "code".
 - Use "agentic" when the task requires research, multiple steps, or external tool use
-- Use "human" when human judgment/approval is essential`,
+- Use "human" when human judgment/approval is essential. If the result says what a person approved, decided, reviewed or answered, it is "human", and never another type. No model may answer for a person`,
     prompt: `Analyze this function call and determine how to define it:
 
 Function Name: ${name}
@@ -794,7 +896,7 @@ Determine:
   })
 
   const analysis = result.object as {
-    type: string
+    type: unknown
     reasoning: string
     description: string
     output: string
@@ -804,8 +906,9 @@ Determine:
     instructions: string
     needsTools: string
     suggestedTools: string[]
-    channel: string
+    channel: unknown
   }
+  const type = chosenType(name, analysis.type)
 
   // Build the function definition based on the analysis
   let definition: FunctionDefinition
@@ -817,7 +920,7 @@ Determine:
     returnType: analysis.returnType as SimpleSchema,
   }
 
-  switch (analysis.type) {
+  switch (type) {
     case 'code': {
       // `Code` is deterministic — it cannot be a call-time model invocation.
       // Author a self-contained TS body ONCE here (at define time), then carry
@@ -829,7 +932,9 @@ Determine:
           args: baseDefinition.args,
           returnType: baseDefinition.returnType,
           language: 'typescript',
-          instructions: `${analysis.instructions ?? ''}\n\nWrite the body of a single function that receives a parameter named \`args\` (an object with the keys above) and \`return\`s the result. Do not include the function signature, imports, or surrounding declarations — only the statements that go inside the function body.`.trim(),
+          instructions: `${
+            analysis.instructions ?? ''
+          }\n\nWrite the body of a single function that receives a parameter named \`args\` (an object with the keys above) and \`return\`s the result. Do not include the function signature, imports, or surrounding declarations — only the statements that go inside the function body.`.trim(),
         },
         args
       )
@@ -839,6 +944,7 @@ Determine:
         language: 'typescript' as const,
         instructions: analysis.instructions,
         code: authored,
+        ...(fetch !== undefined && { fetch }),
       }
       break
     }
@@ -858,7 +964,7 @@ Determine:
       definition = {
         ...baseDefinition,
         type: 'human' as const,
-        channel: (analysis.channel || 'web') as HumanChannel,
+        channel: chosenChannel(analysis.channel),
         instructions:
           analysis.instructions || `Please review and respond to this ${readableName} request`,
         promptTemplate: analysis.promptTemplate,
@@ -866,7 +972,6 @@ Determine:
       break
 
     case 'generative':
-    default:
       definition = {
         ...baseDefinition,
         type: 'generative' as const,
@@ -878,7 +983,7 @@ Determine:
   }
 
   return {
-    type: analysis.type as 'code' | 'generative' | 'agentic' | 'human',
+    type,
     reasoning: analysis.reasoning,
     definition,
   }
@@ -915,6 +1020,10 @@ function inferArgsSchema(
   return schema
 }
 
+/** The same text for a `fetch` with the same effect: no value is `true`, and `null` is `false` */
+const networkOf = (fetch: AutoDefineOptions['fetch'] = true): string =>
+  JSON.stringify(Array.isArray(fetch) ? [...new Set(fetch)].sort() : fetch ?? false)
+
 /**
  * Auto-define a function based on its name and arguments, or define with explicit definition
  *
@@ -923,12 +1032,16 @@ function inferArgsSchema(
  * - What it should return
  * - How it should be implemented
  *
- * When called with a FunctionDefinition, creates the function directly.
+ * If it is a code function, a model writes the code, and by default that code can reach the network.
+ * `{ fetch: false }` as the third argument prevents that. The `ai` proxy has no such option.
  *
  * @example
  * ```ts
  * // Auto-define from name and example args
  * const planTrip = await define('planTrip', { destination: 'Tokyo', travelers: 2 })
+ *
+ * // If a model writes code for it, that code gets no network
+ * const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
  *
  * // Or define explicitly
  * const summarize = define.generative({
@@ -948,16 +1061,31 @@ function inferArgsSchema(
  */
 async function autoDefineImpl(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  options?: AutoDefineOptions | null
 ): Promise<DefinedFunction> {
+  const fetch = readFetchConfig(options?.fetch)
+
   // Check if already defined
   const existing = functions.get(name)
   if (existing) {
+    const { definition } = existing
+    if (
+      fetch !== undefined &&
+      definition.type === 'code' &&
+      definition.handler === undefined &&
+      networkOf(definition.fetch) !== networkOf(fetch)
+    ) {
+      throw new Error(
+        `Function '${name}' is already defined with another \`fetch\`. ` +
+          `Delete it first with functions.delete('${name}'), or use another name.`
+      )
+    }
     return existing
   }
 
   // Analyze and define the function
-  const { definition } = await analyzeFunction(name, args)
+  const { definition } = await analyzeFunction(name, args, fetch)
 
   // Create the defined function
   const definedFn = createDefinedFunction(definition)
@@ -978,58 +1106,50 @@ export const define = Object.assign(autoDefineImpl, {
    * Supply a `handler` (canonical) or an inline `code` body. To have a model
    * *author* code instead, use {@link generateCode} or `define.generative`.
    */
-  code: <TOutput, TInput>(
-    definition: Omit<CodeFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'code', ...definition } as CodeFunctionDefinition<
-      TOutput,
-      TInput
-    >)
-    functions.set(definition.name, fn as DefinedFunction)
+  code: ((definition: Omit<CodeFunctionDefinition, 'type'>) => {
+    // By name, because the spread misses one that is inherited, and then the network is open
+    const { fetch } = definition
+    const fn = createDefinedFunction({
+      type: 'code',
+      ...definition,
+      ...(fetch !== undefined && { fetch }),
+    } as CodeFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'code'>,
 
   /**
    * Define a generative function
    */
-  generative: <TOutput, TInput>(
-    definition: Omit<GenerativeFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'generative', ...definition } as GenerativeFunctionDefinition<
-      TOutput,
-      TInput
-    >)
-    functions.set(definition.name, fn as DefinedFunction)
+  generative: ((definition: Omit<GenerativeFunctionDefinition, 'type'>) => {
+    const fn = createDefinedFunction({
+      type: 'generative',
+      ...definition,
+    } as GenerativeFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'generative'>,
 
   /**
    * Define an agentic function
    */
-  agentic: <TOutput, TInput>(
-    definition: Omit<AgenticFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'agentic', ...definition } as AgenticFunctionDefinition<
-      TOutput,
-      TInput
-    >)
-    functions.set(definition.name, fn as DefinedFunction)
+  agentic: ((definition: Omit<AgenticFunctionDefinition, 'type'>) => {
+    const fn = createDefinedFunction({
+      type: 'agentic',
+      ...definition,
+    } as AgenticFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'agentic'>,
 
   /**
    * Define a human-in-the-loop function
    */
-  human: <TOutput, TInput>(
-    definition: Omit<HumanFunctionDefinition<TOutput, TInput>, 'type'>
-  ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'human', ...definition } as HumanFunctionDefinition<
-      TOutput,
-      TInput
-    >)
-    functions.set(definition.name, fn as DefinedFunction)
+  human: ((definition: Omit<HumanFunctionDefinition, 'type'>) => {
+    const fn = createDefinedFunction({ type: 'human', ...definition } as HumanFunctionDefinition)
+    functions.set(definition.name, fn)
     return fn
-  },
+  }) as DefineOfType<'human'>,
 })
 
 // ============================================================================
@@ -1068,7 +1188,8 @@ export interface AIProxy {
   /** Define a function with full definition */
   defineFunction: typeof defineFunction
   /** Dynamic function calls */
-  [key: string]: unknown
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [key: string]: any
 }
 
 /**

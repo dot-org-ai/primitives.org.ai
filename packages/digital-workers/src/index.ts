@@ -42,29 +42,29 @@
  *
  * 1. `$.do('Worker.notify', data)` - Durable action
  * 2. `$.send('Worker.notify', data)` - Fire and forget
- * 3. `$.notify(target, message)` - Convenience method (when using withWorkers)
+ * 3. `$.notify(target, message)` - Convenience method (after `$.extend(workers)`)
  *
  * @example
  * ```ts
  * import { Workflow } from 'ai-workflows'
- * import { registerWorkerActions, withWorkers } from 'digital-workers'
+ * import { createDollar } from 'business-as-code'
+ * import { workers } from 'digital-workers'
  *
- * const workflow = Workflow($ => {
- *   registerWorkerActions($)
- *   const worker$ = withWorkers($)
+ * const workflow = Workflow(workflow => {
+ *   const $ = createDollar({ workflow }).extend(workers)
  *
- *   $.on.Expense.submitted(async (expense) => {
+ *   $.on.Expense.submitted<Expense>(async (expense, $) => {
  *     // These route to REAL workers via REAL channels
- *     await worker$.notify(finance, `New expense: ${expense.amount}`)
+ *     await $.notify(finance, `New expense: ${expense.amount}`)
  *
- *     const approval = await worker$.approve(
+ *     const approval = await $.approve(
  *       `Expense: $${expense.amount}`,
  *       manager,
  *       { via: 'slack' }  // Actually sends to Slack!
  *     )
  *
  *     if (approval.approved) {
- *       await worker$.notify(expense.submitter, 'Expense approved!')
+ *       await $.notify(expense.submitter, 'Expense approved!')
  *     }
  *   })
  * })
@@ -78,8 +78,7 @@ export type * from './types.js'
 
 // Export workflow integration
 export {
-  registerWorkerActions,
-  withWorkers,
+  workers,
   handleNotify,
   handleAsk,
   handleApprove,
@@ -213,6 +212,9 @@ export type {
   DeliveryResult,
   Address,
   TransportHandler,
+  DeliveryOptions,
+  TransportRegistry,
+  Transports,
 } from './transports.js'
 
 export {
@@ -417,6 +419,7 @@ export {
   isApproved,
   isRejected,
 } from './transports/email.js'
+export { readApprovalDecision, type ApprovalDecision } from './utils/decision.js'
 
 export type {
   // Provider types
@@ -429,6 +432,8 @@ export type {
   EmailTransportConfig,
   EmailTemplateOptions,
   // Approval types
+  ParseReplyOptions,
+  SentEmail,
   ApprovalRequestData,
   ParsedEmailReply,
   InboundEmail,

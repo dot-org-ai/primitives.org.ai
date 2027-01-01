@@ -9,7 +9,7 @@
  */
 
 import type { TestSuite, ClientFactory } from '../types.js'
-import { assertDefined, assertTrue, assertType, retry } from '../helpers.js'
+import { assertDefined, assertTrue, retry } from '../helpers.js'
 
 /**
  * Create the Smoke test suite

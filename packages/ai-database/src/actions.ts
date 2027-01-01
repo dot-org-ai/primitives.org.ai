@@ -128,6 +128,8 @@
  * ```
  */
 
+import { ActionStatus, isTerminalActionStatus } from 'digital-objects/action-status'
+
 // Re-export action types from schema
 export type { DBAction, ActionsAPI, CreateActionOptions } from './schema.js'
 
@@ -141,8 +143,9 @@ export type { ActionStatus } from './types.js'
  *
  * ```
  * pending -> active -> completed
- *                  \-> failed
- *                  \-> cancelled
+ *        |         \-> failed
+ *        |         \-> cancelled
+ *        \-> refused
  * ```
  *
  * - `pending`: Action created but not started
@@ -150,27 +153,17 @@ export type { ActionStatus } from './types.js'
  * - `completed`: Action finished successfully
  * - `failed`: Action encountered an error
  * - `cancelled`: Action was cancelled before completion
+ * - `refused`: Action never ran, because a rule, a limit or an approver said no
  */
-export const ActionStatuses = {
-  /** Action created but not yet started */
-  PENDING: 'pending',
-  /** Action is currently running */
-  ACTIVE: 'active',
-  /** Action completed successfully */
-  COMPLETED: 'completed',
-  /** Action failed with an error */
-  FAILED: 'failed',
-  /** Action was cancelled */
-  CANCELLED: 'cancelled',
-} as const
+export const ActionStatuses = ActionStatus
 
 /**
  * Type for action status values
  */
-export type ActionStatusType = (typeof ActionStatuses)[keyof typeof ActionStatuses]
+export type { ActionStatusType } from 'digital-objects/action-status'
 
 /**
- * Check if an action is in a terminal state (completed, failed, or cancelled)
+ * Check if an action is in a terminal state (completed, failed, cancelled, or refused)
  *
  * @example
  * ```ts
@@ -181,7 +174,7 @@ export type ActionStatusType = (typeof ActionStatuses)[keyof typeof ActionStatus
  * ```
  */
 export function isTerminal(status: string): boolean {
-  return status === 'completed' || status === 'failed' || status === 'cancelled'
+  return isTerminalActionStatus(status)
 }
 
 /**
@@ -278,6 +271,8 @@ export function formatActionStatus(action: {
       return `failed: ${action.error ?? 'unknown error'}`
     case 'cancelled':
       return 'cancelled'
+    case 'refused':
+      return `refused: ${action.error ?? 'no reason given'}`
     default:
       return action.status
   }

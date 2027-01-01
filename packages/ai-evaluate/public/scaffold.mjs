@@ -1,7 +1,7 @@
 /**
- * ai-evaluate v2.4.0
+ * ai-evaluate v3.1.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-09-08T14:20:32.133Z
+ * Generated: 2026-12-23T11:41:51.716Z
  *
  * @license MIT
  */
@@ -13,13 +13,131 @@ const logs = [];
 
 // Capture console output
 const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
+// An Error is its name and message: its own fields are none of them, and can hold secrets
+const __errorText__ = (error) => {
+  const read = (field) => {
+    try { return String(error[field] ?? ''); } catch { return ''; }
+  };
+  return [read('name'), read('message')].filter(Boolean).join(': ');
+};
+// Never throws: a log must not end the script
+const __logText__ = (value) => {
+  try {
+    if (value instanceof Error) return __errorText__(value);
+    if (typeof value !== 'object') return String(value);
+    // The objects that the present one is in
+    const parents = [];
+    return JSON.stringify(value, function (key, inner) {
+      // Not the second argument, which is what toJSON() gave
+      if (this[key] instanceof Error) return __errorText__(this[key]);
+      if (typeof inner === 'bigint') return String(inner);
+      if (typeof inner !== 'object' || inner === null) return inner;
+      while (parents.length > 0 && parents.at(-1) !== this) parents.pop();
+      if (parents.includes(inner)) return '[Circular]';
+      parents.push(inner);
+      return inner;
+    });
+  } catch {
+    return '[a value without a text]';
+  }
+};
+// A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
+// in it, so without a port, all up to the last '@' within 500 characters of the line goes.
+// An address in quotes or <> ends at the same quote, if a comma, a bracket or the like follows. If a
+// login has exactly that in it, the rest stays: "https://me:12",secret@host" cannot be told from
+// "https://localhost:80","me@host".
+const __logins__ = new RegExp([
+  // In quotes, also without a login, so that the last form does not look behind the quote
+  /(?<=(?<!\\)(\\{0,9})(["'\x60])[\w+.-]{0,30}:?)\/\/(?:[^\s/"'\x60<>\\]*@)?(?=[^\s/?#@:"'\x60<>\\]+(?::\d+)?(?:[/?#][^\s@"'\x60<>\\]*)?\1\2(?:[\s,;:)\]}]|$))/,
+  /(?<=<[\w+.-]{0,30}:?)\/\/(?:[^\s/"'\x60<>\\]*@)?(?=[^\s/?#@:"'\x60<>\\]+(?::\d+)?(?:[/?#][^\s@"'\x60<>\\]*)?>(?:[\s,;:)\]}]|$))/,
+  // The address of a repository. Any other path after the colon can be a password.
+  /(?<=ssh:)\/\/git@(?=[^\s/:@\\]+:[^\s/@]+\/[^\s@]{1,300}?\.git(?:#[^\s@]{0,100})?(?:\s|$))/,
+  /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/,
+].map((form) => form.source).join('|'), 'g');
+const __withoutLogins__ = (text) => text.replace(__logins__, '//');
+// The code and message of the cause of an Error, or ''
+const __causeText__ = (error) => {
+  try {
+    const { cause } = error;
+    const texts = typeof cause === 'object' && cause !== null ? [cause.code, cause.message] : [cause];
+    return texts.filter((text) => typeof text === 'string' && text).map(__withoutLogins__).join(': ');
+  } catch {
+    return '';
+  }
+};
+// What the console of the host gets of an Error: its stack, and the text of its cause
+const __hostError__ = (error) => {
+  let stack;
+  try { stack = error.stack; } catch {}
+  const text = __withoutLogins__(typeof stack === 'string' && stack ? stack : __errorText__(error));
+  const cause = __causeText__(error);
+  return cause ? text + '\nCause: ' + cause : text;
+};
+// What it gets of another object that a handler threw. The other fields can hold secrets.
+const __hostThrown__ = (thrown) => {
+  const read = (object, field) => {
+    try { return object[field]; } catch { return undefined; }
+  };
+  const inner = read(thrown, 'error');
+  const texts = [read(thrown, 'message'), inner, read(inner, 'message')];
+  const found = texts.find((value) => typeof value === 'string' && value);
+  const text = found ? __withoutLogins__(found) : 'an object without a message';
+  const details = ['code', 'status'].flatMap((field) => {
+    const value = read(thrown, field);
+    const isShort = typeof value === 'number' || (typeof value === 'string' && value && value.length <= 50);
+    return isShort ? [field + ' ' + value] : [];
   });
-  originalConsole[level](...args);
+  return details.length > 0 ? text + ' (' + details.join(', ') + ')' : text;
+};
+// What the console of the host gets: each Error, also one inside objects and lists, without its own
+// fields. A value without an Error stays as it is. Of the others, 10 levels are looked at.
+const __hostValue__ = (value) => {
+  const isObject = (item) => typeof item === 'object' && item !== null;
+  const isData = (item) => {
+    const prototype = Object.getPrototypeOf(item);
+    return Array.isArray(item) || prototype === null || Object.hasOwn(prototype, 'hasOwnProperty');
+  };
+  // Not the values themselves, which would call a getter
+  const fieldsOf = (item) => Object.getOwnPropertyDescriptors(item);
+  const seen = new Set();
+  const hasError = (item, level) => {
+    if (!isObject(item) || seen.has(item)) return false;
+    seen.add(item);
+    if (item instanceof Error) return true;
+    if (!isData(item)) return false;
+    if (level > 10) return true;
+    const fields = fieldsOf(item);
+    // Also the symbols, which the console prints
+    return Reflect.ownKeys(fields).some((key) => hasError(fields[key].value, level + 1));
+  };
+  const copies = new Map();
+  const copy = (item, level) => {
+    if (!isObject(item)) return item;
+    if (item instanceof Error) return __hostError__(item);
+    if (copies.has(item)) return copies.get(item);
+    if (!isData(item)) return item;
+    if (level > 10) return '[nested too deeply]';
+    const result = Array.isArray(item) ? [] : Object.create(Object.getPrototypeOf(item));
+    copies.set(item, result);
+    const fields = fieldsOf(item);
+    for (const key of Reflect.ownKeys(fields)) {
+      if ('value' in fields[key]) fields[key].value = copy(fields[key].value, level + 1);
+    }
+    return Object.defineProperties(result, fields);
+  };
+  try {
+    // Only the SDK marks what was thrown
+    if (typeof __thrownObjects__ !== 'undefined' && __thrownObjects__.has(value) && !(value instanceof Error)) {
+      return __hostThrown__(value);
+    }
+    return hasError(value, 1) ? copy(value, 1) : value;
+  } catch {
+    return __logText__(value);
+  }
+};
+const captureConsole = (level) => (...args) => {
+  logs.push({ level, message: args.map(__logText__).join(' '), timestamp: Date.now() });
+  originalConsole[level](...args.map(__hostValue__));
 };
 console.log = captureConsole('log');
 console.warn = captureConsole('warn');
@@ -91,7 +209,223 @@ const expect = (actual) => {
   const matchers = {
     toBe: (expected) => {
       if (actual !== expected) {
-        throw new Error(\
+        throw new Error(`Expected ${JSON.stringify(expected)} but got ${JSON.stringify(actual)}`);
+      }
+    },
+    toEqual: (expected) => {
+      if (!deepEqual(actual, expected)) {
+        throw new Error(`Expected ${JSON.stringify(expected)} but got ${JSON.stringify(actual)}`);
+      }
+    },
+    toStrictEqual: (expected) => {
+      if (!deepEqual(actual, expected)) {
+        throw new Error(`Expected ${JSON.stringify(expected)} but got ${JSON.stringify(actual)}`);
+      }
+    },
+    toBeTruthy: () => {
+      if (!actual) throw new Error(`Expected truthy but got ${JSON.stringify(actual)}`);
+    },
+    toBeFalsy: () => {
+      if (actual) throw new Error(`Expected falsy but got ${JSON.stringify(actual)}`);
+    },
+    toBeNull: () => {
+      if (actual !== null) throw new Error(`Expected null but got ${JSON.stringify(actual)}`);
+    },
+    toBeUndefined: () => {
+      if (actual !== undefined) throw new Error(`Expected undefined but got ${JSON.stringify(actual)}`);
+    },
+    toBeDefined: () => {
+      if (actual === undefined) throw new Error('Expected defined but got undefined');
+    },
+    toBeNaN: () => {
+      if (!Number.isNaN(actual)) throw new Error(`Expected NaN but got ${actual}`);
+    },
+    toContain: (item) => {
+      if (Array.isArray(actual)) {
+        if (!actual.includes(item)) throw new Error(`Expected array to contain ${JSON.stringify(item)}`);
+      } else if (typeof actual === 'string') {
+        if (!actual.includes(item)) throw new Error(`Expected string to contain "${item}"`);
+      } else {
+        throw new Error('toContain only works on arrays and strings');
+      }
+    },
+    toContainEqual: (item) => {
+      if (!Array.isArray(actual)) throw new Error('toContainEqual only works on arrays');
+      if (!actual.some(v => deepEqual(v, item))) {
+        throw new Error(`Expected array to contain ${JSON.stringify(item)}`);
+      }
+    },
+    toHaveLength: (length) => {
+      if (actual?.length !== length) {
+        throw new Error(`Expected length ${length} but got ${actual?.length}`);
+      }
+    },
+    toHaveProperty: function(path, value) {
+      const parts = typeof path === 'string' ? path.split('.') : [path];
+      let obj = actual;
+      for (const part of parts) {
+        if (obj == null || !(part in obj)) {
+          throw new Error(`Expected object to have property "${path}"`);
+        }
+        obj = obj[part];
+      }
+      if (arguments.length > 1 && !deepEqual(obj, value)) {
+        throw new Error(`Expected property "${path}" to be ${JSON.stringify(value)} but got ${JSON.stringify(obj)}`);
+      }
+    },
+    toMatchObject: (expected) => {
+      if (typeof actual !== 'object' || actual === null) {
+        throw new Error('toMatchObject expects an object');
+      }
+      for (const key of Object.keys(expected)) {
+        if (!deepEqual(actual[key], expected[key])) {
+          throw new Error(`Expected property "${key}" to be ${JSON.stringify(expected[key])} but got ${JSON.stringify(actual[key])}`);
+        }
+      }
+    },
+    toThrow: (expected) => {
+      if (typeof actual !== 'function') throw new Error('toThrow expects a function');
+      let threw = false;
+      let error;
+      try {
+        actual();
+      } catch (e) {
+        threw = true;
+        error = e;
+      }
+      if (!threw) throw new Error('Expected function to throw');
+      if (expected !== undefined) {
+        if (typeof expected === 'string' && !error.message.includes(expected)) {
+          throw new Error(`Expected error message to contain "${expected}" but got "${error.message}"`);
+        }
+        if (expected instanceof RegExp && !expected.test(error.message)) {
+          throw new Error(`Expected error message to match ${expected} but got "${error.message}"`);
+        }
+        if (typeof expected === 'function' && !(error instanceof expected)) {
+          throw new Error(`Expected error to be instance of ${expected.name}`);
+        }
+      }
+    },
+    toBeGreaterThan: (n) => {
+      if (!(actual > n)) throw new Error(`Expected ${actual} to be greater than ${n}`);
+    },
+    toBeLessThan: (n) => {
+      if (!(actual < n)) throw new Error(`Expected ${actual} to be less than ${n}`);
+    },
+    toBeGreaterThanOrEqual: (n) => {
+      if (!(actual >= n)) throw new Error(`Expected ${actual} to be >= ${n}`);
+    },
+    toBeLessThanOrEqual: (n) => {
+      if (!(actual <= n)) throw new Error(`Expected ${actual} to be <= ${n}`);
+    },
+    toBeCloseTo: (n, digits = 2) => {
+      const diff = Math.abs(actual - n);
+      const threshold = Math.pow(10, -digits) / 2;
+      if (diff > threshold) {
+        throw new Error(`Expected ${actual} to be close to ${n}`);
+      }
+    },
+    toMatch: (pattern) => {
+      if (typeof actual !== 'string') throw new Error('toMatch expects a string');
+      const regex = typeof pattern === 'string' ? new RegExp(pattern) : pattern;
+      if (!regex.test(actual)) {
+        throw new Error(`Expected "${actual}" to match ${pattern}`);
+      }
+    },
+    toBeInstanceOf: (cls) => {
+      if (!(actual instanceof cls)) {
+        throw new Error(`Expected instance of ${cls.name}`);
+      }
+    },
+    toBeTypeOf: (type) => {
+      if (typeof actual !== type) {
+        throw new Error(`Expected typeof to be "${type}" but got "${typeof actual}"`);
+      }
+    },
+  };
+
+  matchers.not = {
+    toBe: (expected) => {
+      if (actual === expected) throw new Error(`Expected not ${JSON.stringify(expected)}`);
+    },
+    toEqual: (expected) => {
+      if (deepEqual(actual, expected)) {
+        throw new Error(`Expected not equal to ${JSON.stringify(expected)}`);
+      }
+    },
+    toBeTruthy: () => {
+      if (actual) throw new Error('Expected not truthy');
+    },
+    toBeFalsy: () => {
+      if (!actual) throw new Error('Expected not falsy');
+    },
+    toBeNull: () => {
+      if (actual === null) throw new Error('Expected not null');
+    },
+    toBeUndefined: () => {
+      if (actual === undefined) throw new Error('Expected not undefined');
+    },
+    toBeDefined: () => {
+      if (actual !== undefined) throw new Error('Expected undefined');
+    },
+    toContain: (item) => {
+      if (Array.isArray(actual) && actual.includes(item)) {
+        throw new Error(`Expected array not to contain ${JSON.stringify(item)}`);
+      }
+      if (typeof actual === 'string' && actual.includes(item)) {
+        throw new Error(`Expected string not to contain "${item}"`);
+      }
+    },
+    toHaveProperty: (path) => {
+      const parts = typeof path === 'string' ? path.split('.') : [path];
+      let obj = actual;
+      try {
+        for (const part of parts) {
+          if (obj == null || !(part in obj)) return;
+          obj = obj[part];
+        }
+        throw new Error(`Expected object not to have property "${path}"`);
+      } catch {}
+    },
+    toThrow: () => {
+      if (typeof actual !== 'function') throw new Error('toThrow expects a function');
+      try {
+        actual();
+      } catch (e) {
+        throw new Error('Expected function not to throw');
+      }
+    },
+    toMatch: (pattern) => {
+      if (typeof actual !== 'string') throw new Error('toMatch expects a string');
+      const regex = typeof pattern === 'string' ? new RegExp(pattern) : pattern;
+      if (regex.test(actual)) {
+        throw new Error(`Expected "${actual}" not to match ${pattern}`);
+      }
+    },
+  };
+
+  matchers.resolves = new Proxy({}, {
+    get: (_, prop) => async (...args) => {
+      const resolved = await actual;
+      return expect(resolved)[prop](...args);
+    }
+  });
+
+  matchers.rejects = new Proxy({}, {
+    get: (_, prop) => async (...args) => {
+      try {
+        await actual;
+        throw new Error('Expected promise to reject');
+      } catch (e) {
+        if (e.message === 'Expected promise to reject') throw e;
+        return expect(e)[prop](...args);
+      }
+    }
+  });
+
+  return matchers;
+};
+
 
 // Module exports object
 const exports = {};

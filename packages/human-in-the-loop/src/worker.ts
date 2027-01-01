@@ -1,22 +1,42 @@
 /**
  * Worker Export - HumanReviewService WorkerEntrypoint
  *
- * Provides HumanReviewWorker (WorkerEntrypoint with connect() method)
- * and HumanReviewServiceCore (RpcTarget with review service methods).
+ * Provides HumanReviewWorker (WorkerEntrypoint with open() method),
+ * HumanReviewServiceCore (RpcTarget with review service methods) and
+ * HumanReviewStateDO (the Durable Object that stores one scope's reviews).
  *
  * @packageDocumentation
  */
 
-// @ts-expect-error - cloudflare:workers is available at runtime
-import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+/// <reference types="@cloudflare/workers-types" />
+
+import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { dateAfter } from 'digital-workers/delay'
+import { bindOwner, putAll, type Scope, type ScopeGrant } from 'digital-objects/scope'
+
+export type { Scope, ScopeGrant } from 'digital-objects/scope'
+
+// Cloudflare's generated RPC type narrows unknown payloads to never.
+type ReviewStateStub = Pick<
+  HumanReviewStateDO,
+  Exclude<keyof HumanReviewStateDO, keyof DurableObject>
+>
 
 /**
  * Environment bindings for the HumanReviewWorker
  */
 export interface Env {
-  AI: Ai
-  // @ts-expect-error - DurableObjectNamespace is a Cloudflare global
-  HUMAN_REVIEW_STATE: DurableObjectNamespace
+  AI?: Ai
+  HUMAN_REVIEW_STATE: Pick<DurableObjectNamespace, 'idFromName'> & {
+    get(id: DurableObjectId): ReviewStateStub
+  }
+  /** The scope that HumanReviewWorker serves. It refuses connections when this is absent. */
+  HUMAN_REVIEW_SCOPE?: Scope
+  /**
+   * Delete a review this many days after it was closed, with its decision and feedback. Without it,
+   * all are kept. Open reviews are never deleted.
+   */
+  HUMAN_REVIEW_RETENTION_DAYS?: number | string
 }
 
 // Type definitions matching the test file expectations
@@ -44,6 +64,8 @@ interface ReviewRequest {
   team?: string
   createdAt: Date
   updatedAt: Date
+  /** The review can no longer be decided from this time on */
+  expiresAt?: Date
   completedAt?: Date
   respondedBy?: string
   response?: unknown
@@ -107,6 +129,7 @@ interface RequestReviewParams {
   role?: string
   team?: string
   priority?: ReviewPriority
+  /** Milliseconds in which the review can be decided. 0 or absent means no limit. */
   timeout?: number
   metadata?: Record<string, unknown>
 }
@@ -132,19 +155,6 @@ interface AddFeedbackParams {
   tags?: string[]
 }
 
-interface CreateRequestParams {
-  type: ReviewRequestType
-  status: ReviewRequestStatus
-  priority: ReviewPriority
-  title: string
-  description: string
-  content: unknown
-  assignee?: string | string[]
-  role?: string
-  team?: string
-  metadata?: Record<string, unknown>
-}
-
 interface QueueStats {
   total: number
   pending: number
@@ -160,6 +170,16 @@ interface QueueStats {
 const VALID_TYPES: ReviewRequestType[] = ['approval', 'question', 'task', 'decision', 'review']
 const VALID_PRIORITIES: ReviewPriority[] = ['low', 'normal', 'high', 'critical']
 
+/** Statuses that updateStatus() may set. Only approve() and reject() record a decision. */
+const SETTABLE_STATUSES: ReviewRequestStatus[] = [
+  'pending',
+  'in_progress',
+  'escalated',
+  'timeout',
+  'cancelled',
+]
+const CLOSED_STATUSES: ReviewRequestStatus[] = ['completed', 'rejected', 'timeout', 'cancelled']
+
 // Priority order for sorting (higher number = higher priority)
 const PRIORITY_ORDER: Record<ReviewPriority, number> = {
   low: 1,
@@ -168,93 +188,369 @@ const PRIORITY_ORDER: Record<ReviewPriority, number> = {
   critical: 4,
 }
 
-/**
- * Shared module-level store for persistence across worker instances.
- * In production, this would be backed by a Durable Object or database.
- */
-class SharedStore {
-  private requests = new Map<string, ReviewRequest>()
-  private decisions = new Map<string, ReviewDecision>()
-  private feedbacks = new Map<string, ReviewFeedback[]>()
-  private idCounter = 0
+interface Denied {
+  denied: string
+}
 
-  generateId(prefix: string): string {
-    return `${prefix}_${Date.now()}_${++this.idCounter}`
+/** Everything known about one review, stored as one value so that each change is atomic. */
+interface ReviewRecord {
+  request: ReviewRequest
+  /** Who may decide now: anyone if absent. Assignment and escalation replace it. */
+  holder?: string | string[]
+  decision?: ReviewDecision
+  feedback: ReviewFeedback[]
+}
+
+function notHolder({ request, holder }: ReviewRecord, actor: string): Denied | undefined {
+  if (holder === undefined || [holder].flat().includes(actor)) return undefined
+  return { denied: `Request ${request.id} is assigned to another reviewer` }
+}
+
+/** The request as it is now. Nothing runs at the deadline, so readers apply it. */
+function current({ request }: ReviewRecord): ReviewRequest {
+  const { status, expiresAt } = request
+  if (!expiresAt || CLOSED_STATUSES.includes(status) || Date.now() < expiresAt.getTime()) {
+    return request
+  }
+  return { ...request, status: 'timeout' }
+}
+
+function closed(record: ReviewRecord): Denied | undefined {
+  const { id, status } = current(record)
+  return CLOSED_STATUSES.includes(status)
+    ? { denied: `Request already ${status}: ${id}` }
+    : undefined
+}
+
+/** When a review was closed or, if it has a deadline, will be. Undefined if it can stay open. */
+function closesAt({ request }: ReviewRecord): number | undefined {
+  const { status, completedAt, updatedAt, expiresAt } = request
+  return (CLOSED_STATUSES.includes(status) ? completedAt ?? updatedAt : expiresAt)?.getTime()
+}
+
+const DAY = 86_400_000
+
+/** No alarm is later than this. The runtime refuses one after the year 2189. */
+const LONGEST_SLEEP = 365 * DAY
+
+/**
+ * An alarm this long overdue did not go off, so it is set again for soon after. A shorter time says
+ * nothing: when an alarm wakes the object up, it is due while the object starts, and to set it then
+ * would cancel the run that is about to begin.
+ */
+const OVERDUE = 3_600_000
+const SOON = 10_000
+
+const isName = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+
+function invalidReviewers(assignee: unknown): Denied | undefined {
+  const names: unknown[] = Array.isArray(assignee) ? assignee : [assignee]
+  if (names.length > 0 && names.every(isName)) return undefined
+  return { denied: 'Name at least one reviewer, and no empty names' }
+}
+
+function undecidable(record: ReviewRecord, decidedBy: string): Denied | undefined {
+  if (!isName(decidedBy)) return { denied: 'decidedBy is required' }
+  return closed(record) ?? notHolder(record, decidedBy)
+}
+
+/**
+ * Durable Object that owns every review in one scope.
+ *
+ * The host selects the instance, so nothing here accepts or reports a scope.
+ * Each check and its write happen in one owner turn. Refusals are returned
+ * because an exception would break the caller's stub.
+ */
+export class HumanReviewStateDO extends DurableObject<Env> {
+  readonly #reviews = new Map<string, ReviewRecord>()
+  #restored: Promise<void> | undefined
+
+  constructor(state: DurableObjectState, env: Env) {
+    super(state, env)
+    // The first call reports a failure
+    this.#ready.catch(() => {})
   }
 
-  // Request methods
-  createRequest(params: CreateRequestParams): ReviewRequest {
+  /** Reads storage once. If that fails, the next call tries again. */
+  get #ready(): Promise<void> {
+    return (this.#restored ??= this.#restore().catch((error: unknown) => {
+      this.#restored = undefined
+      throw error
+    }))
+  }
+
+  async #restore(): Promise<void> {
+    const stored = await this.ctx.storage.list<ReviewRecord>({ prefix: 'review:' })
+    for (const record of stored.values()) this.#reviews.set(record.request.id, record)
+    // The setting can be new, and a version without alarm() loses the alarm
+    await this.#wakeFor(stored.values())
+  }
+
+  /** In milliseconds */
+  get #retention(): number | undefined {
+    const days = this.env.HUMAN_REVIEW_RETENTION_DAYS
+    if (days === undefined) return undefined
+    const given = typeof days === 'number' || typeof days === 'string'
+    if (!(given && Number(days) > 0 && Number(days) < Infinity)) {
+      throw new Error(`HUMAN_REVIEW_RETENTION_DAYS must be a number above 0, not "${String(days)}"`)
+    }
+    return Number(days) * DAY
+  }
+
+  /** Sets the alarm for the first of these reviews to delete, unless it goes off before that */
+  async #wakeFor(records: Iterable<ReviewRecord>): Promise<void> {
+    const retention = this.#retention
+    if (retention === undefined) return
+    let first = Infinity
+    for (const record of records) first = Math.min(first, closesAt(record) ?? Infinity)
+    if (first === Infinity) return
+    const now = Date.now()
+    // Not for each review by itself, because the object has to load all of them to wake up
+    const due = Math.max(first + retention, now + Math.min(retention, DAY))
+    // If nothing is due yet when it wakes up, it sleeps again
+    const wake = Math.min(due, now + LONGEST_SLEEP)
+    const alarm = await this.ctx.storage.getAlarm()
+    if (alarm !== null && alarm <= now - OVERDUE) await this.ctx.storage.setAlarm(now + SOON)
+    else if (alarm === null || wake < alarm) await this.ctx.storage.setAlarm(wake)
+  }
+
+  /** Deletes the closed reviews whose retention is over */
+  override async alarm(): Promise<void> {
+    await this.#ready
+    const retention = this.#retention
+    if (retention === undefined) return
+    const before = Date.now() - retention
+    const due = [...this.#reviews].filter(([, record]) => (closesAt(record) ?? Infinity) <= before)
+    // One call accepts 128 keys
+    for (let i = 0; i < due.length; i += 128) {
+      const ids = due.slice(i, i + 128).map(([id]) => id)
+      await this.ctx.storage.delete(ids.map((id) => `review:${id}`))
+      for (const id of ids) this.#reviews.delete(id)
+    }
+    await this.#wakeFor(this.#reviews.values())
+  }
+
+  async #find(id: string): Promise<ReviewRecord | Denied> {
+    await this.#ready
+    return this.#reviews.get(id) ?? { denied: `Request not found: ${id}` }
+  }
+
+  // Storage operations hold the input gate. Publish the cache only after the write.
+  async #save(record: ReviewRecord): Promise<void> {
+    // First, so that a review is not stored if this fails. An alarm without a review does nothing.
+    await this.#wakeFor([record])
+    await putAll(this.ctx.storage, [[`review:${record.request.id}`, record]])
+    this.#reviews.set(record.request.id, record)
+  }
+
+  async #update(
+    record: ReviewRecord,
+    updates: Partial<ReviewRequest>,
+    rest: Partial<ReviewRecord> = {}
+  ): Promise<ReviewRequest> {
+    const request = { ...record.request, ...updates, updatedAt: new Date() }
+    await this.#save({ ...record, ...rest, request })
+    return request
+  }
+
+  async requestReview(params: RequestReviewParams): Promise<ReviewRequest | Denied> {
+    await this.#ready
+    if (!params.title || params.title.trim() === '') return { denied: 'Title is required' }
+    if (!params.type || !VALID_TYPES.includes(params.type)) {
+      return {
+        denied: `Invalid request type: ${params.type}. Must be one of: ${VALID_TYPES.join(', ')}`,
+      }
+    }
+    if (params.priority && !VALID_PRIORITIES.includes(params.priority)) {
+      return {
+        denied: `Invalid priority: ${params.priority}. Must be one of: ${VALID_PRIORITIES.join(
+          ', '
+        )}`,
+      }
+    }
+    const { type, title, description, content, assignee, role, team, metadata } = params
+    const refused = assignee === undefined ? undefined : invalidReviewers(assignee)
+    if (refused) return refused
     const now = new Date()
-    const fullRequest: ReviewRequest = {
-      id: this.generateId('req'),
-      type: params.type,
-      status: params.status,
-      priority: params.priority,
-      title: params.title,
-      description: params.description,
-      content: params.content,
+    const timeout = params.timeout ?? 0
+    if (typeof timeout !== 'number' || !(timeout >= 0)) {
+      return { denied: `Invalid timeout: ${timeout}. Must be a number of milliseconds` }
+    }
+    const request: ReviewRequest = {
+      id: `req_${crypto.randomUUID()}`,
+      type,
+      status: 'pending',
+      priority: params.priority || 'normal',
+      title,
+      description,
+      content,
       createdAt: now,
       updatedAt: now,
+      ...(assignee !== undefined && { assignee }),
+      ...(role !== undefined && { role }),
+      ...(team !== undefined && { team }),
+      ...(metadata !== undefined && { metadata }),
+      ...(timeout > 0 && timeout !== Infinity && { expiresAt: dateAfter(now, timeout) }),
     }
-
-    // Only set optional properties if they have values
-    if (params.assignee !== undefined) {
-      fullRequest.assignee = params.assignee
-    }
-    if (params.role !== undefined) {
-      fullRequest.role = params.role
-    }
-    if (params.team !== undefined) {
-      fullRequest.team = params.team
-    }
-    if (params.metadata !== undefined) {
-      fullRequest.metadata = params.metadata
-    }
-
-    this.requests.set(fullRequest.id, fullRequest)
-    return fullRequest
+    await this.#save({
+      request,
+      feedback: [],
+      ...(assignee !== undefined && { holder: assignee }),
+    })
+    return request
   }
 
-  getRequest(id: string): ReviewRequest | null {
-    const request = this.requests.get(id)
-    return request || null
+  async getRequest(id: string): Promise<ReviewRequest | null> {
+    await this.#ready
+    const record = this.#reviews.get(id)
+    return record ? current(record) : null
   }
 
-  updateRequest(id: string, updates: Partial<ReviewRequest>): ReviewRequest {
-    const request = this.requests.get(id)
-    if (!request) {
-      throw new Error(`Request not found: ${id}`)
+  async approve(id: string, params: ApproveParams): Promise<ReviewDecision | Denied> {
+    const record = await this.#find(id)
+    if ('denied' in record) return record
+    const refused = undecidable(record, params.decidedBy)
+    if (refused) return refused
+    const { decidedBy, comments, conditions } = params
+    const decidedAt = new Date()
+    const decision: ReviewDecision = {
+      requestId: id,
+      decision: 'approved',
+      decidedBy,
+      decidedAt,
+      ...(comments !== undefined && { comments }),
+      ...(conditions !== undefined && { conditions }),
     }
-
-    // Create updated object starting from current state
-    const updated: ReviewRequest = {
-      ...request,
-      updatedAt: new Date(),
-    }
-
-    // Apply updates, but only set defined values
-    if (updates.status !== undefined) updated.status = updates.status
-    if (updates.priority !== undefined) updated.priority = updates.priority
-    if (updates.title !== undefined) updated.title = updates.title
-    if (updates.description !== undefined) updated.description = updates.description
-    if (updates.content !== undefined) updated.content = updates.content
-    if (updates.assignee !== undefined) updated.assignee = updates.assignee
-    if (updates.role !== undefined) updated.role = updates.role
-    if (updates.team !== undefined) updated.team = updates.team
-    if (updates.completedAt !== undefined) updated.completedAt = updates.completedAt
-    if (updates.respondedBy !== undefined) updated.respondedBy = updates.respondedBy
-    if (updates.response !== undefined) updated.response = updates.response
-    if (updates.rejectionReason !== undefined) updated.rejectionReason = updates.rejectionReason
-    if (updates.escalatedTo !== undefined) updated.escalatedTo = updates.escalatedTo
-    if (updates.escalatedAt !== undefined) updated.escalatedAt = updates.escalatedAt
-    if (updates.metadata !== undefined) updated.metadata = updates.metadata
-
-    this.requests.set(id, updated)
-    return updated
+    await this.#update(
+      record,
+      {
+        status: 'completed',
+        respondedBy: decidedBy,
+        completedAt: decidedAt,
+        response: { approved: true, comments, conditions },
+      },
+      { decision }
+    )
+    return decision
   }
 
-  listRequests(options?: QueueOptions): ReviewRequest[] {
-    let results = Array.from(this.requests.values())
+  async reject(id: string, params: RejectParams): Promise<ReviewDecision | Denied> {
+    const record = await this.#find(id)
+    if ('denied' in record) return record
+    const refused = undecidable(record, params.decidedBy)
+    if (refused) return refused
+    const { decidedBy, reason, feedback } = params
+    if (!reason || reason.trim() === '') return { denied: 'Rejection reason is required' }
+    const decidedAt = new Date()
+    const decision: ReviewDecision = {
+      requestId: id,
+      decision: 'rejected',
+      decidedBy,
+      decidedAt,
+      comments: reason,
+      ...(feedback !== undefined && { feedback }),
+    }
+    await this.#update(
+      record,
+      {
+        status: 'rejected',
+        respondedBy: decidedBy,
+        completedAt: decidedAt,
+        rejectionReason: reason,
+        response: { approved: false, reason, feedback },
+      },
+      { decision }
+    )
+    return decision
+  }
+
+  async getDecision(id: string): Promise<ReviewDecision | null> {
+    await this.#ready
+    return this.#reviews.get(id)?.decision ?? null
+  }
+
+  async escalate(id: string, options: EscalationOptions): Promise<ReviewRequest | Denied> {
+    const record = await this.#find(id)
+    if ('denied' in record) return record
+    const { to, priority } = options
+    return (
+      invalidReviewers(to) ??
+      closed(record) ??
+      this.#update(
+        record,
+        {
+          status: 'escalated',
+          escalatedTo: to,
+          escalatedAt: new Date(),
+          ...(priority !== undefined && { priority }),
+        },
+        { holder: to }
+      )
+    )
+  }
+
+  async assign(id: string, assignee: string | string[]): Promise<ReviewRequest | Denied> {
+    const record = await this.#find(id)
+    if ('denied' in record) return record
+    return (
+      invalidReviewers(assignee) ??
+      closed(record) ??
+      this.#update(record, { assignee }, { holder: assignee })
+    )
+  }
+
+  async updateStatus(
+    id: string,
+    status: ReviewRequestStatus,
+    respondedBy?: string
+  ): Promise<ReviewRequest | Denied> {
+    const record = await this.#find(id)
+    if ('denied' in record) return record
+    const refused =
+      closed(record) ?? (respondedBy === undefined ? undefined : notHolder(record, respondedBy))
+    if (refused) return refused
+    if (!SETTABLE_STATUSES.includes(status)) {
+      return {
+        denied: `Invalid status: ${status}. Must be one of: ${SETTABLE_STATUSES.join(
+          ', '
+        )}. Use approve() or reject() to record a decision`,
+      }
+    }
+    return this.#update(record, {
+      status,
+      ...(respondedBy !== undefined && { respondedBy }),
+    })
+  }
+
+  async addFeedback(params: AddFeedbackParams): Promise<ReviewFeedback | Denied> {
+    const { requestId, feedbackBy, comments, rating, suggestions, tags } = params
+    const record = await this.#find(requestId)
+    if ('denied' in record) return record
+    if (!comments || comments.trim() === '') return { denied: 'Feedback comments are required' }
+    if (rating !== undefined && (rating < 1 || rating > 5))
+      return { denied: 'Rating must be between 1 and 5' }
+    const feedback: ReviewFeedback = {
+      id: `fb_${crypto.randomUUID()}`,
+      requestId,
+      feedbackBy,
+      feedbackAt: new Date(),
+      comments,
+      ...(rating !== undefined && { rating }),
+      ...(suggestions !== undefined && { suggestions }),
+      ...(tags !== undefined && { tags }),
+    }
+    await this.#save({ ...record, feedback: [...record.feedback, feedback] })
+    return feedback
+  }
+
+  async listFeedback(id: string): Promise<ReviewFeedback[]> {
+    await this.#ready
+    return this.#reviews.get(id)?.feedback ?? []
+  }
+
+  async getQueue(options?: QueueOptions): Promise<ReviewRequest[]> {
+    await this.#ready
+    let results = Array.from(this.#reviews.values(), current)
 
     // Apply filters
     if (options?.filters) {
@@ -311,8 +607,9 @@ class SharedStore {
     return results
   }
 
-  getStats(): QueueStats {
-    const requests = Array.from(this.requests.values())
+  async getQueueStats(): Promise<QueueStats> {
+    await this.#ready
+    const requests = Array.from(this.#reviews.values(), current)
     const byPriority: Record<string, number> = {
       low: 0,
       normal: 0,
@@ -370,302 +667,95 @@ class SharedStore {
 
     return stats
   }
-
-  // Decision methods
-  createDecision(decision: ReviewDecision): ReviewDecision {
-    this.decisions.set(decision.requestId, decision)
-    return decision
-  }
-
-  getDecision(requestId: string): ReviewDecision | null {
-    return this.decisions.get(requestId) || null
-  }
-
-  // Feedback methods
-  addFeedback(feedback: ReviewFeedback): ReviewFeedback {
-    const existing = this.feedbacks.get(feedback.requestId) || []
-    existing.push(feedback)
-    this.feedbacks.set(feedback.requestId, existing)
-    return feedback
-  }
-
-  listFeedback(requestId: string): ReviewFeedback[] {
-    return this.feedbacks.get(requestId) || []
-  }
 }
 
-// Module-level store instance for persistence across worker instances
-const sharedStore = new SharedStore()
+function accepted<T extends object>(result: T | Denied): T {
+  if ('denied' in result) throw new Error(result.denied)
+  return result
+}
 
 /**
  * HumanReviewServiceCore - RpcTarget that provides human review operations
  *
- * This class is returned by HumanReviewWorker.connect() and provides:
- * - requestReview() - create review requests
- * - approve() - approve items
- * - reject() - reject items
- * - escalate() - escalate to higher authority
- * - getQueue() - list pending reviews
- * - addFeedback() - collect human feedback
- * - getDecision() - retrieve review decisions
+ * The host supplies a grant from configuration or an authenticated session.
+ * The scope stays fixed for the connection and access is checked on every call.
  */
 export class HumanReviewServiceCore extends RpcTarget {
-  #env: Env
-  #store: SharedStore
+  readonly #owner: () => Promise<ReviewStateStub>
 
-  constructor(env: Env) {
+  constructor(env: Env, grant: ScopeGrant) {
     super()
-    this.#env = env
-    this.#store = sharedStore
+    const binding = 'HUMAN_REVIEW_STATE to HumanReviewStateDO'
+    this.#owner = bindOwner<ReviewStateStub>(env.HUMAN_REVIEW_STATE, grant, binding)
   }
 
-  /**
-   * Create a new review request
-   */
+  /** Create a new review request */
   async requestReview(params: RequestReviewParams): Promise<ReviewRequest> {
-    // Validate required fields
-    if (!params.title || params.title.trim() === '') {
-      throw new Error('Title is required')
-    }
-    if (!params.type || !VALID_TYPES.includes(params.type)) {
-      throw new Error(
-        `Invalid request type: ${params.type}. Must be one of: ${VALID_TYPES.join(', ')}`
-      )
-    }
-    if (params.priority && !VALID_PRIORITIES.includes(params.priority)) {
-      throw new Error(
-        `Invalid priority: ${params.priority}. Must be one of: ${VALID_PRIORITIES.join(', ')}`
-      )
-    }
-
-    const createParams: CreateRequestParams = {
-      type: params.type,
-      status: 'pending',
-      priority: params.priority || 'normal',
-      title: params.title,
-      description: params.description,
-      content: params.content,
-    }
-
-    if (params.assignee !== undefined) {
-      createParams.assignee = params.assignee
-    }
-    if (params.role !== undefined) {
-      createParams.role = params.role
-    }
-    if (params.team !== undefined) {
-      createParams.team = params.team
-    }
-    if (params.metadata !== undefined) {
-      createParams.metadata = params.metadata
-    }
-
-    return this.#store.createRequest(createParams)
+    return accepted(await (await this.#owner()).requestReview(params))
   }
 
-  /**
-   * Approve a pending request
-   */
+  /** Approve a request as its current reviewer */
   async approve(requestId: string, params: ApproveParams): Promise<ReviewDecision> {
-    const request = this.#store.getRequest(requestId)
-    if (!request) {
-      throw new Error(`Request not found: ${requestId}`)
-    }
-    if (request.status === 'completed' || request.status === 'rejected') {
-      throw new Error(`Request already ${request.status}: ${requestId}`)
-    }
-
-    const decision: ReviewDecision = {
-      requestId,
-      decision: 'approved',
-      decidedBy: params.decidedBy,
-      decidedAt: new Date(),
-    }
-
-    if (params.comments !== undefined) {
-      decision.comments = params.comments
-    }
-    if (params.conditions !== undefined) {
-      decision.conditions = params.conditions
-    }
-
-    this.#store.createDecision(decision)
-    this.#store.updateRequest(requestId, {
-      status: 'completed',
-      respondedBy: params.decidedBy,
-      completedAt: new Date(),
-      response: { approved: true, comments: params.comments, conditions: params.conditions },
-    })
-
-    return decision
+    return accepted(await (await this.#owner()).approve(requestId, params))
   }
 
-  /**
-   * Reject a pending request
-   */
+  /** Reject a request as its current reviewer */
   async reject(requestId: string, params: RejectParams): Promise<ReviewDecision> {
-    const request = this.#store.getRequest(requestId)
-    if (!request) {
-      throw new Error(`Request not found: ${requestId}`)
-    }
-    if (request.status === 'completed' || request.status === 'rejected') {
-      throw new Error(`Request already ${request.status}: ${requestId}`)
-    }
-    if (!params.reason || params.reason.trim() === '') {
-      throw new Error('Rejection reason is required')
-    }
-
-    const decision: ReviewDecision = {
-      requestId,
-      decision: 'rejected',
-      decidedBy: params.decidedBy,
-      decidedAt: new Date(),
-      comments: params.reason,
-    }
-
-    if (params.feedback !== undefined) {
-      decision.feedback = params.feedback
-    }
-
-    this.#store.createDecision(decision)
-    this.#store.updateRequest(requestId, {
-      status: 'rejected',
-      respondedBy: params.decidedBy,
-      completedAt: new Date(),
-      rejectionReason: params.reason,
-      response: { approved: false, reason: params.reason, feedback: params.feedback },
-    })
-
-    return decision
+    return accepted(await (await this.#owner()).reject(requestId, params))
   }
 
-  /**
-   * Escalate a request to a higher authority
-   */
+  /** Move a request to a higher authority, who becomes its only reviewer */
   async escalate(requestId: string, options: EscalationOptions): Promise<ReviewRequest> {
-    const request = this.#store.getRequest(requestId)
-    if (!request) {
-      throw new Error(`Request not found: ${requestId}`)
-    }
-
-    const updates: Partial<ReviewRequest> = {
-      status: 'escalated',
-      escalatedTo: options.to,
-      escalatedAt: new Date(),
-    }
-
-    if (options.priority !== undefined) {
-      updates.priority = options.priority
-    }
-
-    return this.#store.updateRequest(requestId, updates)
+    return accepted(await (await this.#owner()).escalate(requestId, options))
   }
 
-  /**
-   * Get the review queue with optional filtering
-   */
+  /** Get the review queue with optional filtering */
   async getQueue(options?: QueueOptions): Promise<ReviewRequest[]> {
-    return this.#store.listRequests(options)
+    return (await this.#owner()).getQueue(options)
   }
 
-  /**
-   * Add feedback to a request
-   */
+  /** Add feedback to a request */
   async addFeedback(params: AddFeedbackParams): Promise<ReviewFeedback> {
-    const request = this.#store.getRequest(params.requestId)
-    if (!request) {
-      throw new Error(`Request not found: ${params.requestId}`)
-    }
-    if (!params.comments || params.comments.trim() === '') {
-      throw new Error('Feedback comments are required')
-    }
-    if (params.rating !== undefined && (params.rating < 1 || params.rating > 5)) {
-      throw new Error('Rating must be between 1 and 5')
-    }
-
-    const feedback: ReviewFeedback = {
-      id: this.#store.generateId('fb'),
-      requestId: params.requestId,
-      feedbackBy: params.feedbackBy,
-      feedbackAt: new Date(),
-      comments: params.comments,
-    }
-
-    if (params.rating !== undefined) {
-      feedback.rating = params.rating
-    }
-    if (params.suggestions !== undefined) {
-      feedback.suggestions = params.suggestions
-    }
-    if (params.tags !== undefined) {
-      feedback.tags = params.tags
-    }
-
-    return this.#store.addFeedback(feedback)
+    return accepted(await (await this.#owner()).addFeedback(params))
   }
 
-  /**
-   * Get the decision for a request
-   */
+  /** Get the decision for a request */
   async getDecision(requestId: string): Promise<ReviewDecision | null> {
-    return this.#store.getDecision(requestId)
+    return (await this.#owner()).getDecision(requestId)
   }
 
-  /**
-   * Get a request by ID
-   */
+  /** Get a request by ID */
   async getRequest(requestId: string): Promise<ReviewRequest | null> {
-    return this.#store.getRequest(requestId)
+    return (await this.#owner()).getRequest(requestId)
   }
 
-  /**
-   * List all feedback for a request
-   */
+  /** List all feedback for a request */
   async listFeedback(requestId: string): Promise<ReviewFeedback[]> {
-    return this.#store.listFeedback(requestId)
+    return (await this.#owner()).listFeedback(requestId)
   }
 
   /**
-   * Update the status of a request
+   * Update the status of an open request
+   *
+   * It cannot complete or reject a request: only `approve()` and `reject()` do, and
+   * they record the decision. A cancelled or timed out request stays closed.
    */
   async updateStatus(
     requestId: string,
     status: ReviewRequestStatus,
     respondedBy?: string
   ): Promise<ReviewRequest> {
-    const request = this.#store.getRequest(requestId)
-    if (!request) {
-      throw new Error(`Request not found: ${requestId}`)
-    }
-
-    const updates: Partial<ReviewRequest> = { status }
-    if (respondedBy !== undefined) {
-      updates.respondedBy = respondedBy
-    }
-    if (status === 'completed') {
-      updates.completedAt = new Date()
-    }
-
-    return this.#store.updateRequest(requestId, updates)
+    return accepted(await (await this.#owner()).updateStatus(requestId, status, respondedBy))
   }
 
-  /**
-   * Assign a request to one or more users
-   */
+  /** Assign an open request to one or more users, replacing its current reviewers */
   async assign(requestId: string, assignee: string | string[]): Promise<ReviewRequest> {
-    const request = this.#store.getRequest(requestId)
-    if (!request) {
-      throw new Error(`Request not found: ${requestId}`)
-    }
-
-    return this.#store.updateRequest(requestId, { assignee })
+    return accepted(await (await this.#owner()).assign(requestId, assignee))
   }
 
-  /**
-   * Get queue statistics
-   */
+  /** Get queue statistics */
   async getQueueStats(): Promise<QueueStats> {
-    return this.#store.getStats()
+    return (await this.#owner()).getQueueStats()
   }
 }
 
@@ -673,22 +763,36 @@ export class HumanReviewServiceCore extends RpcTarget {
  * HumanReviewWorker - WorkerEntrypoint for human review service
  *
  * Extends WorkerEntrypoint to provide RPC access to HumanReviewServiceCore.
- * The connect() method returns an RpcTarget that can be used via Service Bindings.
+ * The open() method returns an RpcTarget that can be used via Service Bindings.
+ * It serves the single scope in the HUMAN_REVIEW_SCOPE variable. A host with several
+ * tenants constructs HumanReviewServiceCore with each authenticated caller's grant.
  *
  * Usage:
  * ```ts
  * // In another worker with a service binding
- * const service = env.HUMAN_REVIEW.connect()
+ * const service = env.HUMAN_REVIEW.open()
  * const request = await service.requestReview({...})
  * ```
  */
 export class HumanReviewWorker extends WorkerEntrypoint<Env> {
   /**
-   * Returns an RpcTarget that provides human review service methods
+   * Returns an RpcTarget that provides human review service methods.
+   * Takes no arguments. A caller must not be able to choose a scope.
+   * This is the method to call over a service binding.
+   */
+  open(): HumanReviewServiceCore {
+    return this.connect()
+  }
+
+  /**
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
    */
   connect(): HumanReviewServiceCore {
-    // @ts-expect-error - this.env is provided by WorkerEntrypoint at runtime
-    return new HumanReviewServiceCore(this.env)
+    const scope = this.env.HUMAN_REVIEW_SCOPE
+    if (!scope) throw new Error('missing_scope: set the HUMAN_REVIEW_SCOPE variable')
+    return new HumanReviewServiceCore(this.env, { scope })
   }
 }
 

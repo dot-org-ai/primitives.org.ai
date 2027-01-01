@@ -1,6 +1,6 @@
 {
   "name": "ai-primitives",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "description": "All AI primitives for building intelligent applications",
   "type": "module",
   "main": "./dist/index.js",
@@ -15,10 +15,21 @@
       "import": "./dist/assembly.js"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
+    "test:live": "AI_LIVE_TESTS=true vitest run",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "test:e2e": "vitest run --config e2e/node/vitest.config.ts",
     "test:e2e:node": "vitest run --config e2e/node/vitest.config.ts",
     "test:e2e:browser": "vitest run --config e2e/browser/vitest.config.ts",
@@ -26,6 +37,7 @@
     "test:e2e:all": "pnpm test:e2e:node && pnpm test:e2e:browser && pnpm test:e2e:worker"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "ai-functions": "workspace:*",
     "ai-providers": "workspace:*",
     "language-models": "workspace:*",
@@ -41,7 +53,6 @@
     "services-as-software": "workspace:*",
     "business-as-code": "workspace:*",
     "ai-props": "workspace:*",
-    "ai-evaluate": "workspace:*",
-    "org.ai": "workspace:*"
+    "ai-evaluate": "workspace:*"
   }
 }

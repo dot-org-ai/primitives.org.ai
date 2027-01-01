@@ -23,6 +23,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import { DatabaseError, isEntityExistsError } from '../src/errors.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe('Error Propagation Tests', () => {
   beforeEach(() => {
@@ -49,7 +50,7 @@ describe('Error Propagation Tests', () => {
 
       setProvider(mockProvider)
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Entity: { name: 'string' },
       })
 
@@ -69,7 +70,7 @@ describe('Error Propagation Tests', () => {
         return []
       }
       setProvider(corruptedProvider)
-      const { db } = DB({ Test: { name: 'string' } })
+      const { db } = dynamicDB({ Test: { name: 'string' } })
 
       // EXPECTED: Corruption error should propagate
       await expect(db.Edge.list()).rejects.toThrow('Database index corrupted')
@@ -89,7 +90,7 @@ describe('Error Propagation Tests', () => {
         return []
       }
       setProvider(notFoundProvider)
-      const { db } = DB({ Test: { name: 'string' } })
+      const { db } = dynamicDB({ Test: { name: 'string' } })
 
       // This is acceptable - not found can return empty
       const result = await db.Edge.list()
@@ -101,7 +102,7 @@ describe('Error Propagation Tests', () => {
      */
     it('should return empty array when no edges exist', async () => {
       setProvider(createMemoryProvider())
-      const { db } = DB({ Test: { name: 'string' } })
+      const { db } = dynamicDB({ Test: { name: 'string' } })
 
       const result = await db.Edge.list()
       expect(result).toEqual([])
@@ -120,7 +121,7 @@ describe('Error Propagation Tests', () => {
       }
       setProvider(mockProvider)
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Entity: { name: 'string' },
       })
 
@@ -152,7 +153,7 @@ describe('Error Propagation Tests', () => {
 
       setProvider(mockProvider)
 
-      const { db } = DB({
+      DB({
         Entity: { name: 'string' },
       })
 
@@ -374,7 +375,7 @@ describe('Error Propagation Tests', () => {
       })
 
       expect(errors).toHaveLength(1)
-      expect(errors[0].message).toBe('Temporary failure')
+      expect(errors[0]!.message).toBe('Temporary failure')
       expect(result).toEqual([])
     })
   })

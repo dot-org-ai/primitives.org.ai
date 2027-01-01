@@ -2,6 +2,7 @@
  * Worker Export - WorkerEntrypoint for RPC access to Digital Workers
  *
  * Exposes worker lifecycle management, messaging, and coordination via Cloudflare RPC.
+ * Each scope keeps its workers, messages and tasks in its own WorkerStateDO.
  *
  * @example
  * ```typescript
@@ -15,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.DIGITAL_WORKERS.connect()
+ *     const service = env.DIGITAL_WORKERS.open()
  *     const worker = await service.spawn({ name: 'my-worker' })
  *     return Response.json(worker)
  *   }
@@ -25,7 +26,32 @@
  * @packageDocumentation
  */
 
-import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+/// <reference types="@cloudflare/workers-types" />
+
+import {
+  answerText,
+  isCutOff,
+  outputLimit,
+  requestFailed,
+  workersAIModel,
+  type WorkersAIVariables,
+} from '@org.ai/types/workers-ai'
+import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { ascendingDates } from 'digital-objects/creation-times'
+import {
+  accepted,
+  bindOwner,
+  putAll,
+  type Answer,
+  type Scope,
+  type ScopeGrant,
+  type ScopeOwners,
+} from 'digital-objects/scope'
+import { fits, isDeeperThan } from './answer-schema.js'
+import { numbered } from './options.js'
+import type { WorkerType } from './types.js'
+
+export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
 // =============================================================================
 // Types
@@ -43,7 +69,7 @@ interface WorkerInstance {
   id: string
   name: string
   status: WorkerInstanceStatus
-  type: 'agent' | 'human'
+  type: WorkerType
   tier?: string | undefined
   createdAt: Date
   updatedAt: Date
@@ -68,10 +94,9 @@ interface WorkerMessage<T = unknown> {
  */
 interface SpawnOptions {
   name?: string
-  type?: 'agent' | 'human'
+  type?: WorkerType
   tier?: string
   metadata?: Record<string, unknown>
-  timeout?: number
 }
 
 /**
@@ -88,7 +113,7 @@ interface ReceiveOptions {
  */
 interface ListOptions {
   status?: WorkerInstanceStatus
-  type?: 'agent' | 'human'
+  type?: WorkerType
   tier?: string
   limit?: number
   includeTerminated?: boolean
@@ -120,13 +145,20 @@ interface CoordinationTask<T = unknown> {
   workers: string[]
   status: 'pending' | 'running' | 'completed' | 'failed'
   result?: T | undefined
+  /** Set when the task starts: why some of its workers did not get it */
   errors?: Error[] | undefined
+  /** How many workers must agree, if `consensus()` got a quorum. Without one, all must. */
+  quorum?: number
 }
 
 /**
  * Consensus options
  */
 interface ConsensusOptions {
+  /**
+   * How many different workers must agree, from 1 to all of them. The task records it for whoever
+   * counts the votes, because the service does not count them.
+   */
   quorum?: number
 }
 
@@ -181,6 +213,22 @@ interface DecisionResult {
   jobId: string
 }
 
+/** The JSON that a text is, or the object or array in it. `undefined` if there is none. */
+function parseJson(text: string): unknown {
+  const parts = ['{}', '[]']
+    .map((signs) => ({ start: text.indexOf(signs[0]!), end: text.lastIndexOf(signs[1]!) + 1 }))
+    .filter(({ start, end }) => start >= 0 && end > start)
+    .sort((one, other) => one.start - other.start)
+  for (const json of [text, parts[0] && text.slice(parts[0].start, parts[0].end)]) {
+    try {
+      if (json !== undefined) return JSON.parse(json)
+    } catch {
+      // Try the next one
+    }
+  }
+  return undefined
+}
+
 /**
  * Ask AI options
  */
@@ -196,28 +244,26 @@ interface AskAIOptions {
 interface AIBinding {
   run(
     model: string,
-    input: { prompt?: string; messages?: { role: string; content: string }[] }
-  ): Promise<{ response?: string }>
+    input: {
+      prompt?: string
+      messages?: { role: string; content: string }[]
+      max_tokens?: number
+    }
+  ): Promise<unknown>
 }
+
+// Cloudflare's generated RPC type narrows unknown payloads to never.
+type WorkerStateStub = Pick<WorkerStateDO, Exclude<keyof WorkerStateDO, keyof DurableObject>>
 
 /**
  * Environment bindings
  */
-export interface Env {
+export interface Env extends WorkersAIVariables {
   AI?: AIBinding | undefined
-  WORKER_STATE?: DurableObjectNamespace | undefined
+  WORKER_STATE: ScopeOwners<WorkerStateStub>
+  /** The scope that DigitalWorkersService serves. It refuses connections when this is absent. */
+  WORKER_SCOPE?: Scope
 }
-
-// =============================================================================
-// In-memory Storage (for standalone/test usage)
-// =============================================================================
-
-/**
- * Global in-memory storage for workers and messages
- */
-const workerStore = new Map<string, WorkerInstance>()
-const messageStore = new Map<string, WorkerMessage[]>() // workerId -> messages
-const taskStore = new Map<string, CoordinationTask>()
 
 /**
  * Generate a unique ID
@@ -239,33 +285,73 @@ function isSerializable(obj: unknown): boolean {
 }
 
 // =============================================================================
-// DigitalWorkersServiceCore (RpcTarget)
+// WorkerStateDO
 // =============================================================================
 
-/**
- * Core digital workers service - extends RpcTarget for RPC communication
- *
- * Provides worker lifecycle management, messaging, and coordination.
- */
-export class DigitalWorkersServiceCore extends RpcTarget {
-  private env: Env
+/** How an error names a worker: with the start of its id, because a caller may send any text as one */
+const named = (id: string) => `"${id.length > 60 ? `${id.slice(0, 60)}…` : id}"`
 
-  constructor(env: Env = {}) {
-    super()
-    this.env = env
+const missing = (workerId: string) => ({ denied: `Worker ${named(workerId)} not found` })
+
+const cannotSend = { denied: 'Payload contains circular references or is not serializable' }
+
+/** Why a worker gets no message, or undefined if it gets it */
+function unreachable(id: string, receiver: WorkerInstance | undefined): string | undefined {
+  if (!receiver) return `Receiver worker ${named(id)} not found`
+  return receiver.status === 'terminated'
+    ? `Cannot send to terminated worker ${named(id)}`
+    : undefined
+}
+
+/** How many of the workers that a task does not reach the refusal names */
+const NAMED_IN_REFUSAL = 5
+
+function firstReasons(errors: Error[]): string {
+  const reasons = errors.slice(0, NAMED_IN_REFUSAL).map(({ message }) => message)
+  const more = errors.length - reasons.length
+  return [...reasons, ...(more > 0 ? [`and ${more} more`] : [])].join('; ')
+}
+
+/**
+ * Durable Object that owns every worker, message and coordination task in one scope.
+ *
+ * The host selects the instance, so nothing here accepts or reports a scope.
+ * Everything is read from storage, whose operations hold the input gate, so each
+ * check and its write happen in one owner turn.
+ */
+export class WorkerStateDO extends DurableObject<Env> {
+  /** Never repeats, so that dates also give the order of creation */
+  readonly #now = ascendingDates()
+
+  #worker(id: string): Promise<WorkerInstance | undefined> {
+    return this.ctx.storage.get(`worker:${id}`)
   }
 
-  // ===========================================================================
-  // Worker Lifecycle Management
-  // ===========================================================================
+  #put(entries: [string, unknown][]): Promise<void> {
+    return putAll(this.ctx.storage, entries)
+  }
 
-  /**
-   * Spawn a new worker instance
-   */
+  #message<T>(
+    from: string,
+    receiver: WorkerInstance,
+    type: string,
+    payload: T
+  ): [string, WorkerMessage<T>] {
+    const message: WorkerMessage<T> = {
+      id: generateId(),
+      from,
+      to: receiver.id,
+      type,
+      payload,
+      timestamp: this.#now(),
+      acknowledged: receiver.status === 'running',
+    }
+    return [`message:${receiver.id}:${message.id}`, message]
+  }
+
   async spawn(options: SpawnOptions = {}): Promise<WorkerInstance> {
     const id = generateId()
-    const now = new Date()
-
+    const now = this.#now()
     const worker: WorkerInstance = {
       id,
       name: options.name ?? `worker-${id.slice(0, 8)}`,
@@ -276,530 +362,402 @@ export class DigitalWorkersServiceCore extends RpcTarget {
       updatedAt: now,
       metadata: options.metadata,
     }
-
-    workerStore.set(id, worker)
-    messageStore.set(id, [])
-
+    await this.#put([[`worker:${id}`, worker]])
     return worker
   }
 
+  /** Returns false for a worker that does not exist or is terminated. */
+  async setStatus(id: string, status: 'running' | 'paused' | 'terminated'): Promise<boolean> {
+    const worker = await this.#worker(id)
+    if (!worker || worker.status === 'terminated') return false
+    await this.#put([[`worker:${id}`, { ...worker, status, updatedAt: this.#now() }]])
+    return true
+  }
+
+  async send<T>(
+    fromId: string,
+    toId: string,
+    type: string,
+    payload: T
+  ): Promise<Answer<WorkerMessage<T>>> {
+    const sender = await this.#worker(fromId)
+    const receiver = await this.#worker(toId)
+    if (!sender) return { denied: `Sender worker ${named(fromId)} not found` }
+    if (sender.status === 'terminated') {
+      return { denied: `Cannot send from terminated worker ${named(fromId)}` }
+    }
+    const reason = unreachable(toId, receiver)
+    if (reason) return { denied: reason }
+    if (!isSerializable(payload)) return cannotSend
+    const entry = this.#message(fromId, receiver!, type, payload)
+    await this.#put([entry])
+    return { value: entry[1] }
+  }
+
+  async receive<T>(
+    workerId: string,
+    options: ReceiveOptions = {}
+  ): Promise<Answer<WorkerMessage<T>[]>> {
+    if (!(await this.#worker(workerId))) return missing(workerId)
+    const { type, acknowledged, limit } = options
+    const stored = await this.ctx.storage.list<WorkerMessage<T>>({ prefix: `message:${workerId}:` })
+    let messages = [...stored.values()].sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
+    if (type) messages = messages.filter((m) => m.type === type)
+    if (acknowledged !== undefined) {
+      messages = messages.filter((m) => m.acknowledged === acknowledged)
+    }
+    return { value: limit !== undefined && limit > 0 ? messages.slice(0, limit) : messages }
+  }
+
+  async acknowledge(workerId: string, messageId: string): Promise<Answer<boolean>> {
+    if (!(await this.#worker(workerId))) return missing(workerId)
+    const key = `message:${workerId}:${messageId}`
+    const message = await this.ctx.storage.get<WorkerMessage>(key)
+    if (!message) return { value: false }
+    await this.#put([[key, { ...message, acknowledged: true }]])
+    return { value: true }
+  }
+
+  async broadcast<T>(
+    fromId: string,
+    toIds: string[],
+    type: string,
+    payload: T
+  ): Promise<BroadcastResult[]> {
+    const results: BroadcastResult[] = []
+    for (const workerId of toIds) {
+      const answer = await this.send(fromId, workerId, type, payload)
+      results.push(
+        'denied' in answer
+          ? { workerId, success: false, error: answer.denied }
+          : { workerId, success: true, messageId: answer.value.id }
+      )
+    }
+    return results
+  }
+
+  async getState(workerId: string): Promise<Answer<WorkerInstance | null>> {
+    if (!workerId) return { denied: 'Worker ID is required' }
+    return { value: (await this.#worker(workerId)) ?? null }
+  }
+
+  async setState(workerId: string, options: SetStateOptions): Promise<Answer<void>> {
+    const worker = await this.#worker(workerId)
+    if (!worker) return missing(workerId)
+    if (worker.status === 'terminated') {
+      return { denied: `Cannot update terminated worker ${named(workerId)}` }
+    }
+    const updated: WorkerInstance = {
+      ...worker,
+      ...(options.metadata && { metadata: { ...worker.metadata, ...options.metadata } }),
+      // Always later than before
+      updatedAt: new Date(Math.max(Number(this.#now()), Number(worker.updatedAt) + 1)),
+    }
+    await this.#put([[`worker:${workerId}`, updated]])
+    return { value: undefined }
+  }
+
+  async list(options: ListOptions = {}): Promise<WorkerInstance[]> {
+    const { status, type, tier, limit, includeTerminated } = options
+    const stored = await this.ctx.storage.list<WorkerInstance>({ prefix: 'worker:' })
+    const workers = [...stored.values()]
+      .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+      .filter(
+        (w) =>
+          (includeTerminated || w.status !== 'terminated') &&
+          (!status || w.status === status) &&
+          (!type || w.type === type) &&
+          (!tier || w.tier === tier)
+      )
+    return limit !== undefined && limit > 0 ? workers.slice(0, limit) : workers
+  }
+
   /**
-   * Terminate a worker
+   * Record a task and give its first message to the workers that exist and are not terminated. The
+   * `errors` of the task name the others. A worker that is named twice counts once, except in a
+   * pipeline, where each name is a step.
+   *
+   * A task that nobody can complete is refused, and then nothing is recorded or sent: one that
+   * reaches no worker, a pipeline without all of its workers, or a consensus without enough of them.
    */
+  async coordinate<T>(
+    type: CoordinationTask['type'],
+    ids: string[],
+    message: { type: string; payload: T },
+    fromId?: string,
+    quorum?: number
+  ): Promise<Answer<CoordinationTask<T>>> {
+    const workerIds = type === 'pipeline' ? ids : [...new Set(ids)]
+    if (workerIds.length === 0) {
+      return {
+        denied: `At least one worker is required for ${type === 'fanout' ? 'fanOut' : type}`,
+      }
+    }
+    if (!isSerializable(message.payload)) return cannotSend
+    if (fromId !== undefined) {
+      const sender = await this.#worker(fromId)
+      if (!sender) return { denied: `Sender worker ${named(fromId)} not found` }
+      if (sender.status === 'terminated') {
+        return { denied: `Cannot send from terminated worker ${named(fromId)}` }
+      }
+    }
+
+    const receivers: WorkerInstance[] = []
+    const errors: Error[] = []
+    for (const id of workerIds) {
+      const receiver = await this.#worker(id)
+      const reason = unreachable(id, receiver)
+      if (receiver && !reason) receivers.push(receiver)
+      else errors.push(new Error(reason))
+    }
+    if (receivers.length === 0) {
+      return { denied: `The task reached no worker: ${firstReasons(errors)}` }
+    }
+    const needed = { fanout: 1, race: 1, pipeline: workerIds.length, consensus: quorum }[type]
+    const required = needed ?? workerIds.length
+    if (receivers.length < required) {
+      return {
+        denied: `The ${type} needs ${required} workers, but reaches only ${
+          receivers.length
+        }: ${firstReasons(errors)}`,
+      }
+    }
+
+    const task: CoordinationTask<T> = {
+      id: generateId(),
+      type,
+      workers: workerIds,
+      status: 'running',
+      ...(quorum !== undefined && { quorum }),
+      ...(errors.length > 0 && { errors }),
+    }
+    await this.#put([
+      [`task:${task.id}`, task],
+      ...(type === 'pipeline' ? receivers.slice(0, 1) : receivers).map((receiver) =>
+        this.#message(fromId ?? 'system', receiver, message.type, message.payload)
+      ),
+    ])
+    return { value: task }
+  }
+
+  async getTaskStatus<T>(taskId: string): Promise<CoordinationTask<T> | null> {
+    return (await this.ctx.storage.get<CoordinationTask<T>>(`task:${taskId}`)) ?? null
+  }
+}
+
+// =============================================================================
+// DigitalWorkersServiceCore (RpcTarget)
+// =============================================================================
+
+/** Generate a job ID for tracking */
+const generateJobId = () => `job_${generateId()}`
+
+/**
+ * Core digital workers service - extends RpcTarget for RPC communication
+ *
+ * Provides worker lifecycle management, messaging, and coordination.
+ *
+ * The host supplies a grant from configuration or an authenticated session.
+ * The scope stays fixed for the connection and access is checked on every call.
+ */
+export class DigitalWorkersServiceCore extends RpcTarget {
+  readonly #env: Env
+  readonly #owner: () => Promise<WorkerStateStub>
+
+  constructor(env: Env, grant: ScopeGrant) {
+    super()
+    this.#env = env
+    this.#owner = bindOwner(env.WORKER_STATE, grant, 'WORKER_STATE to WorkerStateDO')
+  }
+
+  // ===========================================================================
+  // Worker Lifecycle Management
+  // ===========================================================================
+
+  /** Spawn a new worker instance */
+  async spawn(options: SpawnOptions = {}): Promise<WorkerInstance> {
+    return (await this.#owner()).spawn(options)
+  }
+
+  /** Terminate a worker */
   async terminate(workerId: string): Promise<boolean> {
-    const worker = workerStore.get(workerId)
-    if (!worker) return false
-    if (worker.status === 'terminated') return false
-
-    worker.status = 'terminated'
-    worker.updatedAt = new Date()
-    return true
+    return (await this.#owner()).setStatus(workerId, 'terminated')
   }
 
-  /**
-   * Pause a worker
-   */
+  /** Pause a worker */
   async pause(workerId: string): Promise<boolean> {
-    const worker = workerStore.get(workerId)
-    if (!worker) return false
-    if (worker.status === 'terminated') return false
-
-    worker.status = 'paused'
-    worker.updatedAt = new Date()
-    return true
+    return (await this.#owner()).setStatus(workerId, 'paused')
   }
 
-  /**
-   * Resume a paused worker
-   */
+  /** Resume a paused worker */
   async resume(workerId: string): Promise<boolean> {
-    const worker = workerStore.get(workerId)
-    if (!worker) return false
-    if (worker.status === 'terminated') return false
-
-    worker.status = 'running'
-    worker.updatedAt = new Date()
-    return true
+    return (await this.#owner()).setStatus(workerId, 'running')
   }
 
   // ===========================================================================
   // Worker Communication / Messaging
   // ===========================================================================
 
-  /**
-   * Send a message from one worker to another
-   */
+  /** Send a message from one worker to another */
   async send<T = unknown>(
     fromId: string,
     toId: string,
     type: string,
     payload: T
   ): Promise<WorkerMessage<T>> {
-    const sender = workerStore.get(fromId)
-    const receiver = workerStore.get(toId)
-
-    if (!sender) {
-      throw new Error(`Sender worker "${fromId}" not found`)
-    }
-    if (!receiver) {
-      throw new Error(`Receiver worker "${toId}" not found`)
-    }
-    if (sender.status === 'terminated') {
-      throw new Error(`Cannot send from terminated worker "${fromId}"`)
-    }
-    if (receiver.status === 'terminated') {
-      throw new Error(`Cannot send to terminated worker "${toId}"`)
-    }
-
-    // Check for circular references
-    if (!isSerializable(payload)) {
-      throw new Error('Payload contains circular references or is not serializable')
-    }
-
-    const message: WorkerMessage<T> = {
-      id: generateId(),
-      from: fromId,
-      to: toId,
-      type,
-      payload,
-      timestamp: new Date(),
-      acknowledged: receiver.status === 'running',
-    }
-
-    const messages = messageStore.get(toId) ?? []
-    messages.push(message as WorkerMessage)
-    messageStore.set(toId, messages)
-
-    return message
+    return accepted(await (await this.#owner()).send(fromId, toId, type, payload))
   }
 
-  /**
-   * Receive messages for a worker
-   */
+  /** Receive messages for a worker */
   async receive<T = unknown>(
     workerId: string,
     options: ReceiveOptions = {}
   ): Promise<WorkerMessage<T>[]> {
-    const worker = workerStore.get(workerId)
-    if (!worker) {
-      throw new Error(`Worker "${workerId}" not found`)
-    }
-
-    let messages = (messageStore.get(workerId) ?? []) as WorkerMessage<T>[]
-
-    // Filter by type if specified
-    if (options.type) {
-      messages = messages.filter((m) => m.type === options.type)
-    }
-
-    // Filter by acknowledged status if specified
-    if (options.acknowledged !== undefined) {
-      messages = messages.filter((m) => m.acknowledged === options.acknowledged)
-    }
-
-    // Apply limit if specified
-    if (options.limit !== undefined && options.limit > 0) {
-      messages = messages.slice(0, options.limit)
-    }
-
-    return messages
+    return accepted(await (await this.#owner()).receive<T>(workerId, options))
   }
 
-  /**
-   * Acknowledge a message
-   */
+  /** Acknowledge a message */
   async acknowledge(workerId: string, messageId: string): Promise<boolean> {
-    const worker = workerStore.get(workerId)
-    if (!worker) {
-      throw new Error(`Worker "${workerId}" not found`)
-    }
-
-    const messages = messageStore.get(workerId) ?? []
-    const message = messages.find((m) => m.id === messageId)
-
-    if (!message) return false
-
-    message.acknowledged = true
-    return true
+    return accepted(await (await this.#owner()).acknowledge(workerId, messageId))
   }
 
-  /**
-   * Broadcast a message to multiple workers
-   */
+  /** Broadcast a message to multiple workers */
   async broadcast<T = unknown>(
     fromId: string,
     toIds: string[],
     type: string,
     payload: T
   ): Promise<BroadcastResult[]> {
-    if (toIds.length === 0) return []
-
-    const results: BroadcastResult[] = []
-
-    for (const toId of toIds) {
-      try {
-        const message = await this.send(fromId, toId, type, payload)
-        results.push({
-          workerId: toId,
-          success: true,
-          messageId: message.id,
-        })
-      } catch (error) {
-        results.push({
-          workerId: toId,
-          success: false,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        })
-      }
-    }
-
-    return results
+    return (await this.#owner()).broadcast(fromId, toIds, type, payload)
   }
 
   // ===========================================================================
   // Worker State Management
   // ===========================================================================
 
-  /**
-   * Get worker state
-   */
+  /** Get worker state */
   async getState(workerId: string): Promise<WorkerInstance | null> {
-    if (!workerId) {
-      throw new Error('Worker ID is required')
-    }
-    const worker = workerStore.get(workerId)
-    if (!worker) return null
-
-    // Return a copy to prevent mutation issues
-    return {
-      ...worker,
-      createdAt: new Date(worker.createdAt.getTime()),
-      updatedAt: new Date(worker.updatedAt.getTime()),
-      metadata: worker.metadata ? { ...worker.metadata } : undefined,
-    }
+    return accepted(await (await this.#owner()).getState(workerId))
   }
 
-  /**
-   * Set worker state (update metadata)
-   */
+  /** Set worker state (update metadata) */
   async setState(workerId: string, options: SetStateOptions): Promise<void> {
-    const worker = workerStore.get(workerId)
-    if (!worker) {
-      throw new Error(`Worker "${workerId}" not found`)
-    }
-    if (worker.status === 'terminated') {
-      throw new Error(`Cannot update terminated worker "${workerId}"`)
-    }
-
-    // Merge metadata
-    if (options.metadata) {
-      worker.metadata = {
-        ...(worker.metadata ?? {}),
-        ...options.metadata,
-      }
-    }
-
-    // Ensure updatedAt is always strictly greater than before
-    const now = Date.now()
-    const prevTime = worker.updatedAt.getTime()
-    worker.updatedAt = new Date(Math.max(now, prevTime + 1))
+    accepted(await (await this.#owner()).setState(workerId, options))
   }
 
-  /**
-   * List workers with optional filtering
-   */
+  /** List workers with optional filtering */
   async list(options: ListOptions = {}): Promise<WorkerInstance[]> {
-    let workers = Array.from(workerStore.values())
-
-    // Exclude terminated by default
-    if (!options.includeTerminated) {
-      workers = workers.filter((w) => w.status !== 'terminated')
-    }
-
-    // Filter by status
-    if (options.status) {
-      workers = workers.filter((w) => w.status === options.status)
-    }
-
-    // Filter by type
-    if (options.type) {
-      workers = workers.filter((w) => w.type === options.type)
-    }
-
-    // Filter by tier
-    if (options.tier) {
-      workers = workers.filter((w) => w.tier === options.tier)
-    }
-
-    // Apply limit
-    if (options.limit !== undefined && options.limit > 0) {
-      workers = workers.slice(0, options.limit)
-    }
-
-    return workers
+    return (await this.#owner()).list(options)
   }
 
   // ===========================================================================
   // Worker Coordination Patterns
   // ===========================================================================
 
-  /**
-   * Fan out work to multiple workers (parallel execution)
-   */
+  /** Fan out work to multiple workers (parallel execution) */
   async fanOut<T = unknown>(
     coordinatorId: string,
     workerIds: string[],
     type: string,
     payload: T
   ): Promise<CoordinationTask<T>> {
-    if (workerIds.length === 0) {
-      throw new Error('At least one worker is required for fanOut')
-    }
-
-    const task: CoordinationTask<T> = {
-      id: generateId(),
-      type: 'fanout',
-      workers: workerIds,
-      status: 'running',
-    }
-
-    taskStore.set(task.id, task as CoordinationTask)
-
-    // Send task to all workers
-    await this.broadcast(coordinatorId, workerIds, type, payload)
-
-    return task
+    const owner = await this.#owner()
+    return accepted(await owner.coordinate('fanout', workerIds, { type, payload }, coordinatorId))
   }
 
-  /**
-   * Create a sequential processing pipeline
-   */
+  /** Create a sequential processing pipeline */
   async pipeline<T = unknown>(
     workerIds: string[],
     type: string,
     payload: T
   ): Promise<CoordinationTask<T>> {
-    if (workerIds.length === 0) {
-      throw new Error('At least one worker is required for pipeline')
-    }
-
-    const task: CoordinationTask<T> = {
-      id: generateId(),
-      type: 'pipeline',
-      workers: workerIds,
-      status: 'running',
-    }
-
-    taskStore.set(task.id, task as CoordinationTask)
-
-    // Send initial data to first worker
-    const firstWorkerId = workerIds[0]
-    if (firstWorkerId) {
-      const firstWorker = workerStore.get(firstWorkerId)
-
-      if (firstWorker) {
-        const message: WorkerMessage = {
-          id: generateId(),
-          from: 'system',
-          to: firstWorkerId,
-          type,
-          payload,
-          timestamp: new Date(),
-          acknowledged: firstWorker.status === 'running',
-        }
-
-        const messages = messageStore.get(firstWorkerId) ?? []
-        messages.push(message)
-        messageStore.set(firstWorkerId, messages)
-      }
-    }
-
-    return task
+    const owner = await this.#owner()
+    return accepted(await owner.coordinate('pipeline', workerIds, { type, payload }))
   }
 
-  /**
-   * Create a race (first to complete wins)
-   */
+  /** Create a race (first to complete wins) */
   async race<T = unknown>(
     workerIds: string[],
     type: string,
     payload: T
   ): Promise<CoordinationTask<T>> {
-    if (workerIds.length === 0) {
-      throw new Error('At least one worker is required for race')
-    }
-
-    const task: CoordinationTask<T> = {
-      id: generateId(),
-      type: 'race',
-      workers: workerIds,
-      status: 'running',
-    }
-
-    taskStore.set(task.id, task as CoordinationTask)
-
-    // Send same task to all workers
-    for (const workerId of workerIds) {
-      const worker = workerStore.get(workerId)
-      if (worker) {
-        const message: WorkerMessage = {
-          id: generateId(),
-          from: 'system',
-          to: workerId,
-          type,
-          payload,
-          timestamp: new Date(),
-          acknowledged: worker.status === 'running',
-        }
-
-        const messages = messageStore.get(workerId) ?? []
-        messages.push(message)
-        messageStore.set(workerId, messages)
-      }
-    }
-
-    return task
+    const owner = await this.#owner()
+    return accepted(await owner.coordinate('race', workerIds, { type, payload }))
   }
 
-  /**
-   * Create a consensus task (all must agree)
-   */
+  /** Create a consensus task (all must agree, or as many as the quorum says) */
   async consensus<T = unknown>(
     workerIds: string[],
     type: string,
     payload: T,
     options: ConsensusOptions = {}
   ): Promise<CoordinationTask<T>> {
-    if (workerIds.length === 0) {
-      throw new Error('At least one worker is required for consensus')
+    const owner = await this.#owner()
+    const { quorum } = options
+    if (
+      quorum !== undefined &&
+      !(Number.isInteger(quorum) && quorum >= 1 && quorum <= new Set(workerIds).size)
+    ) {
+      throw new RangeError(
+        `quorum must be from 1 to the number of different workers, but is ${quorum}`
+      )
     }
-
-    const task: CoordinationTask<T> = {
-      id: generateId(),
-      type: 'consensus',
-      workers: workerIds,
-      status: 'running',
-    }
-
-    taskStore.set(task.id, task as CoordinationTask)
-
-    // Send proposal to all workers
-    for (const workerId of workerIds) {
-      const worker = workerStore.get(workerId)
-      if (worker) {
-        const message: WorkerMessage = {
-          id: generateId(),
-          from: 'system',
-          to: workerId,
-          type,
-          payload,
-          timestamp: new Date(),
-          acknowledged: worker.status === 'running',
-        }
-
-        const messages = messageStore.get(workerId) ?? []
-        messages.push(message)
-        messageStore.set(workerId, messages)
-      }
-    }
-
-    return task
+    const message = { type, payload }
+    return accepted(await owner.coordinate('consensus', workerIds, message, undefined, quorum))
   }
 
-  /**
-   * Get coordination task status
-   */
+  /** Get coordination task status */
   async getTaskStatus<T = unknown>(taskId: string): Promise<CoordinationTask<T> | null> {
-    return (taskStore.get(taskId) as CoordinationTask<T>) ?? null
+    return (await this.#owner()).getTaskStatus<T>(taskId)
   }
 
   // ===========================================================================
   // Stateless Actions
   // ===========================================================================
 
-  /**
-   * Generate a job ID for tracking
-   */
-  private generateJobId(): string {
-    return `job_${generateId()}`
-  }
+  // These store nothing. Asking for the owner still checks that access holds.
 
   /**
-   * Send a notification (stateless action)
+   * Not supported: always rejects, because this service has no transports to send with.
    *
-   * Sends notifications to one or more targets. Does not require a spawned worker.
-   *
-   * @param options - Notification options
-   * @returns Notification result with sent status, message ID, and job ID
+   * Call `notify()` of `digital-workers` with your transports instead.
    */
-  async notify(options: NotifyOptions): Promise<NotifyResult> {
-    const { target, message, via, priority, metadata } = options
-    const jobId = this.generateJobId()
-    const messageId = generateId()
-    const sentAt = new Date()
-
-    // Determine targets
-    let targets: string[] = []
-    let isUnreachable = false
-
-    if (typeof target === 'string') {
-      targets = [target]
-    } else if (Array.isArray(target)) {
-      targets = target
-    } else if (typeof target === 'object' && 'id' in target) {
-      // Object target with contacts - check if reachable
-      if (!target.contacts || Object.keys(target.contacts).length === 0) {
-        isUnreachable = true
-      } else {
-        targets = [target.id]
-      }
-    }
-
-    // Determine channels
-    const channels: string[] = isUnreachable ? [] : via ? [via] : ['default']
-
-    return {
-      sent: !isUnreachable && targets.length > 0,
-      messageId,
-      via: channels,
-      ...(targets.length > 1 && { recipients: targets }),
-      sentAt,
-      jobId,
-    }
+  async notify(_options: NotifyOptions): Promise<NotifyResult> {
+    await this.#owner()
+    throw new Error(
+      'notify() is not supported by the worker service, which has no transports. Nothing was sent. Call notify() of digital-workers with your transports instead.'
+    )
   }
 
   /**
    * Make a decision between options using AI (stateless action)
    *
-   * Uses the AI binding to evaluate options and make a decision.
+   * Uses the AI binding to evaluate options and make a decision. Throws when there is no
+   * binding, or when the AI fails or gives no valid decision.
    * Does not require a spawned worker.
    *
    * @param options - Decision options including choices and context
    * @returns Decision result with choice, reasoning, confidence, and job ID
    */
   async decide(options: DecideOptions): Promise<DecisionResult> {
+    await this.#owner()
     const { options: choices, context, criteria } = options
-    const jobId = this.generateJobId()
+    const jobId = generateJobId()
 
     // Validate options
     if (!choices || choices.length < 2) {
       throw new Error('At least two options are required for a decision')
     }
 
-    // Format options for the prompt
-    const optionStrings = choices.map((opt, i) => {
-      if (typeof opt === 'string') {
-        return `${i + 1}. ${opt}`
-      } else {
-        return `${i + 1}. ${opt.label ?? opt.id ?? JSON.stringify(opt)}`
-      }
-    })
+    const labels = choices.map((opt) =>
+      typeof opt === 'string' ? opt : opt.label ?? opt.id ?? opt
+    )
 
     // Build prompt
     let prompt = `You are a decision-making assistant. Given the following options, choose the best one and explain your reasoning.
 
 Options:
-${optionStrings.join('\n')}
+${numbered(labels)}
 `
 
     if (context) {
@@ -821,63 +779,68 @@ Please respond in the following JSON format:
 
 Respond only with valid JSON.`
 
-    // Call AI
-    let choiceIndex = 0
-    let reasoning = 'Selected based on analysis'
-    let confidence = 0.7
-    let scores: number[] = choices.map(() => 0.5)
-
-    if (this.env.AI) {
-      try {
-        const result = await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-          messages: [{ role: 'user', content: prompt }],
-        })
-
-        if (result.response) {
-          // Parse JSON from response
-          const jsonMatch = result.response.match(/\{[\s\S]*\}/)
-          if (jsonMatch) {
-            const parsed = JSON.parse(jsonMatch[0])
-            if (typeof parsed.choice_index === 'number') {
-              choiceIndex = Math.max(0, Math.min(parsed.choice_index, choices.length - 1))
-            }
-            if (typeof parsed.reasoning === 'string') {
-              reasoning = parsed.reasoning
-            }
-            if (typeof parsed.confidence === 'number') {
-              confidence = Math.max(0, Math.min(1, parsed.confidence))
-            }
-            if (Array.isArray(parsed.scores)) {
-              scores = parsed.scores.map((s: unknown) =>
-                typeof s === 'number' ? Math.max(0, Math.min(1, s)) : 0.5
-              )
-            }
-          }
+    const reply = parseJson(await this.#askModel('decide()', prompt)) as
+      | {
+          choice_index?: unknown
+          reasoning?: unknown
+          confidence?: unknown
+          scores?: unknown
         }
-      } catch {
-        // Use defaults on error
-      }
+      | null
+      | undefined
+    const index = reply?.choice_index
+    const choice = typeof index === 'number' ? choices[index] : undefined
+    if (
+      choice === undefined ||
+      typeof reply?.reasoning !== 'string' ||
+      typeof reply.confidence !== 'number'
+    ) {
+      throw new Error('decide() failed: the AI gave no valid decision')
     }
 
-    // Build alternatives
-    const alternatives = choices.map((opt, i) => ({
-      option: opt,
-      score: scores[i] ?? 0.5,
-    }))
+    // A score that the AI did not give is left out
+    const scores: unknown[] = Array.isArray(reply.scores) ? reply.scores : []
+    const alternatives = choices.flatMap((option, i) => {
+      const score = scores[i]
+      return typeof score === 'number' ? [{ option, score: Math.max(0, Math.min(1, score)) }] : []
+    })
 
     return {
-      choice: choices[choiceIndex] ?? choices[0]!,
-      reasoning,
-      confidence,
-      alternatives,
+      choice,
+      reasoning: reply.reasoning,
+      confidence: Math.max(0, Math.min(1, reply.confidence)),
+      ...(alternatives.length > 0 && { alternatives }),
       jobId,
     }
+  }
+
+  /** The text that the AI binding answers. Throws if there is none, never a made-up one. */
+  async #askModel(method: string, prompt: string): Promise<string> {
+    const { AI } = this.#env
+    if (!AI) throw new Error(`${method} failed: the worker has no AI binding named AI`)
+    const { model, contextWindow } = workersAIModel(this.#env)
+    const max_tokens = outputLimit(prompt, contextWindow)
+    let answer: unknown
+    try {
+      const messages = [{ role: 'user', content: prompt }]
+      answer = await AI.run(model, { messages, max_tokens })
+    } catch (error) {
+      const reason = requestFailed(model, error)
+      throw new Error(`${method} failed: the AI failed: ${reason}`, { cause: error })
+    }
+    if (isCutOff(answer, max_tokens, contextWindow)) {
+      throw new Error(`${method} failed: the answer of the AI was too long and was cut off`)
+    }
+    const text = answerText(answer).trim()
+    if (!text) throw new Error(`${method} failed: the AI gave no answer`)
+    return text
   }
 
   /**
    * Ask AI a question (stateless action)
    *
-   * Uses the AI binding to answer questions with optional context and schema.
+   * Uses the AI binding to answer questions with optional context and schema. Throws when
+   * there is no binding, or when the AI fails or its answer does not fit the schema.
    * Does not require a spawned worker.
    *
    * @param question - The question to ask
@@ -888,8 +851,9 @@ Respond only with valid JSON.`
     question: string,
     options: AskAIOptions = {}
   ): Promise<string | Record<string, unknown> | { answer: string; jobId: string }> {
+    await this.#owner()
     const { context, schema, track } = options
-    const jobId = this.generateJobId()
+    const jobId = generateJobId()
 
     // Validate question
     if (!question || question.trim() === '') {
@@ -915,52 +879,18 @@ ${JSON.stringify(schema, null, 2)}
 Respond only with valid JSON.`
     }
 
-    // Default answer
-    let answer = 'I cannot provide an answer at this time.'
+    const answer = await this.#askModel('askAI()', prompt)
 
-    if (this.env.AI) {
-      try {
-        const result = await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-          messages: [{ role: 'user', content: prompt }],
-        })
-
-        if (result.response) {
-          answer = result.response.trim()
-        }
-      } catch {
-        // Use default on error
-      }
-    } else {
-      // Simulate AI response for testing without real AI binding
-      if (schema && 'colors' in schema) {
-        // Structured response for colors schema
-        return { colors: ['red', 'blue', 'yellow'] }
-      }
-      answer = 'Simulated AI response'
-    }
-
-    // Handle structured response
     if (schema) {
-      try {
-        // Try to parse JSON from the answer
-        const jsonMatch = answer.match(/\{[\s\S]*\}|\[[\s\S]*\]/)
-        if (jsonMatch) {
-          return JSON.parse(jsonMatch[0])
-        }
-        // If schema expects colors, try to extract them
-        if ('colors' in schema) {
-          const colorMatches = answer.match(/red|blue|yellow|green|orange|purple|black|white/gi)
-          if (colorMatches && colorMatches.length >= 3) {
-            return { colors: colorMatches.slice(0, 3).map((c: string) => c.toLowerCase()) }
-          }
-          return { colors: ['red', 'blue', 'yellow'] }
-        }
-      } catch {
-        // Return default structured response
-        if ('colors' in schema) {
-          return { colors: ['red', 'blue', 'yellow'] }
-        }
+      const value = parseJson(answer)
+      if (value === undefined) throw new Error('askAI() failed: the AI gave no valid JSON')
+      if (isDeeperThan(500, value)) {
+        throw new Error('askAI() failed: the answer of the AI is nested too deeply')
       }
+      if (!fits(value, schema)) {
+        throw new Error('askAI() failed: the answer of the AI does not fit the schema')
+      }
+      return value as Record<string, unknown>
     }
 
     // Handle tracking
@@ -979,25 +909,41 @@ Respond only with valid JSON.`
 /**
  * Digital Workers Service - WorkerEntrypoint for RPC access
  *
- * Provides `connect()` method that returns an RpcTarget service
- * with all worker management methods.
+ * Provides `open()` method that returns an RpcTarget service
+ * with all worker management methods. It serves the single scope in the
+ * WORKER_SCOPE variable. A host with several tenants authenticates each caller and
+ * constructs DigitalWorkersServiceCore with that caller's grant.
  *
  * @example
  * ```typescript
  * // In consuming worker
- * const workers = env.DIGITAL_WORKERS.connect()
+ * const workers = env.DIGITAL_WORKERS.open()
  * const worker = await workers.spawn({ name: 'my-agent' })
  * await workers.send(worker.id, otherWorkerId, 'task', { data: 'hello' })
  * ```
  */
 export class DigitalWorkersService extends WorkerEntrypoint<Env> {
   /**
-   * Connect to the digital workers service
+   * Open the digital workers service.
+   * Takes no arguments. A caller must not be able to choose a scope.
    *
    * @returns DigitalWorkersServiceCore instance for RPC calls
    */
+  open(): DigitalWorkersServiceCore {
+    const scope = this.env.WORKER_SCOPE
+    if (!scope) throw new Error('missing_scope: set the WORKER_SCOPE variable')
+    return new DigitalWorkersServiceCore(this.env, { scope })
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
   connect(): DigitalWorkersServiceCore {
-    return new DigitalWorkersServiceCore(this.env)
+    return this.open()
   }
 }
 

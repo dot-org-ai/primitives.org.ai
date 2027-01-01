@@ -19,8 +19,6 @@ import {
   type StreamingOptions,
   type StreamingRendererOptions,
   type HydrationContext,
-  type HydrationData,
-  type HydrationNode,
 } from './hono-jsx.js'
 
 import { streamMDXWithProps as baseStreamMDXWithProps, type StreamMDXOptions } from './mdx.js'
@@ -78,12 +76,8 @@ export interface OptimizedStreamingOptions extends StreamingOptions {
   highWaterMark?: number
   /** Progress callback for streaming updates */
   onProgress?: StreamingProgressCallback
-  /** Timeout in milliseconds (default: 30000) */
-  timeout?: number
   /** Enable compression hints for response */
   compressionHint?: boolean
-  /** Flush chunks immediately without buffering */
-  flushImmediate?: boolean
 }
 
 /**
@@ -112,7 +106,7 @@ export interface StreamingStats {
   timeToFirstByte: number
   /** Total streaming duration in ms */
   totalDuration: number
-  /** Whether backpressure was encountered */
+  /** Whether the stream had to wait for its reader, because `highWaterMark` was reached */
   encounteredBackpressure: boolean
 }
 
@@ -216,7 +210,6 @@ export async function renderToReadableStream<P>(
   options?: OptimizedStreamingOptions
 ): Promise<ReadableStream<Uint8Array>> {
   const encoder = new TextEncoder()
-  const chunkSize = options?.chunkSize ?? DEFAULT_CHUNK_SIZE
   const highWaterMark = options?.highWaterMark ?? DEFAULT_HIGH_WATER_MARK
 
   // Create hydration context if needed
@@ -475,6 +468,10 @@ export function createStreamingRenderer(options: OptimizedStreamingRendererOptio
             totalBytes += chunk.length
             totalChunks++
             offset = end
+            // The queue is full, so the rest waits until somebody reads
+            if (offset < contentLength && (controller.desiredSize ?? 0) <= 0) {
+              encounteredBackpressure = true
+            }
 
             tracker.update(totalBytes, totalChunks, 'streaming')
           },
@@ -536,7 +533,6 @@ export async function streamMDXWithProps(
 
   // Apply optimizations by re-chunking the stream
   const reader = baseStream.getReader()
-  const encoder = new TextEncoder()
   const chunkSize = options?.chunkSize ?? DEFAULT_CHUNK_SIZE
   const highWaterMark = options?.highWaterMark ?? DEFAULT_HIGH_WATER_MARK
 
@@ -551,36 +547,40 @@ export async function streamMDXWithProps(
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        // Read from source stream
-        const { done, value } = await reader.read()
+        // A stream does not call pull() again until something is enqueued, so keep reading until
+        // there is a full chunk
+        const chunksBefore = chunksProcessed
+        while (chunksProcessed === chunksBefore) {
+          const { done, value } = await reader.read()
 
-        if (done) {
-          // Flush remaining buffer
-          if (buffer.length > 0) {
-            controller.enqueue(buffer)
-            bytesProcessed += buffer.length
-            chunksProcessed++
+          if (done) {
+            // Flush remaining buffer
+            if (buffer.length > 0) {
+              controller.enqueue(buffer)
+              bytesProcessed += buffer.length
+              chunksProcessed++
+            }
+            tracker.update(bytesProcessed, chunksProcessed, 'complete')
+            controller.close()
+            return
           }
-          tracker.update(bytesProcessed, chunksProcessed, 'complete')
-          controller.close()
-          return
-        }
 
-        // Append to buffer
-        const newBuffer = new Uint8Array(buffer.length + value.length)
-        newBuffer.set(buffer)
-        newBuffer.set(value, buffer.length)
-        buffer = newBuffer
+          // Append to buffer
+          const newBuffer = new Uint8Array(buffer.length + value.length)
+          newBuffer.set(buffer)
+          newBuffer.set(value, buffer.length)
+          buffer = newBuffer
 
-        // Emit full chunks
-        while (buffer.length >= chunkSize) {
-          const chunk = buffer.slice(0, chunkSize)
-          controller.enqueue(chunk)
-          buffer = buffer.slice(chunkSize)
+          // Emit full chunks
+          while (buffer.length >= chunkSize) {
+            const chunk = buffer.slice(0, chunkSize)
+            controller.enqueue(chunk)
+            buffer = buffer.slice(chunkSize)
 
-          bytesProcessed += chunk.length
-          chunksProcessed++
-          tracker.update(bytesProcessed, chunksProcessed, 'streaming')
+            bytesProcessed += chunk.length
+            chunksProcessed++
+            tracker.update(bytesProcessed, chunksProcessed, 'streaming')
+          }
         }
       },
 

@@ -7,6 +7,8 @@ description: Sleep, wait for events, and schedule work
 
 Workflows can wait for arbitrary periods, external events, or scheduled times without consuming resources.
 
+> Not supported yet: `ai-workflows` has no `step()`, `schedule()` or `cron()`, and its `workflow()` is another function. This page describes the plan. Today, use `sleep()`, `sleepUntil()`, `waitForEvent()` and `schedule()` of the execution in [Available Today](/workflow#available-today), or [`$.every`](/packages/ai-workflows#scheduling).
+
 ## Sleeping
 
 Pause workflow execution for a duration:

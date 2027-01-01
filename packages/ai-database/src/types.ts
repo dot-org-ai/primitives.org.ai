@@ -10,6 +10,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import type { ParsedFieldType, RelationshipOperatorType } from '@org.ai/types'
 import type {
   Verb,
@@ -317,7 +318,7 @@ export function parseUrl(url: string): EntityId {
     }
 
     throw new Error(`Invalid entity URL: ${url}`)
-  } catch (e) {
+  } catch {
     // Not a valid URL - treat as a type/id path
     const parts = url.split('/').filter(Boolean)
 
@@ -446,9 +447,9 @@ export interface Event<T extends Record<string, unknown> = Record<string, unknow
 }
 
 /**
- * Action status
+ * Action status. The list lives in digital-objects.
  */
-export type ActionStatus = 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+export type ActionStatus = ActionStatusType
 
 /**
  * Action record for pending/active work

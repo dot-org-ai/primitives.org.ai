@@ -1,4 +1,6 @@
 import { assert, describe, expect, test, vi } from 'vitest'
+import { sortsRecords } from './sort-order.js'
+import { createUndoSuite } from './undo-suite.js'
 import { DB, createEntityOperations, createMemoryProvider, setProvider } from '../src/index.js'
 import { createRequestLoader, clearRequestLoader, loadEntity } from '../src/dataloader.js'
 import {
@@ -1054,4 +1056,114 @@ describe('durable request isolation', () => {
     patch.details.buyer = 'bob'
     await expect(pending).resolves.toMatchObject({ details: { buyer: 'alice' } })
   })
+})
+
+/** One journal that keeps the last version of each record and the links in force */
+function journal() {
+  const versions = new Map<string, Version>()
+  const links = new Map<string, Set<string>>()
+  let seq = 0
+  let head = ZERO
+  const client: DurableClient = {
+    owner: () => ({
+      async get(type, id) {
+        return versions.get(`${type}/${id}`) ?? null
+      },
+      async mutate({ act, key, step, type, id, event, expected, data, rels = [], deleted = 0 }) {
+        const name = `${type}/${id}`
+        const prev = versions.get(name)
+        if (expected !== (prev?.seq ?? '0')) throw Error('version_conflict')
+        for (const rel of rels) {
+          const link = `${name}.${rel.verb}`
+          if (!links.has(link)) links.set(link, new Set())
+          if (rel.deleted) links.get(link)!.delete(rel.ref)
+          else links.get(link)!.add(rel.ref)
+        }
+        const version = sealVersion({
+          ...route,
+          ...{ actor: 'user', session: 's', source: 'test', act, step, type, id, event, rels },
+          ...{ seq: String(++seq), ts: seq, prev: head, deleted, content: '' },
+          data: data ?? prev?.data ?? '{}',
+        })
+        versions.set(name, version)
+        head = version.digest
+        return {
+          ...route,
+          ...{ seq: version.seq, digest: version.digest, act, key, step },
+          ...{ inputHash: ZERO, result: {} },
+        }
+      },
+    }),
+    async query(_scopes, query) {
+      const all = [...versions.values()]
+      const heads = all.filter(({ digest }) => digest === head)
+      return {
+        pins: [{ scope, commit: 'v1', heads }],
+        rows: all.filter(({ type, deleted }) => type === query.type && !deleted),
+      }
+    },
+  }
+  return { client, links }
+}
+
+test('sorts as every provider does', () => {
+  const { client } = journal()
+  const provider = createDurableProvider({ client, scope, route: () => 'one' })
+  return sortsRecords(
+    {
+      create: (...record) => provider.create(...record),
+      list: (...query) => provider.snapshot().list(...query),
+    },
+    // create() rejects it with unsafe_number
+    { acceptsInfinity: false }
+  )
+})
+
+describe('timestamps', () => {
+  const open = () => {
+    const { client } = journal()
+    return { client, provider: createDurableProvider({ client, scope, route: () => 'one' }) }
+  }
+
+  test('records say when they were created and changed', async () => {
+    const { provider } = open()
+    const supplied = '2001-01-01T00:00:00.000Z'
+    const before = Date.now()
+    const created = await provider.create('Edition', 'a', { n: 1, createdAt: supplied })
+    expect(Date.parse(created['createdAt'] as string)).toBeGreaterThanOrEqual(before)
+    expect(created['updatedAt']).toBe(created['createdAt'])
+    expect(await provider.get('Edition', 'a')).toEqual(created)
+
+    await new Promise((resolve) => setTimeout(resolve, 3))
+    const updated = await provider.update('Edition', 'a', { n: 2, createdAt: supplied })
+    expect(updated).toMatchObject({ n: 2, createdAt: created['createdAt'] })
+    expect(Date.parse(updated['updatedAt'] as string)).toBeGreaterThan(
+      Date.parse(created['updatedAt'] as string)
+    )
+    expect(await provider.get('Edition', 'a')).toEqual(updated)
+  })
+
+  test('an update can add the creation time that an older record lacks', async () => {
+    const { client, provider } = open()
+    const action = { act: 'import', step: 0, key: 'import' }
+    const old = { type: 'Edition', id: 'old', event: 'create', expected: '0', data: '{"n":1}' }
+    await client.owner(scope, 'one').mutate({ ...old, ...action })
+    expect(await provider.update('Edition', 'old', { n: 2 })).not.toHaveProperty('createdAt')
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    await provider.update('Edition', 'old', { createdAt })
+    expect(await provider.get('Edition', 'old')).toMatchObject({ n: 2, createdAt })
+  })
+})
+
+let current: ReturnType<typeof journal>
+createUndoSuite('DurableProvider', {
+  factory() {
+    current = journal()
+    return createDurableProvider({ client: current.client, scope, route: () => 'one' })
+  },
+  relatesMissingRecords: false,
+  // Only a snapshot can
+  readsRelations: false,
+  relatedIds: async (_provider, type, id, verb) =>
+    [...(current.links.get(`${type}/${id}.${verb}`) ?? [])].map((ref) => ref.split(':').at(-1)),
 })

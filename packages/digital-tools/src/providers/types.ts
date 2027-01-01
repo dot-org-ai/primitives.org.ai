@@ -7,26 +7,6 @@
  * @packageDocumentation
  */
 
-import type {
-  Email,
-  EmailThread,
-  Spreadsheet,
-  Sheet,
-  Cell,
-  Document,
-  Presentation,
-  Slide,
-  PhoneCall,
-  Voicemail,
-  Workspace,
-  Channel,
-  Message,
-  Thread,
-  DirectMessage,
-  Member,
-  Attachment,
-  Contact,
-} from '../entities.js'
 
 // =============================================================================
 // Base Provider Types
@@ -117,7 +97,7 @@ export interface BaseProvider {
   /** Provider metadata */
   readonly info: ProviderInfo
 
-  /** Initialize the provider with config */
+  /** Initialize the provider. The built-in ones take a missing setting from their factory config. */
   initialize(config: ProviderConfig): Promise<void>
 
   /** Check provider health/connectivity */
@@ -540,16 +520,16 @@ export interface SpreadsheetProvider extends BaseProvider {
   delete?(spreadsheetId: string): Promise<boolean>
 
   // Sheet operations
-  /** Get sheet */
+  /** Get a sheet by its name, or by its number if `sheetId` is a number */
   getSheet(spreadsheetId: string, sheetId: string | number): Promise<SheetData | null>
 
   /** Add sheet */
   addSheet(spreadsheetId: string, name: string, options?: AddSheetOptions): Promise<SheetData>
 
-  /** Delete sheet */
+  /** Delete a sheet by its name, or by its number if `sheetId` is a number */
   deleteSheet(spreadsheetId: string, sheetId: string | number): Promise<boolean>
 
-  /** Rename sheet */
+  /** Rename a sheet by its name, or by its number if `sheetId` is a number */
   renameSheet?(spreadsheetId: string, sheetId: string | number, name: string): Promise<boolean>
 
   // Cell operations
@@ -958,7 +938,7 @@ export interface CalendarData {
   id: string
   name: string
   description?: string
-  timeZone: string
+  timeZone?: string
   primary: boolean
   accessRole: 'owner' | 'writer' | 'reader'
 }
@@ -1046,7 +1026,8 @@ export interface TaskData {
   dueDate?: Date
   completed: boolean
   labels: string[]
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
   completedAt?: Date
 }
 
@@ -1060,8 +1041,10 @@ export interface CommentData {
   id: string
   taskId: string
   content: string
-  authorId: string
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  authorId?: string
+  /** Missing if the provider does not give it */
+  createdAt?: Date
 }
 
 // =============================================================================
@@ -1175,8 +1158,8 @@ export interface CRMContactData {
   company?: string
   title?: string
   ownerId?: string
-  createdAt: Date
-  updatedAt: Date
+  createdAt?: Date
+  updatedAt?: Date
 }
 
 export interface ContactListOptions extends PaginationOptions {
@@ -1206,8 +1189,8 @@ export interface DealData {
   companyId?: string
   ownerId?: string
   closeDate?: Date
-  createdAt: Date
-  updatedAt: Date
+  createdAt?: Date
+  updatedAt?: Date
   wonAt?: Date
   lostAt?: Date
 }
@@ -1229,14 +1212,15 @@ export interface CreateActivityOptions {
 
 export interface CRMActivityData {
   id: string
-  type: string
+  /** Missing if the provider does not give it */
+  type?: string
   subject: string
   body?: string
   contactId: string
   ownerId: string
   dueDate?: Date
   completedAt?: Date
-  createdAt: Date
+  createdAt?: Date
 }
 
 // =============================================================================
@@ -1379,7 +1363,7 @@ export interface FinanceProvider extends BaseProvider {
 export interface CreateInvoiceOptions {
   customerId: string
   lineItems: Array<{ description: string; quantity: number; unitPrice: number }>
-  currency?: string
+  currency: string
   dueDate?: Date
   memo?: string
 }
@@ -1424,7 +1408,7 @@ export interface PaymentData {
   status: 'pending' | 'succeeded' | 'failed' | 'refunded'
   customerId?: string
   invoiceId?: string
-  paymentMethod: string
+  paymentMethod?: string
   description?: string
   createdAt: Date
   refundedAt?: Date
@@ -1526,7 +1510,8 @@ export interface TicketCommentData {
   body: string
   authorId: string
   isPublic: boolean
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
 }
 
 export interface SupportUserData {
@@ -1589,6 +1574,7 @@ export interface TransformOptions {
 export interface UrlOptions {
   transformation?: TransformOptions
   signed?: boolean
+  /** Adapters that cannot enforce an expiration reject this option */
   expiration?: Date
 }
 
@@ -1782,12 +1768,13 @@ export interface EcommerceProductData {
   id: string
   title: string
   description?: string
-  price: number
+  /** Missing if the provider does not give it, which is not 0 */
+  price?: number
   compareAtPrice?: number
   sku?: string
   inventory?: number
   images: string[]
-  variants?: Array<{ id: string; title: string; price: number; sku?: string; inventory?: number }>
+  variants?: Array<{ id: string; title: string; price?: number; sku?: string; inventory?: number }>
   tags: string[]
   status: string
   url?: string
@@ -1809,12 +1796,14 @@ export interface OrderData {
   fulfillmentStatus: string
   customerId?: string
   email: string
-  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price: number }>
-  subtotal: number
-  tax: number
-  shipping: number
-  total: number
-  currency: string
+  lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price?: number }>
+  /** An amount is missing if the provider does not give it, which is not 0 */
+  subtotal?: number
+  tax?: number
+  shipping?: number
+  total?: number
+  /** Missing if the provider does not give it */
+  currency?: string
   shippingAddress?: AddressData
   billingAddress?: AddressData
   createdAt: Date
@@ -1848,8 +1837,10 @@ export interface EcommerceCustomerData {
   firstName?: string
   lastName?: string
   phone?: string
-  ordersCount: number
-  totalSpent: number
+  /** Missing if the provider does not give it, which is not 0 */
+  ordersCount?: number
+  /** Missing if the provider does not give it, which is not 0 */
+  totalSpent?: number
   createdAt: Date
 }
 
@@ -1895,8 +1886,10 @@ export interface AnalyticsReportData {
   description?: string
   query: AnalyticsQueryOptions
   result?: AnalyticsQueryResult
-  createdAt: Date
-  updatedAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
+  /** Missing if the provider does not give it */
+  updatedAt?: Date
 }
 
 // =============================================================================
@@ -1927,7 +1920,8 @@ export interface StorageFileData {
   size: number
   contentType?: string
   etag?: string
-  lastModified: Date
+  /** Missing if the provider does not give it */
+  lastModified?: Date
   isFolder: boolean
   url?: string
 }
@@ -1954,7 +1948,9 @@ export interface VideoConferencingProvider extends BaseProvider {
 
 export interface CreateMeetingOptions {
   topic: string
+  /** Google Meet and Teams need a start, and take now without one */
   startTime?: Date
+  /** In minutes. Google Meet and Teams need an end, and take 60 minutes without a duration. */
   duration?: number
   timezone?: string
   agenda?: string
@@ -1976,8 +1972,9 @@ export interface MeetingData {
   duration?: number
   timezone?: string
   agenda?: string
-  joinUrl: string
-  hostId: string
+  /** Missing if the provider does not give it, such as for an event of a calendar without a call */
+  joinUrl?: string
+  hostId?: string
   status: 'waiting' | 'started' | 'finished'
   password?: string
   createdAt: Date

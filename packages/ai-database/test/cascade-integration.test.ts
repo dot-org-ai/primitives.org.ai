@@ -2,7 +2,7 @@
  * Cascade Generation with AI Integration Tests
  *
  * Verifies that cascade generation:
- * 1. Uses real AI generation (generateObject from ai-functions) at each cascade level
+ * 1. Calls generateObject from ai-functions at each cascade level (answered by the fixture model)
  * 2. Passes parent context to child generation
  * 3. Respects maxDepth limits
  * 4. Tracks progress correctly
@@ -11,16 +11,20 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 // TODO: Advanced feature tests - needs investigation
 describe('Cascade Generation with AI Integration', () => {
   beforeEach(() => {
     setProvider(createMemoryProvider())
-    // Enable AI generation (will use real AI calls)
     configureAIGeneration({ enabled: true, model: 'sonnet' })
+    generateObject.mockClear()
   })
 
   describe('basic cascade', () => {
@@ -36,19 +40,18 @@ describe('Cascade Generation with AI Integration', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const company = await db.Company.create('comp-1', { name: 'TechCorp' })
 
       // Department should be generated via cascade (forward exact relation)
-      const department = await company.department
+      const department = (await company.department) as DynamicEntity
       expect(department).toBeDefined()
       expect(department.$type).toBe('Department')
       expect(department.$id).toBeTruthy()
-      expect(typeof department.name).toBe('string')
-      expect(department.name.length).toBeGreaterThan(0)
-      expect(typeof department.description).toBe('string')
-      expect(department.description.length).toBeGreaterThan(0)
+      expect(department['name']).toContain(FIXTURE_MARK)
+      expect(department['description']).toContain(FIXTURE_MARK)
+      expectGenerated(department, 'Department')
     })
 
     it('should respect maxDepth limit with cascade option', async () => {
@@ -68,26 +71,27 @@ describe('Cascade Generation with AI Integration', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create with maxDepth:1 - should generate Level2
       const level1 = await db.Level1.create('l1', { name: 'Top' }, { cascade: true, maxDepth: 1 })
 
-      const level2Children = await level1.children
+      const level2Children = (await level1.children) as DynamicEntity[]
       expect(level2Children.length).toBeGreaterThan(0)
-      expect(level2Children[0].$type).toBe('Level2')
-      expect(level2Children[0].$id).toBeTruthy()
-      expect(typeof level2Children[0].name).toBe('string')
-      expect(level2Children[0].name.length).toBeGreaterThan(0)
+      expect(level2Children[0]!.$type).toBe('Level2')
+      expect(level2Children[0]!.$id).toBeTruthy()
+      expect(level2Children[0]!['name']).toContain(FIXTURE_MARK)
+      expectGenerated(level2Children[0], 'Level2')
 
       // Level3 children - verify proper structure if generated
-      const level3Children = await level2Children[0].children
+      const level3Children = (await level2Children[0]!['children']) as DynamicEntity[]
       // Cascade may or may not reach this level depending on implementation
       // Assert proper structure for any generated entities
       for (const child of level3Children) {
         expect(child.$type).toBe('Level3')
         expect(child.$id).toBeTruthy()
-        expect(typeof child.name).toBe('string')
+        expect(child['name']).toContain(FIXTURE_MARK)
+        expectGenerated(child, 'Level3')
       }
     })
 
@@ -100,7 +104,7 @@ describe('Cascade Generation with AI Integration', () => {
         Item: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const root = await db.Root.create('root-1', { name: 'Test' }, { cascade: true, maxDepth: 0 })
 
@@ -111,11 +115,12 @@ describe('Cascade Generation with AI Integration', () => {
       expect(root.name).toBe('Test')
 
       // Check items - assert proper structure for any generated entities
-      const items = await root.items
+      const items = (await root.items) as DynamicEntity[]
       for (const item of items) {
         expect(item.$type).toBe('Item')
         expect(item.$id).toBeTruthy()
-        expect(typeof item.name).toBe('string')
+        expect(item['name']).toContain(FIXTURE_MARK)
+        expectGenerated(item, 'Item')
       }
     })
   })
@@ -132,7 +137,7 @@ describe('Cascade Generation with AI Integration', () => {
         Author: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const article = await db.Article.create(
         'art-1',
@@ -149,11 +154,11 @@ describe('Cascade Generation with AI Integration', () => {
       expect(article.$id).toBe('art-1')
 
       // Verify author was generated
-      const author = await article.author
+      const author = (await article.author) as DynamicEntity
       expect(author).toBeDefined()
       expect(author.$type).toBe('Author')
-      expect(typeof author.name).toBe('string')
-      expect(author.name.length).toBeGreaterThan(0)
+      expect(author['name']).toContain(FIXTURE_MARK)
+      expectGenerated(author, 'Author')
 
       expect(progress.length).toBeGreaterThan(0)
       // Should have at least one 'generating' phase and one 'complete' phase
@@ -174,7 +179,7 @@ describe('Cascade Generation with AI Integration', () => {
         Employee: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Only cascade to Product, not Employee
       const store = await db.Store.create(
@@ -187,14 +192,14 @@ describe('Cascade Generation with AI Integration', () => {
         }
       )
 
-      const products = await store.products
-      const employees = await store.employees
+      const products = (await store.products) as DynamicEntity[]
+      const employees = (await store.employees) as DynamicEntity[]
 
       // Product was in cascadeTypes - should be generated
       expect(products.length).toBeGreaterThan(0)
-      expect(products[0].$type).toBe('Product')
-      expect(typeof products[0].name).toBe('string')
-      expect(products[0].name.length).toBeGreaterThan(0)
+      expect(products[0]!.$type).toBe('Product')
+      expect(products[0]!['name']).toContain(FIXTURE_MARK)
+      expectGenerated(products[0], 'Product')
 
       // Employee was NOT in cascadeTypes - should not be generated
       expect(employees.length).toBe(0)
@@ -215,7 +220,7 @@ describe('Cascade Generation with AI Integration', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const startup = await db.Startup.create('startup-1', {
         name: 'DevFlow',
@@ -223,16 +228,18 @@ describe('Cascade Generation with AI Integration', () => {
       })
 
       // Access the generated pitch
-      const pitch = await startup.pitch
+      const pitch = (await startup.pitch) as DynamicEntity
 
       // Verify structural properties
       expect(pitch).toBeDefined()
       expect(pitch.$type).toBe('Pitch')
       expect(pitch.$id).toBeTruthy()
-      expect(typeof pitch.headline).toBe('string')
-      expect(pitch.headline.length).toBeGreaterThan(0)
-      expect(typeof pitch.description).toBe('string')
-      expect(pitch.description.length).toBeGreaterThan(0)
+      expect(pitch['headline']).toContain(FIXTURE_MARK)
+      expect(pitch['description']).toContain(FIXTURE_MARK)
+      expectGenerated(pitch, 'Pitch')
+      expect(callsFor('Pitch')[0]?.prompt).toContain('Create a pitch for this startup')
+      expect(callsFor('Pitch')[0]?.prompt).toContain('DevFlow')
+      expect(callsFor('Pitch')[0]?.prompt).toContain('Developer Tools')
     })
   })
 
@@ -249,21 +256,20 @@ describe('Cascade Generation with AI Integration', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const company = await db.Company.create('company-1', { name: 'InnovateTech' })
 
       // Access the generated profile
-      const profile = await company.profile
+      const profile = (await company.profile) as DynamicEntity
 
       // Verify structural properties
       expect(profile).toBeDefined()
       expect(profile.$type).toBe('Profile')
       expect(profile.$id).toBeTruthy()
-      expect(typeof profile.summary).toBe('string')
-      expect(profile.summary.length).toBeGreaterThan(0)
-      expect(typeof profile.vision).toBe('string')
-      expect(profile.vision.length).toBeGreaterThan(0)
+      expect(profile['summary']).toContain(FIXTURE_MARK)
+      expect(profile['vision']).toContain(FIXTURE_MARK)
+      expectGenerated(profile, 'Profile')
     })
   })
 
@@ -291,17 +297,18 @@ describe('Cascade Generation with AI Integration', () => {
       })
 
       // Access the linked idea
-      const linkedIdea = await startup.idea
+      const linkedIdea = (await startup.idea) as DynamicEntity
 
       // Should be the same idea we created manually
       expect(linkedIdea.$id).toBe('existing-idea')
-      expect(linkedIdea.problem).toBe('Manual problem')
-      expect(linkedIdea.solution).toBe('Manual solution')
+      expect(linkedIdea['problem']).toBe('Manual problem')
+      expect(linkedIdea['solution']).toBe('Manual solution')
+      expect(generateObject).not.toHaveBeenCalled()
     })
   })
 
   describe('error handling', () => {
-    it('should handle cascade errors gracefully', async () => {
+    it('should not call onError when nothing fails', async () => {
       const schema = {
         Wrapper: { name: 'string', items: ['->Item'] },
         Item: { name: 'string' },
@@ -309,7 +316,7 @@ describe('Cascade Generation with AI Integration', () => {
 
       const errors: any[] = []
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const wrapper = await db.Wrapper.create(
         'wrapper-1',
@@ -321,17 +328,17 @@ describe('Cascade Generation with AI Integration', () => {
         }
       )
 
-      // Even if there are errors, should return the entity
       expect(wrapper).toBeDefined()
       expect(wrapper.$type).toBe('Wrapper')
       expect(wrapper.$id).toBe('wrapper-1')
 
       // Verify cascaded items have proper structure
-      const items = await wrapper.items
-      if (items.length > 0) {
-        expect(items[0].$type).toBe('Item')
-        expect(typeof items[0].name).toBe('string')
-      }
+      const items = (await wrapper.items) as DynamicEntity[]
+      expect(errors).toEqual([])
+      expect(items.length).toBeGreaterThan(0)
+      expect(items[0]!.$type).toBe('Item')
+      expect(items[0]!['name']).toContain(FIXTURE_MARK)
+      expectGenerated(items[0], 'Item')
     })
   })
 
@@ -351,7 +358,7 @@ describe('Cascade Generation with AI Integration', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const project = await db.Project.create(
         'project-2',
@@ -360,19 +367,19 @@ describe('Cascade Generation with AI Integration', () => {
       )
 
       // Singular reference should be created
-      const lead = await project.lead
+      const lead = (await project.lead) as DynamicEntity
       expect(lead).toBeDefined()
       expect(lead.$type).toBe('Person')
       expect(lead.$id).toBeTruthy()
-      expect(typeof lead.name).toBe('string')
-      expect(lead.name.length).toBeGreaterThan(0)
+      expect(lead['name']).toContain(FIXTURE_MARK)
+      expectGenerated(lead, 'Person')
 
       // Nested cascade should work
-      const milestones = await project.milestones
+      const milestones = (await project.milestones) as DynamicEntity[]
       expect(milestones.length).toBeGreaterThan(0)
-      expect(milestones[0].$type).toBe('Milestone')
-      expect(typeof milestones[0].title).toBe('string')
-      expect(milestones[0].title.length).toBeGreaterThan(0)
+      expect(milestones[0]!.$type).toBe('Milestone')
+      expect(milestones[0]!['title']).toContain(FIXTURE_MARK)
+      expectGenerated(milestones[0], 'Milestone')
     })
 
     it('should handle deep nested relationships', async () => {
@@ -387,7 +394,7 @@ describe('Cascade Generation with AI Integration', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const team = await db.Team.create(
         'team-1',
@@ -402,14 +409,13 @@ describe('Cascade Generation with AI Integration', () => {
       expect(team.name).toBe('Engineering')
 
       // Verify leader is properly generated
-      const leader = await team.leader
+      const leader = (await team.leader) as DynamicEntity
       expect(leader).toBeDefined()
       expect(leader.$type).toBe('Person')
       expect(leader.$id).toBeTruthy()
-      expect(typeof leader.name).toBe('string')
-      expect(leader.name.length).toBeGreaterThan(0)
-      expect(typeof leader.title).toBe('string')
-      expect(leader.title.length).toBeGreaterThan(0)
+      expect(leader['name']).toContain(FIXTURE_MARK)
+      expect(leader['title']).toContain(FIXTURE_MARK)
+      expectGenerated(leader, 'Person')
     })
   })
 })

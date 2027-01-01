@@ -18,7 +18,8 @@ import type {
   PaginatedResult,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const TYPEFORM_API_URL = 'https://api.typeform.com'
 
@@ -36,6 +37,12 @@ export const typeformInfo: ProviderInfo = {
   optionalConfig: ['workspaceId'],
 }
 
+function refuseFormOptions(method: string, form: Partial<CreateFormOptions>) {
+  refuseOptions(method, form, ['description'])
+  if (form.settings?.submitOnce) refuseOptions(method, form.settings, ['submitOnce'])
+  for (const field of form.fields ?? []) refuseOptions(method, field, ['validation'])
+}
+
 /**
  * Create Typeform forms provider
  */
@@ -47,6 +54,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
     info: typeformInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg['accessToken'] as string
       workspaceId = cfg['workspaceId'] as string | undefined
 
@@ -85,6 +93,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
     },
 
     async createForm(form: CreateFormOptions): Promise<FormData> {
+      refuseFormOptions('typeform.createForm', form)
       const body: Record<string, unknown> = {
         title: form.title,
         type: 'form',
@@ -256,6 +265,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
     },
 
     async updateForm(formId: string, updates: Partial<CreateFormOptions>): Promise<FormData> {
+      refuseFormOptions('typeform.updateForm', updates)
       const body: Record<string, unknown> = {}
 
       if (updates.title) {
@@ -383,7 +393,9 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           },
         })
 
-        return response.ok || response.status === 204
+        if (response.status === 404) return false
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return true
       } catch (error) {
         throw new Error(
           `Failed to delete form: ${error instanceof Error ? error.message : 'Unknown error'}`
@@ -394,7 +406,8 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
     async listForms(options?: PaginationOptions): Promise<PaginatedResult<FormData>> {
       const params = new URLSearchParams()
       const pageSize = options?.limit || 10
-      const page = options?.offset ? Math.floor(options.offset / pageSize) + 1 : 1
+      // The cursor is the offset of the next page
+      const page = Math.floor((options?.offset || Number(options?.cursor ?? 0)) / pageSize) + 1
 
       params.set('page_size', pageSize.toString())
       params.set('page', page.toString())
@@ -419,9 +432,9 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
 
         return {
           items,
-          ...(data.total_items !== undefined && { total: data.total_items }),
+          ...(data.total_items != null && { total: data.total_items }),
           hasMore: data.page_count > page,
-          ...(data.page_count > page && { nextCursor: ((page + 1) * pageSize).toString() }),
+          ...(data.page_count > page && { nextCursor: (page * pageSize).toString() }),
         }
       } catch (error) {
         throw new Error(
@@ -434,6 +447,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
       formId: string,
       options?: ResponseListOptions
     ): Promise<PaginatedResult<FormResponseData>> {
+      refuseOptions('typeform.getResponses', options, ['offset'])
       const params = new URLSearchParams()
       const pageSize = options?.limit || 25
 
@@ -473,9 +487,9 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
 
         return {
           items,
-          ...(data.total_items !== undefined && { total: data.total_items }),
+          ...(data.total_items != null && { total: data.total_items }),
           hasMore: !!data.next_cursor,
-          ...(data.next_cursor !== undefined && { nextCursor: data.next_cursor }),
+          ...(data.next_cursor != null && { nextCursor: data.next_cursor }),
         }
       } catch (error) {
         throw new Error(
@@ -572,7 +586,7 @@ function transformTypeformToFormData(data: any): FormData {
   return {
     id: data.id,
     title: data.title,
-    ...(data.description !== undefined && { description: data.description }),
+    ...(data.description != null && { description: data.description }),
     fields,
     responseCount: data.response_count || 0,
     url: data._links?.display || `https://form.typeform.com/to/${data.id}`,
@@ -598,9 +612,9 @@ function transformTypeformResponseToFormResponseData(formId: string, data: any):
   }
   if (data.metadata) {
     result.metadata = {
-      ...(data.metadata.user_agent !== undefined && { ip: data.metadata.user_agent }),
-      ...(data.metadata.user_agent !== undefined && { userAgent: data.metadata.user_agent }),
-      ...(data.metadata.referer !== undefined && { referer: data.metadata.referer }),
+      ...(data.metadata.user_agent != null && { ip: data.metadata.user_agent }),
+      ...(data.metadata.user_agent != null && { userAgent: data.metadata.user_agent }),
+      ...(data.metadata.referer != null && { referer: data.metadata.referer }),
     }
   }
   return result

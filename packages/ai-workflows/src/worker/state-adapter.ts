@@ -58,8 +58,9 @@ export interface StepCheckpoint {
 
 export interface WorkflowHistoryEntry {
   timestamp: number
-  type: 'event' | 'schedule' | 'transition' | 'action' | 'checkpoint'
+  type: 'event' | 'schedule' | 'transition' | 'action' | 'lifecycle' | 'checkpoint'
   name: string
+  action?: string
   data?: unknown
 }
 

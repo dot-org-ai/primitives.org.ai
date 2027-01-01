@@ -6,9 +6,9 @@ describe('Event handlers', () => {
     const Post = DO({
       $type: 'Post',
       title: 'Title',
-      onPostCreated: (post, $) => console.log('created', post),
-      onPostUpdated: (payload, $) => console.log('updated', payload),
-      onPostDeleted: (post, $) => console.log('deleted', post),
+      onPostCreated: (post, _$) => console.log('created', post),
+      onPostUpdated: (payload, _$) => console.log('updated', payload),
+      onPostDeleted: (post, _$) => console.log('deleted', post),
     })
 
     expect(Post.events).toHaveProperty('onPostCreated')
@@ -21,7 +21,7 @@ describe('Event handlers', () => {
     const Post = DO({
       $type: 'Post',
       title: 'Title',
-      onPostCreated: (post, $) => {},
+      onPostCreated: (_post, _$) => {},
     })
 
     expect(Post.fields).not.toHaveProperty('onPostCreated')
@@ -44,9 +44,9 @@ describe('Schedule handlers', () => {
   it('detects everyInterval handlers', () => {
     const Reporter = DO({
       $type: 'Reporter',
-      everyHour: ($) => console.log('hourly'),
-      everyDay: ($) => console.log('daily'),
-      everyWeek: ($) => console.log('weekly'),
+      everyHour: (_$) => console.log('hourly'),
+      everyDay: (_$) => console.log('daily'),
+      everyWeek: (_$) => console.log('weekly'),
     })
 
     expect(Reporter.schedules).toHaveProperty('everyHour')
@@ -57,7 +57,7 @@ describe('Schedule handlers', () => {
   it('does not include schedules in fields', () => {
     const Reporter = DO({
       $type: 'Reporter',
-      everyHour: ($) => {},
+      everyHour: (_$) => {},
     })
 
     expect(Reporter.fields).not.toHaveProperty('everyHour')
@@ -68,8 +68,8 @@ describe('Cron handlers', () => {
   it('detects cron pattern handlers', () => {
     const Scheduler = DO({
       $type: 'Scheduler',
-      '0 9 * * 1': ($) => console.log('Monday 9am'),
-      '*/15 * * * *': ($) => console.log('Every 15 min'),
+      '0 9 * * 1': (_$) => console.log('Monday 9am'),
+      '*/15 * * * *': (_$) => console.log('Every 15 min'),
     })
 
     expect(Scheduler.crons).toHaveProperty('0 9 * * 1')
@@ -83,8 +83,8 @@ describe('Migration handlers', () => {
       $type: 'Post',
       $version: 3,
       title: 'Title',
-      'migrate.2': ($) => console.log('migrate to v2'),
-      'migrate.3': ($) => console.log('migrate to v3'),
+      'migrate.2': (_$) => console.log('migrate to v2'),
+      'migrate.3': (_$) => console.log('migrate to v3'),
     })
 
     expect(Post.migrations).toHaveProperty('2')
@@ -95,7 +95,7 @@ describe('Migration handlers', () => {
   it('does not include migrations in fields', () => {
     const Post = DO({
       $type: 'Post',
-      'migrate.2': ($) => {},
+      'migrate.2': (_$) => {},
     })
 
     expect(Post.fields).not.toHaveProperty('migrate.2')
@@ -115,8 +115,8 @@ describe('Migration handlers', () => {
     const Post = DO({
       $type: 'Post',
       $version: 3,
-      'migrate.2': ($) => migrations.push(2),
-      'migrate.3': ($) => migrations.push(3),
+      'migrate.2': (_$) => migrations.push(2),
+      'migrate.3': (_$) => migrations.push(3),
     })
 
     Post.bind(mockStorage)

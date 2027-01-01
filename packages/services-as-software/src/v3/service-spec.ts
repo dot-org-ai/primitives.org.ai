@@ -42,6 +42,7 @@ import type { EvaluatorPanel } from './evaluator-panel.js'
 import type {
   CatalogShape,
   DeliveryShape,
+  Duration,
   OnboardingShape,
   OrderShape,
   PortalShape,
@@ -65,6 +66,11 @@ export type { CatalogShape, OrderShape, OnboardingShape, DeliveryShape, PortalSh
 export interface OversightPolicy {
   mode: AgentMode
   promotionPolicy?: PromotionPolicy
+  /**
+   * Time allowed for a dispute review (ADR-0008). Defaults to 14 days, with a
+   * ceiling of 30. The other states in the ADR are not enforced yet.
+   */
+  maxDwell?: { ESCALATED_TO_HUMAN_REVIEW?: Duration }
 }
 
 // ============================================================================
@@ -107,10 +113,8 @@ export interface ServiceSpec<TIn, TOut> {
   // ---- evaluation + outcome ----------------------------------------------
 
   /**
-   * EvaluatorPanel reference or inline value. Placeholder type until the
-   * EvaluatorPanel agent ships the real shape.
-   *
-   * TODO(next-agent: EvaluatorPanel)
+   * Nothing asks the panel during `invoke()` yet: run it yourself, with `panel.run()`.
+   * Until then, the `delivered` event has `notReviewed: true`.
    */
   evaluators?: EvaluatorPanel
   /** Definition-of-done predicate + escrow rules (lives in business-as-code/finance). */

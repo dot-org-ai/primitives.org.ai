@@ -24,7 +24,7 @@
  *     throw new Error('No template')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: 'Generate content' }]
  *     })
  *     return { content: result.response }
@@ -38,6 +38,7 @@
  * @packageDocumentation
  */
 
+import { stableText } from 'ai-functions/stable-text'
 import {
   CascadeExecutor,
   type CascadeConfig,
@@ -134,9 +135,9 @@ export interface HumanReviewRequest {
  * Context provided to durable cascade tier handlers
  */
 export interface DurableCascadeTierContext<TInput = unknown> extends TierContext<TInput> {
-  /** AI binding for generative/agentic tiers */
+  /** AI binding for generative/agentic tiers. Without one, `run()` throws. */
   ai: AiBinding
-  /** Request human review */
+  /** Request human review. Throws when the cascade has no handler for it. */
   requestHumanReview: (request: HumanReviewRequest) => Promise<{ reviewId: string; status: string }>
   /** Workflow step for nested durable operations */
   workflowStep: WorkflowStep
@@ -179,11 +180,12 @@ export interface DurableCascadeConfig<TInput = unknown, TOutput = unknown> {
   timeouts?: Partial<Record<CapabilityTier, number>>
   /** Total cascade timeout (in ms) */
   totalTimeout?: number
-  /** Per-tier retry configuration */
+  /** Per-tier retries and conditions */
   tierConfig?: Partial<
     Record<
       CapabilityTier,
       {
+        /** How often to call the tier again after a failure, before the next tier. Never by default. */
         retries?: { limit: number; delay?: number; backoff?: 'constant' | 'linear' | 'exponential' }
         successCondition?: (result: unknown) => boolean
         onError?: (error: Error, tier: CapabilityTier) => void
@@ -206,8 +208,6 @@ export interface DurableCascadeConfig<TInput = unknown, TOutput = unknown> {
 export interface AIGatewayConfig {
   /** Gateway ID */
   gatewayId: string
-  /** Account ID */
-  accountId: string
   /** Cache TTL in seconds (0 to disable) */
   cacheTtl?: number
   /** Skip cache for this request */
@@ -223,12 +223,11 @@ export interface AIGatewayConfig {
  * ```typescript
  * const gatewayConfig = createAIGatewayConfig({
  *   gatewayId: 'my-gateway',
- *   accountId: env.CF_ACCOUNT_ID,
  *   cacheTtl: 3600, // 1 hour
  * })
  *
  * // Use with AI binding
- * const result = await env.AI.run('@cf/meta/llama-3-8b-instruct', {
+ * const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *   messages: [...],
  *   ...gatewayConfig.toRequestOptions()
  * })
@@ -249,16 +248,21 @@ export function createAIGatewayConfig(config: AIGatewayConfig): {
         metadata: config.metadata,
       },
     }),
-    getCacheKey: (input: unknown) => {
-      const inputStr = JSON.stringify(input)
-      return `${config.gatewayId}:${inputStr.slice(0, 100)}`
-    },
+    // The whole input, because two of them can start the same
+    getCacheKey: (input: unknown) => `${config.gatewayId}:${stableText(input)}`,
   }
 }
 
 // ============================================================================
 // DurableCascadeExecutor
 // ============================================================================
+
+/** What a tier gets when the cascade has no AI binding */
+const NO_AI: AiBinding = {
+  run: async () => {
+    throw new Error('There is no AI binding: pass `ai` to run() or call setAi()')
+  },
+}
 
 /**
  * DurableCascadeExecutor - Durable tiered execution with cascade pattern
@@ -367,13 +371,14 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
         input,
         cascadeContext,
         previousErrors: [...previousErrors],
-        ai: ai ?? this.createMockAi(),
+        ai: ai ?? NO_AI,
         requestHumanReview: async (request) => {
           if (humanReviewHandler) {
             return humanReviewHandler(request)
           }
-          const reviewId = `review-${Date.now()}-${Math.random().toString(36).slice(2)}`
-          return { reviewId, status: 'pending-human' }
+          throw new Error(
+            'Nobody can review: pass humanReviewHandler to run() or call setHumanReviewHandler()'
+          )
         },
         workflowStep,
       }
@@ -516,7 +521,11 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
         // Execute with timeout using workflow step (durable)
         const result = await workflowStep.do(
           `${this.name}-${tier}-attempt-${attempts}`,
-          timeout !== undefined ? { timeout: `${timeout} milliseconds` } : {},
+          {
+            ...(timeout !== undefined && { timeout: `${timeout} milliseconds` }),
+            // This loop retries and counts. By default, Workflows would add 5 retries to each attempt.
+            retries: { limit: 0, delay: 0 },
+          },
           async () => {
             if (tier === 'code') {
               return (handler as CodeTierHandler<TInput, TOutput>)(input)
@@ -553,12 +562,6 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
         }
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error))
-
-        // Check if it's a timeout error
-        const isTimeout =
-          lastError.message.includes('timed out') ||
-          lastError.message.includes('timeout') ||
-          lastError.name === 'TimeoutError'
 
         // Call custom error handler if provided
         if (tierConfig?.onError) {
@@ -663,15 +666,6 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
       this.config.onEvent(event)
     }
   }
-
-  /**
-   * Create a mock AI binding for testing
-   */
-  private createMockAi(): AiBinding {
-    return {
-      run: async <T>(): Promise<T> => ({ response: 'mock response' } as unknown as T),
-    }
-  }
 }
 
 // ============================================================================
@@ -690,7 +684,7 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
  *     throw new Error('No template')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: `Generate a title for: ${input.topic}` }]
  *     })
  *     return { title: result.response }

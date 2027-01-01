@@ -8,7 +8,7 @@
  * context, exercising CORS, browser fetch, and real network paths.
  */
 
-import { describe, it, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { describe } from 'vitest'
 import { createFetchClient } from '../client.js'
 import { registerSuite } from '../runner.js'
 import type { RPCClient, EnvironmentConfig } from '../types.js'

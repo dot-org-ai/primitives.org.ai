@@ -12,6 +12,12 @@
  */
 
 import { z, type ZodTypeAny } from 'zod'
+import { thrownMessage } from '@org.ai/types'
+import { countGroup } from './budget-calls.js'
+import { toolNamesForModel, type ToolNames } from './model-tools.js'
+import { BlockedAnswerError, blockedError } from './blocked-answer.js'
+import { cutOffReason } from './output-limit.js'
+import { stableText } from './stable-text.js'
 
 // ============================================================================
 // Types
@@ -28,7 +34,8 @@ export interface Tool<TParams extends ZodTypeAny = ZodTypeAny, TResult = unknown
   /** Zod schema for parameters */
   parameters: TParams
   /** Execute the tool with validated parameters */
-  execute: (params: z.infer<TParams>) => Promise<TResult>
+  // A method, so that a tool with typed parameters is a `Tool` too
+  execute(params: z.infer<TParams>): Promise<TResult>
 }
 
 /**
@@ -95,12 +102,26 @@ export interface ModelResponse {
   toolCalls?: ToolCall[]
   /** Why generation stopped */
   finishReason: 'stop' | 'tool_call' | 'length' | 'content_filter' | 'error'
+  /**
+   * What the provider said, such as `refusal` or `SAFETY`. Claude ends with `model_context_window_exceeded`
+   * when it has no room.
+   */
+  rawFinishReason?: string
   /** Token usage */
   usage?: {
     promptTokens: number
     completionTokens: number
     totalTokens: number
   }
+}
+
+/** Why the loop ends with an answer that calls no tool */
+function endOf(response: ModelResponse): LoopResult['stopReason'] {
+  const { finishReason, rawFinishReason } = response
+  const failure = blockedError([rawFinishReason, finishReason])
+  if (failure instanceof BlockedAnswerError) return 'content_filter'
+  if (failure || finishReason === 'error') return 'error'
+  return cutOffReason(response) ? 'length' : 'stop'
 }
 
 /**
@@ -144,9 +165,13 @@ export interface LoopOptions {
   maxParallelCalls?: number
   /** Whether to retry failed tool calls */
   retryFailedTools?: boolean
-  /** Maximum retries per tool call */
+  /** With `retryFailedTools`, the most calls of a tool, also the first (default: 3). 0 means 1. */
   maxToolRetries?: number
-  /** Whether to continue when a tool fails */
+  /**
+   * Whether to tell the model about a failed tool and go on (default: true). With `false` the loop
+   * ends after the step in which a tool failed, with `stopReason: 'error'`. The other tool calls of
+   * that step still run.
+   */
   continueOnError?: boolean
   /** Timeout for individual tool execution (ms) */
   toolTimeout?: number
@@ -175,7 +200,13 @@ export interface ModelGenerationOptions {
 export interface RunOptions {
   /** Model to use for generation */
   model: {
+    /**
+     * One step. The `usage` of the answer is for all requests in it: `withBudget()` counts what calls of this
+     * package and `recordUsage()` inside have not counted yet.
+     */
     generate: (options: ModelGenerationOptions) => Promise<ModelResponse>
+    /** The name of the model, for its price in the budget of `withBudget()` */
+    modelId?: string
   }
   /** Initial prompt */
   prompt: string
@@ -225,8 +256,13 @@ export interface LoopResult {
   toolCalls: ToolCallResult[]
   /** Tool results in SDK format */
   toolResults: SDKToolResult[]
-  /** Why the loop stopped */
-  stopReason: 'stop' | 'max_steps' | 'error' | 'aborted'
+  /**
+   * Why the loop stopped. `length`: the model reached its limit of output tokens or the end of its
+   * context window, so `text` is only a part. `content_filter`: a filter or a guardrail blocked the answer, or
+   * the model refused, so `text` is no answer. `error`: a tool failed with `continueOnError: false`, or the
+   * model ended with an error or a malformed answer.
+   */
+  stopReason: 'stop' | 'length' | 'content_filter' | 'max_steps' | 'error' | 'aborted'
   /** Token usage if tracked */
   usage?: {
     promptTokens: number
@@ -352,7 +388,7 @@ export class ToolRouter {
     } catch (error) {
       return {
         success: false,
-        error: (error as Error).message,
+        error: thrownMessage(error, 'The tool'),
         toolCall: call,
       }
     }
@@ -407,7 +443,7 @@ export class ToolRouter {
  * primitives.org.ai (audited 2026-05-06; see `bd show aip-ibid`). Only the
  * `ai-primitives` umbrella re-export tests reference it. The production
  * cascade walker (`services-as-software/v3/invoke/cascade-walker.ts:178`)
- * already uses AI SDK 6's `generateText({ tools, maxSteps: 10 })` directly
+ * already uses AI SDK 6's `generateText({ tools, stopWhen })` directly
  * for agentic steps — no consumer code paths through this class. AI SDK 6's
  * `Agent` / `ToolLoopAgent` (`stopWhen: stepCountIs(N)`) are the going-
  * forward primitives. Will be removed in the Phase C semver bump.
@@ -416,6 +452,7 @@ export class AgenticLoop {
   private options: LoopOptions
   private router: ToolRouter
   private validator: ToolValidator
+  private names: ToolNames
 
   constructor(options: LoopOptions) {
     this.options = {
@@ -424,12 +461,14 @@ export class AgenticLoop {
       maxParallelCalls: 10,
       retryFailedTools: false,
       maxToolRetries: 3,
-      continueOnError: false,
+      continueOnError: true,
       trackUsage: false,
       ...options,
     }
     this.router = new ToolRouter()
     this.validator = new ToolValidator()
+
+    this.names = toolNamesForModel(options.tools.map(({ name }) => name))
 
     // Register all tools
     for (const tool of options.tools) {
@@ -439,20 +478,36 @@ export class AgenticLoop {
   }
 
   /**
-   * Get tools in AI SDK format
+   * Get tools in AI SDK format, with the schema as `inputSchema` for AI SDK 5 and later, and as
+   * `parameters` for the `model` of `run()`
+   *
+   * The keys are names that every provider accepts, such as `web_search` for the tool `web.search`.
+   * `run()` and `stream()` take both, and report the own name of the tool. Elsewhere,
+   * `toolNamesForModel()` gives the way back.
    */
   getToolsForSDK(): Record<
     string,
-    { description: string; parameters: unknown; execute: (args: unknown) => Promise<unknown> }
+    {
+      description: string
+      parameters: unknown
+      inputSchema: unknown
+      execute: (args: unknown) => Promise<unknown>
+    }
   > {
     const tools: Record<
       string,
-      { description: string; parameters: unknown; execute: (args: unknown) => Promise<unknown> }
+      {
+        description: string
+        parameters: unknown
+        inputSchema: unknown
+        execute: (args: unknown) => Promise<unknown>
+      }
     > = {}
     for (const tool of this.options.tools) {
-      tools[tool.name] = {
+      tools[this.names.toModel(tool.name)] = {
         description: tool.description,
         parameters: tool.parameters,
+        inputSchema: tool.parameters,
         execute: tool.execute,
       }
     }
@@ -470,7 +525,7 @@ export class AgenticLoop {
     let lastError: string | undefined
     let retryCount = 0
 
-    const maxAttempts = retryFailedTools ? maxToolRetries : 1
+    const maxAttempts = retryFailedTools && maxToolRetries >= 1 ? maxToolRetries : 1
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       // Check abort signal
@@ -510,7 +565,7 @@ export class AgenticLoop {
         lastError = result.error
         retryCount = attempt + 1
       } catch (error) {
-        lastError = (error as Error).message
+        lastError = thrownMessage(error, 'The tool')
         if (lastError === 'Aborted') throw error
         retryCount = attempt + 1
       }
@@ -563,12 +618,7 @@ export class AgenticLoop {
   /**
    * Build messages for the next model call
    */
-  private buildMessages(
-    prompt: string,
-    system: string | undefined,
-    conversationMessages: Message[],
-    toolResults: ToolCallResult[]
-  ): Message[] {
+  private buildMessages(system: string | undefined, conversationMessages: Message[]): Message[] {
     const messages: Message[] = []
 
     // Add system message if provided
@@ -579,23 +629,28 @@ export class AgenticLoop {
     // Add conversation history
     messages.push(...conversationMessages)
 
-    // Add tool results as tool messages
-    for (const result of toolResults) {
-      if (result.error) {
-        messages.push({
-          role: 'tool',
-          content: JSON.stringify({ error: result.error }),
-          isError: true,
-        })
-      } else {
-        messages.push({
-          role: 'tool',
-          content: JSON.stringify(result.result),
-        })
-      }
-    }
-
     return messages
+  }
+
+  /** The calls of the model, with the own names of the tools */
+  private ownNames(calls: ToolCall[]): ToolCall[] {
+    return calls.map((call) => ({ ...call, name: this.names.toOriginal(call.name) }))
+  }
+
+  /** The messages of a step with tool calls: the calls first, then the result of each */
+  private toolStepMessages(response: ModelResponse, results: ToolCallResult[]): Message[] {
+    const calls = response.toolCalls ?? []
+    return [
+      { role: 'assistant', content: response.text ?? '', tool_calls: calls },
+      ...results.map(
+        (result, i): Message => ({
+          role: 'tool',
+          content: JSON.stringify(result.error ? { error: result.error } : result.result ?? null),
+          ...(calls[i]?.id !== undefined && { tool_call_id: calls[i].id }),
+          ...(result.error && { isError: true }),
+        })
+      ),
+    ]
   }
 
   /**
@@ -608,10 +663,12 @@ export class AgenticLoop {
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
+    const budget = countGroup(model.modelId)
     let steps = 0
-    let stopReason: LoopResult['stopReason'] = 'stop'
+    // Unless something else ends the loop first
+    let stopReason: LoopResult['stopReason'] = 'max_steps'
     let finalText = ''
-    let totalUsage = trackUsage
+    const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
       : undefined
 
@@ -626,10 +683,10 @@ export class AgenticLoop {
         steps++
 
         // Call the model
-        const response = await model.generate({
-          messages: this.buildMessages(prompt, system, messages.slice(1), []),
-          tools: this.getToolsForSDK(),
-        })
+        const input = this.buildMessages(system, messages)
+        const response = await budget.step(input, () =>
+          model.generate({ messages: input, tools: this.getToolsForSDK() })
+        )
 
         // Track usage
         if (trackUsage && response.usage) {
@@ -642,7 +699,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = 'stop'
+          stopReason = endOf(response)
 
           if (onStep) {
             onStep({
@@ -656,13 +713,8 @@ export class AgenticLoop {
         }
 
         // Execute tool calls
-        const toolResults = await this.executeToolCalls(response.toolCalls, abortSignal)
-
-        // Check for errors
-        const hasErrors = toolResults.some((r) => r.error)
-        if (hasErrors && !continueOnError) {
-          // Still record the results but note the errors
-        }
+        const toolCalls = this.ownNames(response.toolCalls)
+        const toolResults = await this.executeToolCalls(toolCalls, abortSignal)
 
         // Record tool calls and results
         for (const result of toolResults) {
@@ -671,27 +723,14 @@ export class AgenticLoop {
             toolName: result.name,
             result: result.result,
           })
-
-          // Add tool result to messages
-          if (result.error) {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify({ error: result.error }),
-              isError: true,
-            })
-          } else {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify(result.result),
-            })
-          }
         }
+        messages.push(...this.toolStepMessages(response, toolResults))
 
         // Call onStep callback
         if (onStep) {
           onStep({
             stepNumber: steps,
-            toolCalls: response.toolCalls.map((tc, i) => ({
+            toolCalls: toolCalls.map((tc, i) => ({
               ...tc,
               ...(toolResults[i]?.result !== undefined && { result: toolResults[i]?.result }),
               ...(toolResults[i]?.error !== undefined && { error: toolResults[i]?.error }),
@@ -701,17 +740,14 @@ export class AgenticLoop {
           })
         }
 
-        // Add assistant message with tool calls
-        messages.push({
-          role: 'assistant',
-          content: '',
-          tool_calls: response.toolCalls,
-        })
+        if (continueOnError === false && toolResults.some((result) => result.error)) {
+          stopReason = 'error'
+          break
+        }
       }
 
       // Check if we hit max steps
-      if (steps >= maxSteps && stopReason === 'stop') {
-        stopReason = 'max_steps'
+      if (stopReason === 'max_steps') {
         if (strictMaxSteps) {
           throw new Error('Max steps exceeded')
         }
@@ -751,10 +787,12 @@ export class AgenticLoop {
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
+    const budget = countGroup(model.modelId)
     let steps = 0
-    let stopReason: LoopResult['stopReason'] = 'stop'
+    // Unless something else ends the loop first
+    let stopReason: LoopResult['stopReason'] = 'max_steps'
     let finalText = ''
-    let totalUsage = trackUsage
+    const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
       : undefined
 
@@ -770,10 +808,10 @@ export class AgenticLoop {
         steps++
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
-        const response = await model.generate({
-          messages: this.buildMessages(prompt, system, messages.slice(1), []),
-          tools: this.getToolsForSDK(),
-        })
+        const input = this.buildMessages(system, messages)
+        const response = await budget.step(input, () =>
+          model.generate({ messages: input, tools: this.getToolsForSDK() })
+        )
 
         if (trackUsage && response.usage) {
           totalUsage!.promptTokens += response.usage.promptTokens
@@ -784,19 +822,21 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
+          stopReason = endOf(response)
           yield { type: 'text', text: finalText, stepNumber: steps, timestamp: Date.now() }
           yield { type: 'step_end', stepNumber: steps, hasToolCalls: false, timestamp: Date.now() }
           break
         }
 
+        const toolCalls = this.ownNames(response.toolCalls)
         yield {
           type: 'tool_calls',
-          toolCalls: response.toolCalls,
+          toolCalls,
           stepNumber: steps,
           timestamp: Date.now(),
         }
 
-        const toolResults = await this.executeToolCalls(response.toolCalls, abortSignal)
+        const toolResults = await this.executeToolCalls(toolCalls, abortSignal)
 
         for (const result of toolResults) {
           allToolCalls.push(result)
@@ -810,32 +850,18 @@ export class AgenticLoop {
             stepNumber: steps,
             timestamp: Date.now(),
           }
-
-          if (result.error) {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify({ error: result.error }),
-              isError: true,
-            })
-          } else {
-            messages.push({
-              role: 'tool',
-              content: JSON.stringify(result.result),
-            })
-          }
         }
+        messages.push(...this.toolStepMessages(response, toolResults))
 
         yield { type: 'step_end', stepNumber: steps, hasToolCalls: true, timestamp: Date.now() }
 
-        messages.push({
-          role: 'assistant',
-          content: '',
-          tool_calls: response.toolCalls,
-        })
+        if (continueOnError === false && toolResults.some((result) => result.error)) {
+          stopReason = 'error'
+          break
+        }
       }
 
-      if (steps >= maxSteps && stopReason === 'stop') {
-        stopReason = 'max_steps'
+      if (stopReason === 'max_steps') {
         yield { type: 'max_steps', steps, timestamp: Date.now() }
         if (strictMaxSteps) throw new Error('Max steps exceeded')
       }
@@ -954,7 +980,7 @@ export function wrapTool<T extends Tool>(
 export interface CachedToolOptions {
   /** Time-to-live in milliseconds (default: 60000) */
   ttl?: number
-  /** Function to generate cache key from params (default: JSON.stringify) */
+  /** Function to generate cache key from params (default: `stableText`, the whole content) */
   keyFn?: (params: unknown) => string
   /** Interval in ms for automatic cleanup of expired entries (default: 0 = disabled) */
   cleanupIntervalMs?: number
@@ -984,7 +1010,7 @@ export interface CachedTool extends Tool {
  * - Manual cache control (clear, destroy)
  */
 export function cachedTool<T extends Tool>(tool: T, options: CachedToolOptions = {}): CachedTool {
-  const { ttl = 60000, keyFn = JSON.stringify, cleanupIntervalMs = 0, maxSize = 0 } = options
+  const { ttl = 60000, keyFn = stableText, cleanupIntervalMs = 0, maxSize = 0 } = options
 
   interface CacheEntry {
     value: unknown

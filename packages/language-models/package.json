@@ -1,6 +1,6 @@
 {
   "name": "language-models",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Model listing and resolution for LLM providers",
   "type": "module",
   "main": "dist/index.js",
@@ -13,10 +13,25 @@
     "./pricing": {
       "import": "./dist/pricing/index.js",
       "types": "./dist/pricing/index.d.ts"
+    },
+    "./workers-ai": {
+      "import": "./dist/workers-ai.js",
+      "types": "./dist/workers-ai.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "data/models.js",
+    "data/models.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && cp -r data dist/",
+    "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

@@ -8,8 +8,18 @@
  * Spawned as `node --import tsx <this file>`.
  */
 
-import { register } from 'node:module'
+import { register, syncBuiltinESMExports } from 'node:module'
+import zlib from 'node:zlib'
 
+if (process.env['NODE_VERSION_SHOWN']) {
+  const versions = { ...process.versions, node: process.env['NODE_VERSION_SHOWN'] }
+  Object.defineProperty(process, 'versions', { value: versions })
+}
+if (process.env['MINIFLARE_FAILURE'] === 'no-zstd') {
+  // As in Node before 22.15 and 23.8
+  for (const name of Object.keys(zlib)) if (/zstd/i.test(name)) Reflect.deleteProperty(zlib, name)
+  syncBuiltinESMExports()
+}
 register('./hide-miniflare-hooks.mjs', import.meta.url)
 
 const { evaluate, createLocalRuntime, dispose, MINIFLARE_UNAVAILABLE_ERROR } = await import(

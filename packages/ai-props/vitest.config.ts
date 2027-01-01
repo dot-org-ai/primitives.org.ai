@@ -1,4 +1,8 @@
 import { defineConfig } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+// These tests never call a hosted model, so AI_LIVE_TESTS has no effect here
+prepareModelEnvironment([])
 
 export default defineConfig({
   test: {
@@ -9,7 +13,9 @@ export default defineConfig({
     fileParallelism: false,
 
     globals: true,
+    testTimeout: 60_000,
     environment: 'node',
+    setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // Exclude worker tests that require cloudflare:test module
     exclude: ['test/worker/**/*.test.ts', '**/node_modules/**'],

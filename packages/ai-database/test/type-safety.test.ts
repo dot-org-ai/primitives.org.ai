@@ -9,7 +9,6 @@
 
 import { describe, it, expect, beforeEach, expectTypeOf } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
-import type { DBPromise } from '../src/ai-promise-db.js'
 import type { InferEntity } from '../src/schema/index.js'
 import {
   hasEntityMarker,
@@ -20,46 +19,25 @@ import {
   type EntityMarker,
   type ValueOfable,
 } from '../src/type-guards.js'
-
-// Test entity types
-interface User {
-  $id: string
-  $type: string
-  name: string
-  email: string
-}
-
-interface Post {
-  $id: string
-  $type: string
-  title: string
-  author: string // User ID
-}
-
-interface Team {
-  $id: string
-  $type: string
-  name: string
-  members: string[] // User IDs
-}
+import { dynamicDB } from './utils/dynamic-db.js'
 
 // Schema for InferEntity type-level tests
-const inferTestSchema = {
+const _inferTestSchema = {
   User: {
     name: 'string' as const,
     age: 'number' as const,
     active: 'boolean' as const,
-    tags: ['string'] as const,
+    tags: ['string'] as ['string'],
     role: 'admin | editor | viewer' as const,
   },
   Post: {
     title: 'string' as const,
     author: '->User' as const,
-    categories: ['~>Category'] as const,
+    categories: ['~>Category'] as ['~>Category'],
   },
   Category: {
     name: 'string' as const,
-    posts: ['<-Post'] as const,
+    posts: ['<-Post'] as ['<-Post'],
   },
   Comment: {
     text: 'string' as const,
@@ -69,7 +47,7 @@ const inferTestSchema = {
   },
 } as const
 
-type TestSchema = typeof inferTestSchema
+type TestSchema = typeof _inferTestSchema
 
 describe('InferEntity type inference', () => {
   it('infers primitive fields', () => {
@@ -317,7 +295,7 @@ describe('Type Safety Tests', () => {
 
         // The author field should be accessible without as any
         // Even though it's stored as a string ID internally
-        const authorId = extractEntityId(post.author)
+        const authorId = extractEntityId(post!.author)
         expect(typeof authorId).toBe('string')
       })
     })
@@ -339,9 +317,9 @@ describe('Type Safety Tests', () => {
           authorRef: post.author,
         }))
 
-        expect(enriched[0].title).toBe('My Post')
+        expect(enriched[0]!.title).toBe('My Post')
         // After batch loading, author should be hydrated
-        expect(enriched[0].authorRef).toBeDefined()
+        expect(enriched[0]!.authorRef).toBeDefined()
       })
     })
 
@@ -400,10 +378,10 @@ describe('Type Safety Tests', () => {
       const team = teams[0]
 
       // members should be typed as array
-      expect(Array.isArray(team.members)).toBe(true)
+      expect(Array.isArray(team!.members)).toBe(true)
 
       // Each member ID should be extractable without as any
-      for (const member of team.members) {
+      for (const member of team!.members) {
         const memberId = extractEntityId(member)
         expect(typeof memberId).toBe('string')
       }
@@ -415,8 +393,8 @@ describe('Type Safety Tests', () => {
       const schema = {
         User: { name: 'string', email: 'string', age: 'number', active: 'boolean' },
       } as const
-      const { db } = DB(schema)
-      type UserEntity = Awaited<ReturnType<typeof db.User.list>>[number]
+      const { db: _db } = DB(schema)
+      type UserEntity = Awaited<ReturnType<typeof _db.User.list>>[number]
 
       const _nameCheck: string = '' as UserEntity['name']
       const _ageCheck: number = 0 as UserEntity['age']
@@ -431,8 +409,8 @@ describe('Type Safety Tests', () => {
         User: { name: 'string' },
         Post: { title: 'string', author: '->User' },
       } as const
-      const { db } = DB(schema)
-      type PostEntity = Awaited<ReturnType<typeof db.Post.list>>[number]
+      const { db: _db } = DB(schema)
+      type PostEntity = Awaited<ReturnType<typeof _db.Post.list>>[number]
       type AuthorType = PostEntity['author']
       const _authorHasId: string = '' as AuthorType['$id']
       const _authorHasName: string = '' as AuthorType['name']
@@ -444,8 +422,8 @@ describe('Type Safety Tests', () => {
       const schema = {
         Task: { title: 'string', status: 'todo | doing | done' },
       } as const
-      const { db } = DB(schema)
-      type TaskEntity = Awaited<ReturnType<typeof db.Task.list>>[number]
+      const { db: _db } = DB(schema)
+      type TaskEntity = Awaited<ReturnType<typeof _db.Task.list>>[number]
       type StatusType = TaskEntity['status']
 
       const _a: StatusType = 'todo'
@@ -460,8 +438,8 @@ describe('Type Safety Tests', () => {
         User: { name: 'string' },
         Team: { name: 'string', members: ['->User'] as [string] },
       } as const
-      const { db } = DB(schema)
-      type TeamEntity = Awaited<ReturnType<typeof db.Team.list>>[number]
+      const { db: _db } = DB(schema)
+      type TeamEntity = Awaited<ReturnType<typeof _db.Team.list>>[number]
       type MembersType = TeamEntity['members']
       const _arr: MembersType = [] as MembersType
 
@@ -472,8 +450,8 @@ describe('Type Safety Tests', () => {
       const schema = {
         Item: { name: 'string', notes: 'string?' },
       } as const
-      const { db } = DB(schema)
-      type ItemEntity = Awaited<ReturnType<typeof db.Item.list>>[number]
+      const { db: _db } = DB(schema)
+      type ItemEntity = Awaited<ReturnType<typeof _db.Item.list>>[number]
       const _notes: ItemEntity['notes'] = undefined
 
       expect(true).toBe(true)
@@ -503,8 +481,8 @@ describe('Type Safety Tests', () => {
         readonly Post: { readonly title: 'string'; readonly author: '->User' }
       }
 
-      type User = import('../src/index.js').InferEntity<Schema, 'User'>
-      type Post = import('../src/index.js').InferEntity<Schema, 'Post'>
+      type User = InferEntity<Schema, 'User'>
+      type Post = InferEntity<Schema, 'Post'>
 
       const _userName: string = '' as User['name']
       const _userAge: number = 0 as User['age']
@@ -517,7 +495,7 @@ describe('Type Safety Tests', () => {
 
   describe('Edge Cases', () => {
     it('should handle null relation values safely', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         User: { name: 'string' },
         Task: { title: 'string', assignee: '->User?' },
       })
@@ -528,7 +506,7 @@ describe('Type Safety Tests', () => {
       const task = tasks[0]
 
       // Should handle null/undefined without throwing
-      const assigneeId = extractEntityId(task.assignee)
+      const assigneeId = extractEntityId(task!.assignee)
       expect(assigneeId).toBeUndefined()
     })
 
@@ -553,7 +531,7 @@ describe('Type Safety Tests', () => {
         customerName: (order.customer as { name: string }).name,
       }))
 
-      expect(enriched[0].number).toBe('ORD-1')
+      expect(enriched[0]!.number).toBe('ORD-1')
     })
   })
 })

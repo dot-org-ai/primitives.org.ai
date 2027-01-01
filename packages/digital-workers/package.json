@@ -1,6 +1,6 @@
 {
   "name": "digital-workers",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Common abstract interface over AI Agents and Humans",
   "type": "module",
   "main": "dist/index.js",
@@ -14,6 +14,14 @@
       "import": "./dist/worker.js",
       "types": "./dist/worker.d.ts"
     },
+    "./client/core": {
+      "types": "./dist/client-core.d.ts",
+      "import": "./dist/client-core.js"
+    },
+    "./transports/rpc": {
+      "types": "./dist/transports/rpc.d.ts",
+      "import": "./dist/transports/rpc.js"
+    },
     "./client": {
       "import": "./dist/client.js",
       "types": "./dist/client.d.ts"
@@ -21,22 +29,40 @@
     "./deprecation": {
       "import": "./dist/deprecation.js",
       "types": "./dist/deprecation.d.ts"
+    },
+    "./delay": {
+      "import": "./dist/delay.js",
+      "types": "./dist/delay.d.ts"
+    },
+    "./options": {
+      "import": "./dist/options.js",
+      "types": "./dist/options.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest run",
+    "test": "vitest run --config vitest.bundle.config.ts && vitest run && vitest run --config vitest.node.config.ts",
+    "test:live": "AI_LIVE_TESTS=true vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "ai-functions": "workspace:*",
     "ai-workflows": "workspace:*",
     "digital-objects": "workspace:*",
-    "org.ai": "workspace:*",
     "rpc.do": "*",
     "schema.org.ai": "^0.1.0",
     "zod": "^3.23.0"

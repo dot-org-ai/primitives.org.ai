@@ -13,6 +13,7 @@
  *   create(item)                     → LifecycleItem
  *   get(id)                          → LifecycleItem | null
  *   update(id, patch)                → LifecycleItem
+ *   claim?(id, claimedBy)            → LifecycleItem   (pending → claimed)
  *   list(filters?)                   → LifecycleItem[]
  *   complete(id, response)           → LifecycleItem   (claimed | in_progress → completed)
  *   reject(id, reason)               → LifecycleItem   (active → completed w/ reject verb)
@@ -131,6 +132,18 @@ export interface LifecycleStore {
    * @throws if the item is not found
    */
   update(id: string, patch: LifecycleItemPatch): Promise<LifecycleItem>
+
+  /**
+   * Claim a pending item. The check and the write must be one step, so that nobody else can
+   * act in between, such as `UPDATE … WHERE id = ? AND status = 'pending'`.
+   *
+   * Optional, because older stores do not have it. Without it, `personAsWorker()` reads the
+   * item and then writes it, which can overwrite what a person does at that moment.
+   *
+   * @throws if the item is not found
+   * @throws if the item is not pending
+   */
+  claim?(id: string, claimedBy: string): Promise<LifecycleItem>
 
   /**
    * List items, optionally filtered.

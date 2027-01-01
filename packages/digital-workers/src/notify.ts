@@ -17,15 +17,14 @@
  * - Multi-channel delivery (Slack + SMS for urgent)
  * - Delivery tracking and confirmation
  * - Priority-based channel selection
- * - Scheduled notifications
  *
  * @module
  */
 
+import { checkDelay, withinTime } from './delay.js'
 import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
-  Team,
   WorkerRef,
   ActionTarget,
   NotifyTarget,
@@ -35,6 +34,15 @@ import type {
   NotifyOptions,
   Contacts,
 } from './types.js'
+import {
+  channelToTransport,
+  resolveAddress,
+  sendViaTransport,
+  transportsOf,
+  type Address,
+  type DeliveryOptions,
+  type Transports,
+} from './transports.js'
 
 /**
  * Send a notification to a Worker (Human or AI Agent) via communication channels.
@@ -49,7 +57,9 @@ import type {
  * @param target - The worker or team to notify (routes to their configured channels)
  * @param message - The notification message
  * @param options - Notification options (channel, priority, metadata)
- * @returns Promise resolving to NotifyResult with delivery status and metadata
+ * @returns Promise resolving to NotifyResult with delivery status and metadata. `sent` is
+ *   true if at least one channel took the message. A channel without a registered transport has
+ *   not: `delivery` gives the reason for each channel, and the message is only logged.
  *
  * @example
  * ```ts
@@ -64,19 +74,36 @@ import type {
  * // Notify via multiple channels (for urgent messages)
  * await notify(alice, 'Critical alert', { via: ['slack', 'sms'] })
  *
+ * // Try Slack for 5 seconds, and then the other channels until one works
+ * await notify(alice, 'Server down!', { via: 'slack', timeout: 5000, fallback: true })
+ *
  * // Notify a team (reaches all members via their channels)
  * await notify(engineering, 'Sprint planning tomorrow', { via: 'slack' })
  * ```
  *
  * @see {@link notify.alert} for high-priority urgent notifications
- * @see {@link notify.schedule} for delayed/scheduled notifications
  */
 export async function notify(
   target: NotifyTarget,
   message: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> {
-  const { via, priority = 'normal', fallback = false, timeout, context, metadata } = options
+  return sendNotification(target, message, options, false)
+}
+
+/**
+ * `notify()`, for this package only. If `needsTransport`, this throws when no transport can
+ * reach the target.
+ */
+export async function sendNotification(
+  target: NotifyTarget,
+  message: string,
+  options: NotifyOptions & DeliveryOptions,
+  needsTransport: boolean
+): Promise<NotifyResult> {
+  const { via, priority = 'normal', metadata, fallback = false, timeout } = options
+  checkDelay('timeout', timeout)
+  const transports = transportsOf(options)
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md a Role resolves to its Person/Agent filler at invocation time.
@@ -90,11 +117,16 @@ export async function notify(
   const dispatcher = getDispatcher(resolved)
   if (dispatcher?.notify) {
     const recipients = [workerToRef(resolved as Worker)]
-    const out = await dispatcher.notify({
-      message,
-      priority,
-      ...(metadata !== undefined && { metadata }),
-    })
+    const out = await withinTime(
+      dispatcher.notify({
+        message,
+        priority,
+        ...(via !== undefined && { via }),
+        ...(metadata !== undefined && { metadata }),
+      }),
+      timeout,
+      timeoutMessage(timeout)
+    )
 
     return {
       sent: out.sent,
@@ -103,6 +135,7 @@ export async function notify(
       sentAt: new Date(),
       messageId: generateMessageId(),
       delivery: [],
+      ...(out.notes !== undefined && { notes: out.notes }),
     }
   }
 
@@ -112,7 +145,45 @@ export async function notify(
   // Determine which channels to use
   const channels = resolveChannels(via, contacts, priority)
 
-  if (channels.length === 0) {
+  if (needsTransport) {
+    const deliverable = deliverableChannels(contacts, transports)
+    if (!(fallback ? deliverable.length : channels.some((c) => deliverable.includes(c)))) {
+      const reason = channels.length
+        ? `no transport is registered for ${channels.join(' or ')}`
+        : 'it has no contact for the channel'
+      throw new Error(unreachable('notify', resolved, reason))
+    }
+  }
+
+  const send = async (channel: ContactChannel) => {
+    try {
+      const sending = sendToChannel(channel, message, contacts, transports, {
+        priority,
+        ...(metadata !== undefined && { metadata }),
+      })
+      await withinTime(sending, timeout, timeoutMessage(timeout))
+      return { channel, status: 'sent' as const }
+    } catch (error) {
+      return {
+        channel,
+        status: 'failed' as const,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      }
+    }
+  }
+
+  const delivery = await Promise.all(channels.map(send))
+
+  if (fallback && !delivery.some((d) => d.status === 'sent')) {
+    for (const channel of deliverableChannels(contacts, transports)) {
+      if (channels.includes(channel)) continue
+      const attempt = await send(channel)
+      delivery.push(attempt)
+      if (attempt.status === 'sent') break
+    }
+  }
+
+  if (delivery.length === 0) {
     return {
       sent: false,
       via: [],
@@ -122,30 +193,11 @@ export async function notify(
     }
   }
 
-  // Send to each channel
-  const delivery = await Promise.all(
-    channels.map(async (channel) => {
-      try {
-        await sendToChannel(channel, message, contacts, {
-          priority,
-          ...(metadata !== undefined && { metadata }),
-        })
-        return { channel, status: 'sent' as const }
-      } catch (error) {
-        return {
-          channel,
-          status: 'failed' as const,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        }
-      }
-    })
-  )
-
   const sent = delivery.some((d) => d.status === 'sent')
 
   return {
     sent,
-    via: channels,
+    via: delivery.map((d) => d.channel),
     recipients,
     sentAt: new Date(),
     messageId: generateMessageId(),
@@ -164,7 +216,7 @@ export async function notify(
 notify.alert = async (
   target: NotifyTarget,
   message: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> => {
   return notify(target, message, { ...options, priority: 'urgent' })
 }
@@ -180,7 +232,7 @@ notify.alert = async (
 notify.info = async (
   target: NotifyTarget,
   message: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> => {
   return notify(target, message, { ...options, priority: 'low' })
 }
@@ -200,7 +252,7 @@ notify.rich = async (
   target: NotifyTarget,
   title: string,
   body: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> => {
   const message = `**${title}**\n\n${body}`
   return notify(target, message, options)
@@ -222,7 +274,7 @@ notify.batch = async (
   notifications: Array<{
     target: NotifyTarget
     message: string
-    options?: NotifyOptions
+    options?: NotifyOptions & DeliveryOptions
   }>
 ): Promise<NotifyResult[]> => {
   return Promise.all(
@@ -231,31 +283,20 @@ notify.batch = async (
 }
 
 /**
- * Schedule a notification for later
+ * Not supported: always rejects, because nothing here can keep a notification until later.
  *
- * @example
- * ```ts
- * // Schedule for specific time
- * await notify.schedule(alice, 'Meeting in 15 minutes', new Date('2024-01-15T14:45:00Z'))
- *
- * // Schedule with delay
- * await notify.schedule(alice, 'Reminder', 60000)  // 1 minute
- * ```
+ * Use the scheduler of your platform, such as a workflow step that sleeps or the alarm of a
+ * Durable Object, and call `notify()` when it runs.
  */
 notify.schedule = async (
-  target: NotifyTarget,
-  message: string,
-  when: Date | number,
-  options: NotifyOptions = {}
+  _target: NotifyTarget,
+  _message: string,
+  _when: Date | number,
+  _options: NotifyOptions = {}
 ): Promise<{ scheduled: true; scheduledFor: Date; messageId: string }> => {
-  const scheduledFor = when instanceof Date ? when : new Date(Date.now() + when)
-
-  // In a real implementation, this would store the scheduled notification
-  return {
-    scheduled: true,
-    scheduledFor,
-    messageId: generateMessageId('scheduled'),
-  }
+  throw new Error(
+    'notify.schedule() is not supported, so nothing was scheduled. Call notify() at that time from a scheduler, such as a workflow step or an alarm.'
+  )
 }
 
 // ============================================================================
@@ -369,12 +410,30 @@ function resolveChannels(
   // For urgent, try multiple channels
   if (priority === 'urgent') {
     const urgentChannels: ContactChannel[] = ['slack', 'sms', 'phone']
-    return available.filter((c) => urgentChannels.includes(c))
+    const urgent = available.filter((c) => urgentChannels.includes(c))
+    if (urgent.length > 0) return urgent
   }
 
   // Default to first available
   return [firstChannel]
 }
+
+/** The channels of a worker that a registered transport can deliver to */
+function deliverableChannels(contacts: Contacts, transports: Transports): ContactChannel[] {
+  return (Object.keys(contacts) as ContactChannel[]).filter(
+    (channel) =>
+      transports.has(channelToTransport(channel)) && resolveAddress(contacts, channel)?.value
+  )
+}
+
+/** Why a target cannot be reached */
+export function unreachable(verb: string, target: ActionTarget, reason: string) {
+  const id = typeof target === 'string' ? target : target.id
+  return `Cannot ${verb} '${id}': ${reason}. Nothing was sent.`
+}
+
+const timeoutMessage = (timeout: number | undefined) =>
+  `Not sent within ${timeout} ms. The notification may still arrive.`
 
 /**
  * Send a notification to a specific channel
@@ -383,6 +442,7 @@ async function sendToChannel(
   channel: ContactChannel,
   message: string,
   contacts: Contacts,
+  transports: Transports,
   options: { priority?: string; metadata?: Record<string, unknown> }
 ): Promise<void> {
   const contact = contacts[channel]
@@ -391,16 +451,11 @@ async function sendToChannel(
     throw new Error(`No ${channel} contact configured`)
   }
 
-  // Import transport functions dynamically to avoid circular dependencies
-  const { channelToTransport, sendViaTransport, hasTransport, resolveAddress } = await import(
-    './transports.js'
-  )
-
   const transport = channelToTransport(channel)
   const address = resolveAddress(contacts, channel)
 
   // If transport is registered, use it for real delivery
-  if (hasTransport(transport) && address) {
+  if (transports.has(transport) && address) {
     const payload = {
       to: address.value,
       body: message,
@@ -409,7 +464,7 @@ async function sendToChannel(
       ...(options.metadata !== undefined && { metadata: options.metadata }),
     }
 
-    const result = await sendViaTransport(transport, payload)
+    const result = await sendViaTransport(transport, payload, undefined, transports)
 
     if (!result.success) {
       throw new Error(`Failed to send notification via ${transport}: ${result.error}`)
@@ -417,15 +472,34 @@ async function sendToChannel(
     return
   }
 
-  // No transport registered - log to console for development/testing
-  // This provides visibility into what would be sent
-  console.log(`[digital-workers] Notification (${channel}):`, {
-    to: typeof contact === 'string' ? contact : JSON.stringify(contact),
-    message,
-    priority: options.priority || 'normal',
-    metadata: options.metadata,
-    note: `No transport registered for '${transport}'. Register a transport handler to enable real delivery.`,
-  })
+  if (address) {
+    // Shows in development what would be sent. A contact can hold a secret or a bot token.
+    console.log(`[digital-workers] Notification not sent (${channel}):`, {
+      to: printableAddress(address),
+      message,
+      priority: options.priority || 'normal',
+      metadata: options.metadata,
+    })
+  }
+  throw new Error(
+    address
+      ? `Not sent: no transport is registered for '${transport}'`
+      : `Not sent: the ${channel} contact has no address`
+  )
+}
+
+/**
+ * An address for the console. Who knows the address of a webhook can often post to it, so of a
+ * web address only the host is shown.
+ */
+function printableAddress({ transport, value }: Address): string {
+  try {
+    const { protocol, origin } = new URL(value)
+    if (protocol === 'https:' || protocol === 'http:') return origin
+  } catch {
+    // Not a web address
+  }
+  return transport === 'webhook' ? '(not shown)' : value
 }
 
 /**

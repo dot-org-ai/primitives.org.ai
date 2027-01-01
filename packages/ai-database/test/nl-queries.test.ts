@@ -14,12 +14,10 @@
  * execution pipeline. This is testing the query execution logic, not AI inference.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, setNLQueryGenerator } from '../src/index.js'
 import type { NLQueryResult, NLQueryGenerator, NLQueryContext, NLQueryPlan } from '../src/index.js'
-
-// Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+import { dynamicDB } from './utils/dynamic-db.js'
 
 // NL query feature tests - implementation complete
 describe('Natural Language Query Execution', () => {
@@ -53,7 +51,7 @@ describe('Natural Language Query Execution', () => {
      * This should work as a callable template literal on entity types.
      */
     it('supports db.Lead`query` tagged template literal syntax', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Seed some data
       await db.Lead.create('lead1', {
@@ -82,7 +80,7 @@ describe('Natural Language Query Execution', () => {
     })
 
     it('supports string interpolation in template literals', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'John Doe',
@@ -117,7 +115,7 @@ describe('Natural Language Query Execution', () => {
     })
 
     it('returns NLQueryResult with expected structure', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Test Lead',
@@ -158,7 +156,7 @@ describe('Natural Language Query Execution', () => {
     })
 
     it('executes natural language queries with ask() method', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Alice',
@@ -182,7 +180,7 @@ describe('Natural Language Query Execution', () => {
     })
 
     it('searches across all entity types', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Bob',
@@ -211,7 +209,7 @@ describe('Natural Language Query Execution', () => {
      * especially useful for long-running queries or real-time updates.
      */
     it('supports streaming option in NL queries', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Test Lead',
@@ -219,8 +217,6 @@ describe('Natural Language Query Execution', () => {
         status: 'active',
         value: 10000,
       })
-
-      const chunks: string[] = []
 
       // Streaming NL query with onChunk callback
       const result = await db.Lead`find all leads`
@@ -230,7 +226,7 @@ describe('Natural Language Query Execution', () => {
     })
 
     it('provides async iterator for streaming results', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Lead 1',
@@ -255,7 +251,7 @@ describe('Natural Language Query Execution', () => {
     })
 
     it('streams interpretation explanation progressively', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'High Value Lead',
@@ -281,7 +277,7 @@ describe('Natural Language Query Execution', () => {
      */
     it('uses setNLQueryGenerator for custom AI integration', async () => {
       const mockGenerator: NLQueryGenerator = vi.fn(
-        async (prompt: string, context: NLQueryContext): Promise<NLQueryPlan> => ({
+        async (prompt: string, _context: NLQueryContext): Promise<NLQueryPlan> => ({
           types: ['Lead'],
           filters: { status: 'active' },
           interpretation: `AI understood: ${prompt}`,
@@ -291,7 +287,7 @@ describe('Natural Language Query Execution', () => {
 
       setNLQueryGenerator(mockGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Active Lead',
@@ -365,7 +361,7 @@ describe('Natural Language Query Execution', () => {
       // Clear any previous generator
       setNLQueryGenerator(null as any)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Enterprise Lead',
@@ -411,7 +407,7 @@ describe('Natural Language Query Execution', () => {
 
       setNLQueryGenerator(failingGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Test',
@@ -430,7 +426,7 @@ describe('Natural Language Query Execution', () => {
           ({
             // Missing required fields
             types: [],
-          } as NLQueryPlan)
+          } as unknown as NLQueryPlan)
       )
 
       setNLQueryGenerator(invalidGenerator)
@@ -458,7 +454,7 @@ describe('Natural Language Query Execution', () => {
 
       setNLQueryGenerator(mockGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('active1', {
         name: 'Active Lead',
@@ -492,7 +488,7 @@ describe('Natural Language Query Execution', () => {
 
       setNLQueryGenerator(mockGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Enterprise Client',
@@ -521,7 +517,7 @@ describe('Natural Language Query Execution', () => {
       const mockGenerator: NLQueryGenerator = vi.fn(
         async (): Promise<NLQueryPlan> => ({
           types: ['Lead'],
-          timeRange: { since: lastMonth, until: now },
+          timeRange: { since: lastMonth },
           interpretation: 'Find leads closed this month',
           confidence: 0.9,
         })
@@ -541,7 +537,7 @@ describe('Natural Language Query Execution', () => {
 
       const result = await db.Lead`who closed deals this month?`
 
-      expect(result).toBeDefined()
+      expect(result.results).toHaveLength(1)
       expect(result.interpretation).toContain('this month')
     })
 
@@ -568,7 +564,7 @@ describe('Natural Language Query Execution', () => {
 
       setNLQueryGenerator(mockGenerator)
 
-      const { db } = DB(extendedSchema)
+      const { db } = dynamicDB(extendedSchema)
 
       await db.Company.create('company1', { name: 'Acme Corp' })
       await db.Lead.create('lead1', {
@@ -597,7 +593,7 @@ describe('Natural Language Query Execution', () => {
 
       setNLQueryGenerator(mockGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Pending Lead',
@@ -628,7 +624,7 @@ describe('Natural Language Query Execution', () => {
 
       setNLQueryGenerator(mockGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create('lead1', {
         name: 'Test Lead',
@@ -647,7 +643,7 @@ describe('Natural Language Query Execution', () => {
 
       // Results should include type information
       for (const item of result.results) {
-        expect((item as Record<string, unknown>).$type).toBeDefined()
+        expect((item as Record<string, unknown>)['$type']).toBeDefined()
       }
     })
   })

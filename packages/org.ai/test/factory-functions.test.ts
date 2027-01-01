@@ -8,27 +8,18 @@
 import { describe, it, expect } from 'vitest'
 
 import {
-  // Organizational factory functions
   createRole,
   createTeam,
-  // Foundation factory functions from @org.ai/types
   createAgent,
   createHuman,
-  // Type guards for validation
   isRole,
   isTeam,
   isAgent,
   isHuman,
-  // Types for type checking
-  type Role,
-  type Team,
   type TeamMember,
   type TeamLead,
   type Channel,
   type Goal,
-  type AgentType,
-  type HumanType,
-  // Constants
   AGENT_TYPE,
   HUMAN_TYPE,
 } from '../src/index.js'

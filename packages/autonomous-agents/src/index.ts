@@ -35,7 +35,8 @@
  * // Make decisions
  * const choice = await agent.decide(['A', 'B', 'C'], 'Which feature to prioritize?')
  *
- * // Request approval
+ * // Open a request. It returns `pending` and tells nobody, whatever the approver and channel are.
+ * // To deliver it and collect the decision, use `approve` from `digital-workers`.
  * const approval = await agent.approve({
  *   title: 'Budget Request',
  *   description: 'Request $50k for research',
@@ -69,7 +70,7 @@ export type {
   CommunicationChannel,
 } from './types.js'
 
-// Re-export consolidated org.ai shared types for consumers
+// Re-export consolidated @org.ai/types shared types for consumers
 // Use these for interoperability with other packages in the ecosystem
 export type {
   GoalPriority,
@@ -84,10 +85,10 @@ export type {
   MemberType,
   MemberStatus,
   MemberAvailability,
-} from 'org.ai/types'
+} from '@org.ai/types'
 
-// Re-export org.ai types with Org prefix for explicit interoperability
-// These are the canonical types from org.ai/types, different from the agent-specific types above
+// Re-export @org.ai/types types with Org prefix for explicit interoperability
+// These are the canonical types from @org.ai/types, different from the agent-specific types above
 export type {
   OrgRole,
   OrgTeam,
@@ -104,6 +105,18 @@ export type {
 
 // Agent creation and management
 export { Agent } from './agent.js'
+
+// One run of an agent
+export {
+  AGENT_SESSION_STATUSES,
+  AgentSession,
+  endAgentSession,
+  startAgentSession,
+  type AgentSessionStatus,
+  type AgentSessionUsage,
+  type EndAgentSessionInput,
+  type StartAgentSessionInput,
+} from './session.js'
 
 // Role definitions
 export {

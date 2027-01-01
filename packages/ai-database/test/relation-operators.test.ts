@@ -39,10 +39,11 @@ describe('RelationOperator constants', () => {
 
   describe('type safety', () => {
     it('should be readonly (const assertion)', () => {
-      // TypeScript compile-time check: attempting to modify should fail
-      // @ts-expect-error - RelationOperator should be readonly
-      // This line is just for documentation - it won't run at runtime
-      // RelationOperator.FORWARD_EXACT = '->'
+      // TypeScript compile-time check: attempting to modify should fail. This never runs.
+      const _modify = () => {
+        // @ts-expect-error - RelationOperator should be readonly
+        RelationOperator.FORWARD_EXACT = '->'
+      }
 
       // Runtime check: verify the object has all expected properties
       const operators = Object.keys(RelationOperator)

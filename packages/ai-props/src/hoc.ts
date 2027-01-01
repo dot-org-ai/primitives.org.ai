@@ -8,7 +8,8 @@
  */
 
 import type { SimpleSchema } from 'ai-functions'
-import type { PropSchema, AIComponentOptions, AIPropsConfig } from './types.js'
+import type { PropSchema, AIComponentConfig, AIComponentOptions } from './types.js'
+import { warnOfFallback } from './fallback.js'
 import { generateProps, mergeWithGenerated } from './generate.js'
 
 /**
@@ -17,10 +18,6 @@ import { generateProps, mergeWithGenerated } from './generate.js'
 export interface WithAIPropsOptions<P> extends Omit<AIComponentOptions<P>, 'schema'> {
   /** Schema for props to generate */
   schema: PropSchema
-  /** Loading component to show while generating */
-  loading?: () => unknown
-  /** Error component to show on generation failure */
-  error?: (error: Error) => unknown
   /** Fallback props to use if generation fails */
   fallback?: Partial<P>
 }
@@ -78,6 +75,7 @@ export function createPropsEnhancer<P extends Record<string, unknown>>(
       })
     } catch (error) {
       if (fallback) {
+        warnOfFallback(error)
         return { ...defaults, ...fallback, ...partialProps } as P
       }
       throw error
@@ -182,7 +180,7 @@ export function createPropsTransformer<
 >(options: {
   schema: PropSchema
   transform?: (input: I, generated: Record<string, unknown>) => O
-  config?: AIPropsConfig
+  config?: AIComponentConfig
 }) {
   const { schema, transform, config = {} } = options
 
@@ -220,7 +218,7 @@ export function createPropsTransformer<
 export function createConditionalGenerator<P extends Record<string, unknown>>(options: {
   schema: PropSchema
   condition: (props: Partial<P>) => boolean
-  config?: AIPropsConfig
+  config?: AIComponentConfig
 }) {
   const { schema, condition, config = {} } = options
 
@@ -257,7 +255,7 @@ export function createConditionalGenerator<P extends Record<string, unknown>>(op
 export function createBatchGenerator<P extends Record<string, unknown>>(options: {
   schema: PropSchema
   concurrency?: number
-  config?: AIPropsConfig
+  config?: AIComponentConfig
 }) {
   const { schema, concurrency = 3, config = {} } = options
 

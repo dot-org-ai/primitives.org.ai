@@ -208,6 +208,7 @@ export {
   BudgetExceededError,
   createRequestContext,
   withBudget,
+  findModelPricing,
 } from 'ai-functions'
 export type {
   BudgetConfig,
@@ -424,7 +425,7 @@ export { createAIComponent, generateProps } from 'ai-props'
 export { evaluate, createEvaluator } from 'ai-evaluate'
 
 // -----------------------------------------------------------------------------
-// 17. Shared Types (from org.ai)
+// 17. Shared Types (from @org.ai/types)
 // -----------------------------------------------------------------------------
 export type {
   // Core entities
@@ -447,4 +448,4 @@ export type {
   StoryBrandType,
   StartupType,
   ICPType,
-} from 'org.ai'
+} from '@org.ai/types'

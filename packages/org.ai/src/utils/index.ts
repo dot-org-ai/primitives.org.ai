@@ -1,7 +1,8 @@
 /**
- * Utility functions for org.ai
+ * Progress helpers. They are defined in `@org.ai/types`.
  *
  * @packageDocumentation
  */
 
-export * from './progress.js'
+export type { ProgressInput } from '@org.ai/types'
+export { calculateGap, calculateProgress, calculateProgressPercent, isOnTrack } from '@org.ai/types'

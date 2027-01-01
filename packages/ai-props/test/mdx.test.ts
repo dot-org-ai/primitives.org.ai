@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 // Mock the ai-functions generateObject (same pattern as other test files)
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockImplementation(async ({ schema }) => {
     const mockData: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(schema)) {
@@ -45,7 +45,9 @@ import {
   renderMDXWithProps,
   createMDXPropsGenerator,
   compileMDX,
+  clearMDXCache,
 } from '../src/mdx.js'
+import { generateObject } from 'ai-functions/generate'
 import { resetConfig, clearCache } from '../src/index.js'
 
 describe('MDX parsing', () => {
@@ -383,6 +385,27 @@ audience: developers
       const result2 = await generator.generate(mdx)
 
       expect(result1.Hero.title).toEqual(result2.Hero.title)
+    })
+
+    it.each([
+      [
+        'pages that a short hash mixes up',
+        '---\nuser: Aa\n---\n<Hero />',
+        '---\nuser: BB\n---\n<Hero />',
+      ],
+      ['models', '<Hero />', '<Hero />', 'other-model'],
+    ])('keeps the props for %s apart', async (_, one, two, model?: string) => {
+      clearCache()
+      clearMDXCache()
+      const schemas = { Hero: { title: 'Hero title' } }
+      vi.mocked(generateObject).mockClear()
+      await createMDXPropsGenerator({ schemas, cache: true }).generate(one)
+      const other = { schemas, cache: true, ...(model && { model }) }
+      await createMDXPropsGenerator(other).generate(two)
+      await createMDXPropsGenerator(other).generate(two)
+      expect(generateObject).toHaveBeenCalledTimes(2)
+      expect(parseMDX(one).content).toBe(one)
+      expect(parseMDX(two).content).toBe(two)
     })
 
     it('handles async prop generation', async () => {

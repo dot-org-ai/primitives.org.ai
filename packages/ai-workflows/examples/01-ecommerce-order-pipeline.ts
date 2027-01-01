@@ -100,7 +100,7 @@ const shippingService = {
 }
 
 const emailService = {
-  async send(to: string, subject: string, body: string): Promise<void> {
+  async send(to: string, subject: string, _body: string): Promise<void> {
     console.log(`  [Email] Sending to ${to}: "${subject}"`)
   },
 }

@@ -25,10 +25,12 @@
  * @module
  */
 
+import { askOverChannels, lateRequestId, TookTooLong } from './channels.js'
+import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
-  Team,
   WorkerRef,
+  PendingRequest,
   ActionTarget,
   ApproveTarget,
   RoleTarget,
@@ -37,6 +39,15 @@ import type {
   ApprovalOptions,
   Contacts,
 } from './types.js'
+import { checkDelay, startTimer, withinTime } from './delay.js'
+import {
+  channelToTransport,
+  resolveAddress,
+  sendViaTransport,
+  transportsOf,
+  type DeliveryOptions,
+  type Transports,
+} from './transports.js'
 
 /**
  * Route an approval request to a Worker (Human or AI Agent) and wait for response.
@@ -78,9 +89,23 @@ import type {
 export async function approve(
   request: string,
   target: ApproveTarget,
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> {
-  const { via, timeout, context, escalate = false } = options
+  checkDelay('timeout', options.timeout)
+  return requestApproval(request, target, options)
+}
+
+/** `approve()`, with an optional time after which nobody is asked and no answer counts */
+async function requestApproval(
+  request: string,
+  target: ApproveTarget,
+  options: ApprovalOptions & DeliveryOptions,
+  deadline?: Date
+): Promise<ApprovalResult> {
+  const { via, context, escalate = false } = options
+  const transports = transportsOf(options)
+  /** Read just before the request goes out, because what comes before takes time too */
+  const timeLeft = () => (deadline ? millisecondsUntil(deadline) : options.timeout)
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md a Role resolves to its Person/Agent filler at invocation time.
@@ -94,8 +119,10 @@ export async function approve(
   const dispatcher = getDispatcher(resolved)
   if (dispatcher?.approve) {
     const approver = workerToRef(resolved as Worker)
+    const timeout = timeLeft()
     const out = await dispatcher.approve({
       request,
+      ...(via !== undefined && { via }),
       ...(context !== undefined && { context }),
       ...(timeout !== undefined && { timeout }),
       escalate,
@@ -103,7 +130,7 @@ export async function approve(
 
     return {
       approved: out.approved,
-      approvedBy: out.approvedBy ?? approver,
+      ...(out.byDefault ? { byDefault: true } : { approvedBy: out.approvedBy ?? approver }),
       approvedAt: new Date(),
       ...(out.notes !== undefined && { notes: out.notes }),
     }
@@ -113,27 +140,29 @@ export async function approve(
   // Resolve target to get contacts and approver info
   const { contacts, approver } = resolveTarget(resolved)
 
-  // Determine which channel to use
-  const channel = resolveChannel(via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available for approval request')
-  }
-
-  // Send the approval request and wait for response
-  const response = await sendApprovalRequest(channel, request, contacts, {
-    ...(timeout !== undefined && { timeout }),
-    ...(context !== undefined && { context }),
-    approver,
-    escalate,
-  })
+  // The same ID on every channel, because one that failed may still have delivered it
+  const requestId = generateRequestId('apr')
+  const response = await askOverChannels('to get an approval', via, contacts, (channel) =>
+    withinTime(
+      sendApprovalRequest(channel, request, contacts, transports, {
+        timeLeft,
+        ...(context !== undefined && { context }),
+        approver,
+        escalate,
+        requestId,
+      }),
+      options.timeout,
+      new TookTooLong(channel, options.timeout, requestId)
+    )
+  )
 
   return {
     approved: response.approved,
     approvedBy: approver,
     approvedAt: new Date(),
     ...(response.notes !== undefined && { notes: response.notes }),
-    via: channel,
+    via: response.channel,
+    pending: response.pending,
   }
 }
 
@@ -165,7 +194,7 @@ approve.withContext = async (
     mitigations?: string[]
     alternatives?: string[]
   },
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> => {
   return approve(request, target, {
     ...options,
@@ -193,13 +222,27 @@ approve.withContext = async (
 approve.batch = async (
   requests: string[],
   target: ApproveTarget,
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult[]> => {
   return Promise.all(requests.map((request) => approve(request, target, options)))
 }
 
 /**
  * Request approval with a deadline
+ *
+ * An approval at or after the deadline does not count, and this waits no longer than that.
+ * Nobody is asked when the deadline passes before the request goes out.
+ *
+ * On a channel, such as Slack, this returns when the request is sent, as `approve()` does. Who
+ * handles the answer must then compare it with the deadline, which is in the context.
+ *
+ * The answer must be here before the deadline, not only in the store. If a worker, such as one
+ * from `personAsWorker()`, records an approval in time but its store returns after the deadline,
+ * this throws while the store says approved. Before you ask again, look in the store.
+ *
+ * @throws {Error} With the name `TimeoutError`, when the deadline has passed. If the worker or
+ *   the channel failed after the deadline, `cause` is that error. An earlier one is thrown as is.
+ * @throws {RangeError} When the deadline is not a valid date
  *
  * @example
  * ```ts
@@ -215,21 +258,77 @@ approve.withDeadline = async (
   request: string,
   target: ApproveTarget,
   deadline: Date,
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> => {
-  const timeout = deadline.getTime() - Date.now()
-  return approve(request, target, {
-    ...options,
-    timeout: Math.max(0, timeout),
-    context: {
-      ...options.context,
-      deadline: deadline.toISOString(),
-    },
+  if (Number.isNaN(deadline.getTime())) throw new RangeError('The deadline must be a valid date')
+  millisecondsUntil(deadline)
+  const context = { ...options.context, deadline: deadline.toISOString() }
+  return beforeDeadline(
+    requestApproval(request, target, { ...options, context }, deadline),
+    deadline
+  )
+}
+
+/** An approval that came too late. Its name is public, but the class is not. */
+class DeadlineError extends Error {
+  override name = 'TimeoutError'
+  constructor(deadline: Date, options?: ErrorOptions) {
+    super(`The approval timed out at its deadline, ${deadline.toISOString()}`, options)
+  }
+}
+
+/** The time until a deadline, which is more than 0. Throws when the deadline has passed. */
+function millisecondsUntil(deadline: Date): number {
+  const left = deadline.getTime() - Date.now()
+  if (left > 0) return left
+  throw new DeadlineError(deadline)
+}
+
+/** Wait for a result until a deadline. What comes later is ignored, also when it is an error. */
+async function beforeDeadline<T>(pending: Promise<T>, deadline: Date): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const passed = new Promise<never>((_, reject) => {
+    // Again if the deadline is further away than a timer can be, or the timer ran early
+    const wait = () => {
+      const left = deadline.getTime() - Date.now()
+      if (left > 0) timer = startTimer(wait, left)
+      else reject(new DeadlineError(deadline))
+    }
+    wait()
   })
+  try {
+    const result = await Promise.race([pending, passed])
+    millisecondsUntil(deadline)
+    return result
+  } catch (error) {
+    if (error instanceof DeadlineError || Date.now() < deadline.getTime()) throw error
+    throw new DeadlineError(deadline, { cause: error })
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /**
  * Request approval from multiple approvers (any one can approve)
+ *
+ * Returns the first approval that is not by default. A refusal, a default, a pending answer or
+ * an error does not stop another approver from approving, so without such an approval this
+ * waits for every approver. Then the result is:
+ *
+ * - the first request that was sent, with `pending`, while somebody can still approve
+ * - otherwise the first refusal that is not by default
+ * - otherwise a default, with `byDefault`: an approval before a refusal
+ * - otherwise `pending` with `sent: false`: nobody will see the request
+ *
+ * `notes` of a refusal or a default name who could not be reached.
+ *
+ * `approvals` has what each approver answered so far, in the order of `targets`, without those
+ * whose request failed. Several people can have a request, each with its own `requestId`.
+ * A request that took too long may still arrive, so it is there too, with `sent: false` and its
+ * `requestId`.
+ *
+ * @throws If every request fails, with the error of the first. If some may still arrive, it is
+ *   the first of those errors, with `requestId`, and all of them are in its `approvals`.
  *
  * @example
  * ```ts
@@ -243,14 +342,58 @@ approve.withDeadline = async (
 approve.any = async (
   request: string,
   targets: ApproveTarget[],
-  options: ApprovalOptions = {}
-): Promise<ApprovalResult> => {
-  // Race all approval requests - first to respond wins
-  return Promise.race(targets.map((target) => approve(request, target, options)))
+  options: ApprovalOptions & DeliveryOptions = {}
+): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
+  if (targets.length === 0) throw new Error('approve.any() needs at least one approver')
+
+  const answers: ApprovalResult[] = []
+  const byTarget: Array<ApprovalResult | undefined> = targets.map(() => undefined)
+  const approvals = () => byTarget.filter((result) => result !== undefined)
+  const missed: string[] = []
+  const requests = targets.map(async (target, i) => {
+    try {
+      const result = await approve(request, target, options)
+      byTarget[i] = result
+      if (result.approved && !result.byDefault) return result
+      answers.push(result)
+      if (result.pending?.sent === false) missed.push(notReached(target, result.pending.reason))
+    } catch (error) {
+      const failed = notAsked(target, error)
+      if (failed.pending?.requestId) byTarget[i] = failed
+      missed.push(notReached(target, failed.pending?.reason))
+      throw error
+    }
+    throw new Error('Not approved')
+  })
+  try {
+    const approval = await Promise.any(requests)
+    return { ...approval, approvals: approvals() }
+  } catch (error) {
+    const decided = answers.filter((answer) => !answer.pending)
+    const verdict =
+      decided.find((answer) => !answer.byDefault) ??
+      decided.find((answer) => answer.approved) ??
+      decided[0]
+    const answer = answers.find((answer) => answer.pending?.sent) ?? verdict ?? answers[0]
+    if (!answer) throw firstError((error as AggregateError).errors, approvals())
+    if (answer !== verdict || missed.length === 0) {
+      return { ...answer, approvals: approvals() }
+    }
+    const notes = [answer.notes, `not reached: ${missed.join(', ')}`].filter(Boolean).join('; ')
+    return { ...answer, notes, approvals: approvals() }
+  }
 }
 
 /**
  * Request approval from multiple approvers (all must approve)
+ *
+ * If nobody refused but somebody has not answered yet, the result has `pending`, with the
+ * first request that was sent. All of them are in `approvals`. `notes` name who could not be
+ * reached, and without them the approval can never be complete. If a request took too long, it
+ * may still arrive: it has `sent: false` and its `requestId` in `approvals`.
+ *
+ * @throws If every request fails, with the error of the first. If some may still arrive, it is
+ *   the first of those errors, with `requestId`, and all of them are in its `approvals`.
  *
  * @example
  * ```ts
@@ -264,18 +407,49 @@ approve.any = async (
 approve.all = async (
   request: string,
   targets: ApproveTarget[],
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
-  const results = await Promise.all(targets.map((target) => approve(request, target, options)))
+  if (targets.length === 0) throw new Error('approve.all() needs at least one approver')
 
-  const allApproved = results.every((r) => r.approved)
+  const settled = await Promise.allSettled(
+    targets.map((target) => approve(request, target, options))
+  )
+  // The others may have the request already, so one that failed must not hide theirs
+  const results = settled.map((s, i) =>
+    s.status === 'fulfilled' ? s.value : notAsked(targets[i]!, s.reason)
+  )
+  const errors = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as unknown] : []))
+  if (errors.length === targets.length) {
+    throw firstError(
+      errors,
+      results.filter(({ pending }) => pending?.requestId)
+    )
+  }
+
+  const rejections = results.filter((r) => !r.approved && !r.pending && !r.byDefault).length
+  const defaults = results.filter((r) => r.byDefault).length
+  const waiting = results.filter((r) => r.pending?.sent)
+  const missed = targets.flatMap((target, i) => {
+    const pending = results[i]?.pending
+    return pending?.sent === false ? [notReached(target, pending.reason)] : []
+  })
+  const counts = [
+    ...(rejections ? [`${rejections} rejection(s)`] : []),
+    ...(waiting.length ? [`${waiting.length} pending`] : []),
+    ...(defaults ? [`${defaults} by default`] : []),
+    ...(missed.length ? [`not reached: ${missed.join(', ')}`] : []),
+  ]
+  // One refusal decides, whoever else has not answered
+  const refused = results.some((r) => !r.approved && !r.pending)
+  const open = waiting[0] ?? results.find((r) => r.pending)
+  const pending = refused ? undefined : open?.pending
 
   return {
-    approved: allApproved,
+    approved: results.every((r) => r.approved),
+    ...(pending && { pending }),
+    ...(defaults && !rejections && !pending && { byDefault: true }),
     approvedAt: new Date(),
-    notes: allApproved
-      ? 'All approvers approved'
-      : `${results.filter((r) => !r.approved).length} rejection(s)`,
+    notes: counts.join(', ') || 'All approvers approved',
     approvals: results,
   }
 }
@@ -283,6 +457,30 @@ approve.all = async (
 // ============================================================================
 // Internal Helpers
 // ============================================================================
+
+/** The result of a request that failed. It has its ID if it may still arrive. */
+function notAsked(target: ApproveTarget, error: unknown): ApprovalResult {
+  const reason = error instanceof Error ? error.message : String(error)
+  const requestId = lateRequestId(error)
+  return {
+    approved: false,
+    notes: notReached(target, reason),
+    pending: { sent: false, reason, ...(requestId !== undefined && { requestId }) },
+  }
+}
+
+/** What to throw when every request failed: an error with the IDs of `late` requests, if any */
+function firstError(errors: unknown[], late: ApprovalResult[]): unknown {
+  const error = errors.find((error) => lateRequestId(error) !== undefined)
+  return error instanceof Error ? Object.assign(error, { approvals: late }) : errors[0]
+}
+
+/** Who could not be reached, and why */
+function notReached(target: ApproveTarget, reason: string | undefined): string {
+  const who =
+    typeof target === 'string' ? target : target.name ?? ('id' in target ? target.id : 'a role')
+  return `${who} (${reason})`
+}
 
 /**
  * Type guard: is this target a Role slot that must resolve to a filler?
@@ -366,57 +564,34 @@ function resolveTarget(target: ActionTarget): {
 }
 
 /**
- * Determine which channel to use
- */
-function resolveChannel(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts
-): ContactChannel | null {
-  if (via) {
-    const requested = Array.isArray(via) ? via[0] : via
-    if (requested && contacts[requested] !== undefined) {
-      return requested
-    }
-  }
-
-  // Default to first available
-  const available = Object.keys(contacts) as ContactChannel[]
-  const first = available[0]
-  return first ?? null
-}
-
-/**
  * Send an approval request to a channel and wait for response
  */
 async function sendApprovalRequest(
   channel: ContactChannel,
   request: string,
   contacts: Contacts,
+  transports: Transports,
   options: {
-    timeout?: number
+    timeLeft: () => number | undefined
     context?: Record<string, unknown>
     approver: WorkerRef
     escalate?: boolean
+    requestId: string
   }
-): Promise<{ approved: boolean; notes?: string }> {
+): Promise<{ approved: boolean; notes?: string; pending: PendingRequest }> {
   const contact = contacts[channel]
 
   if (!contact) {
     throw new Error(`No ${channel} contact configured`)
   }
 
-  // Import transport functions dynamically to avoid circular dependencies
-  const { channelToTransport, sendViaTransport, hasTransport, resolveAddress } = await import(
-    './transports.js'
-  )
-
   const transport = channelToTransport(channel)
   const address = resolveAddress(contacts, channel)
 
   // If transport is registered, use it for real delivery
-  if (hasTransport(transport) && address) {
-    const { generateRequestId } = await import('./utils/id.js')
-    const requestId = generateRequestId('apr')
+  if (transports.has(transport) && address) {
+    const { requestId } = options
+    const timeout = options.timeLeft()
 
     const payload = {
       to: address.value,
@@ -432,11 +607,13 @@ async function sendApprovalRequest(
         ...options.context,
         approver: options.approver,
         escalate: options.escalate,
+        // Last, so that a requestId in the context cannot replace this request's own ID
+        requestId,
       },
-      ...(options.timeout !== undefined && { timeout: options.timeout }),
+      ...(timeout !== undefined && { timeout }),
     }
 
-    const result = await sendViaTransport(transport, payload)
+    const result = await sendViaTransport(transport, payload, undefined, transports)
 
     if (result.success) {
       // For real transports, we need to wait for a response
@@ -445,6 +622,7 @@ async function sendApprovalRequest(
       return {
         approved: false,
         notes: `Approval request sent via ${transport}. Awaiting response. Request ID: ${requestId}`,
+        pending: { sent: true, requestId },
       }
     } else {
       throw new Error(`Failed to send approval request via ${transport}: ${result.error}`)
@@ -457,5 +635,6 @@ async function sendApprovalRequest(
   return {
     approved: false,
     notes: `Approval request pending - no transport registered for ${channel}. Configure a transport handler to enable real delivery.`,
+    pending: { sent: false },
   }
 }

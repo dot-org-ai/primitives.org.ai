@@ -23,9 +23,19 @@ import type {
   PaginatedResult,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
+import { createdInPart } from '../created-in-part.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
+
+/**
+ * The version that this provider is written for. Without one, Stripe uses that of the account. It is
+ * the last whose invoices have `tax` and whose payments have `invoice`.
+ * Source: https://docs.stripe.com/api/invoices/object?api-version=2025-02-24.acacia
+ */
+const STRIPE_VERSION = '2025-02-24.acacia'
 
 // =============================================================================
 // Stripe API Response Types
@@ -40,67 +50,6 @@ interface StripeErrorResponse {
   }
 }
 
-/** Stripe status transitions for invoices */
-interface StripeStatusTransitions {
-  paid_at?: number
-}
-
-/** Stripe invoice from API */
-interface StripeInvoice {
-  id: string
-  number?: string
-  customer: string
-  status: string
-  currency: string
-  subtotal: number
-  tax?: number
-  total: number
-  amount_due: number
-  amount_paid: number
-  due_date?: number
-  status_transitions?: StripeStatusTransitions
-  hosted_invoice_url?: string
-  created: number
-}
-
-/** Stripe payment intent from API */
-interface StripePaymentIntent {
-  id: string
-  amount: number
-  currency: string
-  status: string
-  customer?: string
-  invoice?: string
-  payment_method?: string
-  description?: string
-  created: number
-}
-
-/** Stripe refund from API */
-interface StripeRefund {
-  id: string
-  payment_intent: string
-  amount: number
-  status: string
-  created: number
-}
-
-/** Stripe customer from API */
-interface StripeCustomer {
-  id: string
-  name?: string
-  email?: string
-  phone?: string
-  balance?: number
-  created: number
-}
-
-/** Stripe list response wrapper */
-interface StripeListResponse<T> {
-  data: T[]
-  has_more: boolean
-}
-
 /**
  * Stripe provider info
  */
@@ -113,6 +62,15 @@ export const stripeInfo: ProviderInfo = {
   docsUrl: 'https://stripe.com/docs/api',
   requiredConfig: ['apiKey'],
   optionalConfig: ['webhookSecret'],
+}
+
+/** Filter a list by the time that its objects were created */
+function addCreated(
+  params: Record<string, string>,
+  { since, until }: { since?: Date; until?: Date }
+) {
+  if (since) params['created[gte]'] = String(Math.ceil(since.getTime() / 1000))
+  if (until) params['created[lte]'] = String(Math.floor(until.getTime() / 1000))
 }
 
 /**
@@ -146,6 +104,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
+      'Stripe-Version': STRIPE_VERSION,
     }
 
     let requestBody: string | undefined
@@ -167,7 +126,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     if (!response.ok) {
       const error = (await response.json().catch(() => ({}))) as StripeErrorResponse
-      throw new Error(error.error?.message || `Stripe API error: ${response.status}`)
+      const message = error.error?.message || `Stripe API error: ${response.status}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     return response.json() as Promise<T>
@@ -230,6 +190,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
+      'Stripe-Version': STRIPE_VERSION,
     }
 
     let requestBody: string | undefined
@@ -248,7 +209,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     if (!response.ok) {
       const error = (await response.json().catch(() => ({}))) as StripeErrorResponse
-      throw new Error(error.error?.message || `Stripe API error: ${response.status}`)
+      const message = error.error?.message || `Stripe API error: ${response.status}`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     return response.json() as Promise<T>
@@ -258,6 +220,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     info: stripeInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
 
       if (!apiKey) {
@@ -292,13 +255,16 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async createInvoice(invoice: CreateInvoiceOptions): Promise<InvoiceData> {
+      const currency = currencyOf('createInvoice', invoice)
       const data: Record<string, unknown> = {
         customer: invoice.customerId,
-        currency: invoice.currency || 'usd',
+        currency,
         auto_advance: false, // Don't auto-finalize
       }
 
       if (invoice.dueDate) {
+        // Only an invoice that Stripe sends to the customer can have one
+        data['collection_method'] = 'send_invoice'
         data['due_date'] = Math.floor(invoice.dueDate.getTime() / 1000)
       }
 
@@ -321,71 +287,57 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
             invoice: stripeInvoice.id,
             description: item.description,
             quantity: item.quantity,
-            unit_amount: Math.round(item.unitPrice * 100), // Convert to cents
-            currency: invoice.currency || 'usd',
+            // Newer versions of the API do not know `unit_amount` here
+            unit_amount_decimal: String(toMinor(item.unitPrice, currency)),
+            currency,
           },
+        }).catch((error: unknown) => {
+          throw createdInPart(
+            `Stripe created the invoice ${stripeInvoice.id} as a draft, but not all of its items: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+            { invoiceId: stripeInvoice.id },
+            error
+          )
         })
       }
 
       // Retrieve updated invoice with line items
-      const updatedInvoice = await stripeRequest<any>(`/invoices/${stripeInvoice.id}`)
+      const updatedInvoice = await stripeRequest<any>(`/invoices/${stripeInvoice.id}`).catch(
+        (error: unknown) => {
+          throw createdInPart(
+            `Stripe created the invoice ${
+              stripeInvoice.id
+            } with its items, but did not give it back: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+            { invoiceId: stripeInvoice.id },
+            error
+          )
+        }
+      )
 
-      return {
-        id: updatedInvoice.id,
-        number: updatedInvoice.number || updatedInvoice.id,
-        customerId: updatedInvoice.customer,
-        status: mapStripeInvoiceStatus(updatedInvoice.status),
-        currency: updatedInvoice.currency,
-        subtotal: updatedInvoice.subtotal / 100,
-        ...(updatedInvoice.tax !== undefined && { tax: updatedInvoice.tax / 100 }),
-        total: updatedInvoice.total / 100,
-        amountDue: updatedInvoice.amount_due / 100,
-        amountPaid: updatedInvoice.amount_paid / 100,
-        ...(updatedInvoice.due_date !== undefined && {
-          dueDate: new Date(updatedInvoice.due_date * 1000),
-        }),
-        ...(updatedInvoice.status_transitions?.paid_at !== undefined && {
-          paidAt: new Date(updatedInvoice.status_transitions.paid_at * 1000),
-        }),
-        url: updatedInvoice.hosted_invoice_url,
-        createdAt: new Date(updatedInvoice.created * 1000),
-      }
+      return mapStripeInvoice(updatedInvoice)
     },
 
     async getInvoice(invoiceId: string): Promise<InvoiceData | null> {
-      try {
+      return orNull(async () => {
         const invoice = await stripeRequest<any>(`/invoices/${invoiceId}`)
 
-        return {
-          id: invoice.id,
-          number: invoice.number || invoice.id,
-          customerId: invoice.customer,
-          status: mapStripeInvoiceStatus(invoice.status),
-          currency: invoice.currency,
-          subtotal: invoice.subtotal / 100,
-          ...(invoice.tax !== undefined && { tax: invoice.tax / 100 }),
-          total: invoice.total / 100,
-          amountDue: invoice.amount_due / 100,
-          amountPaid: invoice.amount_paid / 100,
-          ...(invoice.due_date !== undefined && { dueDate: new Date(invoice.due_date * 1000) }),
-          ...(invoice.status_transitions?.paid_at !== undefined && {
-            paidAt: new Date(invoice.status_transitions.paid_at * 1000),
-          }),
-          url: invoice.hosted_invoice_url,
-          createdAt: new Date(invoice.created * 1000),
-        }
-      } catch (error) {
-        return null
-      }
+        return mapStripeInvoice(invoice)
+      })
     },
 
     async updateInvoice(
       invoiceId: string,
       updates: Partial<CreateInvoiceOptions>
     ): Promise<InvoiceData> {
+      refuseOptions('stripe.updateInvoice', updates, ['customerId', 'lineItems', 'currency'])
       const data: Record<string, unknown> = {}
 
       if (updates.dueDate) {
+        // Only an invoice that Stripe sends to the customer can have one
+        data['collection_method'] = 'send_invoice'
         data['due_date'] = Math.floor(updates.dueDate.getTime() / 1000)
       }
 
@@ -398,27 +350,11 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         data,
       })
 
-      return {
-        id: invoice.id,
-        number: invoice.number || invoice.id,
-        customerId: invoice.customer,
-        status: mapStripeInvoiceStatus(invoice.status),
-        currency: invoice.currency,
-        subtotal: invoice.subtotal / 100,
-        ...(invoice.tax !== undefined && { tax: invoice.tax / 100 }),
-        total: invoice.total / 100,
-        amountDue: invoice.amount_due / 100,
-        amountPaid: invoice.amount_paid / 100,
-        ...(invoice.due_date !== undefined && { dueDate: new Date(invoice.due_date * 1000) }),
-        ...(invoice.status_transitions?.paid_at !== undefined && {
-          paidAt: new Date(invoice.status_transitions.paid_at * 1000),
-        }),
-        url: invoice.hosted_invoice_url,
-        createdAt: new Date(invoice.created * 1000),
-      }
+      return mapStripeInvoice(invoice)
     },
 
     async listInvoices(options: InvoiceListOptions = {}): Promise<PaginatedResult<InvoiceData>> {
+      refuseOptions('stripe.listInvoices', options, ['offset'])
       const params: Record<string, string> = {}
 
       if (options.limit) {
@@ -437,34 +373,19 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         params['status'] = options.status
       }
 
+      addCreated(params, options)
+
       const response = await stripeRequest<any>('/invoices', { params })
 
       return {
-        items: response.data.map((invoice: any) => ({
-          id: invoice.id,
-          number: invoice.number || invoice.id,
-          customerId: invoice.customer,
-          status: mapStripeInvoiceStatus(invoice.status),
-          currency: invoice.currency,
-          subtotal: invoice.subtotal / 100,
-          tax: invoice.tax ? invoice.tax / 100 : undefined,
-          total: invoice.total / 100,
-          amountDue: invoice.amount_due / 100,
-          amountPaid: invoice.amount_paid / 100,
-          dueDate: invoice.due_date ? new Date(invoice.due_date * 1000) : undefined,
-          paidAt: invoice.status_transitions?.paid_at
-            ? new Date(invoice.status_transitions.paid_at * 1000)
-            : undefined,
-          url: invoice.hosted_invoice_url,
-          createdAt: new Date(invoice.created * 1000),
-        })),
+        items: response.data.map(mapStripeInvoice),
         hasMore: response.has_more,
         nextCursor: response.has_more ? response.data[response.data.length - 1]?.id : undefined,
       }
     },
 
     async sendInvoice(invoiceId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         // First finalize the invoice if it's a draft
         const invoice = await stripeRequest<any>(`/invoices/${invoiceId}`)
         if (invoice.status === 'draft') {
@@ -477,30 +398,27 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         await stripeRequestWithParams(`/invoices/${invoiceId}/send`, {
           method: 'POST',
         })
-
-        return true
-      } catch (error) {
-        return false
-      }
+      })
     },
 
     async voidInvoice(invoiceId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await stripeRequestWithParams(`/invoices/${invoiceId}/void`, {
           method: 'POST',
         })
-        return true
-      } catch (error) {
-        return false
-      }
+      })
     },
 
     async createPayment(payment: CreatePaymentOptions): Promise<PaymentData> {
+      refuseOptions('stripe.createPayment', payment, ['invoiceId'])
+      const currency = currencyOf('createPayment', payment)
       const data: Record<string, unknown> = {
-        amount: Math.round(payment.amount * 100), // Convert to cents
-        currency: payment.currency,
+        amount: toMinor(payment.amount, currency),
+        currency,
         payment_method: payment.paymentMethod,
         confirm: true,
+        // A method that sends the customer to another page would need a URL to come back to
+        automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
       }
 
       if (payment.customerId) {
@@ -519,7 +437,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
       return {
         id: intent.id,
-        amount: intent.amount / 100,
+        amount: fromMinor(intent.amount, intent.currency),
         currency: intent.currency,
         status: mapStripePaymentStatus(intent.status),
         customerId: intent.customer || undefined,
@@ -531,26 +449,25 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async getPayment(paymentId: string): Promise<PaymentData | null> {
-      try {
+      return orNull(async () => {
         const intent = await stripeRequest<any>(`/payment_intents/${paymentId}`)
 
         return {
           id: intent.id,
-          amount: intent.amount / 100,
+          amount: fromMinor(intent.amount, intent.currency),
           currency: intent.currency,
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
           invoiceId: intent.invoice || undefined,
-          paymentMethod: intent.payment_method || 'unknown',
+          ...(intent.payment_method && { paymentMethod: intent.payment_method }),
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         }
-      } catch (error) {
-        return null
-      }
+      })
     },
 
     async listPayments(options: PaymentListOptions = {}): Promise<PaginatedResult<PaymentData>> {
+      refuseOptions('stripe.listPayments', options, ['status', 'offset'])
       const params: Record<string, string> = {}
 
       if (options.limit) {
@@ -565,17 +482,19 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         params['customer'] = options.customerId
       }
 
+      addCreated(params, options)
+
       const response = await stripeRequest<any>('/payment_intents', { params })
 
       return {
         items: response.data.map((intent: any) => ({
           id: intent.id,
-          amount: intent.amount / 100,
+          amount: fromMinor(intent.amount, intent.currency),
           currency: intent.currency,
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
           invoiceId: intent.invoice || undefined,
-          paymentMethod: intent.payment_method || 'unknown',
+          ...(intent.payment_method && { paymentMethod: intent.payment_method }),
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         })),
@@ -590,7 +509,9 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       }
 
       if (amount !== undefined) {
-        data['amount'] = Math.round(amount * 100)
+        // The amount depends on the currency, which only the payment has
+        const intent = await stripeRequest<any>(`/payment_intents/${paymentId}`)
+        data['amount'] = toMinor(amount, intent.currency)
       }
 
       const refund = await stripeRequestWithParams<any>('/refunds', {
@@ -601,7 +522,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       return {
         id: refund.id,
         paymentId: refund.payment_intent,
-        amount: refund.amount / 100,
+        amount: fromMinor(refund.amount, refund.currency),
         status: refund.status,
         createdAt: new Date(refund.created * 1000),
       }
@@ -641,31 +562,32 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         name: stripeCustomer.name,
         email: stripeCustomer.email,
         phone: stripeCustomer.phone,
-        ...(stripeCustomer.balance !== undefined && { balance: stripeCustomer.balance / 100 }),
+        ...balanceOf(stripeCustomer),
         createdAt: new Date(stripeCustomer.created * 1000),
       }
     },
 
     async getCustomer(customerId: string): Promise<FinanceCustomerData | null> {
-      try {
+      return orNull(async () => {
         const customer = await stripeRequest<any>(`/customers/${customerId}`)
+        // Stripe keeps the ID of a deleted customer, and nothing else
+        if (customer.deleted) return null
 
         return {
           id: customer.id,
           name: customer.name,
           email: customer.email,
           phone: customer.phone,
-          ...(customer.balance !== undefined && { balance: customer.balance / 100 }),
+          ...balanceOf(customer),
           createdAt: new Date(customer.created * 1000),
         }
-      } catch (error) {
-        return null
-      }
+      })
     },
 
     async listCustomers(
       options: PaginationOptions = {}
     ): Promise<PaginatedResult<FinanceCustomerData>> {
+      refuseOptions('stripe.listCustomers', options, ['offset'])
       const params: Record<string, string> = {}
 
       if (options.limit) {
@@ -684,13 +606,69 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           name: customer.name,
           email: customer.email,
           phone: customer.phone,
-          balance: customer.balance ? customer.balance / 100 : undefined,
+          ...balanceOf(customer),
           createdAt: new Date(customer.created * 1000),
         })),
         hasMore: response.has_more,
         nextCursor: response.has_more ? response.data[response.data.length - 1]?.id : undefined,
       }
     },
+  }
+}
+
+// Stripe takes and gives every amount in the smallest unit of its currency.
+// Source: https://docs.stripe.com/currencies#zero-decimal and #special-cases
+
+/** The list of Stripe without UGX: a special case, which Stripe takes with two decimals, like ISK */
+const ZERO_DECIMAL = new Set(
+  'bif clp djf gnf jpy kmf krw mga pyg rwf vnd vuv xaf xof xpf'.split(' ')
+)
+/**
+ * The currencies of Stripe whose smallest unit is a thousandth, by ISO 4217.
+ *
+ * In 2023 and 2024, the page of Stripe asked for a last digit of 0: 5.124 KWD had to be sent as 5120
+ * or 5130. The page of December 2026 has no such rule, so the amount is sent as it is.
+ */
+const THREE_DECIMAL = new Set('bhd jod kwd omr tnd'.split(' '))
+
+function minorPerUnit(currency: string): number {
+  const code = currency.toLowerCase()
+  return ZERO_DECIMAL.has(code) ? 1 : THREE_DECIMAL.has(code) ? 1000 : 100
+}
+
+/** The currency that the caller gives. Stripe asks for the code in lower case. */
+function currencyOf(method: string, { currency }: { currency?: string }): string {
+  if (!currency) throw new Error(`stripe.${method}() needs a currency, so nothing was done.`)
+  return currency.toLowerCase()
+}
+
+const toMinor = (amount: number, currency: string) => Math.round(amount * minorPerUnit(currency))
+const fromMinor = (amount: number, currency: string) => amount / minorPerUnit(currency)
+
+/** The currency of a customer can be missing. A balance other than 0 is then left out. */
+function balanceOf({ balance, currency }: { balance?: number; currency?: string | null }) {
+  if (balance === 0) return { balance }
+  return balance && currency ? { balance: fromMinor(balance, currency) } : {}
+}
+
+/** Map a Stripe invoice. Stripe gives `null` for a date that has not come and for no tax. */
+function mapStripeInvoice(invoice: any): InvoiceData {
+  const paidAt = invoice.status_transitions?.paid_at
+  return {
+    id: invoice.id,
+    number: invoice.number || invoice.id,
+    customerId: invoice.customer,
+    status: mapStripeInvoiceStatus(invoice.status),
+    currency: invoice.currency,
+    subtotal: fromMinor(invoice.subtotal, invoice.currency),
+    ...(typeof invoice.tax === 'number' && { tax: fromMinor(invoice.tax, invoice.currency) }),
+    total: fromMinor(invoice.total, invoice.currency),
+    amountDue: fromMinor(invoice.amount_due, invoice.currency),
+    amountPaid: fromMinor(invoice.amount_paid, invoice.currency),
+    ...(invoice.due_date && { dueDate: new Date(invoice.due_date * 1000) }),
+    ...(paidAt && { paidAt: new Date(paidAt * 1000) }),
+    url: invoice.hosted_invoice_url,
+    createdAt: new Date(invoice.created * 1000),
   }
 }
 

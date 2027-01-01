@@ -3,7 +3,7 @@ title: generate
 description: The core generation primitive with schema support
 ---
 
-The core primitive. All other functions call `generate` under the hood.
+Generate one kind of output, with a schema if you like.
 
 ## Import
 
@@ -14,13 +14,13 @@ import { generate } from 'ai-functions'
 ## Syntax
 
 ```typescript
-generate(type: string, prompt: string, options?: GenerateOptions)
+generate(type: GenerateType, prompt: string, options?: GenerateOptions)
 ```
 
 ## Output Types
 
 ```typescript
-// JSON (default)
+// JSON. Without a schema, it is { result: '…' }
 const analysis = await generate('json', `competitive analysis of ${company}`)
 
 // With schema
@@ -40,9 +40,8 @@ const config = await generate('code', 'webpack config for React', {
 // Markdown
 const readme = await generate('markdown', `README for ${project}`)
 
-// Other formats
+// YAML
 const deployment = await generate('yaml', `kubernetes deployment for ${app}`)
-const feed = await generate('rss', `feed for ${posts}`)
 ```
 
 ## Schema Syntax
@@ -56,13 +55,25 @@ const feed = await generate('rss', `feed for ${posts}`)
 | `['description']` | array | `tags: ['List of tags']` |
 | `{ nested }` | object | `address: { city: '...' }` |
 
-## Built-in Mappings
+## Types
+
+| Type | Gives | Similar function |
+|------|-------|------------------|
+| `'text'`, `'markdown'` | Text | `write` |
+| `'json'` | Object with your `schema` | `ai` |
+| `'code'` | Code in `language` | `code` |
+| `'list'` | Texts | `list` |
+| `'lists'` | Named lists | `lists` |
+| `'boolean'` | `true` or `false` | `is` |
+| `'summary'` | Text | `summarize` |
+| `'extract'` | List of what is found, with your `schema` | `extract` |
+| `'yaml'` | YAML | |
+| `'diagram'` | Diagram in `format`: `'mermaid'`, `'svg'` or `'ascii'` | `diagram` |
+| `'slides'` | Markdown with this number of `slides` | `slides` |
 
 ```typescript
-// Convenience functions use generate:
-write(prompt)      → generate('text', prompt)
-code(prompt)       → generate('code', prompt)
-list(prompt)       → generate('list', prompt)
-summarize(prompt)  → generate('summary', prompt)
-diagram(prompt)    → generate('diagram', prompt)
+const chart = await generate('diagram', 'checkout flow', { format: 'ascii' })
+const deck = await generate('slides', 'quarterly review', { slides: 12 })
 ```
+
+`model`, `temperature`, `maxTokens` and `system` work for all types, except that `'code'` has its own `system`.

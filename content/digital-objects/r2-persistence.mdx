@@ -8,11 +8,11 @@ Digital Objects provides backup and restore functionality using Cloudflare R2 ob
 
 ## Overview
 
-| Feature | Description | Use Case |
-|---------|-------------|----------|
-| Snapshots | Full state backup | Point-in-time recovery |
-| WAL | Incremental logging | Continuous backup |
-| JSONL | Line-delimited JSON | Data portability |
+| Feature   | Description         | Use Case               |
+| --------- | ------------------- | ---------------------- |
+| Snapshots | Full state backup   | Point-in-time recovery |
+| WAL       | Incremental logging | Continuous backup      |
+| JSONL     | Line-delimited JSON | Data portability       |
 
 ## Snapshots
 
@@ -38,6 +38,9 @@ const result = await createSnapshot(provider, r2, 'my-namespace', {
 // { key: 'snapshots/my-namespace/1234567890.json', ... }
 ```
 
+If that key is taken, because another snapshot was made in the same millisecond, the name gets a
+suffix. Use the returned `key`.
+
 ### Restoring from Snapshot
 
 Restore state to a provider:
@@ -56,11 +59,12 @@ await restoreSnapshot(provider, r2, 'my-namespace', 'snapshots/my-namespace/1234
 
 ```typescript
 interface Snapshot {
-  version: number          // Schema version
-  timestamp: number        // Unix timestamp
-  namespace: string        // Namespace identifier
-  nouns: Noun[]            // All noun definitions
-  verbs: Verb[]            // All verb definitions
+  version: number // Schema version
+  timestamp: number // Unix timestamp
+  wal?: string // How far it covers the WAL. Earlier versions left it out.
+  namespace: string // Namespace identifier
+  nouns: Noun[] // All noun definitions
+  verbs: Verb[] // All verb definitions
   things: Thing<unknown>[] // All entity instances
   actions: Action<unknown>[] // All action records
 }
@@ -101,6 +105,9 @@ async function restore(r2: R2Bucket) {
 
 For continuous backup, use the write-ahead log to capture every operation.
 
+Append an entry **after** the write itself is stored. A snapshot counts every entry that was there
+when it started as covered, so an entry that comes before its write can be lost.
+
 ### Appending to WAL
 
 ```typescript
@@ -129,7 +136,74 @@ await appendWAL(r2, 'my-namespace', {
   id: 'post_123',
   timestamp: Date.now(),
 })
+
+// Log an action, with its ID
+const action = await provider.perform('publish', 'user_1', 'post_123')
+await appendWAL(r2, 'my-namespace', {
+  type: 'perform',
+  id: action.id,
+  verb: action.verb,
+  subject: action.subject,
+  object: action.object,
+  data: action.data,
+  timestamp: Date.now(),
+})
 ```
+
+Give the `id` of an action. If the action was performed around the start of a snapshot, both the
+snapshot and the later part of the WAL can hold it, and only the ID tells a replay not to perform it
+again. An entry without an `id`, such as those of earlier versions, can be performed twice.
+
+Log a deleted action with its content, because a restored action has a new ID:
+
+```typescript
+// deleteAction(): read the action before you delete it
+await provider.deleteAction(action.id)
+await appendWAL(r2, 'my-namespace', {
+  type: 'deleteAction',
+  id: action.id,
+  verb: action.verb,
+  subject: action.subject,
+  object: action.object,
+  data: action.data,
+  timestamp: Date.now(),
+})
+
+// unrelate()
+await appendWAL(r2, 'my-namespace', {
+  type: 'unrelate',
+  subject: 'user_1',
+  verb: 'like',
+  object: 'post_123',
+  timestamp: Date.now(),
+})
+```
+
+**Update every Worker that replays the WAL before one logs these two types.** Earlier versions skip
+an entry of a type that they do not know without an error, so the deleted actions come back. From
+this version on, `replayWAL()` stops at such an entry with an error whose `code` is
+`UNKNOWN_WAL_ENTRY`. What comes before it is replayed by then. Update the Worker, restore the
+snapshot again, and replay.
+
+After you restore, make a new snapshot before you write. Until then, the WAL names actions by IDs
+that the old snapshot does not hold, and a replay cannot tell which one was deleted.
+
+### The order of entries
+
+An entry sorts after every entry whose append had finished before it. This holds for several
+writers, after a restart, and when a clock is behind or steps back. Await each append before the
+next write to the same records: appends that run at the same time sort by `timestamp`, and those of
+one process and one millisecond by the order of the calls.
+
+A `timestamp` is in milliseconds since 1970 and has at most 13 digits.
+
+To find its place, each append lists the WAL from its own timestamp on before it writes. That is
+one list for each 1,000 entries that are later than the clock of the writer, and at least one, so
+usually one. With 5,000 later entries it is six. R2 bills each list and each write as a Class A
+operation. A clock that is far behind makes appends slow until the WAL is compacted.
+
+The keys look like `wal/my-namespace/1734800000000_000000_<writer>_<call>.json`. Entries of earlier
+versions, such as `wal/my-namespace/1734800000000.json`, are read in the same order.
 
 ### WAL Entry Types
 
@@ -140,7 +214,25 @@ type WALEntry =
   | { type: 'create'; noun: string; id: string; data: unknown; timestamp: number }
   | { type: 'update'; id: string; data: unknown; timestamp: number }
   | { type: 'delete'; id: string; timestamp: number }
-  | { type: 'perform'; verb: string; subject?: string; object?: string; data?: unknown; timestamp: number }
+  | {
+      type: 'perform'
+      id?: string
+      verb: string
+      subject?: string
+      object?: string
+      data?: unknown
+      timestamp: number
+    }
+  | {
+      type: 'deleteAction'
+      id: string
+      verb: string
+      subject?: string
+      object?: string
+      data?: unknown
+      timestamp: number
+    }
+  | { type: 'unrelate'; subject: string; verb: string; object: string; timestamp: number }
 ```
 
 ### Replaying WAL
@@ -154,9 +246,40 @@ import { replayWAL } from 'digital-objects'
 const count = await replayWAL(provider, r2, 'my-namespace')
 console.log(`Replayed ${count} entries`)
 
-// Replay entries after a timestamp
-const count = await replayWAL(provider, r2, 'my-namespace', lastSnapshotTime)
+// Replay what a snapshot does not cover: pass the snapshot, or the result of createSnapshot()
+const count = await replayWAL(provider, r2, 'my-namespace', snapshot)
+
+// Replay entries after any other time
+const count = await replayWAL(provider, r2, 'my-namespace', Date.now() - 60_000)
 ```
+
+Pass the snapshot that you restored, while it is still stored: the replay looks in it for actions
+that it holds already. A snapshot of another namespace is refused.
+
+Do not pass only the timestamp of a snapshot. Two processes can make snapshots in the same
+millisecond, and the replay could then start at the wrong entry without an error. Snapshots of one
+process never have the same timestamp: the later one gets the next free millisecond.
+
+A snapshot does not hold a record that was changed and then deleted while it ran, so the replay skips
+that change. If an update has no record, and no later entry deletes or replaces it, an entry is lost.
+If a deleted action has an unknown ID, and an action with the same content exists, the replay leaves
+it. In both cases it does everything else, and throws a `ReplayGapError` at the end. Its `missing`
+names the IDs and the WAL objects:
+
+```typescript
+import { ReplayGapError } from 'digital-objects'
+
+try {
+  await replayWAL(provider, r2, 'my-namespace', snapshot)
+} catch (error) {
+  if (!(error instanceof ReplayGapError)) throw error
+  console.error('The WAL has a gap', error.missing)
+}
+```
+
+The error can be false: a replay cannot know that the action with the same content is another one.
+Every replay of the same entries then throws it again, until you make a new snapshot and replay from
+that. Check the records in `missing`, make the snapshot, and go on.
 
 ### Compacting WAL
 
@@ -170,10 +293,20 @@ const snapshot = await createSnapshot(provider, r2, 'my-namespace', {
   timestamp: true,
 })
 
-// Compact WAL entries older than the snapshot
-const deleted = await compactWAL(r2, 'my-namespace', snapshot.timestamp)
+// Delete the WAL entries that the snapshot covers
+const deleted = await compactWAL(r2, 'my-namespace', snapshot)
 console.log(`Compacted ${deleted} WAL entries`)
 ```
+
+`compactWAL()` reads from the stored snapshot what it covers, and deletes nothing else. Without a
+third argument it uses `latest.json`. With a time that is not that of a snapshot, it deletes the
+entries before it that `latest.json` covers. It returns 0 if there is no such snapshot, or if an
+earlier version made it. It refuses a snapshot of another namespace.
+
+When it deletes the last entry, it leaves one small object that ends in `_compacted.json`. Keep it:
+it tells a writer whose clock is behind where the WAL ended.
+
+Do not make two snapshots of one namespace at the same time.
 
 ### WAL + Snapshot Strategy
 
@@ -191,7 +324,7 @@ async function initialize(provider: DigitalObjectsProvider, r2: R2Bucket) {
     await restoreSnapshot(provider, r2, 'production')
 
     // Replay WAL entries after snapshot
-    const replayed = await replayWAL(provider, r2, 'production', snapshot.timestamp)
+    const replayed = await replayWAL(provider, r2, 'production', snapshot)
     console.log(`Restored from snapshot, replayed ${replayed} WAL entries`)
   }
 }
@@ -229,6 +362,34 @@ const jsonl = await exportJSONL(provider)
 // {"type":"action","data":{"id":"action_456",...}}
 ```
 
+### What an export holds
+
+`exportJSONL()`, `exportToR2()` and `createSnapshot()` hold **every** noun, verb, thing and action
+that exists from the start of the export to its end, each exactly once. This includes things and
+actions whose noun or verb was never defined.
+
+They are not a moment in time. Of a record that is created, changed or deleted during the export,
+they may hold the old state, the new one or neither, and an action may name a thing that is not in
+the export. If the parts must agree with each other, stop the writes until the export ends.
+
+An import gives actions a new ID and time and the status `completed`, and gives things a new
+creation time.
+
+These functions hold the whole export in memory, and a Worker has 128 MB. For more data, use
+`exportLines()`, which reads page by page and gives one line at a time:
+
+```typescript
+import { exportLines, importJSONL } from 'digital-objects'
+
+// Copy one namespace to another
+await importJSONL(target, exportLines(source))
+```
+
+An NS Worker from before this method existed refuses the export: update it first. A custom provider
+without `exportPage()` is read through `list()` and `listActions()`. That finds only things of
+defined nouns, and stops with an error if records move between two pages. The provider may give
+smaller pages than asked for, but at least two records.
+
 ### Import from JSONL
 
 ```typescript
@@ -243,6 +404,20 @@ const jsonl = `
 const stats = await importJSONL(provider, jsonl)
 // { nouns: 1, verbs: 1, things: 1, actions: 0 }
 ```
+
+A thing replaces the one with the same ID. If a line is not valid, the import stops there: earlier
+lines stay imported, and the thing that the line would replace is kept.
+
+Lines of a type that this version does not know are skipped, and counted in the result:
+`skipped: { later: 2 }`. With `{ strict: true }` as the last argument, the import checks every line
+before it writes anything. It refuses the whole file if a line is not valid, has an unknown type, or
+lacks a field that it needs, such as the noun of a thing. The lines of a stream are then held in
+memory. The provider can still refuse a record later, for example because it is too large, or with
+`NSClient` because its data is no object. Then the records before it stay imported.
+
+`importFromR2()` and `restoreSnapshot()` take the same option. A strict restore also refuses a
+snapshot of a newer version. Without `strict`, the result of `restoreSnapshot()` has its version as
+`newerVersion`, because something new in it can be lost.
 
 ### Export to R2
 
@@ -328,7 +503,7 @@ export default {
     }
 
     // ...
-  }
+  },
 }
 ```
 
@@ -349,7 +524,7 @@ export default {
     await createSnapshot(ns, env.STORAGE, 'default')
 
     // Compact old WAL entries
-    await compactWAL(env.STORAGE, 'default', result.timestamp)
+    await compactWAL(env.STORAGE, 'default', result)
 
     console.log(`Backup completed: ${result.key}`)
   },
@@ -422,14 +597,14 @@ async function verifyRestore(original: DigitalObjectsProvider, restored: Digital
 // Clean up old snapshots
 async function cleanupOldSnapshots(r2: R2Bucket, namespace: string, keepDays: number) {
   const list = await r2.list({ prefix: `snapshots/${namespace}/` })
-  const cutoff = Date.now() - (keepDays * 24 * 60 * 60 * 1000)
+  const cutoff = Date.now() - keepDays * 24 * 60 * 60 * 1000
 
   const toDelete = list.objects
-    .filter(obj => {
+    .filter((obj) => {
       const timestamp = parseInt(obj.key.split('/').pop()?.replace('.json', '') ?? '0')
       return timestamp > 0 && timestamp < cutoff
     })
-    .map(obj => obj.key)
+    .map((obj) => obj.key)
 
   if (toDelete.length > 0) {
     await r2.delete(toDelete)

@@ -85,7 +85,7 @@ function runMakeSideChange(diff: Diff): Commitment<void> | Escalation {
 }
 
 // rae authors a second diff on the same pooled lane — same legible slot, no register needed.
-function raeAlsoAuthors(diff: Diff): GateDecision<'quality', 'pr-33', Principal<'A'>> {
+function raeAlsoAuthors(_diff: Diff): GateDecision<'quality', 'pr-33', Principal<'A'>> {
   const g = authorityGate('quality', 'pr-33', A, rae, quinnQualityA)
   return g.decide({ seat: 'quinn', domain: 'quality', principal: A, credentialProof: 'ci', at: 0, approved: true })
 }

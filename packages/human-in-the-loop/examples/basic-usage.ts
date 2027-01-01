@@ -25,7 +25,7 @@ import {
 // ============================================================================
 
 // Define roles
-const techLead = Role({
+Role({
   id: 'tech-lead',
   name: 'Tech Lead',
   description: 'Technical leadership and architecture decisions',
@@ -33,7 +33,7 @@ const techLead = Role({
   escalatesTo: 'engineering-manager',
 })
 
-const engineer = Role({
+Role({
   id: 'engineer',
   name: 'Software Engineer',
   description: 'Software development',

@@ -7,21 +7,21 @@ import type { Action } from 'digital-objects'
 import type { Worker } from 'digital-workers'
 import type { Task } from 'digital-tasks'
 
-// Re-export consolidated types from org.ai
-export type { Role, Team, Goal, Goals, KPI, OKR, KeyResult } from 'org.ai'
+// Re-export consolidated types from @org.ai/types
+export type { Role, Team, Goal, Goals, KPI, OKR, KeyResult } from '@org.ai/types'
 
 // Import for internal use
-import type { KPI, OKR } from 'org.ai'
+import type { KPI, OKR } from '@org.ai/types'
 
 /**
  * KPIs - legacy alias for KPI (kept for backward compatibility)
- * @deprecated Use KPI from 'org.ai' instead
+ * @deprecated Use KPI from '@org.ai/types' instead
  */
 export type KPIs = KPI
 
 /**
  * OKRs - legacy alias for OKR (kept for backward compatibility)
- * @deprecated Use OKR from 'org.ai' instead
+ * @deprecated Use OKR from '@org.ai/types' instead
  */
 export type OKRs = OKR
 
@@ -100,10 +100,12 @@ export interface HumanRequest<TInput = unknown, TOutput = unknown> {
   team?: string
   /** Escalation path */
   escalatesTo?: string | string[]
-  /** Timeout in milliseconds */
+  /** Timeout in milliseconds. A later response is refused. 0 means no deadline. */
   timeout?: number
   /** When the request was created */
   createdAt: Date
+  /** When it was last escalated. The timeout starts again from here. */
+  escalatedAt?: Date
   /** When it was last updated */
   updatedAt: Date
   /** When it was completed */
@@ -236,6 +238,8 @@ export interface Notification {
   data?: unknown
   /** When created */
   createdAt: Date
+  /** Whether it was sent. `Human.notify()` sends nothing, so it says `false`. */
+  sent?: boolean
   /** When delivered */
   deliveredAt?: Date
   /** Whether read */
@@ -323,8 +327,29 @@ export interface ApprovalWorkflow {
   status?: 'pending' | 'in_progress' | 'completed' | 'rejected'
 }
 
+/** Who answers a request */
+export interface AnswerOptions {
+  /**
+   * The person who answers, as the caller has authenticated them. The answer is refused
+   * unless this is exactly the current `assignee`, or one of them.
+   */
+  respondedBy: string
+}
+
 /**
  * Human-in-the-loop store interface
+ *
+ * `HumanManager` checks a request before it calls `complete()`, `reject()` or
+ * `escalate()`, but only the store can check and write in one step. A store that several
+ * callers or processes share must therefore refuse, in the same transaction as the write:
+ *
+ * - a decision on a request that is closed, or whose timeout has passed;
+ * - an answer by someone who is not the assignee, when `answer` says who answers;
+ * - an escalation of a request that is completed, rejected or cancelled.
+ *
+ * Set `completedAt` with every decision. The manager uses it to notice that an
+ * escalation or a timeout overwrote one. One that is not before the deadline counts as a
+ * timeout, and a response that is saved then as a draft.
  */
 export interface HumanStore {
   /** Create a new request */
@@ -340,10 +365,14 @@ export interface HumanStore {
   list<T extends HumanRequest>(filters?: ReviewQueue['filters'], limit?: number): Promise<T[]>
 
   /** Complete a request */
-  complete<T extends HumanRequest>(id: string, response: T['response']): Promise<T>
+  complete<T extends HumanRequest>(
+    id: string,
+    response: T['response'],
+    answer?: AnswerOptions
+  ): Promise<T>
 
   /** Reject a request */
-  reject(id: string, reason: string): Promise<HumanRequest>
+  reject(id: string, reason: string, answer?: AnswerOptions): Promise<HumanRequest>
 
   /** Escalate a request */
   escalate(id: string, to: string): Promise<HumanRequest>
@@ -502,6 +531,19 @@ export interface HumanOptions {
   escalationPolicies?: EscalationPolicy[]
   /** Auto-escalate on timeout */
   autoEscalate?: boolean
+  /**
+   * Called once for each request of `approve()`, `ask()`, `do()`, `decide()` and `review()`, when
+   * it is stored. Use it to tell the assignee. It is not called again after an escalation.
+   *
+   * It gets a copy, so that a change to it does not change the stored request. Functions and
+   * instances of classes are not copied: they are the same ones as in the request.
+   *
+   * The call does not wait for it. When it throws or rejects, the request stays open, because
+   * somebody can still find it with `getQueue()`. The error goes to `console.error`, and is the
+   * `cause` of the error if the request times out. To retry, or to handle an error in another
+   * way, catch it in the callback.
+   */
+  onRequest?: (request: HumanRequest) => void | Promise<void>
   /** Retry configuration */
   retry?: RetryOptions
   /** Circuit breaker configuration */

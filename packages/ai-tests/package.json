@@ -1,6 +1,6 @@
 {
   "name": "ai-tests",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Dev-time test assertions for AI behavior - expect, should, assert, describe, it via RPC",
   "type": "module",
   "main": "dist/index.js",
@@ -22,6 +22,15 @@
       "types": "./dist/local.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
@@ -32,12 +41,12 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@types/chai": "^5.2.0",
     "chai": "^5.1.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.8.0",
     "@cloudflare/workers-types": "^4.20250109.0",
-    "@types/chai": "^5.2.0",
     "vitest": "^2.1.0"
   },
   "optionalDependencies": {

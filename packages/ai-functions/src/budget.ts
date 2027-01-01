@@ -11,22 +11,77 @@
  * @packageDocumentation
  */
 
-import { randomUUID } from 'crypto'
+import {
+  canFindBudgets,
+  currentBudget,
+  cover,
+  currentCall,
+  runInBudget,
+  takeAnswer,
+  type CallGroup,
+} from './budget-context.js'
+import { getLogger } from './logger.js'
+import { findModelPricing, wholeTimesFactor } from './model-pricing.js'
+import { surcharge, type Surcharged } from './surcharge.js'
 
 // ============================================================================
 // Types
 // ============================================================================
 
-/** Token usage for a single request */
-export interface TokenUsage {
+/** Token usage for a single request. Not a sum: the price can depend on the length of the prompt. */
+export interface TokenUsage extends Surcharged {
+  /** All tokens of the prompt, those from a cache too */
   inputTokens: number
+  /**
+   * Those of `inputTokens` that the provider read from its cache, such as from `cacheTokens()`. They have a
+   * price of their own if it is known, else that of the input.
+   */
+  cachedInputTokens?: number | undefined
+  /** Those of `inputTokens` that the provider wrote to its cache. Their price is found in the same way. */
+  cacheWriteInputTokens?: number | undefined
+  /** Those of `cacheWriteInputTokens` that stay in the cache for an hour, which Anthropic charges more for */
+  cacheWrite1hInputTokens?: number | undefined
   outputTokens: number
   model?: string
+  /**
+   * The dollars that the provider charged, such as from `reportedCost()`. They count instead of any price, also
+   * instead of `customPricing`. Only a positive amount counts.
+   */
+  reportedCost?: number | undefined
+  /** The price of this request, instead of `customPricing` and the known prices */
+  pricing?: ModelPricing | undefined
 }
 
 /** Model pricing per million tokens */
 export interface ModelPricing {
   inputPricePerMillion: number
+  /** The price of input tokens that the provider reads from its cache. Without it, they cost as much as others. */
+  cachedInputPricePerMillion?: number
+  /**
+   * The price of input tokens that the provider writes to its cache. Without it, they cost as much as others.
+   * The catalog has that for the shortest time, such as 5 minutes.
+   */
+  cacheWriteInputPricePerMillion?: number
+  /** The price of those that it keeps for an hour. Without it, twice that of the input, as Anthropic charges. */
+  cacheWrite1hInputPricePerMillion?: number
+  outputPricePerMillion: number
+  /** The prices of a whole request whose prompt is longer. The highest limit that it exceeds counts. */
+  longPrompts?: LongPromptPricing[]
+  /** The model whose price this is, if `findModelPricing` got only a part of a name, such as `gpt-6` */
+  assumedModel?: string
+}
+
+/**
+ * The prices of a request with a prompt of more than `aboveTokens`, tokens from a cache included. For a
+ * price from 200,000 tokens on, that is 199,999.
+ */
+export interface LongPromptPricing {
+  aboveTokens: number
+  inputPricePerMillion: number
+  /** See `ModelPricing` */
+  cachedInputPricePerMillion?: number
+  cacheWriteInputPricePerMillion?: number
+  cacheWrite1hInputPricePerMillion?: number
   outputPricePerMillion: number
 }
 
@@ -40,7 +95,7 @@ export interface BudgetConfig {
   alertThresholds?: number[]
   /** Callback when threshold is reached */
   onAlert?: (alert: BudgetAlert) => void
-  /** Custom pricing for models not in default pricing table */
+  /** Prices by exact model name, before those of `findModelPricing`. Unknown models cost $1/$3, with a warning. */
   customPricing?: Record<string, ModelPricing>
   /** Maximum number of requests to keep in history */
   maxRequestHistory?: number
@@ -67,13 +122,18 @@ export interface RemainingBudget {
 }
 
 /** Request info for tracking */
-export interface RequestInfo {
+export interface RequestInfo extends Surcharged {
   requestId: string
   model: string
   startTime: number
   endTime: number
   inputTokens: number
   outputTokens: number
+  /** See `TokenUsage`, also for the next three */
+  cachedInputTokens?: number | undefined
+  cacheWriteInputTokens?: number | undefined
+  cacheWrite1hInputTokens?: number | undefined
+  reportedCost?: number | undefined
   duration?: number
 }
 
@@ -113,38 +173,61 @@ export interface IRequestContext {
   toTraceparent(): string
 }
 
-// ============================================================================
-// Default Model Pricing (per million tokens, USD)
-// ============================================================================
+/** The price of a model that neither the caller nor the catalog knows. */
+const DEFAULT_PRICING: ModelPricing = { inputPricePerMillion: 1, outputPricePerMillion: 3 }
 
-const DEFAULT_MODEL_PRICING: Record<string, ModelPricing> = {
-  // OpenAI models
-  'gpt-4o': { inputPricePerMillion: 2.5, outputPricePerMillion: 10 },
-  'gpt-4o-mini': { inputPricePerMillion: 0.15, outputPricePerMillion: 0.6 },
-  'gpt-4-turbo': { inputPricePerMillion: 10, outputPricePerMillion: 30 },
-  'gpt-4': { inputPricePerMillion: 30, outputPricePerMillion: 60 },
-  'gpt-3.5-turbo': { inputPricePerMillion: 0.5, outputPricePerMillion: 1.5 },
-  o1: { inputPricePerMillion: 15, outputPricePerMillion: 60 },
-  'o1-mini': { inputPricePerMillion: 3, outputPricePerMillion: 12 },
-  'o1-preview': { inputPricePerMillion: 15, outputPricePerMillion: 60 },
-  'o3-mini': { inputPricePerMillion: 1.1, outputPricePerMillion: 4.4 },
+/** The name of the usage of requests that name no model */
+const NO_MODEL = 'default'
 
-  // Anthropic models
-  'claude-opus-4-20250514': { inputPricePerMillion: 15, outputPricePerMillion: 75 },
-  'claude-sonnet-4-20250514': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-5-sonnet-latest': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-5-haiku-latest': { inputPricePerMillion: 0.25, outputPricePerMillion: 1.25 },
-  'claude-3-opus-20240229': { inputPricePerMillion: 15, outputPricePerMillion: 75 },
-  'claude-3-sonnet-20240229': { inputPricePerMillion: 3, outputPricePerMillion: 15 },
-  'claude-3-haiku-20240307': { inputPricePerMillion: 0.25, outputPricePerMillion: 1.25 },
+/** How many calls a tracker keeps, to warn when `recordUsage()` gets one of them again */
+const MAX_CALLS = 100
 
-  // Google models
-  'gemini-2.0-flash': { inputPricePerMillion: 0.1, outputPricePerMillion: 0.4 },
-  'gemini-1.5-pro': { inputPricePerMillion: 1.25, outputPricePerMillion: 5 },
-  'gemini-1.5-flash': { inputPricePerMillion: 0.075, outputPricePerMillion: 0.3 },
+let hasWarnedOfRepeat = false
 
-  // Default fallback
-  default: { inputPricePerMillion: 1, outputPricePerMillion: 3 },
+const chargedCost = (reported: unknown): number | undefined => countable(reported) || undefined
+
+/** A number that a budget can count. A NaN would make every sum NaN, and then no limit stops anything. */
+const countable = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+
+const countableUsage = <U extends TokenUsage>(usage: U): U => ({
+  ...usage,
+  inputTokens: countable(usage.inputTokens),
+  outputTokens: countable(usage.outputTokens),
+})
+
+const isRate = (rate: number | undefined): rate is number =>
+  typeof rate === 'number' && Number.isFinite(rate) && rate >= 0
+
+const isPrice = (price: LongPromptPricing | ModelPricing): boolean =>
+  isRate(price.inputPricePerMillion) && isRate(price.outputPricePerMillion)
+
+const hasPrices = (price: ModelPricing): boolean =>
+  [price, ...(price.longPrompts ?? [])].every(isPrice)
+
+const isSameUsage = (one: TokenUsage, other: TokenUsage): boolean =>
+  one.inputTokens === other.inputTokens && one.outputTokens === other.outputTokens
+
+const sumOf = (steps: TokenUsage[]): TokenUsage => ({
+  inputTokens: steps.reduce((sum, { inputTokens }) => sum + inputTokens, 0),
+  outputTokens: steps.reduce((sum, { outputTokens }) => sum + outputTokens, 0),
+})
+
+const unknownModels = new Set<string>()
+
+function warnUnknownModel(model: string, assumed?: ModelPricing): void {
+  if (model === NO_MODEL || unknownModels.has(model)) return
+  unknownModels.add(model)
+  const { inputPricePerMillion, outputPricePerMillion } = assumed ?? DEFAULT_PRICING
+  const dollars = (price: number) => Number(price.toPrecision(6)) // not 0.39999999999999997
+  const what = assumed ? `the price of ${assumed.assumedModel},` : 'the default of'
+  getLogger().warn(
+    `The price of the model "${model}" is unknown, so budgets count ${what} ` +
+      `$${dollars(inputPricePerMillion)} per million input tokens and $${dollars(
+        outputPricePerMillion
+      )} per million ` +
+      'output tokens. A maxCost may not stop it in time. Set its price in customPricing.'
+  )
 }
 
 // ============================================================================
@@ -228,6 +311,12 @@ export class BudgetExceededError extends Error {
     super(message)
     this.name = 'BudgetExceededError'
   }
+
+  /** A new try would find the same budget */
+  readonly retryable = false
+
+  /** For `.map()`: the results that there are, in their places */
+  readonly results?: unknown[]
 }
 
 // ============================================================================
@@ -243,13 +332,19 @@ export class BudgetTracker {
   private usageByModel: Record<
     string,
     { inputTokens: number; outputTokens: number; cost: number }
-  > = {}
+  > = Object.create(null) // so that no model name, such as `constructor`, is there from the start
   private triggeredThresholds: Set<number> = new Set()
   private requests: StoredRequest[] = []
+  /** Streams that have not ended, whose usage is an estimate */
+  private pending: Set<{ usage: () => TokenUsage; model: string; pricing: ModelPricing }> =
+    new Set()
+  /** The last calls that were recorded by themselves, for a warning of `recordUsage()` */
+  private calls: CallGroup[] = []
 
   private readonly config: BudgetConfig
 
-  constructor(config: BudgetConfig = {}) {
+  /** @param parent - Another budget that everything here counts in too */
+  constructor(config: BudgetConfig = {}, private readonly parent?: BudgetTracker) {
     this.config = {
       maxRequestHistory: 100,
       ...config,
@@ -257,10 +352,133 @@ export class BudgetTracker {
   }
 
   /**
-   * Record token usage from a request
+   * Record token usage from a request. Throws a `BudgetExceededError` if a limit is passed.
+   *
+   * `withBudget()` records the calls of this package by itself, so use this there only for calls of other
+   * libraries. It always counts, also what is counted already. Then it warns once. A number of tokens that is
+   * missing, negative or not finite counts as 0.
    */
-  recordUsage(usage: TokenUsage): void {
-    const { inputTokens, outputTokens, model = 'default' } = usage
+  recordUsage(given: TokenUsage): void {
+    const usage = countableUsage(given)
+    const middleware = takeAnswer()
+    if (!middleware) this.warnIfCounted(usage)
+    const call = middleware ? middleware.around : currentCall()
+    const trackers = this.withParents()
+    if (middleware && call?.isRequest) {
+      // The request does not count this answer again if it is its own
+      const { answer } = middleware
+      call.last = { answer, usage }
+      call.recorded.set(answer, new Set([...(call.recorded.get(answer) ?? []), ...trackers]))
+      if (answer === call.answer) {
+        for (const each of trackers) {
+          call.pending.get(each)?.()
+          call.pending.delete(each)
+        }
+      }
+    }
+    for (const each of trackers) {
+      if (call && !call.isRequest) cover(call, each, usage)
+      each.add(usage)
+    }
+
+    // After all have it, so that an outer budget knows what passed the limit of an inner one
+    for (const each of trackers) {
+      each.checkLimitsAfterRecording()
+      each.checkAlerts()
+    }
+  }
+
+  /** @internal This budget and those around it, from the inside out */
+  withParents(): BudgetTracker[] {
+    return [this, ...(this.parent?.withParents() ?? [])]
+  }
+
+  /** @internal Throws if this budget or one around it has nothing left for another call */
+  assertSomethingLeft(): void {
+    for (const each of this.withParents()) {
+      const { maxTokens, maxCost } = each.config
+      const tokens = each.getTotalTokens()
+      if (maxTokens !== undefined && tokens >= maxTokens) {
+        const message = `Token budget exceeded: ${tokens} tokens of ${maxTokens} are used, so no call is made`
+        throw new BudgetExceededError(message, 'tokens', maxTokens, tokens)
+      }
+      const cost = each.getTotalCost()
+      if (maxCost !== undefined && cost >= maxCost) {
+        const message = `Cost budget exceeded: $${cost.toFixed(
+          4
+        )} of $${maxCost} are used, so no call is made`
+        throw new BudgetExceededError(message, 'cost', maxCost, cost)
+      }
+    }
+  }
+
+  /**
+   * @internal Counts a call here only, without a check. `alias` is the name that the caller gave the model, and
+   * `pricing` a price instead of the list price. That of `customPricing` comes before it.
+   */
+  addCall(usage: TokenUsage, alias?: string, pricing?: ModelPricing): void {
+    const model = this.nameWithPrice(usage.model, alias)
+    const price =
+      !this.customPrice(model) && pricing && wholeTimesFactor(pricing, surcharge(model, usage))
+    this.add({ ...usage, model, ...(price && { pricing: price }) })
+  }
+
+  /** @internal Counts the usage of a stream as it is at each moment, until the returned function is called */
+  addPending(usage: () => TokenUsage, alias?: string): () => void {
+    const model = this.nameWithPrice(usage().model, alias)
+    const entry = { usage, model, pricing: this.getPricing(model) }
+    this.pending.add(entry)
+    return () => this.pending.delete(entry)
+  }
+
+  /** @internal Keeps a call, for a warning when `recordUsage()` gets it too */
+  remember(call: CallGroup): void {
+    for (const each of this.withParents()) {
+      each.calls.push(call)
+      if (each.calls.length > MAX_CALLS) each.calls.shift()
+    }
+  }
+
+  /** Warns once if this looks like the usage of a call that is counted already */
+  private warnIfCounted(usage: TokenUsage): void {
+    if (hasWarnedOfRepeat || usage.inputTokens + usage.outputTokens === 0) return
+    const isRepeat = this.calls.some(({ steps }) => {
+      const same = steps.filter((step) => this.hasSamePrice(step, usage))
+      return [...same, sumOf(same)].some((each) => isSameUsage(each, usage))
+    })
+    if (!isRepeat) return
+    hasWarnedOfRepeat = true
+    getLogger().warn(
+      'recordUsage() got the usage of a call that seems to be counted already. withBudget() counts the ' +
+        'calls of ai-functions by itself, so this one counts twice. Remove recordUsage() for them, and keep ' +
+        'it for calls of other libraries.'
+    )
+  }
+
+  /** Whether both can be the same model. A name can be an alias of the other. */
+  private hasSamePrice({ model: one }: TokenUsage, { model: other }: TokenUsage): boolean {
+    if (one === undefined || other === undefined || one === other) return true
+    const [first, second] = [one, other].map(
+      (model) => this.customPrice(model) ?? findModelPricing(model)
+    )
+    if (!first || !second || first.assumedModel || second.assumedModel) return true
+    return (
+      first.inputPricePerMillion === second.inputPricePerMillion &&
+      first.outputPricePerMillion === second.outputPricePerMillion
+    )
+  }
+
+  /** The name that the caller gave the model, if only that one has a custom price */
+  private nameWithPrice(model = NO_MODEL, alias?: string): string {
+    return alias !== undefined && !this.customPrice(model) && this.customPrice(alias)
+      ? alias
+      : model
+  }
+
+  private add(usage: TokenUsage): void {
+    const counted = countableUsage(usage)
+    const { inputTokens, outputTokens, model = NO_MODEL, reportedCost } = counted
+    const given = usage.pricing && hasPrices(usage.pricing) ? usage.pricing : undefined
 
     this.totalInputTokens += inputTokens
     this.totalOutputTokens += outputTokens
@@ -273,15 +491,29 @@ export class BudgetTracker {
     this.usageByModel[model].outputTokens += outputTokens
 
     // Calculate cost for this usage
-    const pricing = this.getPricing(model)
-    const cost = this.calculateCost(inputTokens, outputTokens, pricing)
+    const cost =
+      chargedCost(reportedCost) ??
+      this.calculateCost(counted, given ?? this.getPricing(model)) *
+        (given ? 1 : this.surchargeOn(model, usage))
     this.usageByModel[model].cost += cost
+  }
 
-    // Check for budget exceeded
-    this.checkLimitsAfterRecording()
-
-    // Check for alerts
-    this.checkAlerts()
+  /** The usage of each model, with that of streams until now */
+  private currentUsage(): BudgetSnapshot['usageByModel'] {
+    const current: BudgetSnapshot['usageByModel'] = Object.create(null)
+    for (const [model, usage] of Object.entries(this.usageByModel)) current[model] = { ...usage }
+    for (const { usage, model, pricing } of this.pending) {
+      const tokens = usage()
+      const counted = countableUsage(tokens)
+      const { inputTokens, outputTokens, reportedCost } = counted
+      const total = (current[model] ??= { inputTokens: 0, outputTokens: 0, cost: 0 })
+      total.inputTokens += inputTokens
+      total.outputTokens += outputTokens
+      total.cost +=
+        chargedCost(reportedCost) ??
+        this.calculateCost(counted, pricing) * this.surchargeOn(model, tokens)
+    }
+    return current
   }
 
   /**
@@ -305,8 +537,14 @@ export class BudgetTracker {
     // Also record the token usage
     this.recordUsage({
       inputTokens: info.inputTokens,
+      cachedInputTokens: info.cachedInputTokens,
+      cacheWriteInputTokens: info.cacheWriteInputTokens,
+      cacheWrite1hInputTokens: info.cacheWrite1hInputTokens,
+      serviceTier: info.serviceTier,
+      isRegional: info.isRegional,
       outputTokens: info.outputTokens,
       model: info.model,
+      reportedCost: info.reportedCost,
     })
   }
 
@@ -321,7 +559,7 @@ export class BudgetTracker {
    * Check if a proposed request would exceed budget
    */
   checkBudget(options: CheckBudgetOptions): void {
-    const { estimatedTokens = 0, model = 'default' } = options
+    const { estimatedTokens = 0, model = NO_MODEL } = options
 
     // Check token limit
     if (this.config.maxTokens !== undefined) {
@@ -342,8 +580,10 @@ export class BudgetTracker {
       const pricing = this.getPricing(model)
       // Estimate cost assuming half input, half output
       const estimatedCost = this.calculateCost(
-        Math.floor(estimatedTokens / 2),
-        Math.ceil(estimatedTokens / 2),
+        {
+          inputTokens: Math.floor(estimatedTokens / 2),
+          outputTokens: Math.ceil(estimatedTokens / 2),
+        },
         pricing
       )
       const projectedCost = this.getTotalCost() + estimatedCost
@@ -397,9 +637,9 @@ export class BudgetTracker {
   }
 
   /**
-   * Check and trigger alerts
+   * @internal Check and trigger alerts
    */
-  private checkAlerts(): void {
+  checkAlerts(): void {
     if (!this.config.alertThresholds || !this.config.onAlert) return
 
     // Check token-based alerts
@@ -443,35 +683,34 @@ export class BudgetTracker {
    * Get total input tokens
    */
   getTotalInputTokens(): number {
-    return this.totalInputTokens
+    return [...this.pending].reduce(
+      (sum, { usage }) => sum + usage().inputTokens,
+      this.totalInputTokens
+    )
   }
 
   /**
    * Get total output tokens
    */
   getTotalOutputTokens(): number {
-    return this.totalOutputTokens
+    return [...this.pending].reduce(
+      (sum, { usage }) => sum + usage().outputTokens,
+      this.totalOutputTokens
+    )
   }
 
   /**
    * Get total tokens (input + output)
    */
   getTotalTokens(): number {
-    return this.totalInputTokens + this.totalOutputTokens
+    return this.getTotalInputTokens() + this.getTotalOutputTokens()
   }
 
   /**
    * Get total cost in USD
    */
   getTotalCost(): number {
-    let total = 0
-    for (const model of Object.keys(this.usageByModel)) {
-      const usage = this.usageByModel[model]
-      if (usage) {
-        total += usage.cost
-      }
-    }
-    return total
+    return Object.values(this.currentUsage()).reduce((total, { cost }) => total + cost, 0)
   }
 
   /**
@@ -479,12 +718,7 @@ export class BudgetTracker {
    */
   getCostByModel(): Record<string, number> {
     const result: Record<string, number> = {}
-    for (const model of Object.keys(this.usageByModel)) {
-      const usage = this.usageByModel[model]
-      if (usage) {
-        result[model] = usage.cost
-      }
-    }
+    for (const [model, { cost }] of Object.entries(this.currentUsage())) result[model] = cost
     return result
   }
 
@@ -511,9 +745,11 @@ export class BudgetTracker {
   reset(): void {
     this.totalInputTokens = 0
     this.totalOutputTokens = 0
-    this.usageByModel = {}
+    this.usageByModel = Object.create(null)
     this.triggeredThresholds.clear()
     this.requests = []
+    this.pending.clear()
+    this.calls = []
   }
 
   /**
@@ -521,10 +757,10 @@ export class BudgetTracker {
    */
   export(): BudgetSnapshot {
     return {
-      totalInputTokens: this.totalInputTokens,
-      totalOutputTokens: this.totalOutputTokens,
+      totalInputTokens: this.getTotalInputTokens(),
+      totalOutputTokens: this.getTotalOutputTokens(),
       totalCost: this.getTotalCost(),
-      usageByModel: { ...this.usageByModel },
+      usageByModel: { ...this.currentUsage() },
       triggeredThresholds: Array.from(this.triggeredThresholds),
     }
   }
@@ -533,9 +769,12 @@ export class BudgetTracker {
    * Import previously exported state
    */
   import(snapshot: BudgetSnapshot): void {
-    this.totalInputTokens = snapshot.totalInputTokens
-    this.totalOutputTokens = snapshot.totalOutputTokens
-    this.usageByModel = { ...snapshot.usageByModel }
+    this.totalInputTokens = countable(snapshot.totalInputTokens)
+    this.totalOutputTokens = countable(snapshot.totalOutputTokens)
+    this.usageByModel = Object.create(null)
+    for (const [model, usage] of Object.entries(snapshot.usageByModel)) {
+      this.usageByModel[model] = { ...countableUsage(usage), cost: countable(usage.cost) }
+    }
     this.triggeredThresholds = new Set(snapshot.triggeredThresholds)
   }
 
@@ -544,27 +783,50 @@ export class BudgetTracker {
    */
   private getPricing(model: string): ModelPricing {
     // Check custom pricing first
-    const customPrice = this.config.customPricing?.[model]
-    if (customPrice) {
-      return customPrice
-    }
+    const custom = this.customPrice(model)
+    if (custom) return custom
 
-    // Check default pricing
-    const defaultPrice = DEFAULT_MODEL_PRICING[model]
-    if (defaultPrice) {
-      return defaultPrice
-    }
+    const pricing = findModelPricing(model)
+    if (!pricing || pricing.assumedModel) warnUnknownModel(model, pricing)
+    return pricing ?? DEFAULT_PRICING
+  }
 
-    // Fallback to default (always defined)
-    return DEFAULT_MODEL_PRICING['default']!
+  /** A custom price counts as it is */
+  private surchargeOn(model: string, usage: TokenUsage): number {
+    return this.customPrice(model) ? 1 : surcharge(model, usage)
+  }
+
+  private customPrice(model: string): ModelPricing | undefined {
+    const { customPricing } = this.config
+    const price =
+      customPricing && Object.hasOwn(customPricing, model) ? customPricing[model] : undefined
+    return price && hasPrices(price) ? price : undefined
   }
 
   /**
-   * Calculate cost for token usage
+   * Calculate the cost of one request
    */
-  private calculateCost(inputTokens: number, outputTokens: number, pricing: ModelPricing): number {
-    const inputCost = (inputTokens / 1_000_000) * pricing.inputPricePerMillion
-    const outputCost = (outputTokens / 1_000_000) * pricing.outputPricePerMillion
+  private calculateCost(usage: TokenUsage, pricing: ModelPricing): number {
+    const { inputTokens, outputTokens } = usage
+    const long = pricing.longPrompts
+      ?.filter(({ aboveTokens }) => inputTokens > aboveTokens)
+      .sort((a, b) => b.aboveTokens - a.aboveTokens)[0]
+    const price = long ?? pricing
+    const { inputPricePerMillion, outputPricePerMillion } = price
+    const orInput = (rate: number | undefined) => (isRate(rate) ? rate : inputPricePerMillion)
+    const cached = Math.min(countable(usage.cachedInputTokens), inputTokens)
+    const forHour = Math.min(countable(usage.cacheWrite1hInputTokens), inputTokens - cached)
+    const written = Math.min(
+      Math.max(countable(usage.cacheWriteInputTokens), forHour),
+      inputTokens - cached
+    )
+    const hourPrice = price.cacheWrite1hInputPricePerMillion
+    const inputCost =
+      ((inputTokens - cached - written) / 1_000_000) * inputPricePerMillion +
+      (cached / 1_000_000) * orInput(price.cachedInputPricePerMillion) +
+      ((written - forHour) / 1_000_000) * orInput(price.cacheWriteInputPricePerMillion) +
+      (forHour / 1_000_000) * (isRate(hourPrice) ? hourPrice : 2 * inputPricePerMillion)
+    const outputCost = (outputTokens / 1_000_000) * outputPricePerMillion
     return inputCost + outputCost
   }
 }
@@ -588,7 +850,7 @@ export class RequestContext implements IRequestContext {
   private readonly spanId: string
 
   constructor(options: RequestContextOptions & { depth?: number } = {}) {
-    this.requestId = options.requestId ?? randomUUID()
+    this.requestId = options.requestId ?? crypto.randomUUID()
     if (options.userId !== undefined) this.userId = options.userId
     if (options.tenantId !== undefined) this.tenantId = options.tenantId
     if (options.parentRequestId !== undefined) this.parentRequestId = options.parentRequestId
@@ -596,8 +858,8 @@ export class RequestContext implements IRequestContext {
     if (options.metadata !== undefined) this.metadata = options.metadata
 
     // Generate trace/span IDs for W3C traceparent
-    this.traceId = randomUUID().replace(/-/g, '')
-    this.spanId = randomUUID().replace(/-/g, '').slice(0, 16)
+    this.traceId = crypto.randomUUID().replace(/-/g, '')
+    this.spanId = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
   }
 
   /**
@@ -684,17 +946,72 @@ export interface WithBudgetOptions extends BudgetConfig {
   tenantId?: string
 }
 
-// Track nested budget contexts
-let currentBudgetTracker: BudgetTracker | null = null
+/** The budget around, for runtimes without AsyncLocalStorage. Calls do not use it: it can be of another request. */
+let fallbackTracker: BudgetTracker | undefined
+let hasWarned = false
 
 /**
- * Execute a function with budget tracking
+ * Runs a function in a new budget, inside the one around it. If it returns a promise or a template, that
+ * settles in the budget too, because a template only starts when somebody waits for it.
+ */
+export function openBudget<T>(config: BudgetConfig, fn: (tracker: BudgetTracker) => T): T {
+  const settleInside = (tracker: BudgetTracker): T => {
+    const result = fn(tracker)
+    const isPromise =
+      typeof (result as PromiseLike<unknown> | null | undefined)?.then === 'function'
+    return isPromise ? (Promise.resolve(result) as T) : result
+  }
+  if (canFindBudgets()) {
+    const tracker = new BudgetTracker(config, currentBudget())
+    return runInBudget(tracker, () => settleInside(tracker))
+  }
+
+  if (!hasWarned) {
+    hasWarned = true
+    getLogger().warn(
+      'A budget of withBudget() or withContext() cannot count calls by itself, because this runtime has no ' +
+        'AsyncLocalStorage. In a Worker, set the compatibility flag "nodejs_compat". ' +
+        'Until then, only recordUsage() and budgetMiddleware() count.'
+    )
+  }
+  const parent = fallbackTracker
+  const close = () => {
+    fallbackTracker = parent
+  }
+  const tracker = new BudgetTracker(config, parent)
+  fallbackTracker = tracker
+  let result: T
+  try {
+    result = settleInside(tracker)
+  } catch (error) {
+    close()
+    throw error
+  }
+  if (result instanceof Promise) return result.finally(close) as T
+  close()
+  return result
+}
+
+/**
+ * Execute a function with a budget. All calls of this package inside it count: texts, objects, streams,
+ * templates, `.map()`, batches and `AgenticLoop`. Embeddings and calls of other libraries do not, unless you
+ * give them to `tracker.recordUsage()`.
+ *
+ * - **The limit is checked before each request** to a model, also between the steps of a call with tools.
+ *   Once nothing is left, a call throws a `BudgetExceededError` and sends nothing. The request that passes
+ *   the limit still gives its answer, and requests that are already on their way end normally.
+ * - **An answer that is paid for counts** also when it was cut off or does not fit the schema. A request
+ *   without an answer counts nothing. For a stream that did not come to its end, an estimate counts.
+ * - **Nested budgets** each count what is inside them, and each limit stops it.
+ * - An answer from `cacheMiddleware()` counts nothing.
+ * - **A call inside a model or a middleware** counts as a call of its own.
  *
  * @example
  * ```ts
- * const result = await withBudget({ maxTokens: 1000 }, async (tracker) => {
- *   tracker.recordUsage({ inputTokens: 100, outputTokens: 50 })
- *   return 'success'
+ * const story = await withBudget({ maxCost: 0.5 }, async (tracker) => {
+ *   const { text } = await generateText({ model: 'sonnet', prompt: 'Write a story' })
+ *   console.log(tracker.getTotalCost())
+ *   return text
  * })
  * ```
  */
@@ -704,37 +1021,10 @@ export async function withBudget<T>(
 ): Promise<T> {
   const { userId, tenantId, ...budgetConfig } = options
 
-  const tracker = new BudgetTracker(budgetConfig)
   const ctxOptions: RequestContextOptions = {}
   if (userId !== undefined) ctxOptions.userId = userId
   if (tenantId !== undefined) ctxOptions.tenantId = tenantId
   const ctx = userId || tenantId ? createRequestContext(ctxOptions) : undefined
 
-  // Track parent tracker for nested contexts
-  const parentTracker = currentBudgetTracker
-
-  // Create a wrapper tracker that propagates to parent
-  const wrappedTracker = new Proxy(tracker, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver)
-
-      // Wrap recordUsage to propagate to parent
-      if (prop === 'recordUsage' && parentTracker) {
-        return (usage: TokenUsage) => {
-          target.recordUsage(usage)
-          parentTracker.recordUsage(usage)
-        }
-      }
-
-      return value
-    },
-  })
-
-  currentBudgetTracker = tracker
-
-  try {
-    return await fn(wrappedTracker, ctx)
-  } finally {
-    currentBudgetTracker = parentTracker
-  }
+  return openBudget(budgetConfig, async (tracker) => await fn(tracker, ctx))
 }

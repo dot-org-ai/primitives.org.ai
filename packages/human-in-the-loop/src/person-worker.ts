@@ -20,6 +20,7 @@
  * @packageDocumentation
  */
 
+import { printableCause } from './printable-cause.js'
 import type {
   Worker as DigitalWorker,
   WorkerStatus,
@@ -41,6 +42,7 @@ import type {
   WorkerIsInput,
   WorkerIsOutput,
 } from 'digital-workers'
+import { checkDelay, dateAfter, limitOrZero } from 'digital-workers/delay'
 import type { Human } from './types.js'
 import type {
   LifecycleItem,
@@ -49,7 +51,7 @@ import type {
   ArtifactRef,
 } from './request-lifecycle.js'
 import type { LifecycleStore } from './lifecycle-store.js'
-import type { LifecycleChannelAdapter } from './lifecycle-channel-adapter.js'
+import type { LifecycleChannelAdapter, NotDelivered } from './lifecycle-channel-adapter.js'
 import { LifecycleStoreMemory } from './lifecycle-store-memory.js'
 
 /**
@@ -119,7 +121,7 @@ export type PersonApproveResolver = (ctx: PersonApproveContext) => Promise<Perso
  * solely on the channel adapter for delivery.
  */
 export interface PersonNotifyContext {
-  /** The created lifecycle item (status='completed' after notify acknowledge). */
+  /** The created lifecycle item. It is still `pending`. */
   item: LifecycleItem
   /** The notification body. */
   message: string
@@ -132,10 +134,9 @@ export interface PersonNotifyContext {
 /**
  * Optional strategy for a Person filler to receive a delivered notification.
  *
- * Notify is fire-and-forget; the lifecycle item is created and immediately
- * resolved with verb='acknowledged'. This handler runs after the channel
- * adapter delivery — useful for in-process subscribers (e.g. an in-app toast
- * queue). It must not throw; throws are logged and swallowed.
+ * This handler runs after the channel adapter — useful for in-process subscribers
+ * (e.g. an in-app toast queue). If it returns, the message counts as sent. If it throws,
+ * the error is logged, and without another way to deliver the message is not sent.
  */
 export type PersonNotifyHandler = (ctx: PersonNotifyContext) => void | Promise<void>
 
@@ -194,11 +195,10 @@ export interface PersonWorkerAdapterOptions {
    */
   escalateOnReject?: boolean
   /**
-   * Optional handler invoked when a notification is delivered. The lifecycle
-   * item is created with kind='notify' and immediately resolved
-   * (verb='acknowledged'); this handler runs after channel-adapter delivery
-   * and after the resolution. Useful for in-process subscribers. Errors
-   * thrown here are logged and swallowed (notify is fire-and-forget).
+   * Optional handler that delivers a notification, after the channel adapter. Useful for
+   * in-process subscribers. If either works, the lifecycle item (kind='notify') is
+   * completed with verb='delivered' in the name of the channel. Otherwise it stays pending.
+   * Errors thrown here are logged.
    */
   notifyHandler?: PersonNotifyHandler
   /**
@@ -265,6 +265,13 @@ export function personAsWorker(person: Human, options: PersonWorkerAdapterOption
   return worker
 }
 
+/** Time out an item at or after the timeout of the call, and throw */
+async function refuseExpired(store: LifecycleStore, item: LifecycleItem): Promise<void> {
+  if (!item.expiresAt || Date.now() < item.expiresAt.getTime()) return
+  await store.update(item.id, { status: 'timeout' })
+  throw new Error(`Request ${item.id} expired at ${item.expiresAt.toISOString()}`)
+}
+
 /**
  * Build the lifecycle-backed `WorkerDispatcher` for a Person filler.
  *
@@ -293,6 +300,7 @@ function personDispatcher(
 ): WorkerDispatcher {
   const store = options.store ?? new LifecycleStoreMemory()
   const slaMs = options.slaMs ?? DEFAULT_SLA_MS
+  checkDelay('slaMs', slaMs)
   const priority = options.priority ?? 'normal'
   const assignee = options.assignee ?? person.id
 
@@ -305,11 +313,13 @@ function personDispatcher(
     question: string
     kind: RequestKind
     artifactKind: string
+    /** Milliseconds until the answer comes too late. 0 means no limit. */
     timeout?: number
     payload?: Pick<LifecycleItem, 'askPayload' | 'decidePayload' | 'doPayload'>
     context?: Record<string, unknown>
     resolveVerb: string
   }): Promise<string> => {
+    const timeout = limitOrZero('timeout', params.timeout)
     const now = new Date()
     const artifact: ArtifactRef = {
       kind: params.artifactKind,
@@ -328,19 +338,24 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + (params.timeout ?? slaMs)),
+      slaDeadline: dateAfter(now, timeout || slaMs),
+      ...(timeout > 0 && { expiresAt: dateAfter(now, timeout) }),
       updatedAt: now,
     }
 
     // 1. Persist the pending Function.
     const created = await store.create(item)
 
-    // 2. Deliver to the human via the configured channel (best-effort).
+    // 2. Deliver to the human via the configured channel (best-effort), unless it is too late.
+    await refuseExpired(store, created)
     if (options.channelAdapter) {
       try {
         await options.channelAdapter.deliver(created, store)
       } catch (err) {
-        console.warn(`[human-in-the-loop] channel delivery failed for ${created.id}:`, err)
+        console.warn(
+          `[human-in-the-loop] channel delivery failed for ${created.id}:`,
+          printableCause(err)
+        )
       }
     }
 
@@ -362,7 +377,8 @@ function personDispatcher(
       throw err
     }
 
-    // 5. Resolve the Function (in_progress → completed).
+    // 5. Resolve the Function (in_progress → completed), unless the answer is late.
+    await refuseExpired(store, current)
     await store.complete(current.id, {
       verb: params.resolveVerb,
       resolvedBy: assignee,
@@ -411,7 +427,9 @@ function personDispatcher(
 
     async decide<T = string>(input: WorkerDecideInput<T>): Promise<WorkerDecideOutput<T>> {
       // `decide` is a multi-option request — surface options on decidePayload.
-      const opts = input.options.map((o: unknown) => (typeof o === 'string' ? o : JSON.stringify(o)))
+      const opts = input.options.map((o: unknown) =>
+        typeof o === 'string' ? o : JSON.stringify(o)
+      )
       const title = `Decide between: ${opts.join(', ')}`
       const ctxRecord: Record<string, unknown> | undefined =
         typeof input.context === 'string' ? { context: input.context } : input.context
@@ -472,6 +490,7 @@ function personDispatcher(
   // Without it `digital-workers.approve` falls back to channel routing.
   if (options.approveResolver) {
     dispatcher.approve = async (input: WorkerApproveInput): Promise<WorkerApproveOutput> => {
+      const timeout = limitOrZero('timeout', input.timeout)
       const now = new Date()
       const escalateOnReject = options.escalateOnReject ?? false
       const artifact: ArtifactRef = {
@@ -490,19 +509,24 @@ function personDispatcher(
         artifact,
         assignee,
         createdAt: now,
-        slaDeadline: new Date(now.getTime() + (input.timeout ?? slaMs)),
+        slaDeadline: dateAfter(now, timeout || slaMs),
+        ...(timeout > 0 && { expiresAt: dateAfter(now, timeout) }),
         updatedAt: now,
       }
 
       // 1. Persist the pending approval Function.
       const created = await store.create(item)
 
-      // 2. Deliver to the human via the configured channel (best-effort).
+      // 2. Deliver to the human via the configured channel (best-effort), unless it is too late.
+      await refuseExpired(store, created)
       if (options.channelAdapter) {
         try {
           await options.channelAdapter.deliver(created, store)
         } catch (err) {
-          console.warn(`[human-in-the-loop] channel delivery failed for ${created.id}:`, err)
+          console.warn(
+            `[human-in-the-loop] channel delivery failed for ${created.id}:`,
+            printableCause(err)
+          )
         }
       }
 
@@ -527,6 +551,8 @@ function personDispatcher(
         await store.escalate(current.id, assignee)
         throw err
       }
+
+      await refuseExpired(store, current)
 
       // 5. Apply the decision. A rejection optionally escalates (when the
       //    adapter was constructed with escalateOnReject OR the caller passed
@@ -572,62 +598,76 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + slaMs),
+      slaDeadline: dateAfter(now, slaMs),
       updatedAt: now,
     }
 
     // 1. Persist the pending notify Function.
     const created = await store.create(item)
 
-    let deliveryFailed = false
-    // 2. Deliver via the configured channel (best-effort). Failures do NOT
-    //    break the caller's flow but are reflected in the returned `sent`.
-    if (options.channelAdapter) {
+    // 2. Deliver via the configured channel and the handler. A failure does not break the
+    //    caller's flow, but `sent` and `notes` tell about it.
+    const deliveredBy: string[] = []
+    const notes: string[] = []
+    const attempt = async (name: string, deliver: () => Promise<unknown> | unknown) => {
       try {
-        await options.channelAdapter.deliver(created, store)
+        const result = (await deliver()) as NotDelivered | undefined
+        if (result?.delivered === false) notes.push(result.notes ?? `${name} did not deliver`)
+        else deliveredBy.push(name)
       } catch (err) {
-        deliveryFailed = true
-        console.warn(`[human-in-the-loop] channel delivery failed for ${created.id}:`, err)
+        console.warn(`[human-in-the-loop] ${name} threw for ${created.id}:`, printableCause(err))
+        notes.push(`${name} threw: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
+    const { channelAdapter, notifyHandler } = options
+    if (channelAdapter) {
+      await attempt(channelAdapter.kind, () => channelAdapter.deliver(created, store))
+    }
+    if (notifyHandler) {
+      await attempt('notifyHandler', async () => {
+        await notifyHandler({
+          item: created,
+          message: input.message,
+          ...(input.priority !== undefined && { priority: input.priority }),
+          person,
+        })
+      })
+    }
 
-    // 3. notify is fire-and-forget: claim and resolve immediately with
-    //    verb='acknowledged' (the lifecycle still records who received it).
-    let current = await store.update(created.id, {
-      status: 'claimed',
-      claimedBy: assignee,
-      claimedAt: new Date(),
-    })
-    const completed = await store.complete(current.id, {
-      verb: 'acknowledged',
-      resolvedBy: assignee,
+    const [by] = deliveredBy
+    if (!by) {
+      // The item stays pending: nobody has seen it
+      const reason = notes.join('; ') || 'no channelAdapter or notifyHandler, so nobody was told'
+      return { sent: false, notes: reason }
+    }
+
+    // 3. Record the delivery, in the name of the channel: the person has not reacted. If they
+    //    did so already, keep what they said.
+    const told = { sent: true, ...(notes.length > 0 && { notes: notes.join('; ') }) }
+    if (!store.claim && (await store.get(created.id))?.status !== 'pending') return told
+    const delivery = {
+      verb: 'delivered',
+      resolvedBy: by,
       comments: input.message,
       data: {
         ...(input.priority !== undefined && { priority: input.priority }),
         ...(input.metadata !== undefined && { metadata: input.metadata }),
       },
-    })
-
-    // 4. Optional in-process subscriber hook (swallow errors — fire-and-forget).
-    if (options.notifyHandler) {
-      try {
-        await options.notifyHandler({
-          item: completed,
-          message: input.message,
-          ...(input.priority !== undefined && { priority: input.priority }),
-          person,
-        })
-      } catch (err) {
-        console.warn(`[human-in-the-loop] notifyHandler threw for ${completed.id}:`, err)
+    }
+    try {
+      if (store.claim) await store.claim(created.id, by)
+      else {
+        await store.update(created.id, { status: 'claimed', claimedBy: by, claimedAt: new Date() })
       }
+      await store.complete(created.id, delivery)
+    } catch (error) {
+      // Somebody was faster, unless the item is untouched or still claimed by the channel. The
+      // name alone does not tell: it stays when the person completes what the channel claimed.
+      const item = await store.get(created.id)
+      const isOurs = item?.status === 'claimed' && item.claimedBy === by
+      if (!item || item.status === 'pending' || isOurs) throw error
     }
-
-    return {
-      sent: !deliveryFailed,
-      ...(deliveryFailed && {
-        notes: 'channel adapter delivery failed — lifecycle item still recorded',
-      }),
-    }
+    return told
   }
 
   return dispatcher

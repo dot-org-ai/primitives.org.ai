@@ -7,8 +7,10 @@
  * @packageDocumentation
  */
 
+import { thrownMessage } from '@org.ai/types'
 import {
   registerBatchAdapter,
+  usageOf,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -17,6 +19,8 @@ import {
   type BatchSubmitResult,
 } from './provider.js'
 import { generateObject, generateText } from '../generate.js'
+import { BlockedAnswerError } from '../blocked-answer.js'
+import { completeText, OutputLimitError } from '../output-limit.js'
 
 // ============================================================================
 // Types
@@ -99,7 +103,7 @@ const memoryAdapter: BatchAdapter = {
 
     const job: BatchJob = {
       id: batchId,
-      provider: 'openai', // Simulating OpenAI
+      provider: options.provider ?? 'openai',
       status: 'pending',
       totalItems: items.length,
       completedItems: 0,
@@ -122,7 +126,7 @@ const memoryAdapter: BatchAdapter = {
 
     return {
       id: batch.id,
-      provider: 'openai',
+      provider: batch.options.provider ?? 'openai',
       status:
         batch.status === 'completed'
           ? 'completed'
@@ -183,6 +187,8 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
   const results: BatchResult[] = []
 
   for (const item of batch.items) {
+    // What the call used. A budget has counted it already, and without this it would add an estimate.
+    let used: { inputTokens?: number | undefined; outputTokens?: number | undefined } | undefined
     try {
       // Simulate failure
       if (memoryOptions.failureRate && Math.random() < memoryOptions.failureRate) {
@@ -204,6 +210,7 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
           ...(item.options?.maxTokens !== undefined && { maxTokens: item.options.maxTokens }),
         })
+        used = response.usage as typeof used
         result = response.object
       } else {
         // Generate text
@@ -214,7 +221,8 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
           ...(item.options?.maxTokens !== undefined && { maxTokens: item.options.maxTokens }),
         })
-        result = response.text
+        used = response.totalUsage
+        result = completeText(response, item.options?.maxTokens)
       }
 
       results.push({
@@ -222,18 +230,21 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
         customId: item.id,
         status: 'completed',
         result,
-        usage: {
-          promptTokens: 100,
-          completionTokens: 200,
-          totalTokens: 300,
-        },
+        ...usageOf(used?.inputTokens, used?.outputTokens),
       })
     } catch (error) {
+      // An error about an answer has its usage
+      if (error instanceof Error && 'usage' in error) used ??= error.usage as typeof used
       results.push({
         id: item.id,
         customId: item.id,
         status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: thrownMessage(error, 'The request'),
+        cause: error,
+        ...usageOf(used?.inputTokens, used?.outputTokens),
+        ...(error instanceof OutputLimitError && { cutOff: error.reason }),
+        ...((error instanceof OutputLimitError || error instanceof BlockedAnswerError) &&
+          error.text !== undefined && { result: error.text }),
       })
     }
   }

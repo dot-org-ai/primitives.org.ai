@@ -11,14 +11,24 @@
 
 import { describe, it, expect } from 'vitest'
 import {
-  // Core types (these exist as interfaces but need Zod schemas)
-  Product, ProductSchema, isProduct, createProduct,
-  App, AppSchema, isApp, createApp,
-  API, APISchema, isAPI, createAPI,
-  Site, SiteSchema, isSite, createSite,
-  // New types to add
-  Service, ServiceSchema, isService, createService,
-  Feature, FeatureSchema, isFeature, createFeature
+  ProductSchema,
+  isProduct,
+  createProduct,
+  AppSchema,
+  isApp,
+  createApp,
+  APISchema,
+  isAPI,
+  createAPI,
+  SiteSchema,
+  isSite,
+  createSite,
+  ServiceSchema,
+  isService,
+  createService,
+  FeatureSchema,
+  isFeature,
+  createFeature,
 } from '../src/index.js'
 
 describe('Unified Product Type', () => {

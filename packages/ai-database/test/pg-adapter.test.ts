@@ -19,6 +19,9 @@
  * for this adapter-logic suite.
  */
 
+import { acceptsTheWrongType, unrelatesWithTheWrongType } from './relations-of-two-types.js'
+import { storesCopiesOfRecords } from './record-copies.js'
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   PostgresProvider,
@@ -172,6 +175,7 @@ function makeFakeExecutor(store: FakeStore): PgExecutor {
             created_at: new Date(),
             updated_at: new Date(),
           })
+          return [{ id }]
         }
         return []
       }
@@ -263,7 +267,10 @@ function makeFakeExecutor(store: FakeStore): PgExecutor {
     // DELETE
     if (head === 'DELETE') {
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
-        const [ns, _type, id] = params as [string, string, string]
+        const [ns, type, id, createdAt] = params as [string, string, string, string?]
+        const row = store.things.get(store.thingKey(ns, id))
+        if (row?.type !== type) return []
+        if (createdAt !== undefined && row.data['createdAt'] !== createdAt) return []
         store.things.delete(store.thingKey(ns, id))
         return []
       }
@@ -310,27 +317,24 @@ function queryThingsFromStore(
     return row ? [{ data: row.data }] : []
   }
 
-  // search(): ILIKE $3
-  if (/data::text\s+ILIKE\s+\$3/i.test(sql)) {
-    const pattern = String(params[2])
-    const limit = Number(params[3] ?? 100)
-    const needle = pattern.replace(/^%|%$/g, '').toLowerCase()
-    const matches = [...store.things.values()].filter(
-      (t) => t.ns === ns && t.type === type && JSON.stringify(t.data).toLowerCase().includes(needle)
-    )
-    matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    return matches.slice(0, limit).map((t) => ({ id: t.id, data: t.data }))
+  // list() and search(): filters and paging are parameters, whose positions are in the SQL
+  const param = (pattern: RegExp) => {
+    const position = sql.match(pattern)?.[1]
+    return position === undefined ? undefined : params[Number(position) - 1]
   }
-
-  // list(): JSONB field predicates are evaluated before LIMIT $3 OFFSET $4.
-  const limit = Number(params[2] ?? 1000)
-  const offset = Number(params[3] ?? 0)
   let matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
-  for (const [, param] of sql.matchAll(/data @> \$(\d+)::jsonb/g)) {
-    const where = JSON.parse(String(params[Number(param) - 1]))
+  const pattern = param(/data::text ILIKE \$(\d+)/)
+  if (pattern !== undefined) {
+    const needle = String(pattern).slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase()
+    matches = matches.filter((t) => JSON.stringify(t.data).toLowerCase().includes(needle))
+  }
+  for (const [, position] of sql.matchAll(/data @> \$(\d+)::jsonb/g)) {
+    const where = JSON.parse(String(params[Number(position) - 1]))
     matches = matches.filter((t) => Object.entries(where).every(([k, v]) => t.data[k] === v))
   }
   matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const offset = Number(param(/OFFSET \$(\d+)/) ?? 0)
+  const limit = Number(param(/LIMIT \$(\d+)/) ?? Infinity)
   return matches.slice(offset, offset + limit).map((t) => ({ id: t.id, data: t.data }))
 }
 
@@ -369,10 +373,9 @@ function queryActionsFromStore(
       acts = acts.filter((a) => a.object === obj)
     }
   }
-  // roles->>'role' = $N — we evaluate by extracting role names from SQL
-  const roleMatches = [...sql.matchAll(/roles->>'([^']+)'\s*=\s*\$\d+/g)]
-  for (const rm of roleMatches) {
-    const roleName = rm[1]!
+  // roles->>$N::text = $M
+  for (const _ of sql.matchAll(/roles->>\$\d+::text\s*=\s*\$\d+/g)) {
+    const roleName = String(params[n++])
     const want = String(params[n++])
     acts = acts.filter((a) => a.roles[roleName] === want)
   }
@@ -397,7 +400,7 @@ function queryActionsFromStore(
 
   acts.sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
 
-  const limit = Number(params[n++] ?? 1000)
+  const limit = /\bLIMIT\b/.test(sql) ? Number(params[n++]) : Infinity
   const offset = Number(params[n++] ?? 0)
 
   return acts.slice(offset, offset + limit).map((a) => ({
@@ -706,6 +709,74 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(page.map((event) => event['$id'])).toEqual(['event-098', 'event-100'])
   })
 
+  it('list() returns every record unless limited', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({ id: `i${n}`, type: 'Item', data: {} }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.list('Item')).toHaveLength(1500)
+    expect(await adapter.list('Item', { offset: 1400 })).toHaveLength(100)
+    expect(await adapter.list('Item', { limit: Infinity })).toHaveLength(1500)
+    expect(await adapter.list('Item', { limit: 0 })).toEqual([])
+  })
+
+  it('list() sorts by a field that is a parameter', async () => {
+    await adapter.list('User', { orderBy: 'age', order: 'desc' })
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).toMatch(/ORDER BY .* DESC, id/)
+    expect(sql).not.toContain('age')
+    expect(params).toContain('age')
+  })
+
+  it('search() applies where, limit and offset, and returns every match by default', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({
+      id: `i${String(n).padStart(4, '0')}`,
+      type: 'Item',
+      data: { label: 'match', team: n % 2 ? 'odd' : "e'ven" },
+    }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.search('Item', 'match')).toHaveLength(1500)
+
+    const where = { team: "e'ven" }
+    const page = await adapter.search('Item', 'match', { where, offset: 748, limit: 10 })
+    expect(page.map((r) => r['$id'])).toEqual(['i1496', 'i1498'])
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).not.toMatch(/ven|match/)
+    expect(params).toEqual(expect.arrayContaining([JSON.stringify(where), 748, 10]))
+  })
+
+  it('search() uses ICU for letters that the locale of the database does not fold', async () => {
+    const search = async (query: string, folding?: Record<string, unknown>) => {
+      const sent: string[] = []
+      const executor: PgExecutor = async (sql) => {
+        sent.push(sql)
+        return sql.includes('pg_collation') && folding ? [folding] : []
+      }
+      const provider = createPostgresProvider({ executor, namespace: 'n' })
+      await provider.search('Item', query, { fields: ['name'] })
+      await provider.search('Item', query)
+      return sent
+    }
+    // Every locale folds the letters A to Z, so there is nothing to ask
+    expect(await search('Match', { needs_icu: true })).toHaveLength(2)
+
+    const [question, ...searches] = await search('É', { needs_icu: true })
+    expect(question).toContain('pg_collation')
+    // In another encoding the database refuses a text with a letter that it does not have
+    expect(question).toMatch(/^[\x20-\x7e\s]*$/)
+    expect(searches).toHaveLength(2)
+    for (const sql of searches) expect(sql.match(/COLLATE "und-x-icu"/g)?.length).toBe(4)
+
+    for (const folding of [{ needs_icu: false }, undefined]) {
+      const [, ...plain] = await search('É', folding)
+      expect(plain).toHaveLength(2)
+      expect(plain.join()).not.toContain('COLLATE')
+    }
+  })
+
+  it('search() treats wildcards as text', async () => {
+    await adapter.search('Item', '50%_\\')
+    expect(store.log.at(-1)!.params).toContain('%50\\%\\_\\\\%')
+  })
+
   it('search() returns rows matching the query string', async () => {
     await adapter.create('User', 'u1', { name: 'Alice', team: 'engineering' })
     await adapter.create('User', 'u2', { name: 'Bob', team: 'sales' })
@@ -720,6 +791,23 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(updated['name']).toBe('Alice')
     expect(updated['team']).toBe('eng')
     expect(updated['$id']).toBe('u1')
+  })
+
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+  })
+
+  it('update() removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { team: undefined })
+    expect(updated).not.toHaveProperty('team')
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('team')
   })
 
   it('update() throws EntityNotFoundError for missing rows', async () => {
@@ -868,6 +956,20 @@ describe('PostgresProvider — SVO recordAction / queryActions', () => {
     const filtered = await adapter.queryActions({ subject: 'priya', object: 'r1' })
     expect(filtered.length).toBe(1)
     expect(filtered[0]?.object).toBe('r1')
+  })
+
+  it('queryActions() reads and finds rows stored under an earlier status list', async () => {
+    for (const status of ['pending', 'approved', 'running', 'in_progress', 'refused']) {
+      await adapter.recordAction({ verb: 'publish', object: status, status: status as never })
+    }
+    const pending = await adapter.queryActions({ status: 'pending' })
+    expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+      ['pending', 'pending', undefined],
+      ['approved', 'pending', 'approved'],
+    ])
+    const moved = await adapter.queryActions({ status: ['active', 'refused'] })
+    expect(moved.map((a) => a.status)).toEqual(['active', 'active', 'refused'])
+    expect(moved[2]!.completedAt).toBeDefined()
   })
 
   it('queryActions() filters by status', async () => {
@@ -1257,4 +1359,34 @@ describe('PostgresProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['title']).toBe('Alpha')
     expect(hits[0]?.entity['words']).toBe(3)
   })
+})
+
+describe('PostgresProvider duplicate ids', () => {
+  it('says that an executor without RETURNING rows gives the same error', async () => {
+    const executor = (async () => []) as PgExecutor
+    const adapter = new PostgresProvider({ executor, namespace: 'tenant-1' })
+    await expect(adapter.create('Post', 'p', {})).rejects.toThrow(
+      /Entity already exists.*PgExecutor that returns no rows/
+    )
+  })
+})
+
+it('deletes a relation by the wrong type of a union', () =>
+  unrelatesWithTheWrongType(
+    new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' })
+  ))
+
+it('accepts the wrong type of a union', () =>
+  acceptsTheWrongType(
+    new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' })
+  ))
+
+it('stores copies of records', () =>
+  storesCopiesOfRecords(
+    new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' })
+  ))
+
+createUndoSuite('PostgresProvider', {
+  factory: () =>
+    new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' }),
 })

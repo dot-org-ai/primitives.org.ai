@@ -18,20 +18,22 @@ const { db } = DB({
 ## Syntax
 
 ```typescript
-db.Type.set(id, data)
+db.set('Config', 'theme', { key: 'theme', value: {} })
 ```
+
+`set()` belongs to `db` and takes the name of the type. There is no `db.Config.set()`.
 
 ## Examples
 
 ```typescript
 // Set data directly
-await db.Config.set('theme', {
+await db.set('Config', 'theme', {
   key: 'theme',
   value: { mode: 'dark', accent: 'blue' },
 })
 
 // Replaces entire entity if exists
-await db.Config.set('theme', {
+await db.set('Config', 'theme', {
   key: 'theme',
   value: { mode: 'light' },  // previous value replaced
 })
@@ -43,64 +45,60 @@ await db.Config.set('theme', {
 |--------|----------|
 | `create` | Fails if exists |
 | `update` | Fails if doesn't exist |
-| `upsert` | Merges on conflict |
+| `upsert` | Creates, or updates the given fields |
 | `set` | Always replaces entirely |
 
 ```typescript
 // set replaces the entire entity
-await db.Post.set('hello', { title: 'Hello' })
-// All other fields cleared
+await db.set('Config', 'theme', { key: 'theme' })
+// `value` is gone
 
-// upsert merges with existing
-await db.Post.upsert('hello', { title: 'Hello' })
-// Other fields preserved
+// update and upsert keep the other fields
+await db.Config.update('theme', { key: 'dark-theme' })
 ```
+
+`$id`, `$type`, `createdAt` and `updatedAt` are not yours to set, so they stay. TypeScript does not check the fields that you pass to `set()`.
+
+- References that you leave out are gone too: neither `related()` nor an `Edge` record of the store has them.
+- Two calls of `set()` for one record at the same time can leave a mix of both. Wait for the first.
+- A store that cannot remove a field gets `null` in it. That takes a second write, each time that a field with a value goes.
 
 ## Use Cases
 
 ```typescript
 // Configuration
-await db.Config.set('app', {
+await db.set('Config', 'app', {
   key: 'app',
-  value: config,
+  value: { language: 'en' },
 })
 
-// Cache entries
-await db.Cache.set(`user:${id}`, {
-  key: `user:${id}`,
-  value: userData,
-  expiresAt: new Date(Date.now() + 3600000),
-})
-
-// Singleton patterns
-await db.State.set('current', {
-  key: 'current',
-  value: appState,
-})
+// Types that are only known at runtime
+const imported = [{ type: 'Config', id: 'locale', data: { key: 'locale', value: { language: 'en' } } }]
+for (const { type, id, data } of imported) {
+  await db.set(type, id, data)
+}
 ```
 
 ## Return Value
 
-Returns the set entity:
+Returns the stored entity, typed as `unknown`:
 
 ```typescript
-const config = await db.Config.set('theme', {
+const config = await db.set('Config', 'theme', {
   key: 'theme',
   value: { mode: 'dark' },
 })
-
-console.log(config.$id)    // 'theme'
-console.log(config.value)  // { mode: 'dark' }
+// { $id: 'theme', $type: 'Config', key: 'theme', value: { mode: 'dark' }, ... }
 ```
 
 ## Events
 
-Emits `{Type}.created` or `{Type}.updated`:
+With the memory provider, set emits `{Type}.created` or `{Type}.updated`:
 
 ```typescript
-await db.Config.set('new-key', data)
+await db.set('Config', 'new-key', { key: 'new-key' })
 // Emits: Config.created (if new)
 
-await db.Config.set('existing-key', data)
+await db.set('Config', 'new-key', { key: 'new-key', value: { on: true } })
 // Emits: Config.updated (if exists)
 ```

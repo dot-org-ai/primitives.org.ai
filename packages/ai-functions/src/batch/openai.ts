@@ -6,8 +6,8 @@
  * - 24-hour turnaround
  * - Up to 50,000 requests per batch
  *
- * Plus a flex adapter that processes items concurrently for faster turnaround
- * at a similar discount.
+ * Plus a flex adapter that processes items concurrently for faster turnaround,
+ * at the full price.
  *
  * This file is a small adapter on top of the BatchProvider port (`./provider.js`).
  *
@@ -18,12 +18,19 @@
 
 import { schema as convertSchema } from '../schema.js'
 import {
+  DEFAULT_BATCH_MODELS,
   failedResult,
   pollUntilComplete,
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
+  checkAnswer,
+  jsonLines,
+  joinedText,
+  type AnswerPart,
+  textOf,
   tryParseJson,
+  usageWithCache,
   zodToJsonSchema,
   type BatchAdapter,
   type BatchItem,
@@ -34,6 +41,8 @@ import {
   type BatchSubmitResult,
   type FlexAdapter,
 } from './provider.js'
+import { batchPricing } from '../model-pricing.js'
+import { surchargedAnswer } from '../surcharge.js'
 
 // ============================================================================
 // Provider-specific types
@@ -52,6 +61,16 @@ interface OpenAIBatchRequest {
   }
 }
 
+interface OpenAIUsage {
+  prompt_tokens?: number
+  completion_tokens?: number
+}
+
+interface OpenAIChoice {
+  message?: { content?: string | AnswerPart[] | null; refusal?: string | null }
+  finish_reason?: string
+}
+
 interface OpenAIBatchResponse {
   id: string
   custom_id: string
@@ -59,13 +78,11 @@ interface OpenAIBatchResponse {
     status_code: number
     body: {
       id: string
-      choices: Array<{ message: { content: string } }>
-      usage: {
-        prompt_tokens: number
-        completion_tokens: number
-        total_tokens: number
-      }
-    }
+      choices?: OpenAIChoice[]
+      usage?: OpenAIUsage
+      /** Instead of the other fields, if the status is not 200 */
+      error?: { message?: string }
+    } | null
   } | null
   error: {
     code: string
@@ -77,12 +94,15 @@ interface OpenAIBatch {
   id: string
   object: 'batch'
   endpoint: string
-  errors: null | { object: string; data: Array<{ code: string; message: string; line: number }> }
+  errors: null | {
+    object: string
+    data: Array<{ code?: string; message?: string; line?: number | null }>
+  }
   input_file_id: string
   completion_window: string
   status: string
-  output_file_id: string | null
-  error_file_id: string | null
+  output_file_id?: string | null
+  error_file_id?: string | null
   created_at: number
   in_progress_at: number | null
   expires_at: number | null
@@ -189,12 +209,64 @@ function mapStatus(status: string): BatchStatus {
 // OpenAI batch adapter (BatchProvider port)
 // ============================================================================
 
-const TERMINAL_FOR_OPENAI: ReadonlySet<BatchStatus> = new Set(['completed', 'failed'])
-const THROW_FOR_OPENAI: ReadonlySet<BatchStatus> = new Set(['cancelled', 'expired'])
+const TERMINAL_FOR_OPENAI: ReadonlySet<BatchStatus> = new Set([
+  'completed',
+  'failed',
+  'expired',
+  'cancelled',
+])
+
+/** The result of one line of the output or the error file. Both can have failed requests. */
+function parseOpenAIResult(line: string): BatchResult {
+  const { custom_id: id, response, error }: OpenAIBatchResponse = JSON.parse(line)
+  const body = response?.body
+  if (error || !response || response.status_code >= 400 || !body?.choices) {
+    const status = response ? ` with status ${response.status_code}` : ''
+    return {
+      id,
+      customId: id,
+      status: 'failed',
+      error: error?.message || body?.error?.message || `The request failed${status}`,
+    }
+  }
+  const choice = body.choices[0]
+  const content = textOf(
+    joinedText(choice?.message?.content),
+    !!choice?.message,
+    choice?.finish_reason
+  )
+  return checkAnswer(
+    {
+      id,
+      customId: id,
+      status: 'completed',
+      result: tryParseJson(content),
+      ...usageWithCache(body.usage, body.usage?.completion_tokens),
+    },
+    choice?.finish_reason,
+    { refusal: choice?.message?.refusal ?? null }
+  )
+}
+
+/** Why there is no result at all, such as the lines of the input that OpenAI refused */
+function batchFailure(batch: OpenAIBatch): string {
+  const reasons = (batch.errors?.data ?? []).flatMap(({ code, message, line }) => {
+    const reason = message || code
+    if (typeof line !== 'number') return reason ? [reason] : []
+    return [reason ? `${reason} (line ${line})` : `line ${line}`]
+  })
+  return `Batch ${batch.status}${reasons.length > 0 ? `: ${reasons.join('; ')}` : ''}`
+}
 
 const openaiAdapter: BatchAdapter = {
+  // Another address can be another host, or a region, which costs more
+  pricing: (model) =>
+    new URL(openaiBaseUrl).origin === 'https://api.openai.com'
+      ? batchPricing('openai', model)
+      : undefined,
+
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'gpt-4o'
+    const model = options.model || DEFAULT_BATCH_MODELS.openai
 
     const requests: OpenAIBatchRequest[] = items.map((item) => {
       const request: OpenAIBatchRequest = {
@@ -276,65 +348,21 @@ const openaiAdapter: BatchAdapter = {
   },
 
   async getResults(batchId: string): Promise<BatchResult[]> {
-    const status = await this.getStatus(batchId)
-
-    if (status.status !== 'completed' && status.status !== 'failed') {
-      throw new Error(`Batch not complete. Status: ${status.status}`)
+    const batch = await openaiRequest<OpenAIBatch>('GET', `/batches/${batchId}`)
+    const status = mapStatus(batch.status)
+    if (!TERMINAL_FOR_OPENAI.has(status)) {
+      throw new Error(`Batch not complete. Status: ${status}`)
     }
 
-    const results: BatchResult[] = []
-
-    if (status.outputFileId) {
-      const lines = (await downloadFile(status.outputFileId)).trim().split('\n')
-      for (const line of lines) {
-        const response: OpenAIBatchResponse = JSON.parse(line)
-
-        if (response.error) {
-          results.push({
-            id: response.custom_id,
-            customId: response.custom_id,
-            status: 'failed',
-            error: response.error.message,
-          })
-        } else if (response.response) {
-          const content = response.response.body.choices[0]?.message?.content
-          results.push({
-            id: response.custom_id,
-            customId: response.custom_id,
-            status: 'completed',
-            result: tryParseJson(content),
-            usage: {
-              promptTokens: response.response.body.usage.prompt_tokens,
-              completionTokens: response.response.body.usage.completion_tokens,
-              totalTokens: response.response.body.usage.total_tokens,
-            },
-          })
-        }
-      }
-    }
-
-    if (status.errorFileId) {
-      const lines = (await downloadFile(status.errorFileId)).trim().split('\n')
-      for (const line of lines) {
-        const response: OpenAIBatchResponse = JSON.parse(line)
-        results.push({
-          id: response.custom_id,
-          customId: response.custom_id,
-          status: 'failed',
-          error: response.error?.message || 'Unknown error',
-        })
-      }
-    }
-
-    return results
+    // A batch that expired or was cancelled has the results of the requests that were done
+    const files = [batch.output_file_id, batch.error_file_id].filter((id) => !!id) as string[]
+    if (files.length === 0 && status !== 'completed') throw new Error(batchFailure(batch))
+    const contents = await Promise.all(files.map(downloadFile))
+    return contents.flatMap((content) => jsonLines(content).map(parseOpenAIResult))
   },
 
   async waitForCompletion(batchId: string, pollInterval = 5000): Promise<BatchResult[]> {
-    return pollUntilComplete(this, batchId, {
-      pollInterval,
-      fetchResultsOn: TERMINAL_FOR_OPENAI,
-      throwOn: THROW_FOR_OPENAI,
-    })
+    return pollUntilComplete(this, batchId, { pollInterval, fetchResultsOn: TERMINAL_FOR_OPENAI })
   },
 }
 
@@ -344,14 +372,16 @@ const openaiAdapter: BatchAdapter = {
 
 /**
  * Flex processing uses concurrent requests for faster turnaround than batch
- * (minutes vs 24h) at a similar discount. Ideal for 5–500 items.
+ * (minutes vs 24h). Ideal for 5–500 items.
  *
- * As of 2026, OpenAI doesn't expose a dedicated "flex" tier API, so this
- * adapter implements concurrent direct chat completions as a middle ground.
+ * They are ordinary chat completions at the full price. OpenAI has a flex tier at half the price for some
+ * models (`service_tier: 'flex'`), which this adapter does not ask for.
+ *
+ * @see https://developers.openai.com/api/docs/guides/flex-processing
  */
 const openaiFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || 'gpt-4o'
+    const model = options.model || DEFAULT_BATCH_MODELS.openai
     return processConcurrently(items, (item) => processOpenAIItem(item, model), {
       concurrency: 10,
     })
@@ -396,23 +426,36 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const data = (await response.json()) as {
-    choices: Array<{ message: { content: string } }>
-    usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
+    choices?: OpenAIChoice[]
+    usage?: OpenAIUsage
   }
 
-  const content = data.choices[0]?.message?.content
+  const choice = data.choices?.[0]
+  const { usage } = usageWithCache(data.usage, data.usage?.completion_tokens)
+  const isRegional = /^[a-z]+\.api\.openai\.com$/.test(new URL(openaiBaseUrl).host)
+  const content = textOf(
+    joinedText(choice?.message?.content),
+    !!choice?.message,
+    choice?.finish_reason
+  )
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    usage: {
-      promptTokens: data.usage.prompt_tokens,
-      completionTokens: data.usage.completion_tokens,
-      totalTokens: data.usage.total_tokens,
+  return checkAnswer(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      ...(usage && {
+        usage: { ...usage, ...surchargedAnswer(data), ...(isRegional && { isRegional }) },
+      }),
     },
-  }
+    choice?.finish_reason,
+    {
+      maxTokens: item.options?.maxTokens,
+      hasSchema: !!item.schema,
+      refusal: choice?.message?.refusal ?? null,
+    }
+  )
 }
 
 // `failedResult` re-imported only to keep the import surface stable for tests

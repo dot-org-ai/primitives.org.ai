@@ -37,6 +37,9 @@ export function Vision(definition: VisionDefinition): VisionDefinition {
 
 /**
  * Check if a success indicator has been achieved
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It compares a value with a bound.
  */
 export function checkIndicator(
   vision: VisionDefinition,
@@ -51,6 +54,9 @@ export function checkIndicator(
 
 /**
  * Calculate vision progress based on achieved indicators
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It compares a value with a bound.
  */
 export function calculateProgress(
   vision: VisionDefinition,
@@ -60,7 +66,7 @@ export function calculateProgress(
     return 0
   }
 
-  const achieved = vision.successIndicators.filter(indicator =>
+  const achieved = vision.successIndicators.filter((indicator) =>
     checkIndicator(vision, indicator, currentMetrics)
   ).length
 

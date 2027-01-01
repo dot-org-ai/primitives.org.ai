@@ -23,40 +23,7 @@
 import { describe, it, expect, beforeEach, expectTypeOf, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import { wrapEntityOperations, type DBPromise } from '../src/ai-promise-db.js'
-import type {
-  ListOptions,
-  SearchOptions,
-  SemanticSearchOptions,
-  HybridSearchOptions,
-} from '../src/schema/types.js'
-
-// =============================================================================
-// Test Entity Types (what properly typed operations should enforce)
-// =============================================================================
-
-interface User {
-  $id: string
-  $type: 'User'
-  name: string
-  email: string
-  age: number
-  isActive: boolean
-}
-
-interface Post {
-  $id: string
-  $type: 'Post'
-  title: string
-  content: string
-  author: string // User ID
-  publishedAt?: Date
-}
-
-// Helper types for create/update operations
-type UserCreateData = Omit<User, '$id' | '$type'>
-type UserUpdateData = Partial<UserCreateData>
-type PostCreateData = Omit<Post, '$id' | '$type'>
-type PostUpdateData = Partial<PostCreateData>
+import type { ListOptions, SearchOptions } from '../src/schema/types.js'
 
 // =============================================================================
 // Type Tests for wrapEntityOperations
@@ -91,24 +58,20 @@ describe('wrapEntityOperations Type Safety [RED]', () => {
         User: { name: 'string', email: 'string' },
       })
 
-      // With `any`, TypeScript does NOT catch this invalid property
-      // Once properly typed, this should cause: "Object literal may only specify known properties"
+      // @ts-expect-error - Object literal may only specify known properties
       const result = await db.User.list({ invalidProp: 'test', limit: 10 })
 
       // The runtime silently ignores invalid properties - no error!
       expect(Array.isArray(result)).toBe(true)
     })
 
-    it('[CURRENTLY PASSES - SHOULD FAIL] accepts invalid order value due to any', async () => {
+    it('refuses an invalid order value', async () => {
       const { db } = DB({
         User: { name: 'string', email: 'string' },
       })
 
-      // With `any`, TypeScript does NOT catch this invalid enum value
-      // Once properly typed: Type '"sideways"' is not assignable to type '"asc" | "desc"'
-      // Runtime accepts it too (just doesn't sort meaningfully)
-      const result = await db.User.list({ order: 'sideways' } as unknown as ListOptions)
-      expect(Array.isArray(result)).toBe(true)
+      const options = { order: 'sideways' } as unknown as ListOptions
+      await expect(db.User.list(options)).rejects.toThrow('Invalid order')
     })
 
     it('returns DBPromise of correctly typed array', async () => {
@@ -191,7 +154,7 @@ describe('wrapEntityOperations Type Safety [RED]', () => {
         name: 'Test',
         email: 'test@test.com',
         age: 25,
-      } as Record<string, unknown>)
+      } as { name: string; email: string; age: number })
 
       // The runtime accepts this! No type safety.
       expect(user.$id).toBeDefined()
@@ -230,7 +193,7 @@ describe('wrapEntityOperations Type Safety [RED]', () => {
 
       const user = await db.User.create({ name: 'John', email: 'john@test.com', age: 30 })
 
-      const updated = await db.User.update(user.$id, { name: 'Jane' })
+      const updated = await db.User.update(user.$id as string, { name: 'Jane' })
       expect(updated.name).toBe('Jane')
       expect(updated.email).toBe('john@test.com') // Preserved
     })
@@ -244,10 +207,13 @@ describe('wrapEntityOperations Type Safety [RED]', () => {
 
       // With `any`, TypeScript does NOT catch that $id shouldn't be updatable
       // Once properly typed: '$id' does not exist in type 'Partial<Omit<User, "$id" | "$type">>'
-      const updated = await db.User.update(user.$id, {
-        $id: 'attempt-to-change-id',
-        name: 'Updated',
-      } as Record<string, unknown>)
+      const updated = await db.User.update(
+        user.$id as string,
+        {
+          $id: 'attempt-to-change-id',
+          name: 'Updated',
+        } as Record<string, unknown>
+      )
 
       // Runtime silently ignores the $id field - no type safety warning!
       expect(updated.name).toBe('Updated')
@@ -444,7 +410,7 @@ describe('wrapEntityOperations Type Safety [RED]', () => {
       })
 
       const user = await db.User.create({ name: 'ToDelete' })
-      const deleted = await db.User.delete(user.$id)
+      const deleted = await db.User.delete(user.$id as string)
       expect(typeof deleted).toBe('boolean')
     })
 
@@ -492,7 +458,7 @@ describe('wrapEntityOperations function signature types [RED]', () => {
     // Document current behavior: parameters are `any` which allows anything
     // These checks verify the current (problematic) state
 
-    // list() options - currently accepts any
+    // @ts-expect-error - list() options are now typed
     expect(() => wrapped.list({ anyProp: 'passes' })).not.toThrow()
 
     // find() where - currently accepts any
@@ -504,7 +470,7 @@ describe('wrapEntityOperations function signature types [RED]', () => {
     // update() - currently accepts any
     expect(() => wrapped.update('id', { anyData: 'passes' })).not.toThrow()
 
-    // search() - currently accepts any
+    // @ts-expect-error - search() options are now typed
     expect(() => wrapped.search('query', { anyOption: 'passes' })).not.toThrow()
   })
 
@@ -558,8 +524,9 @@ describe('Type Safety Integration [RED]', () => {
 
     // Test 1: Invalid list options with wrong type
     try {
+      // @ts-expect-error - testing runtime behavior
       await db.User.list({ limit: 'ten' })
-    } catch (e) {
+    } catch {
       errors.push('list-limit-type')
     }
 
@@ -575,7 +542,7 @@ describe('Type Safety Integration [RED]', () => {
     try {
       // @ts-expect-error - testing runtime behavior
       await db.User.create('just a string')
-    } catch (e) {
+    } catch {
       errors.push('create-data-type')
     }
 
@@ -583,7 +550,7 @@ describe('Type Safety Integration [RED]', () => {
     try {
       // @ts-expect-error - testing runtime behavior
       await db.User.update('id', [1, 2, 3])
-    } catch (e) {
+    } catch {
       errors.push('update-data-type')
     }
 
@@ -591,7 +558,7 @@ describe('Type Safety Integration [RED]', () => {
     try {
       // @ts-expect-error - testing runtime behavior
       await db.User.get(123)
-    } catch (e) {
+    } catch {
       errors.push('get-id-type')
     }
 
@@ -599,7 +566,7 @@ describe('Type Safety Integration [RED]', () => {
     try {
       // @ts-expect-error - testing runtime behavior
       await db.User.search(123)
-    } catch (e) {
+    } catch {
       errors.push('search-query-type')
     }
 
@@ -641,7 +608,7 @@ describe('Type Safety Integration [RED]', () => {
     expect(found.length).toBe(1)
 
     // Update works with partial data
-    const updated = await db.User.update(user.$id, { score: 150 })
+    const updated = await db.User.update(user.$id as string, { score: 150 })
     expect(updated.score).toBe(150)
     expect(updated.name).toBe('John') // Other fields preserved
   })
@@ -656,15 +623,16 @@ describe('Type Safety Integration [RED]', () => {
     // These invalid properties compile AND run without error!
     // They're just silently ignored - no type safety whatsoever.
 
-    // Invalid list option property - no error
+    // @ts-expect-error - Invalid list option property - no runtime error
     const users1 = await db.User.list({ notARealOption: 'value' })
     expect(Array.isArray(users1)).toBe(true)
 
     // Invalid find property - no error (just doesn't filter)
+    // @ts-expect-error - the filter is typed
     const users2 = await db.User.find({ fakeField: 'value' })
     expect(Array.isArray(users2)).toBe(true)
 
-    // Invalid search option - no error
+    // @ts-expect-error - Invalid search option - no runtime error
     const users3 = await db.User.search('test', { badOption: true })
     expect(Array.isArray(users3)).toBe(true)
   })

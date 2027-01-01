@@ -25,28 +25,12 @@ import { registerNoun } from './noun-registry.js'
 import { createNounProxy } from './noun-proxy.js'
 
 /**
- * Define a Digital Object entity
+ * Build a noun's schema without registering it, for `$.extend(nouns([...]))`.
  *
- * @param name - PascalCase entity name (e.g., 'Contact', 'Deal', 'Subscription')
+ * @param name - PascalCase entity name
  * @param definition - Property definitions using string patterns
- * @param options - Optional configuration (e.g., scoped provider for multi-tenant)
- * @returns A Proxy with CRUD methods, custom verbs, and event hooks
- *
- * @example
- * ```typescript
- * // Default (uses global provider):
- * const Contact = Noun('Contact', { name: 'string!', stage: 'Lead | Qualified' })
- *
- * // With scoped provider (multi-tenant):
- * const provider = new DONounProvider({ endpoint: 'https://db.headless.ly/~acme' })
- * const Contact = Noun('Contact', { name: 'string!' }, { provider })
- * ```
  */
-export function Noun<T extends NounDefinitionInput>(
-  name: string,
-  definition: T,
-  options?: NounOptions,
-): NounEntity {
+export function defineNoun(name: string, definition: NounDefinitionInput): NounSchema {
   // Derive linguistic forms
   const derived = deriveNoun(name)
 
@@ -68,6 +52,33 @@ export function Noun<T extends NounDefinitionInput>(
 
   // Build verb map (CRUD + custom verbs)
   buildVerbMap(schema, definition, verbDeclarations, disabled)
+  return schema
+}
+
+/**
+ * Define a Digital Object entity
+ *
+ * @param name - PascalCase entity name (e.g., 'Contact', 'Deal', 'Subscription')
+ * @param definition - Property definitions using string patterns
+ * @param options - Optional configuration (e.g., scoped provider for multi-tenant)
+ * @returns A Proxy with CRUD methods, custom verbs, and event hooks
+ *
+ * @example
+ * ```typescript
+ * // Default (uses global provider):
+ * const Contact = Noun('Contact', { name: 'string!', stage: 'Lead | Qualified' })
+ *
+ * // With scoped provider (multi-tenant):
+ * const provider = new DONounProvider({ endpoint: 'https://db.headless.ly/~acme' })
+ * const Contact = Noun('Contact', { name: 'string!' }, { provider })
+ * ```
+ */
+export function Noun<T extends NounDefinitionInput>(
+  name: string,
+  definition: T,
+  options?: NounOptions
+): NounEntity {
+  const schema = defineNoun(name, definition)
 
   // Register in global registry
   registerNoun(schema)

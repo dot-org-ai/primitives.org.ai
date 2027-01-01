@@ -8,6 +8,8 @@
  * @packageDocumentation
  */
 
+import { printableValue, thrownError } from '@org.ai/types'
+
 /**
  * Logger interface for structured logging
  *
@@ -72,8 +74,12 @@ export const noopLogger: Logger = {
   error: () => {},
 }
 
+/** The console prints every field of an error, and those of an HTTP client can hold secrets */
+const printable = (value: unknown) => printableValue(value ?? '')
+
 /**
- * Creates a console-based logger for debugging purposes.
+ * Creates a console-based logger for debugging purposes. It prints only the name, message, stack, code,
+ * status, cause and inner errors of an error.
  *
  * @example
  * ```typescript
@@ -85,9 +91,39 @@ export const noopLogger: Logger = {
  */
 export function createConsoleLogger(): Logger {
   return {
-    debug: (msg, meta) => console.debug(`[DEBUG] ${msg}`, meta ?? ''),
-    info: (msg, meta) => console.info(`[INFO] ${msg}`, meta ?? ''),
-    warn: (msg, meta) => console.warn(`[WARN] ${msg}`, meta ?? ''),
-    error: (msg, error, meta) => console.error(`[ERROR] ${msg}`, error ?? '', meta ?? ''),
+    debug: (msg, meta) => console.debug(`[DEBUG] ${msg}`, printable(meta)),
+    info: (msg, meta) => console.info(`[INFO] ${msg}`, printable(meta)),
+    warn: (msg, meta) => console.warn(`[WARN] ${msg}`, printable(meta)),
+    error: (msg, error, meta) =>
+      console.error(
+        `[ERROR] ${msg}`,
+        // Untyped code can pass anything that was thrown
+        printable(error == null ? undefined : thrownError(error)),
+        printable(meta)
+      ),
+  }
+}
+
+/**
+ * A logger whose failure, also a later one, changes nothing for the code that logs.
+ *
+ * @internal
+ */
+export function safeLogger(logger: Logger): Logger {
+  const safely =
+    <A extends unknown[]>(log: (...args: A) => unknown) =>
+    (...args: A): void => {
+      try {
+        // An async logger. Without this, its failure ends a Node process.
+        Promise.resolve(log(...args)).catch(() => {})
+      } catch {
+        // There is nowhere else to report it
+      }
+    }
+  return {
+    debug: safely((msg: string, meta?: object) => logger.debug(msg, meta)),
+    info: safely((msg: string, meta?: object) => logger.info(msg, meta)),
+    warn: safely((msg: string, meta?: object) => logger.warn(msg, meta)),
+    error: safely((msg: string, error?: Error, meta?: object) => logger.error(msg, error, meta)),
   }
 }

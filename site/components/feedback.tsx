@@ -8,7 +8,7 @@ interface FeedbackProps {
 }
 
 export function Feedback({ url }: FeedbackProps) {
-  const [feedback, setFeedback] = useState<'positive' | 'negative' | null>(null);
+  const [, setFeedback] = useState<'positive' | 'negative' | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
   const handleFeedback = async (type: 'positive' | 'negative') => {

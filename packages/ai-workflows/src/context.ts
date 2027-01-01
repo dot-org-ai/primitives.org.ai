@@ -12,6 +12,7 @@ import type {
   ScheduleHandler,
 } from './types.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 /**
  * Event bus interface (imported from send.ts to avoid circular dependency)
@@ -52,7 +53,6 @@ export function createWorkflowContext(eventBus: EventBusLike): WorkflowContext {
 
   // Cast to EveryProxy is safe: Proxy handler implements all EveryProxy behaviors dynamically
   const noOpEveryProxy = new Proxy(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     ((_description: string, _handler: ScheduleHandler) => {}) as EveryProxyTarget,
     {
       get() {
@@ -78,7 +78,10 @@ export function createWorkflowContext(eventBus: EventBusLike): WorkflowContext {
       addHistory({ type: 'event', name: event, data })
       // Fire async but don't await - guaranteed delivery via event bus
       eventBus.emit(event, { ...(data as object), _eventId: eventId }).catch((err) => {
-        getLogger().error(`[workflow] Failed to send event ${event}:`, err)
+        getLogger().error(
+          `[workflow] Failed to send event ${event}:`,
+          thrownError(err, 'The event')
+        )
       })
       return eventId
     },

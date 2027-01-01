@@ -1,21 +1,26 @@
 /**
  * Objectives and Key Results (OKRs) management
  *
- * Uses org.ai OKR types for standardized OKR definitions across the ecosystem.
+ * Uses @org.ai/types OKR types for standardized OKR definitions across the ecosystem.
  */
 
 import type { OKRDefinition, KeyResult } from './types.js'
-import type { OKR as OrgOKR, KeyResult as OrgKeyResult, OKRStatus, KeyResultStatus } from 'org.ai'
+import type {
+  OKR as OrgOKR,
+  KeyResult as OrgKeyResult,
+  OKRStatus,
+  KeyResultStatus,
+} from '@org.ai/types'
 
-// Re-export org.ai OKR types for convenience
+// Re-export @org.ai/types OKR types for convenience
 export type { OrgOKR, OrgKeyResult, OKRStatus, KeyResultStatus }
 
 /**
- * Convert a business-as-code KeyResult to an org.ai KeyResult
+ * Convert a business-as-code KeyResult to an @org.ai/types KeyResult
  *
  * @param kr - Business key result
  * @param id - Optional identifier
- * @returns org.ai KeyResult object
+ * @returns @org.ai/types KeyResult object
  */
 export function toOrgKeyResult(kr: KeyResult, id?: string): OrgKeyResult {
   const result: OrgKeyResult = {
@@ -39,9 +44,9 @@ export function toOrgKeyResult(kr: KeyResult, id?: string): OrgKeyResult {
 }
 
 /**
- * Convert an org.ai KeyResult to a business-as-code KeyResult
+ * Convert an @org.ai/types KeyResult to a business-as-code KeyResult
  *
- * @param kr - org.ai KeyResult object
+ * @param kr - @org.ai/types KeyResult object
  * @returns Business key result
  */
 export function fromOrgKeyResult(kr: OrgKeyResult): KeyResult {
@@ -59,11 +64,11 @@ export function fromOrgKeyResult(kr: OrgKeyResult): KeyResult {
 }
 
 /**
- * Convert a business-as-code OKRDefinition to an org.ai OKR
+ * Convert a business-as-code OKRDefinition to an @org.ai/types OKR
  *
  * @param definition - Business OKR definition
  * @param id - Optional unique identifier
- * @returns org.ai OKR object
+ * @returns @org.ai/types OKR object
  */
 export function toOrgOKR(definition: OKRDefinition, id?: string): OrgOKR {
   const result: OrgOKR = {
@@ -82,9 +87,9 @@ export function toOrgOKR(definition: OKRDefinition, id?: string): OrgOKR {
 }
 
 /**
- * Convert an org.ai OKR to a business-as-code OKRDefinition
+ * Convert an @org.ai/types OKR to a business-as-code OKRDefinition
  *
- * @param okr - org.ai OKR object
+ * @param okr - @org.ai/types OKR object
  * @returns Business OKR definition
  */
 export function fromOrgOKR(okr: OrgOKR): OKRDefinition {
@@ -229,6 +234,9 @@ export function calculateConfidence(keyResults: KeyResult[]): number {
 
 /**
  * Update key result current value
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function updateKeyResult(
   okr: OKRDefinition,
@@ -273,6 +281,9 @@ function determineOKRStatus(progress: number, confidence: number): OKRDefinition
 
 /**
  * Check if key result is on track
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function isKeyResultOnTrack(kr: KeyResult): boolean {
   const progress = kr.progress ?? calculateKeyResultProgress(kr)
@@ -281,6 +292,9 @@ export function isKeyResultOnTrack(kr: KeyResult): boolean {
 
 /**
  * Check if OKR is on track
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function isOKROnTrack(okr: OKRDefinition): boolean {
   const progress = calculateOKRProgress(okr)
@@ -289,6 +303,9 @@ export function isOKROnTrack(okr: OKRDefinition): boolean {
 
 /**
  * Get key results that are on track
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function getKeyResultsOnTrack(okr: OKRDefinition): KeyResult[] {
   return okr.keyResults?.filter(isKeyResultOnTrack) || []
@@ -296,6 +313,9 @@ export function getKeyResultsOnTrack(okr: OKRDefinition): KeyResult[] {
 
 /**
  * Get key results that are at risk
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function getKeyResultsAtRisk(okr: OKRDefinition): KeyResult[] {
   return okr.keyResults?.filter((kr) => !isKeyResultOnTrack(kr)) || []
@@ -376,6 +396,8 @@ export function compareOKRPerformance(
 
 /**
  * Validate OKR definitions
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function validateOKRs(okrs: OKRDefinition[]): { valid: boolean; errors: string[] } {
   const errors: string[] = []

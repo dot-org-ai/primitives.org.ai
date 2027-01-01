@@ -13,14 +13,19 @@
   },
   "files": [
     "dist",
-    "src",
-    "README.md"
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "prepack": "tsc"
   },
   "devDependencies": {

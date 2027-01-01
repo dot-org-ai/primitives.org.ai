@@ -43,6 +43,7 @@ export {
   StateMachineDurableObject,
   type DurableObjectStateMachineStorage,
   type DurableObjectStorageLike,
+  type DurableObjectTransactionLike,
   type DurableObjectStateLike,
   type StateMachineBootOptions,
 } from './durable-object-adapter.js'

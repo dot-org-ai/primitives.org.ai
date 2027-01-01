@@ -109,7 +109,7 @@ describe('StateMachineDurableObject recovery', () => {
   })
 
   it.each(['pending', 'consumed'])(
-    'replaces the %s delay with the next state in one write',
+    'replaces the %s delay with the next state in one transaction',
     async (mode) => {
       const { clock, storage, state, send, restart, adapter } = setup({
         initial: 'A',
@@ -125,9 +125,16 @@ describe('StateMachineDurableObject recovery', () => {
         await state()
       }
       const deadline = Date.now() + 10
+      const seq = (await adapter.getEvents('test')).length
       const writes = vi.spyOn(storage, 'put')
+      const transactions = vi.spyOn(storage, 'transaction')
       await send('GO')
-      expect(writes.mock.calls.map(([key]) => key)).toEqual(['sm:test:snapshot'])
+      expect(transactions).toHaveBeenCalledTimes(1)
+      expect(writes.mock.calls.flatMap(([entries]) => Object.keys(entries))).toEqual([
+        'sm:test:snapshot',
+        'sm:test:event-count',
+        'sm:test:event:' + String(seq).padStart(10, '0'),
+      ])
       expect((await adapter.getEvents('test')).at(-1)?.type).toBe('GO')
       expect(await adapter.getSnapshot('test')).toMatchObject({ value: 'B' })
       expect(await adapter.getTimers('test')).toMatchObject([{ fireAt: deadline }])
@@ -144,17 +151,16 @@ describe('StateMachineDurableObject recovery', () => {
     const { clock, storage, state, restart, adapter } = setup()
     expect(await state()).toBe('armed')
     const timers = await adapter.getTimers('test')
-    await storage.put('sm:test:snapshot', await adapter.getSnapshot('test'))
-    await storage.put('sm:test:timers', timers)
+    await storage.put({ 'sm:test:snapshot': await adapter.getSnapshot('test') })
+    await storage.put({ 'sm:test:timers': timers })
     const legacy = { seq: 0, type: 'KEEP', timestamp: 1000, event: { type: 'KEEP' } }
-    await storage.put('sm:test:events', [legacy])
+    await storage.put({ 'sm:test:events': [legacy] })
     await storage.deleteAlarm()
     restart()
     clock.mockReturnValue(1040)
     expect(await state()).toBe('armed')
     expect(await storage.getAlarm()).toBe(1050)
-    await storage.put('sm:test:timers', [])
-    await storage.put('sm:test:events', [])
+    await storage.put({ 'sm:test:timers': [], 'sm:test:events': [] })
     restart()
     clock.mockReturnValue(1050)
     expect(await state()).toBe('fired')
@@ -171,6 +177,35 @@ describe('StateMachineDurableObject recovery', () => {
     clock.mockReturnValue(1030)
     expect(await state()).toBe('armed')
     expect(await storage.getAlarm()).toBe(1050)
+  })
+
+  it.each<[string, (snapshot: unknown) => object]>([
+    ['in the place of today', (snapshot) => ({ form: 2, snapshot, timers: [] })],
+    ['without anything else', () => ({ form: 2 })],
+    ['beside a status', () => ({ form: 2, status: 'active' })],
+  ])('refuses the state of a later form %s, and writes nothing', async (_, create) => {
+    const { storage, state, send, alarm, restart, adapter } = setup()
+    await send('KEEP')
+    const key = 'sm:test:snapshot'
+    const stored = create(await adapter.getSnapshot('test'))
+    await storage.put({ [key]: stored })
+    restart()
+    const put = vi.spyOn(storage, 'put')
+    const transaction = vi.spyOn(storage, 'transaction')
+    const message = /machine test .* form 2.* Update ai-workflows/
+    for (const call of [
+      state,
+      () => send('CANCEL'),
+      alarm,
+      () => adapter.getSnapshot('test'),
+      () => adapter.getEvents('test'),
+      () => adapter.setSnapshot('test', { status: 'active' } as never),
+      () => adapter.appendEvent('test', { type: 'KEEP' }),
+    ])
+      await expect(call()).rejects.toThrow(message)
+    expect(put).not.toHaveBeenCalled()
+    expect(transaction).not.toHaveBeenCalled()
+    expect((await storage.get([key])).get(key)).toEqual(stored)
   })
 
   it('repairs a stale alarm after an interrupted reentry on the same host', async () => {

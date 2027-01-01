@@ -170,6 +170,16 @@ describe('pivot (re-idea-with-lineage)', () => {
     expect(twice.lineage).toHaveLength(2)
     expect(twice.lineage.map((l) => l.pivotIndex)).toEqual([0, 1])
   })
+
+  it('starts the lineage of a startup that 0.1.0 saved without one', () => {
+    const prin = tenant('acme')
+    const named = advance(defineStartup({ name: 'X', business, principal: prin }), passFor('idea', prin))
+    const { lineage: _, ...saved } = named
+    const pivoted = pivot(saved as typeof named, pass('growth', prin))
+    expect(pivoted.lineage).toEqual([
+      { $id: named.startup.$id, state: 'named', name: 'X', pivotIndex: 0 },
+    ])
+  })
 })
 
 describe('dissolve (wind down to terminal)', () => {

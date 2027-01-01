@@ -17,6 +17,13 @@
 
 import type { ValueGenerator, GenerationRequest, GenerationResult } from './types.js'
 
+const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/g
+
+/** The text to look for keywords in. A random id can contain one, such as `b2b`. */
+function searchable(text: string | undefined): string {
+  return (text ?? '').toLowerCase().replace(UUID, '')
+}
+
 /**
  * PlaceholderValueGenerator
  *
@@ -68,8 +75,8 @@ export class PlaceholderValueGenerator implements ValueGenerator {
       return parentValue
     }
 
-    const contextLower = (fullContext || '').toLowerCase()
-    const hintLower = (hint || '').toLowerCase()
+    const contextLower = searchable(fullContext)
+    const hintLower = searchable(hint)
 
     // For 'name' field, use hint-based generation with keyword matching
     // Note: hint takes priority, check hint first before context

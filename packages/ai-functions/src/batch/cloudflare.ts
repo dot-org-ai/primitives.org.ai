@@ -4,6 +4,7 @@
  * Cloudflare's AI Gateway doesn't have a native batch API like OpenAI/Anthropic,
  * so this adapter fakes batch processing via concurrent direct calls through
  * the gateway and tracks state locally (`LocalJobStore` from `./provider.js`).
+ * A batch has the full price.
  *
  * For true async batch processing, consider Cloudflare Queues + Workers.
  *
@@ -13,10 +14,17 @@
  */
 
 import {
+  DEFAULT_BATCH_MODELS,
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
+  checkAnswer,
+  joinedText,
+  type AnswerPart,
+  textOf,
   tryParseJson,
+  usageWithCache,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -24,6 +32,8 @@ import {
   type BatchResult,
   type BatchSubmitResult,
 } from './provider.js'
+import { workersAIName } from 'language-models/workers-ai'
+import { claudeOutputTokens, DEFAULT_OUTPUT_TOKENS } from './output-tokens.js'
 
 // ============================================================================
 // Cloudflare client configuration
@@ -91,14 +101,15 @@ const jobs = new LocalJobStore('cf_batch')
 const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || 'mistral/mistral-7b-instruct-v0.1'
+    const model = options.model || DEFAULT_BATCH_MODELS.cloudflare
+    const route = routeForModel(model)
     const { id, state } = jobs.create(items, options)
 
     const completion = (async () => {
       state.status = 'in_progress'
       const results = await processConcurrently(
         items,
-        (item) => processCloudflareItem(item, config, model),
+        (item) => processCloudflareItem(item, config, model, route),
         {
           concurrency: 10,
           onWaveComplete: (partial) => {
@@ -152,29 +163,45 @@ const cloudflareAdapter: BatchAdapter = {
 async function processCloudflareItem(
   item: BatchItem,
   config: CloudflareConfig,
-  model: string
+  model: string,
+  { provider, endpoint, name }: Route
 ): Promise<BatchResult> {
   const gatewayUrl = `https://gateway.ai.cloudflare.com/v1/${config.accountId}/${config.gatewayId}`
-  const { provider, endpoint } = routeForModel(model)
   const url = `${gatewayUrl}/${provider}${endpoint}`
 
+  // Its API has the system prompt in a field of its own, and no response_format
+  const isAnthropic = provider === 'anthropic'
+  const system = item.options?.system
   const messages = [
-    ...(item.options?.system ? [{ role: 'system', content: item.options.system }] : []),
-    { role: 'user', content: item.prompt },
+    ...(system && !isAnthropic ? [{ role: 'system', content: system }] : []),
+    { role: 'user', content: promptWithSchema(item) },
   ]
 
+  // The default of OpenAI is the limit of the model. That of Workers AI is only 256 tokens.
+  const limit =
+    item.options?.maxTokens ||
+    (isAnthropic
+      ? claudeOutputTokens(model)
+      : provider === 'openai'
+      ? undefined
+      : DEFAULT_OUTPUT_TOKENS)
   const body: Record<string, unknown> = {
-    model: model.replace(`${provider}/`, ''),
+    model: name,
     messages,
-    max_tokens: item.options?.maxTokens || 4096,
+    ...(limit !== undefined && { max_tokens: limit }),
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
-    ...(item.schema && { response_format: { type: 'json_object' } }),
+    ...(system && isAnthropic && { system }),
+    ...(item.schema && !isAnthropic && { response_format: { type: 'json_object' } }),
   }
 
   const response = await fetch(url, {
     method: 'POST',
+    // On a redirect to another host fetch() would send the token along
+    redirect: 'manual',
     headers: {
       'cf-aig-authorization': `Bearer ${config.apiToken}`,
+      ...(isAnthropic && { 'anthropic-version': '2023-06-01' }),
+      ...(provider === 'workers-ai' && { Authorization: `Bearer ${config.apiToken}` }),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -186,47 +213,65 @@ async function processCloudflareItem(
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message: { content: string } }>
-    content?: Array<{ text: string }>
+    choices?: Array<{
+      message?: { content?: string | AnswerPart[] | null; refusal?: string | null }
+      finish_reason?: string
+    }>
+    stop_reason?: string
+    content?: AnswerPart[]
     response?: string
-    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
+    /** Claude has other names than the rest */
+    usage?: {
+      prompt_tokens?: number
+      completion_tokens?: number
+      input_tokens?: number
+      output_tokens?: number
+    }
   }
 
   // Extract content based on which downstream provider answered.
-  const content =
-    data.choices?.[0]?.message?.content ?? data.content?.[0]?.text ?? data.response ?? undefined
+  const choice = data.choices?.[0]
+  const stopReason = choice?.finish_reason ?? data.stop_reason
+  const content = textOf(
+    joinedText(choice?.message?.content ?? data.content) ?? data.response,
+    !!(choice?.message ?? data.content),
+    stopReason
+  )
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    ...(data.usage && {
-      usage: {
-        promptTokens: data.usage.prompt_tokens,
-        completionTokens: data.usage.completion_tokens,
-        totalTokens: data.usage.total_tokens,
-      },
-    }),
-  }
+  return checkAnswer(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      ...usageWithCache(data.usage, data.usage?.completion_tokens ?? data.usage?.output_tokens),
+    },
+    stopReason,
+    { maxTokens: limit, hasSchema: !!item.schema, refusal: choice?.message?.refusal ?? null }
+  )
 }
 
-/** Map a model id to the AI Gateway provider segment + endpoint path. */
-function routeForModel(model: string): { provider: string; endpoint: string } {
-  if (model.startsWith('openai/') || model.startsWith('gpt-')) {
-    return { provider: 'openai', endpoint: '/chat/completions' }
+interface Route {
+  /** The part of the gateway's address that names the provider */
+  provider: string
+  endpoint: string
+  /** The name of the model there */
+  name: string
+}
+
+/** Where the AI Gateway has a model. Throws for a name that Workers AI does not have. */
+function routeForModel(model: string): Route {
+  const onWorkersAI = workersAIName(model)
+  if (onWorkersAI) {
+    return { provider: 'workers-ai', endpoint: '/v1/chat/completions', name: onWorkersAI }
   }
   if (model.startsWith('anthropic/') || model.startsWith('claude-')) {
-    return { provider: 'anthropic', endpoint: '/messages' }
-  }
-  if (model.startsWith('@cf/') || model.startsWith('workers-ai/')) {
-    return {
-      provider: 'workers-ai',
-      endpoint: `/ai/run/${model.replace('workers-ai/', '').replace('@cf/', '')}`,
-    }
+    const name = model.replace(/^anthropic\//, '')
+    return { provider: 'anthropic', endpoint: '/messages', name }
   }
   // Default: assume an OpenAI-compatible downstream.
-  return { provider: 'openai', endpoint: '/chat/completions' }
+  const name = model.replace(/^openai\//, '')
+  return { provider: 'openai', endpoint: '/chat/completions', name }
 }
 
 // ============================================================================

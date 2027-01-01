@@ -4,27 +4,14 @@
  * Tests the actual provider factory functions and provider behavior.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
-  // Email providers
   createResendProvider,
   createSendGridProvider,
-  resendInfo,
-  sendgridInfo,
-
-  // Messaging providers
   createSlackProvider,
   createTwilioSmsProvider,
-  slackInfo,
-  twilioSmsInfo,
-
-  // Spreadsheet providers
   createXlsxProvider,
   createGoogleSheetsProvider,
-  xlsxInfo,
-  googleSheetsInfo,
-
-  // Other providers
   createCloudinaryProvider,
   createTodoistProvider,
   createStripeProvider,
@@ -48,7 +35,6 @@ import type {
   EmailProvider,
   MessagingProvider,
   SpreadsheetProvider,
-  ProviderConfig,
 } from '../src/providers/types.js'
 
 // Mock fetch globally
@@ -568,7 +554,7 @@ describe('Spreadsheet Provider Implementations', () => {
 
     it('has correct info', () => {
       expect(provider.info.id).toBe('spreadsheet.xlsx')
-      expect(provider.info.name).toBe('XLSX (SheetJS)')
+      expect(provider.info.name).toBe('XLSX (in-memory)')
       expect(provider.info.category).toBe('spreadsheet')
     })
 
@@ -581,7 +567,6 @@ describe('Spreadsheet Provider Implementations', () => {
 
     it('reads and writes cell ranges', async () => {
       const spreadsheet = await provider.create('Test')
-      const sheetId = spreadsheet.sheets[0].id
 
       // Write data
       await provider.writeRange(spreadsheet.id, 'Sheet1!A1:B2', [

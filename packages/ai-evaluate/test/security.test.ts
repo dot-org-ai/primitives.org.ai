@@ -42,7 +42,7 @@ describe('security', () => {
   describe('sandbox escape attempts', () => {
     describe('prototype pollution', () => {
       it('blocks Object.prototype pollution from affecting host', async () => {
-        const result = await evaluate({
+        await evaluate({
           script: `
             Object.prototype.polluted = true;
             return ({}).polluted;
@@ -53,7 +53,7 @@ describe('security', () => {
       })
 
       it('blocks Array.prototype pollution from affecting host', async () => {
-        const result = await evaluate({
+        await evaluate({
           script: `
             Array.prototype.polluted = true;
             return [].polluted;
@@ -63,7 +63,7 @@ describe('security', () => {
       })
 
       it('blocks Function.prototype pollution from affecting host', async () => {
-        const result = await evaluate({
+        await evaluate({
           script: `
             Function.prototype.polluted = true;
             return (function(){}).polluted;
@@ -423,7 +423,7 @@ describe('security', () => {
 
   describe('additional security vectors', () => {
     it('handles __proto__ manipulation without affecting host', async () => {
-      const result = await evaluate({
+      await evaluate({
         script: `
           const obj = {};
           obj.__proto__.polluted = true;
@@ -435,7 +435,7 @@ describe('security', () => {
     })
 
     it('handles Object.defineProperty on prototypes without affecting host', async () => {
-      const result = await evaluate({
+      await evaluate({
         script: `
           try {
             Object.defineProperty(Object.prototype, 'pwned', {

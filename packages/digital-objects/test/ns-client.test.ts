@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { NSClient, createNSClient } from '../src/ns-client.js'
+import { ServerError, UnsupportedError, ValidationError } from '../src/errors.js'
 
 // Mock fetch globally
 const mockFetch = vi.fn()
@@ -27,7 +28,7 @@ describe('NSClient', () => {
       expect(newClient).toBeInstanceOf(NSClient)
     })
 
-    it('should use default namespace when not provided', async () => {
+    it('should leave the namespace to the server when not provided', async () => {
       const defaultNsClient = new NSClient({
         baseUrl: 'https://example.com',
         fetch: mockFetch as typeof fetch,
@@ -40,10 +41,7 @@ describe('NSClient', () => {
 
       await defaultNsClient.listNouns()
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('ns=default'),
-        expect.any(Object)
-      )
+      expect(mockFetch).toHaveBeenCalledWith('https://example.com/nouns', expect.any(Object))
     })
 
     it('should strip trailing slash from base URL', async () => {
@@ -204,6 +202,44 @@ describe('NSClient', () => {
   // ==================== Error Handling ====================
 
   describe('Error handling', () => {
+    it('refuses an id that an address cannot have, and sends nothing', async () => {
+      for (const id of ['.', '..']) {
+        const uses = [
+          () => client.create('Post', {}, id),
+          () => client.put('Post', {}, id),
+          () => client.get(id),
+          () => client.update(id, {}),
+          () => client.delete(id),
+          () => client.getNoun(id),
+          () => client.getVerb(id),
+          () => client.getAction(id),
+          () => client.deleteAction(id),
+          () => client.related(id),
+          () => client.edges(id),
+        ]
+        for (const use of uses) await expect(use()).rejects.toThrow(ValidationError)
+      }
+      expect(mockFetch).not.toHaveBeenCalled()
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: '...' }) })
+      expect(await client.get('...')).toEqual({ id: '...' })
+    })
+
+    it('says that NS must be updated if it has no PUT route', async () => {
+      const body = JSON.stringify({ error: 'NOT_FOUND', message: 'Endpoint not found' })
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: async () => body })
+      const error = await client.put('Post', {}, 'a').catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(UnsupportedError)
+      expect(error).toBeInstanceOf(ServerError)
+      expect(error).toMatchObject({
+        code: 'UNSUPPORTED',
+        message: expect.stringContaining('Update the NS Worker'),
+      })
+
+      // Any other 404, such as one from a host in front of NS, tells nothing about its version
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: async () => 'Not found' })
+      await expect(client.put('Post', {}, 'a')).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    })
+
     it('should return null for 404 responses on getNoun', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
@@ -752,23 +788,30 @@ describe('NSClient', () => {
       expect(posts[0].data.status).toBe('draft')
     })
 
-    it('should find things by criteria', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => [
-          {
-            id: 'post-1',
-            noun: 'Post',
-            data: { status: 'published' },
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        ],
+    it('should find things by criteria, page after page', async () => {
+      const thing = (id: string, status: string) => ({
+        id,
+        noun: 'Post',
+        data: { status },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       })
+      for (const page of [
+        { items: [thing('post-1', 'published'), thing('post-2', 'draft')], next: 7 },
+        { items: [thing('post-3', 'published')] },
+      ])
+        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => page })
 
       const posts = await client.find<{ status: string }>('Post', { status: 'published' })
 
-      expect(posts).toHaveLength(1)
+      expect(posts.map(({ id }) => id)).toEqual(['post-1', 'post-3'])
+      const urls = mockFetch.mock.calls.map(([url]) => new URL(url as string))
+      expect(urls.map(({ pathname }) => pathname)).toEqual([
+        '/ns/export/things',
+        '/ns/export/things',
+      ])
+      expect(urls.map(({ searchParams }) => searchParams.get('after'))).toEqual([null, '7'])
+      expect(urls[0]!.searchParams.get('noun')).toBe('Post')
     })
 
     it('should update a thing', async () => {

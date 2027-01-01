@@ -1,8 +1,8 @@
 /**
  * BatchQueue - Deferred execution queue for batch processing
  *
- * Collects AI operations and submits them to provider batch APIs
- * for cost-effective processing (typically 50% discount, 24hr turnaround).
+ * Collects AI operations and submits them to the batch APIs of OpenAI and Anthropic (50% discount, 24hr
+ * turnaround). The adapters of the other providers send one ordinary request for each item, at the full price.
  *
  * @example
  * ```ts
@@ -26,7 +26,12 @@
 
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
+import { assertFilled } from './prompt.js'
+import type { ModelPricing } from './budget.js'
+import { countGroup } from './budget-calls.js'
 import { getLogger } from './logger.js'
+import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
+import { thrownError, thrownMessage } from '@org.ai/types'
 import { policyFor, type BatchTier } from 'language-models'
 
 // ============================================================================
@@ -46,10 +51,8 @@ export type BatchMode = 'sync' | 'async' | 'background'
  * Supported batch providers
  *
  * - `openai`: OpenAI Batch API with 50% discount, up to 24hr turnaround
- * - `anthropic`: Anthropic Message Batches API
- * - `google`: Google AI batch processing
- * - `bedrock`: AWS Bedrock batch inference
- * - `cloudflare`: Cloudflare Workers AI batch processing
+ * - `anthropic`: Anthropic Message Batches API with 50% discount, up to 24hr turnaround
+ * - `google`, `bedrock`, `cloudflare`: one ordinary request for each item, at the full price
  */
 export type BatchProvider = 'openai' | 'anthropic' | 'google' | 'bedrock' | 'cloudflare'
 
@@ -162,15 +165,30 @@ export interface BatchResult<T = unknown> {
   customId?: string
   /** Status */
   status: 'completed' | 'failed'
-  /** The result (if successful) */
+  /** The result, or the part that there is if the answer was cut off (then `status` is `failed`) */
   result?: T
   /** Error message (if failed) */
   error?: string
+  /** The original error, where the adapter has one, such as the `BudgetExceededError` of a call that it made */
+  cause?: unknown
+  /** Why the model stopped before the end of the answer, if it did */
+  cutOff?: string
   /** Token usage */
   usage?: {
+    /** All tokens of the prompt, those of a cache too */
     promptTokens: number
     completionTokens: number
     totalTokens: number
+    /** Those of `promptTokens` that the provider read from its cache, if there are any */
+    cachedInputTokens?: number
+    /** Those of `promptTokens` that the provider wrote to its cache, if there are any */
+    cacheWriteInputTokens?: number
+    /** Those of `cacheWriteInputTokens` that stay in the cache for an hour, if there are any */
+    cacheWrite1hInputTokens?: number
+    /** A faster tier for which the provider charges more, such as `priority` */
+    serviceTier?: string | undefined
+    /** Whether it charges more because it did the work in one region */
+    isRegional?: boolean | undefined
   }
 }
 
@@ -199,6 +217,38 @@ export interface BatchQueueOptions {
 // BatchQueue Implementation
 // ============================================================================
 
+/** The model of a batch that names none */
+export const DEFAULT_BATCH_MODELS: Record<BatchProvider, string> = {
+  openai: 'gpt-4o',
+  anthropic: 'claude-sonnet-4-20250514',
+  google: 'gemini-2.0-flash',
+  bedrock: 'anthropic.claude-3-sonnet-20240229-v1:0',
+  cloudflare: WORKERS_AI_MODEL,
+}
+
+/**
+ * The items by an ID that is unique within the batch, because a provider can answer in any order. It is
+ * their own ID. The later ones of several items with the same ID get one of ours, and so does an item
+ * whose ID the provider refuses. Every provider accepts ours.
+ */
+function byUniqueId(items: BatchItem[], accepted?: RegExp): Map<string, BatchItem> {
+  const own = new Set(items.map(({ id }) => id))
+  const counts = new Map<string, number>()
+  const unique = new Map<string, BatchItem>()
+  for (const item of items) {
+    let id = item.id
+    if (unique.has(id) || (accepted && !accepted.test(id))) {
+      const base = id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 50)
+      let count = counts.get(base) ?? 1
+      do id = `${base}_${++count}`
+      while (unique.has(id) || own.has(id))
+      counts.set(base, count)
+    }
+    unique.set(id, item)
+  }
+  return unique
+}
+
 /**
  * Event handler type for BatchQueue events
  */
@@ -213,6 +263,12 @@ export class BatchQueue {
   private idCounter = 0
   private submitted = false
   private job: BatchJob | null = null
+  /** The items by the ID that the provider has for them */
+  private sent: Map<string, BatchItem> = new Map()
+  /** The budget that it counts in */
+  private budget: ReturnType<typeof countGroup> | undefined
+  /** The completion that the caller of submit() got */
+  private returned: Promise<BatchResult[]> | undefined
 
   // Error handling properties
   private _autoSubmitPromise: Promise<void> | null = null
@@ -248,10 +304,31 @@ export class BatchQueue {
   }
 
   /**
-   * Emit an event to all subscribed handlers
+   * Emit an event to all subscribed handlers. The error of one, also of an async one, is logged: it is
+   * no error of the batch, and the other handlers still get the event. An error of the batch is logged
+   * too then, because the handler that failed may not have told anybody.
    */
   private emit<T>(event: string, data: T): void {
-    this._eventHandlers.get(event)?.forEach((handler) => handler(data))
+    let reported = false
+    const report = (error: unknown) => {
+      getLogger().error(
+        `A handler of the batch event '${event}' failed:`,
+        thrownError(error, 'The handler')
+      )
+      if (event === 'error' && !reported) {
+        getLogger().error('It got this error of the batch:', thrownError(data, 'The batch'))
+      }
+      reported = true
+    }
+    for (const handler of [...(this._eventHandlers.get(event) ?? [])]) {
+      try {
+        const returned = handler(data) as unknown
+        // Not of any thenable: an `AIPromise` asks the model once somebody calls its then() or catch()
+        if (returned instanceof Promise) returned.catch(report)
+      } catch (error) {
+        report(error)
+      }
+    }
   }
 
   /**
@@ -333,6 +410,7 @@ export class BatchQueue {
     if (this.submitted) {
       throw new Error('Cannot add items to a submitted batch')
     }
+    assertFilled(prompt, options?.options?.system)
 
     const item: BatchItem<T> = {
       id: options?.customId || `item_${++this.idCounter}`,
@@ -349,8 +427,11 @@ export class BatchQueue {
     if (this.options.autoSubmit && this.items.length >= (this.options.maxItems || 50000)) {
       // Create a trackable promise for auto-submit
       this._autoSubmitPromise = this.submit()
-        .then(() => {
-          // Success - promise is resolved
+        .then(({ completion }) => {
+          // The batch was sent. Nobody else has its completion, so a failure is logged here.
+          completion.catch((error) =>
+            getLogger().error('Batch failed after auto-submit:', thrownError(error, 'The batch'))
+          )
         })
         .catch((error: Error) => {
           // Store error and update item statuses
@@ -361,7 +442,7 @@ export class BatchQueue {
           for (const item of this.items) {
             if (item.status === 'pending') {
               item.status = 'failed'
-              item.error = error.message
+              item.error = thrownMessage(error, 'The batch')
             }
           }
 
@@ -388,9 +469,12 @@ export class BatchQueue {
           this.emit('error', error)
 
           // Log error and re-throw
-          getLogger().error('Batch auto-submit failed:', error)
+          getLogger().error('Batch auto-submit failed:', thrownError(error, 'The batch'))
           throw error
         })
+      // Callers may read the failure from the error event or submissionError
+      // instead, so nobody awaiting this promise must not crash the process.
+      this._autoSubmitPromise.catch(() => {})
     }
 
     return item
@@ -436,47 +520,93 @@ export class BatchQueue {
       throw new Error('Cannot submit empty batch')
     }
 
+    // Throws if the budget has nothing left
+    const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
+    const budget = countGroup(model, () => getBatchAdapter(provider).pricing?.(model))
+    this.budget = budget
     this.submitted = true
 
     // Get the appropriate batch adapter
     const adapter = getBatchAdapter(this.options.provider || 'openai')
 
     // Submit the batch
-    const result = await adapter.submit(this.items, this.options)
+    this.sent = byUniqueId(this.items, adapter.acceptedId)
+    const items = Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id }))
+    const result = await budget.run(() => adapter.submit(items, this.options))
     this.job = result.job
+    const completion = result.completion.then((results) => this.settle(results))
 
-    // When completion resolves, update item statuses and check for partial failures
-    result.completion.then((results) => {
-      const failedResults: BatchResult[] = []
+    // When completion resolves, check for partial failures
+    completion.then(
+      (results) => {
+        const failedResults = results.filter(({ status }) => status === 'failed')
 
-      for (const r of results) {
-        const item = this.items.find((i) => i.id === r.id)
-        if (item) {
-          item.status = r.status
-          if (r.result !== undefined) item.result = r.result
-          if (r.error !== undefined) item.error = r.error
-
-          if (r.status === 'failed') {
-            failedResults.push(r)
-          }
+        // Emit partial-failure event if some items failed
+        if (failedResults.length > 0 && failedResults.length < results.length) {
+          this.emit('partial-failure', failedResults)
         }
-      }
 
-      // Emit partial-failure event if some items failed
-      if (failedResults.length > 0 && failedResults.length < results.length) {
-        this.emit('partial-failure', failedResults)
-      }
+        // Emit error event if there were any failures
+        if (failedResults.length > 0) {
+          this.emit('error', new Error(`${failedResults.length} items failed in batch`))
+        }
 
-      // Emit error event if there were any failures
-      if (failedResults.length > 0) {
-        this.emit('error', new Error(`${failedResults.length} items failed in batch`))
+        // Emit complete event
+        this.emit('complete', results)
+      },
+      (error) => {
+        for (const item of this.items) {
+          if (item.status !== 'pending') continue
+          item.status = 'failed'
+          item.error = thrownMessage(error, 'The batch')
+        }
+        // Somebody hears of it, so it does not matter if nobody uses the completion
+        if (this._eventHandlers.get('error')?.size) returned.catch(() => {})
+        this.emit('error', error)
       }
+    )
 
-      // Emit complete event
-      this.emit('complete', results)
+    // A promise of its own, because the handler above would hide a failure from who ignores this one
+    const returned = completion.then((results) => results)
+    this.returned = returned
+    return { ...result, completion: returned }
+  }
+
+  /**
+   * Updates the items with what the provider returned. Returns the result of each item in the order of
+   * the items, with their own IDs, and then any result that belongs to no item.
+   */
+  private settle(results: BatchResult[]): BatchResult[] {
+    this.budget?.record(results, this.sent)
+    const byItem = new Map<BatchItem, BatchResult>()
+    const others: BatchResult[] = []
+    for (const result of results) {
+      const item = this.sent.get(result.id) ?? this.sent.get(result.customId ?? '')
+      if (!item) others.push(result)
+      else if (!byItem.has(item)) {
+        const { id } = item
+        byItem.set(item, { ...result, id, ...(result.customId !== undefined && { customId: id }) })
+      }
+    }
+    const own = this.items.map((item): BatchResult => {
+      let result: BatchResult = byItem.get(item) ?? {
+        id: item.id,
+        customId: item.id,
+        status: 'failed',
+        error: 'The batch returned no result',
+      }
+      // The adapters of real batches do not know the schema when they read the results
+      if (item.schema && result.status === 'completed' && result.result === '') {
+        result = { ...result, status: 'failed', error: NO_ANSWER }
+      }
+      item.status = result.status
+      if (result.result !== undefined) item.result = result.result
+      if (result.error !== undefined) item.error = result.error
+      // Of a completion that failed, before wait() got the results
+      else delete item.error
+      return result
     })
-
-    return result
+    return [...own, ...others]
   }
 
   /**
@@ -514,9 +644,14 @@ export class BatchQueue {
     }
 
     const adapter = getBatchAdapter(this.options.provider || 'openai')
-    return adapter.waitForCompletion(this.job.id, pollInterval)
+    // Who waits here hears of a failure, and needs no completion
+    this.returned?.catch(() => {})
+    return this.settle(await adapter.waitForCompletion(this.job.id, pollInterval))
   }
 }
+
+/** The error of a result without an answer */
+export const NO_ANSWER = 'The provider gave no answer'
 
 // ============================================================================
 // Batch Adapters
@@ -529,6 +664,19 @@ export class BatchQueue {
  * Each provider (OpenAI, Anthropic, etc.) has its own adapter implementation.
  */
 export interface BatchAdapter {
+  /**
+   * The IDs of items that the provider accepts. The queue sends an ID of its own for any other. Without
+   * the flag `g` or `y`, with which a regular expression gives changing answers for the same text.
+   */
+  acceptedId?: RegExp
+  /**
+   * The price of a model in a batch of this provider, for the budget. Without it, or if it gives nothing, the
+   * list price counts, so leave it out if there is no discount. It is asked before the batch is sent.
+   *
+   * A copy of an adapter, such as `{ ...openaiAdapter, submit }`, has the discount of that adapter too. Set
+   * `pricing: undefined` if your `submit` sends ordinary requests.
+   */
+  pricing?: ((model: string) => ModelPricing | undefined) | undefined
   /** Submit a batch to the provider */
   submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>
   /** Get the status of a batch */
@@ -542,16 +690,15 @@ export interface BatchAdapter {
 }
 
 /**
- * Interface for flex processing (faster than batch, ~50% discount)
+ * Interface for flex processing: minutes instead of the hours of a batch
  *
- * Flex processing provides the same cost savings as batch processing
- * but with faster turnaround (minutes instead of hours).
- * Currently available for OpenAI and AWS Bedrock only.
+ * The adapters here send one ordinary request for each item, at the full price. They do not ask for the flex
+ * tier of the provider, which OpenAI and Bedrock have at half the price.
  */
 export interface FlexAdapter {
   /**
    * Submit items for flex processing
-   * Flex is faster than batch (minutes vs hours) but has same discount
+   * Flex is faster than batch (minutes vs hours), without its discount
    *
    * @param items - Items to process
    * @param options - Processing options
@@ -602,7 +749,7 @@ export function registerBatchAdapter(provider: BatchProvider, adapter: BatchAdap
 /**
  * Register a flex adapter for a provider
  *
- * Flex adapters provide faster-than-batch processing with the same cost savings.
+ * Flex adapters provide faster-than-batch processing. Those of this package have no discount.
  * Only OpenAI and AWS Bedrock currently support flex processing.
  *
  * @param provider - The provider to register the adapter for
@@ -706,27 +853,45 @@ export function createBatch(options?: BatchQueueOptions): BatchQueue {
 }
 
 /**
- * Execute operations in batch mode
+ * Execute operations in batch mode. The package exports this as `withBatchQueue`.
+ *
+ * Returns the results of the items that `fn` returns, in that order. If `fn` returns no items, it
+ * returns the result of every item in the batch. All added items are submitted in both cases.
  *
  * @example
  * ```ts
- * const results = await withBatch(async (batch) => {
+ * const results = await withBatchQueue((batch) => {
  *   const titles = ['TypeScript', 'React', 'Next.js']
- *   return titles.map(title => batch.add(`Write a blog post about ${title}`))
+ *   return titles.map(title => batch.add<string>(`Write a blog post about ${title}`))
  * })
  * ```
  */
 export async function withBatch<T>(
+  fn: (batch: BatchQueue) => BatchItem<T>[] | Promise<BatchItem<T>[]>,
+  options?: BatchQueueOptions
+): Promise<BatchResult<T>[]>
+export async function withBatch<T>(
   fn: (batch: BatchQueue) => T[] | Promise<T[]>,
   options?: BatchQueueOptions
-): Promise<BatchResult<T>[]> {
+): Promise<BatchResult<T>[]>
+export async function withBatch(
+  fn: (batch: BatchQueue) => unknown,
+  options?: BatchQueueOptions
+): Promise<BatchResult[]> {
   const batch = createBatch(options)
-  const items = await fn(batch)
-  if (batch.size === 0) {
+  const returned = await fn(batch)
+  const items = batch.getItems()
+  if (items.length === 0) {
     return []
   }
   const { completion } = await batch.submit()
-  return completion as Promise<BatchResult<T>[]>
+  const results = await completion
+
+  const selected = Array.isArray(returned) ? (returned as BatchItem[]) : []
+  if (selected.length === 0 || !selected.every((item) => items.includes(item))) return results
+  // The results start with those of the items, in the same order
+  const byItem = new Map(items.map((item, i) => [item, results[i]!]))
+  return selected.map((item) => byItem.get(item)!)
 }
 
 // ============================================================================

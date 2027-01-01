@@ -10,6 +10,8 @@
  * @packageDocumentation
  */
 
+import { printableFields, printableThrown, readFields, thrownMessage } from './thrown.js'
+
 // ============================================================================
 // W3C Trace Context Types
 // ============================================================================
@@ -636,7 +638,7 @@ export function createConsoleTracer(name: string): Tracer {
         span.setStatus('ok')
         return result
       } catch (error) {
-        span.setStatus('error', error instanceof Error ? error.message : String(error))
+        span.setStatus('error', thrownMessage(error))
         throw error
       } finally {
         span.end()
@@ -687,8 +689,12 @@ export function createConsoleMeter(name: string): Meter {
  * Create a console-based logger for debugging
  */
 export function createConsoleLogger(name: string): Logger {
+  return consoleLogger(name, {})
+}
+
+/** A console logger that prints `contextAttributes` with every message */
+function consoleLogger(name: string, contextAttributes: Record<string, unknown>): Logger {
   let traceContext: TraceContext | undefined
-  let contextAttributes: Record<string, unknown> = {}
 
   const formatLog = (
     level: LogLevel,
@@ -702,7 +708,7 @@ export function createConsoleLogger(name: string): Logger {
       timestamp: Date.now(),
       traceId: traceContext ? parseTraceparent(traceContext.traceparent)?.traceId : undefined,
       spanId: traceContext ? parseTraceparent(traceContext.traceparent)?.spanId : undefined,
-      attributes: { ...contextAttributes, ...attributes },
+      attributes: printableFields(contextAttributes, attributes),
       error,
     }
     return record
@@ -728,17 +734,14 @@ export function createConsoleLogger(name: string): Logger {
     },
     error: (message, error, attributes) => {
       const record = formatLog('error', message, attributes, error)
-      console.error(`[ERROR] [${name}] ${message}`, error, record.attributes)
+      console.error(`[ERROR] [${name}] ${message}`, printableThrown(error), record.attributes)
     },
     fatal: (message, error, attributes) => {
       const record = formatLog('fatal', message, attributes, error)
-      console.error(`[FATAL] [${name}] ${message}`, error, record.attributes)
+      console.error(`[FATAL] [${name}] ${message}`, printableThrown(error), record.attributes)
     },
     child: (attributes) => {
-      const childLogger = createConsoleLogger(`${name}`)
-      ;(
-        childLogger as unknown as { contextAttributes: Record<string, unknown> }
-      ).contextAttributes = { ...contextAttributes, ...attributes }
+      const childLogger = consoleLogger(name, readFields(contextAttributes, attributes))
       if (traceContext) {
         childLogger.setTraceContext(traceContext)
       }
@@ -998,7 +1001,7 @@ export function instrument<TArgs extends unknown[], TResult>(
 
           return result
         } catch (error) {
-          span.setStatus('error', error instanceof Error ? error.message : String(error))
+          span.setStatus('error', thrownMessage(error))
           metrics.errors.add(1, { name })
 
           const duration = Date.now() - startTime

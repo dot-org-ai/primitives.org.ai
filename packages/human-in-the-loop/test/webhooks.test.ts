@@ -5,29 +5,24 @@
  */
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { Human } from '../src/human.js'
 import { InMemoryHumanStore } from '../src/store.js'
+import type { WebhookRegistry } from '../src/webhooks.js'
 import {
-  WebhookRegistry,
   createWebhookRegistry,
   signPayload,
   verifySignature,
   type WebhookConfig,
   type WebhookEvent,
-  type WebhookEventType,
-  type DeliveryResult,
 } from '../src/webhooks.js'
 
 describe('Event-driven Human Response Webhooks', () => {
   let registry: WebhookRegistry
   let store: InMemoryHumanStore
-  let human: ReturnType<typeof Human>
 
   beforeEach(() => {
     vi.useFakeTimers()
     registry = createWebhookRegistry()
     store = new InMemoryHumanStore()
-    human = Human({ store })
   })
 
   afterEach(() => {

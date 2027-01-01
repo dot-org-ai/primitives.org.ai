@@ -8,6 +8,7 @@
 
 import type { SimpleSchema } from 'ai-functions'
 import type { PropSchema, ValidationResult, ValidationError } from './types.js'
+import { assertSafeKey } from './mdx-utils.js'
 
 /**
  * Validate props against a schema
@@ -245,6 +246,7 @@ export function sanitizeProps<P extends Record<string, unknown>>(
 
   for (const [key, value] of Object.entries(props)) {
     if (schemaKeys.has(key)) {
+      assertSafeKey(key, 'props')
       sanitized[key] = value
     }
   }

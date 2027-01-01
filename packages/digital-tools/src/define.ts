@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { isZodSchema, type JSONSchema } from 'ai-functions'
+import type { JSONSchema } from 'ai-functions'
 import type {
   AnyTool,
   Tool,
@@ -16,35 +16,41 @@ import type {
   ToolContext,
   ToolResult,
   Schema,
+  ToolRegistry,
 } from './types.js'
 import { registry } from './registry.js'
+import { errorMessage } from './error-message.js'
+import {
+  type Fields,
+  inputRules,
+  objectFields,
+  toJSONSchema,
+  WRAPPED,
+  wrappedSchema,
+} from './json-schema.js'
 
 /**
- * Convert a schema to JSON Schema format
+ * A tool needs something that the host did not give, such as a provider or a handler.
+ * Nothing was done. `createToolExecutor` returns it with the code `TOOL_NOT_CONFIGURED`.
  */
-function toJSONSchema(schema: Schema): JSONSchema {
-  if (isZodSchema(schema)) {
-    // For Zod schemas, we'd use zod-to-json-schema in production
-    // For now, return a basic representation
-    return {
-      type: 'object',
-      description: 'Zod schema (convert with zod-to-json-schema)',
-    }
+export class ToolNotConfiguredError extends Error {
+  readonly code = 'TOOL_NOT_CONFIGURED'
+
+  constructor(readonly toolId: string, reason: string) {
+    super(`The tool "${toolId}" is not available here: ${reason}. A retry will not help.`)
+    this.name = 'ToolNotConfiguredError'
   }
-  return schema as JSONSchema
 }
 
 /**
- * Convert a schema definition to tool parameters
+ * The parameters of a tool: the fields of its input, or without those the input as one parameter
  */
-function schemaToParameters(schema: Schema): ToolParameter[] {
-  const jsonSchema = toJSONSchema(schema)
-
-  if (jsonSchema.type !== 'object' || !jsonSchema.properties) {
+function toParameters(jsonSchema: JSONSchema, fields: Fields | undefined): ToolParameter[] {
+  if (!fields) {
     // Single parameter
     return [
       {
-        name: 'input',
+        name: WRAPPED,
         description: jsonSchema.description || 'Input value',
         schema: jsonSchema,
         required: true,
@@ -52,9 +58,9 @@ function schemaToParameters(schema: Schema): ToolParameter[] {
     ]
   }
 
-  const required = jsonSchema.required || []
+  const { properties, required } = fields
 
-  return Object.entries(jsonSchema.properties).map(([name, propSchema]) => ({
+  return Object.entries(properties).map(([name, propSchema]) => ({
     name,
     description: (propSchema as JSONSchema).description || `Parameter: ${name}`,
     schema: propSchema as JSONSchema,
@@ -93,6 +99,10 @@ function schemaToParameters(schema: Schema): ToolParameter[] {
 export function defineTool<TInput, TOutput>(
   options: DefineToolOptions<TInput, TOutput>
 ): Tool<TInput, TOutput> {
+  const given = toJSONSchema(options.input, options.id)
+  const fields = objectFields(given)
+  const schema = fields ? given : wrappedSchema(given, options.id)
+  const rules = inputRules(fields ? options.input : schema, options.id, fields)
   const tool: Tool<TInput, TOutput> = {
     id: options.id,
     name: options.name,
@@ -107,7 +117,8 @@ export function defineTool<TInput, TOutput>(
     ...(options.frame !== undefined && { frame: options.frame }),
     ...(options.auth !== undefined && { auth: options.auth }),
     ...(options.pricing !== undefined && { pricing: options.pricing }),
-    parameters: schemaToParameters(options.input),
+    parameters: toParameters(schema, fields),
+    ...(rules && { inputRules: rules }),
     ...(options.output && {
       output: {
         description: 'Tool output',
@@ -133,7 +144,8 @@ export function defineAndRegister<TInput, TOutput>(
 }
 
 /**
- * Create a tool executor with context
+ * Create a tool executor with context. It uses the global registry unless given
+ * other tools, such as `$.tools`.
  *
  * @example
  * ```ts
@@ -149,13 +161,16 @@ export function defineAndRegister<TInput, TOutput>(
  * })
  * ```
  */
-export function createToolExecutor(context: ToolContext) {
+export function createToolExecutor(
+  context: ToolContext,
+  tools: Pick<ToolRegistry, 'get' | 'query'> = registry
+) {
   return {
     /**
      * Execute a tool by ID with context tracking
      */
     async execute<TInput, TOutput>(toolId: string, input: TInput): Promise<ToolResult<TOutput>> {
-      const tool = registry.get(toolId)
+      const tool = tools.get(toolId)
 
       if (!tool) {
         return {
@@ -194,14 +209,15 @@ export function createToolExecutor(context: ToolContext) {
         }
       } catch (error) {
         const duration = Date.now() - startTime
+        const failure = {
+          code: error instanceof ToolNotConfiguredError ? error.code : 'EXECUTION_ERROR',
+          message: errorMessage(error),
+        }
 
         return {
           success: false,
-          error: {
-            code: 'EXECUTION_ERROR',
-            message: error instanceof Error ? error.message : String(error),
-            details: error,
-          },
+          // Not enumerable, so that no JSON for a model has it: it can hold request headers
+          error: Object.defineProperty(failure, 'details', { value: error }),
           metadata: {
             duration,
             ...(context.requestId !== undefined && { requestId: context.requestId }),
@@ -214,7 +230,7 @@ export function createToolExecutor(context: ToolContext) {
      * List available tools for this executor
      */
     listAvailable(): AnyTool[] {
-      return registry.query({
+      return tools.query({
         audience: context.executor.type,
       })
     },

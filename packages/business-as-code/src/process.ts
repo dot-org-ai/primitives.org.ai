@@ -58,6 +58,8 @@ import type { ProcessDefinition, ProcessStep, ProcessMetric } from './types.js'
  *   ],
  * })
  * ```
+ *
+ * @deprecated Use `defineOperations` with a part of kind `process`.
  */
 export function Process(definition: ProcessDefinition): ProcessDefinition {
   if (!definition.name) {
@@ -110,7 +112,7 @@ function parseDurationToMinutes(duration?: string): number {
   if (!duration) return 0
 
   const lower = duration.toLowerCase()
-  const match = lower.match(/(\d+)\s*(minute|minutes|min|hour|hours|hr|day|days|week|weeks)/)
+  const match = lower.match(/(?<!\d)(\d+)\s*(minute|minutes|min|hour|hours|hr|day|days|week|weeks)/)
   if (!match) return 0
 
   const value = parseInt(match[1] || '0', 10)
@@ -175,6 +177,8 @@ export function getMetric(process: ProcessDefinition, name: string): ProcessMetr
 
 /**
  * Check if metric meets target
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
  */
 export function meetsTarget(metric: ProcessMetric): boolean {
   if (metric.target === undefined || metric.current === undefined) return false
@@ -229,6 +233,8 @@ export function removeStep(process: ProcessDefinition, stepOrder: number): Proce
 
 /**
  * Validate process definition
+ *
+ * @deprecated Use `defineOperations`, which checks the model.
  */
 export function validateProcess(process: ProcessDefinition): { valid: boolean; errors: string[] } {
   const errors: string[] = []

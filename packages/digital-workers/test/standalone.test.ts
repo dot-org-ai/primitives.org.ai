@@ -7,7 +7,7 @@ import { Team } from '../src/team.js'
 import { Role } from '../src/role.js'
 import { Goals } from '../src/goals.js'
 import { WorkerVerbs } from '../src/types.js'
-import type { Worker, WorkerRef } from '../src/types.js'
+import type { WorkerRef } from '../src/types.js'
 
 // Test fixtures
 const alice: WorkerRef = {
@@ -115,6 +115,25 @@ describe('Team', () => {
       expect(aiMembers).toHaveLength(1)
       expect(aiMembers[0].id).toBe('code_bot')
     })
+  })
+
+  it('sorts every worker type into exactly one member group', () => {
+    const team = Team({
+      id: 'mixed',
+      name: 'Mixed Team',
+      members: [
+        alice,
+        codeBot,
+        { id: 'linter', type: 'code' },
+        { id: 'drafter', type: 'generative' },
+      ],
+      contacts: {},
+    })
+    const ids = (members: WorkerRef[]) => members.map(({ id }) => id)
+
+    expect(ids(Team.aiMembers(team))).toEqual(['code_bot', 'drafter'])
+    expect(ids(Team.codeMembers(team))).toEqual(['linter'])
+    expect(ids(Team.humanMembers(team))).toEqual(['alice'])
   })
 
   describe('Team.humanMembers', () => {

@@ -10,6 +10,7 @@ import { getEventHandlers } from './on.js'
 import { createWorkflowContext } from './context.js'
 import { parseEvent } from './workflow.js'
 import { getLogger } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 /**
  * Event bus for managing event delivery
@@ -70,7 +71,7 @@ class EventBus {
         try {
           await handler(data, ctx)
         } catch (error) {
-          getLogger().error(`Error in handler for ${event}:`, error)
+          getLogger().error(`Error in handler for ${event}:`, thrownError(error, 'The handler'))
         }
       })
     )

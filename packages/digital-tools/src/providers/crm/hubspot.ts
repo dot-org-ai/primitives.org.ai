@@ -21,7 +21,8 @@ import type {
   CreateActivityOptions,
   CRMActivityData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const HUBSPOT_API_URL = 'https://api.hubapi.com/crm/v3'
 
@@ -77,25 +78,45 @@ interface HubSpotDeal {
   updatedAt?: string
 }
 
-/** HubSpot engagement properties from API */
-interface HubSpotEngagementProperties {
-  hs_engagement_type?: string
-  hs_engagement_subject?: string
-  hs_note_body?: string
-  hs_email_text?: string
-  hubspot_owner_id?: string
-  hs_task_due_date?: string
-  hs_engagement_completed_at?: string
-  hs_createdate?: string
-  [key: string]: string | undefined
-}
-
-/** HubSpot engagement response from API */
-interface HubSpotEngagement {
+/** An activity of HubSpot: a call, an email, a meeting, a note or a task */
+interface HubSpotActivity {
   id: string
-  properties: HubSpotEngagementProperties
+  properties: Record<string, string | null | undefined>
   createdAt?: string
 }
+
+/**
+ * The object of HubSpot for each type of activity, with its properties for the subject and the body.
+ * A note has no subject. The last one is the ID of the association from the activity to a contact.
+ *
+ * @see https://developers.hubspot.com/docs/api-reference/crm-associations-v4/guide
+ */
+const ACTIVITIES = {
+  call: { objects: 'calls', subject: 'hs_call_title', body: 'hs_call_body', toContact: 194 },
+  email: { objects: 'emails', subject: 'hs_email_subject', body: 'hs_email_text', toContact: 198 },
+  meeting: {
+    objects: 'meetings',
+    subject: 'hs_meeting_title',
+    body: 'hs_meeting_body',
+    toContact: 200,
+  },
+  note: { objects: 'notes', subject: undefined, body: 'hs_note_body', toContact: 202 },
+  task: { objects: 'tasks', subject: 'hs_task_subject', body: 'hs_task_body', toContact: 204 },
+} as const
+type ActivityType = keyof typeof ACTIVITIES
+
+// The IDs of the associations from a deal
+const DEAL_TO_CONTACT = 3
+const DEAL_TO_PRIMARY_COMPANY = 5
+
+/** Links a new record to one that exists, in the request that creates it */
+const linkTo = (id: string, associationTypeId: number) => ({
+  to: { id },
+  types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId }],
+})
+
+/** The most records that HubSpot reads at once */
+const BATCH_SIZE = 100
 
 /** HubSpot paginated list response */
 interface HubSpotListResponse<T> {
@@ -106,11 +127,6 @@ interface HubSpotListResponse<T> {
       after: string
     }
   }
-}
-
-/** HubSpot association result */
-interface HubSpotAssociationResult {
-  id: string
 }
 
 /** HubSpot error response */
@@ -134,6 +150,11 @@ export const hubspotInfo: ProviderInfo = {
   optionalConfig: ['baseUrl'],
 }
 
+/** A date of a record, if HubSpot gives it. It gives `null` for a property without a value. */
+function dateOf<Name extends string>(name: Name, value: string | null | undefined) {
+  return (value ? { [name]: new Date(value) } : {}) as { [Key in Name]?: Date }
+}
+
 /**
  * Map HubSpot contact properties to CRMContactData
  */
@@ -143,13 +164,13 @@ function mapContactFromHubSpot(contact: HubSpotContact): CRMContactData {
     id: contact.id,
     firstName: props['firstname'] || '',
     lastName: props['lastname'] || '',
-    ...(props['email'] !== undefined && { email: props['email'] }),
-    ...(props['phone'] !== undefined && { phone: props['phone'] }),
-    ...(props['company'] !== undefined && { company: props['company'] }),
-    ...(props['jobtitle'] !== undefined && { title: props['jobtitle'] }),
-    ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
-    createdAt: new Date(props['createdate'] || contact.createdAt || Date.now()),
-    updatedAt: new Date(props['lastmodifieddate'] || contact.updatedAt || Date.now()),
+    ...(props['email'] != null && { email: props['email'] }),
+    ...(props['phone'] != null && { phone: props['phone'] }),
+    ...(props['company'] != null && { company: props['company'] }),
+    ...(props['jobtitle'] != null && { title: props['jobtitle'] }),
+    ...(props['hubspot_owner_id'] != null && { ownerId: props['hubspot_owner_id'] }),
+    ...dateOf('createdAt', props['createdate'] || contact.createdAt),
+    ...dateOf('updatedAt', props['lastmodifieddate'] || contact.updatedAt),
   }
 }
 
@@ -161,46 +182,43 @@ function mapDealFromHubSpot(deal: HubSpotDeal): DealData {
   return {
     id: deal.id,
     name: props['dealname'] || '',
-    ...(props['amount'] !== undefined && { value: parseFloat(props['amount']) }),
-    ...(props['deal_currency_code'] !== undefined && { currency: props['deal_currency_code'] }),
+    ...(props['amount'] && { value: parseFloat(props['amount']) }),
+    ...(props['deal_currency_code'] != null && { currency: props['deal_currency_code'] }),
     stage: props['dealstage'] || '',
-    ...(props['hs_deal_stage_probability'] !== undefined && {
+    ...(props['hs_deal_stage_probability'] && {
       probability: parseFloat(props['hs_deal_stage_probability']),
     }),
-    ...(props['associatedcontactid'] !== undefined && { contactId: props['associatedcontactid'] }),
-    ...(props['associatedcompanyid'] !== undefined && { companyId: props['associatedcompanyid'] }),
-    ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
-    ...(props['closedate'] !== undefined && { closeDate: new Date(props['closedate']) }),
-    createdAt: new Date(props['createdate'] || deal.createdAt || Date.now()),
-    updatedAt: new Date(props['hs_lastmodifieddate'] || deal.updatedAt || Date.now()),
-    ...(props['hs_date_entered_closedwon'] !== undefined && {
-      wonAt: new Date(props['hs_date_entered_closedwon']),
-    }),
-    ...(props['hs_date_entered_closedlost'] !== undefined && {
-      lostAt: new Date(props['hs_date_entered_closedlost']),
-    }),
+    ...(props['associatedcontactid'] != null && { contactId: props['associatedcontactid'] }),
+    ...(props['associatedcompanyid'] != null && { companyId: props['associatedcompanyid'] }),
+    ...(props['hubspot_owner_id'] != null && { ownerId: props['hubspot_owner_id'] }),
+    ...dateOf('closeDate', props['closedate']),
+    ...dateOf('createdAt', props['createdate'] || deal.createdAt),
+    ...dateOf('updatedAt', props['hs_lastmodifieddate'] || deal.updatedAt),
+    ...dateOf('wonAt', props['hs_date_entered_closedwon']),
+    ...dateOf('lostAt', props['hs_date_entered_closedlost']),
   }
 }
 
 /**
- * Map HubSpot engagement to CRMActivityData
+ * Map a HubSpot activity to CRMActivityData
  */
-function mapActivityFromHubSpot(engagement: HubSpotEngagement, contactId: string): CRMActivityData {
-  const props = engagement.properties || {}
+function mapActivityFromHubSpot(
+  type: ActivityType,
+  activity: HubSpotActivity,
+  contactId: string
+): CRMActivityData {
+  const props = activity.properties || {}
+  const { subject, body } = ACTIVITIES[type]
   return {
-    id: engagement.id,
-    type: props['hs_engagement_type'] || 'note',
-    subject: props['hs_engagement_subject'] || '',
-    body: props['hs_note_body'] || props['hs_email_text'] || '',
+    id: activity.id,
+    type,
+    subject: (subject && props[subject]) || '',
+    ...(props[body] && { body: props[body] }),
     contactId,
     ownerId: props['hubspot_owner_id'] || '',
-    ...(props['hs_task_due_date'] !== undefined && {
-      dueDate: new Date(props['hs_task_due_date']),
-    }),
-    ...(props['hs_engagement_completed_at'] !== undefined && {
-      completedAt: new Date(props['hs_engagement_completed_at']),
-    }),
-    createdAt: new Date(props['hs_createdate'] || engagement.createdAt || Date.now()),
+    // For a task, this is when it is due
+    ...(type === 'task' && dateOf('dueDate', props['hs_timestamp'])),
+    ...dateOf('createdAt', activity.createdAt),
   }
 }
 
@@ -211,81 +229,61 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
   let accessToken: string
   let baseUrl: string
 
-  // Helper function to associate deal with contact
-  async function associateDealWithContact(dealId: string, contactId: string): Promise<void> {
-    try {
-      const response = await fetch(
-        `${baseUrl}/objects/deals/${dealId}/associations/contacts/${contactId}/deal_to_contact`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      )
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-    } catch (error) {
-      // Log but don't throw - association is optional
-      console.warn('Failed to associate deal with contact:', error)
+  /** Asks for JSON. Any error is thrown, with the message of HubSpot. */
+  async function requestJson<T>(url: string, body?: object): Promise<T> {
+    const response = await fetch(url, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    })
+    if (!response.ok) {
+      const { message } = (await response.json().catch(() => ({}))) as HubSpotErrorResponse
+      throw new Error(message || `HTTP ${response.status}`)
     }
+    return (await response.json()) as T
   }
 
-  // Helper function to associate deal with company
-  async function associateDealWithCompany(dealId: string, companyId: string): Promise<void> {
-    try {
-      const response = await fetch(
-        `${baseUrl}/objects/deals/${dealId}/associations/companies/${companyId}/deal_to_company`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
+  /** The activities of one type that belong to a contact */
+  async function activitiesOf(type: ActivityType, contactId: string): Promise<CRMActivityData[]> {
+    const { objects, subject, body } = ACTIVITIES[type]
+    const ids: string[] = []
+    let after: string | undefined
+    do {
+      // Only version 4 lists associations in pages
+      const page = await requestJson<HubSpotListResponse<{ toObjectId: string | number }>>(
+        `${baseUrl.replace(/\/v3$/, '/v4')}/objects/contacts/${encodeURIComponent(
+          contactId
+        )}/associations/${objects}${after ? `?after=${encodeURIComponent(after)}` : ''}`
       )
+      ids.push(...page.results.map(({ toObjectId }) => String(toObjectId)))
+      after = page.paging?.next?.after
+    } while (after)
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+    const activities: CRMActivityData[] = []
+    for (let start = 0; start < ids.length; start += BATCH_SIZE) {
+      const { results, errors } = await requestJson<{
+        results: HubSpotActivity[]
+        errors?: { message?: string }[]
+      }>(`${baseUrl}/objects/${objects}/batch/read`, {
+        properties: [...(subject ? [subject] : []), body, 'hs_timestamp', 'hubspot_owner_id'],
+        inputs: ids.slice(start, start + BATCH_SIZE).map((id) => ({ id })),
+      })
+      if (errors?.length) {
+        throw new Error(errors[0]?.message || `HubSpot did not give all ${objects}`)
       }
-    } catch (error) {
-      // Log but don't throw - association is optional
-      console.warn('Failed to associate deal with company:', error)
+      activities.push(...results.map((item) => mapActivityFromHubSpot(type, item, contactId)))
     }
-  }
-
-  // Helper function to associate engagement with contact
-  async function associateEngagementWithContact(
-    engagementId: string,
-    contactId: string
-  ): Promise<void> {
-    try {
-      const response = await fetch(
-        `${baseUrl}/objects/engagements/${engagementId}/associations/contacts/${contactId}/engagement_to_contact`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      )
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-    } catch (error) {
-      console.warn('Failed to associate engagement with contact:', error)
-    }
+    return activities
   }
 
   return {
     info: hubspotInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       baseUrl = (cfg.baseUrl as string) || HUBSPOT_API_URL
 
@@ -388,9 +386,6 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotContact
         return mapContactFromHubSpot(data)
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get contact: ${error instanceof Error ? error.message : 'Unknown error'}`
         )
@@ -444,6 +439,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
     },
 
     async listContacts(options?: ContactListOptions): Promise<PaginatedResult<CRMContactData>> {
+      refuseOptions('hubspot.listContacts', options, ['ownerId', 'company', 'offset'])
       const params = new URLSearchParams({
         limit: String(options?.limit || 100),
       })
@@ -467,9 +463,9 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotListResponse<HubSpotContact>
         return {
           items: (data.results || []).map(mapContactFromHubSpot),
-          ...(data.total !== undefined && { total: data.total }),
+          ...(data.total != null && { total: data.total }),
           hasMore: !!data.paging?.next,
-          ...(data.paging?.next?.after !== undefined && { nextCursor: data.paging.next.after }),
+          ...(data.paging?.next?.after != null && { nextCursor: data.paging.next.after }),
         }
       } catch (error) {
         throw new Error(
@@ -537,6 +533,11 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       if (deal.probability !== undefined)
         properties['hs_deal_stage_probability'] = String(deal.probability)
 
+      const associations = [
+        ...(deal.contactId ? [linkTo(deal.contactId, DEAL_TO_CONTACT)] : []),
+        ...(deal.companyId ? [linkTo(deal.companyId, DEAL_TO_PRIMARY_COMPANY)] : []),
+      ]
+
       try {
         const response = await fetch(`${baseUrl}/objects/deals`, {
           method: 'POST',
@@ -544,7 +545,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ properties }),
+          body: JSON.stringify({ properties, ...(associations.length > 0 && { associations }) }),
         })
 
         if (!response.ok) {
@@ -553,19 +554,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         }
 
         const data = (await response.json()) as HubSpotDeal
-        const dealData = mapDealFromHubSpot(data)
-
-        // Associate with contact if specified
-        if (deal.contactId) {
-          await associateDealWithContact(dealData.id, deal.contactId)
-        }
-
-        // Associate with company if specified
-        if (deal.companyId) {
-          await associateDealWithCompany(dealData.id, deal.companyId)
-        }
-
-        return dealData
+        return mapDealFromHubSpot(data)
       } catch (error) {
         throw new Error(
           `Failed to create deal: ${error instanceof Error ? error.message : 'Unknown error'}`
@@ -593,9 +582,6 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotDeal
         return mapDealFromHubSpot(data)
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get deal: ${error instanceof Error ? error.message : 'Unknown error'}`
         )
@@ -603,6 +589,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
     },
 
     async updateDeal(dealId: string, updates: Partial<CreateDealOptions>): Promise<DealData> {
+      refuseOptions('hubspot.updateDeal', updates, ['contactId', 'companyId'])
       const properties: Record<string, string> = {}
 
       if (updates.name !== undefined) properties['dealname'] = updates.name
@@ -638,6 +625,13 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
     },
 
     async listDeals(options?: DealListOptions): Promise<PaginatedResult<DealData>> {
+      refuseOptions('hubspot.listDeals', options, [
+        'stage',
+        'ownerId',
+        'minValue',
+        'maxValue',
+        'offset',
+      ])
       const params = new URLSearchParams({
         limit: String(options?.limit || 100),
       })
@@ -661,9 +655,9 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
         const data = (await response.json()) as HubSpotListResponse<HubSpotDeal>
         return {
           items: (data.results || []).map(mapDealFromHubSpot),
-          ...(data.total !== undefined && { total: data.total }),
+          ...(data.total != null && { total: data.total }),
           hasMore: !!data.paging?.next,
-          ...(data.paging?.next?.after !== undefined && { nextCursor: data.paging.next.after }),
+          ...(data.paging?.next?.after != null && { nextCursor: data.paging.next.after }),
         }
       } catch (error) {
         throw new Error(
@@ -672,60 +666,42 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       }
     },
 
+    /**
+     * Log an activity of a contact. HubSpot requires a `dueDate` for a task. A note has no subject at
+     * HubSpot, so it is the first line of the text.
+     */
     async logActivity(
       contactId: string,
       activity: CreateActivityOptions
     ): Promise<CRMActivityData> {
-      // Map activity type to HubSpot engagement type
-      const engagementType =
-        activity.type === 'email'
-          ? 'EMAIL'
-          : activity.type === 'call'
-          ? 'CALL'
-          : activity.type === 'meeting'
-          ? 'MEETING'
-          : activity.type === 'task'
-          ? 'TASK'
-          : 'NOTE'
-
-      const properties: Record<string, string> = {
-        hs_engagement_type: engagementType.toLowerCase(),
-        hs_engagement_subject: activity.subject,
+      const { type, subject, body, dueDate } = activity
+      if (!Object.hasOwn(ACTIVITIES, type ?? '')) {
+        throw new Error(
+          'hubspot.logActivity() needs a type: call, email, meeting, task or note. Nothing was done.'
+        )
       }
-
-      if (activity.body) {
-        if (engagementType === 'NOTE') {
-          properties['hs_note_body'] = activity.body
-        } else if (engagementType === 'EMAIL') {
-          properties['hs_email_text'] = activity.body
+      refuseOptions('hubspot.logActivity', activity, ['duration'])
+      if (type === 'task') {
+        if (!dueDate) {
+          throw new Error('hubspot.logActivity() needs a dueDate for a task, so nothing was done.')
         }
+      } else {
+        refuseOptions('hubspot.logActivity', activity, ['dueDate'], `for the type ${type}`)
       }
 
-      if (activity.dueDate) {
-        properties['hs_task_due_date'] = activity.dueDate.toISOString()
-      }
-
+      const names = ACTIVITIES[type]
+      const text = names.subject ? body : [subject, body].filter(Boolean).join('\n\n')
       try {
-        const response = await fetch(`${baseUrl}/objects/engagements`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
+        const logged = await requestJson<HubSpotActivity>(`${baseUrl}/objects/${names.objects}`, {
+          properties: {
+            // When a task is due, and when any other activity happened
+            hs_timestamp: (dueDate ?? new Date()).toISOString(),
+            ...(names.subject && { [names.subject]: subject }),
+            ...(text && { [names.body]: text }),
           },
-          body: JSON.stringify({ properties }),
+          associations: [linkTo(contactId, names.toContact)],
         })
-
-        if (!response.ok) {
-          const errorData = (await response.json().catch(() => ({}))) as HubSpotErrorResponse
-          throw new Error(errorData.message || `HTTP ${response.status}`)
-        }
-
-        const data = (await response.json()) as HubSpotEngagement
-
-        // Associate engagement with contact
-        await associateEngagementWithContact(data.id, contactId)
-
-        return mapActivityFromHubSpot(data, contactId)
+        return mapActivityFromHubSpot(type, logged, contactId)
       } catch (error) {
         throw new Error(
           `Failed to log activity: ${error instanceof Error ? error.message : 'Unknown error'}`
@@ -733,49 +709,14 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       }
     },
 
+    /** All calls, emails, meetings, notes and tasks of a contact, one type after the other */
     async listActivities(contactId: string): Promise<CRMActivityData[]> {
       try {
-        // Get associated engagements for the contact
-        const response = await fetch(
-          `${baseUrl}/objects/contacts/${contactId}/associations/engagements`,
-          {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-          }
-        )
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+        const activities: CRMActivityData[] = []
+        for (const type of Object.keys(ACTIVITIES) as ActivityType[]) {
+          activities.push(...(await activitiesOf(type, contactId)))
         }
-
-        const data = (await response.json()) as HubSpotListResponse<HubSpotAssociationResult>
-        const engagementIds = (data.results || []).map((r) => r.id)
-
-        if (engagementIds.length === 0) {
-          return []
-        }
-
-        // Fetch engagement details in batch
-        const engagements = await Promise.all(
-          engagementIds.map(async (id: string) => {
-            const engResponse = await fetch(`${baseUrl}/objects/engagements/${id}`, {
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-              },
-            })
-            if (engResponse.ok) {
-              return (await engResponse.json()) as HubSpotEngagement
-            }
-            return null
-          })
-        )
-
-        return engagements
-          .filter((eng): eng is HubSpotEngagement => eng !== null)
-          .map((eng) => mapActivityFromHubSpot(eng, contactId))
+        return activities
       } catch (error) {
         throw new Error(
           `Failed to list activities: ${error instanceof Error ? error.message : 'Unknown error'}`

@@ -18,14 +18,19 @@ export interface SDKConfig {
   token?: string
   /** Default namespace for database operations */
   ns?: string
-  /** Cloudflare AI Gateway URL (e.g., https://gateway.ai.cloudflare.com/v1/{account}/{gateway}) */
+  /**
+   * Cloudflare AI Gateway URL (e.g., https://gateway.ai.cloudflare.com/v1/{account}/{gateway}).
+   * Without it, `ai` and semantic search of a local SDK throw.
+   */
   aiGatewayUrl?: string
   /** Cloudflare AI Gateway authentication token */
   aiGatewayToken?: string
 }
 
 /**
- * Network access configuration
+ * Network access configuration. Without it, a script can reach the whole network of the host. For
+ * `ai-evaluate/node`, that includes `localhost` and the private network of your machine, so use
+ * `false` or a list for code that you do not trust.
  *
  * @example
  * fetch: true           // allow all (default)
@@ -175,7 +180,7 @@ export interface EvaluateOptions {
   /**
    * Network access control, enforced by the runtime as the loaded worker's
    * `globalOutbound` - never by code inside the isolate:
-   * - true: allow all (default)
+   * - true: allow all (default), for `ai-evaluate/node` also `localhost` and the private network
    * - false/null: block all (`globalOutbound: null`; `fetch()` rejects with
    *   the runtime's own message)
    * - string[]: allowlist of hosts (wildcards: '*.example.com'), served by
@@ -464,7 +469,7 @@ export interface WorkerStub {
 }
 
 /**
- * Test service core - returned by connect() (from ai-tests)
+ * Test service core - returned by open() (from ai-tests)
  */
 export interface TestServiceCore {
   expect(value: unknown, message?: string): unknown
@@ -486,10 +491,18 @@ export interface TestServiceCore {
 /**
  * Test service binding type - WorkerEntrypoint (from ai-tests)
  */
-export interface TestServiceBinding {
-  /** Get a test service instance via RPC */
-  connect(): Promise<TestServiceCore>
-}
+export type TestServiceBinding =
+  | {
+      /** Get a test service instance via RPC */
+      open(): Promise<TestServiceCore>
+    }
+  | {
+      /**
+       * @deprecated Provide `open()`. On a service binding `connect` is the built-in
+       * method that opens a TCP socket; only an object that is not one can supply this.
+       */
+      connect(): Promise<TestServiceCore>
+    }
 
 /**
  * The host Worker environment `evaluate()` runs against.

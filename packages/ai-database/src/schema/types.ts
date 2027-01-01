@@ -6,6 +6,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import type {
   ParsedField,
   ParsedEntity,
@@ -56,7 +57,9 @@ export interface ReferenceSpec {
   resolved: boolean
   /** Natural language prompt for generation */
   prompt?: string
-  /** Generated natural language text (before resolution) */
+  /** The hint of the caller, if there is one */
+  hint?: string
+  /** The hint, or else generated natural language text (before resolution) */
   generatedText?: string
   /** Source entity's $instructions for context propagation */
   sourceInstructions?: string
@@ -303,7 +306,7 @@ export interface DBAction {
   /** Object data/parameters for the action */
   objectData?: Record<string, unknown>
   /** Action status */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
   /** Current progress count */
   progress?: number
   /** Total items to process */
@@ -515,6 +518,7 @@ export interface NLQueryContext {
     singular: string
     plural: string
     fields: string[]
+    /** `to` has every type of a union, as in the schema: `'Person|Company'` */
     relationships: Array<{ name: string; to: string; cardinality: string }>
   }>
   /** The specific type being queried (if any) */
@@ -533,7 +537,7 @@ export interface NLQueryPlan {
   filters?: Record<string, unknown>
   /** Search terms */
   search?: string
-  /** Time range */
+  /** Keep records created in this range, both ends included */
   timeRange?: { since?: Date; until?: Date }
   /** Relationships to follow */
   include?: string[]

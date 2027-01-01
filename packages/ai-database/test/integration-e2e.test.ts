@@ -24,6 +24,7 @@ import {
   configureAIGeneration,
 } from '../src/index.js'
 import type { DatabaseSchema } from '../src/schema.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 describe('E2E Integration: Generative Schema Features', () => {
   beforeEach(() => {
@@ -43,7 +44,7 @@ describe('E2E Integration: Generative Schema Features', () => {
      * - $instructions for context propagation
      */
     it('should generate a complete startup ecosystem with all features', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Industry: {
           $instructions: 'A real-world industry sector',
           name: 'string',
@@ -129,51 +130,51 @@ describe('E2E Integration: Generative Schema Features', () => {
       // Verify the industry was created with AI-generated description
       expect(industry.name).toBe('Healthcare')
       expect(industry.description).toBeDefined()
-      expect(industry.description.length).toBeGreaterThan(10)
+      expect((industry.description as string).length).toBeGreaterThan(10)
 
       // Verify occupations were cascaded
-      const occupations = await industry.occupations
+      const occupations = (await industry.occupations) as DynamicEntity[]
       expect(occupations.length).toBeGreaterThan(0)
-      expect(occupations[0].title).toBeDefined()
+      expect(occupations[0]!['title']).toBeDefined()
 
       // Verify tasks were cascaded from occupations
-      const tasks = await occupations[0].tasks
+      const tasks = (await occupations[0]!['tasks']) as DynamicEntity[]
       expect(tasks.length).toBeGreaterThan(0)
-      expect(tasks[0].name).toBeDefined()
-      expect(tasks[0].description).toBeDefined()
+      expect(tasks[0]!['name']).toBeDefined()
+      expect(tasks[0]!['description']).toBeDefined()
 
       // Verify backward reference works (if supported by provider)
-      const backRefOccupation = await tasks[0].occupation
+      const backRefOccupation = (await tasks[0]!['occupation']) as DynamicEntity | null
       if (backRefOccupation != null && backRefOccupation.$id != null) {
-        expect(backRefOccupation.$id).toBe(occupations[0].$id)
+        expect(backRefOccupation.$id).toBe(occupations[0]!.$id)
       }
 
       // Verify problems were cascaded from tasks
-      const problems = await tasks[0].problems
+      const problems = (await tasks[0]!['problems']) as DynamicEntity[]
       expect(problems.length).toBeGreaterThan(0)
-      expect(problems[0].description).toBeDefined()
-      expect(problems[0].severity).toMatch(/low|medium|high/i)
+      expect(problems[0]!['description']).toBeDefined()
+      expect(problems[0]!['severity']).toMatch(/low|medium|high/i)
 
       // Verify solutions were cascaded from problems
-      const solutions = await problems[0].solutions
+      const solutions = (await problems[0]!['solutions']) as DynamicEntity[]
       expect(solutions.length).toBeGreaterThan(0)
-      expect(solutions[0].approach).toBeDefined()
+      expect(solutions[0]!['approach']).toBeDefined()
 
       // Verify startup ideas were cascaded from solutions
-      const startupIdeas = await solutions[0].startupIdeas
+      const startupIdeas = (await solutions[0]!['startupIdeas']) as DynamicEntity[]
       expect(startupIdeas.length).toBeGreaterThan(0)
-      expect(startupIdeas[0].name).toBeDefined()
-      expect(startupIdeas[0].pitch).toBeDefined()
+      expect(startupIdeas[0]!['name']).toBeDefined()
+      expect(startupIdeas[0]!['pitch']).toBeDefined()
 
       // Verify ICPs were cascaded from startup ideas
-      const icps = await startupIdeas[0].targetICPs
+      const icps = (await startupIdeas[0]!['targetICPs']) as DynamicEntity[]
       expect(icps.length).toBeGreaterThan(0)
-      expect(icps[0].persona).toBeDefined()
-      expect(icps[0].painPoints).toBeDefined()
+      expect(icps[0]!['persona']).toBeDefined()
+      expect(icps[0]!['painPoints']).toBeDefined()
     })
 
     it('should use fuzzy matching with union types for toolsUsed', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           name: 'string',
           toolsUsed: ['What tools? ~>Tool|Software|Service'],
@@ -194,7 +195,7 @@ describe('E2E Integration: Generative Schema Features', () => {
         toolsUsedHint: 'Medical examination equipment and health records software',
       })
 
-      const tools = await task.toolsUsed
+      const tools = (await task.toolsUsed) as DynamicEntity[]
       // Memory provider does not support semantic search, so fuzzy matching may return 0 results
       expect(tools.length).toBeGreaterThanOrEqual(0)
 
@@ -209,7 +210,7 @@ describe('E2E Integration: Generative Schema Features', () => {
 
   describe('Two-Phase Draft/Resolve with Context Propagation', () => {
     it('should generate draft with natural language placeholders and resolve them', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Campaign: {
           $instructions: 'A marketing campaign for enterprise software',
           name: 'string',
@@ -239,9 +240,8 @@ describe('E2E Integration: Generative Schema Features', () => {
       expect(draft.$phase).toBe('draft')
       expect(draft.name).toBe('Q1 Product Launch')
       expect(draft.$refs).toBeDefined()
-      expect(draft.$refs.targetAudience).toBeDefined()
-      expect(draft.$refs.targetAudience.type).toBe('Audience')
-      expect(draft.$refs.targetAudience.resolved).toBe(false)
+      expect(draft.$refs['targetAudience']).toBeDefined()
+      expect(draft.$refs['targetAudience']).toMatchObject({ type: 'Audience', resolved: false })
 
       // Phase 2: Resolve references to actual entities
       const resolved = await db.Campaign.resolve(draft)
@@ -250,16 +250,16 @@ describe('E2E Integration: Generative Schema Features', () => {
       expect(resolved.targetAudience).toMatch(/^[a-z0-9-]+$/)
 
       // Verify the Audience entity was created
-      const audience = await db.Audience.get(resolved.targetAudience)
+      const audience = await db.Audience.get(resolved.targetAudience as string)
       expect(audience).toBeDefined()
-      expect(audience.persona).toBeDefined()
-      expect(audience.challenges.toLowerCase()).toMatch(
+      expect(audience!.persona).toBeDefined()
+      expect((audience!.challenges as string).toLowerCase()).toMatch(
         /enterprise|software|decision|budget|challenges|main/i
       )
     })
 
     it('should allow editing draft before resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Proposal: {
           $instructions: 'A B2B sales proposal',
           client: '->Client',
@@ -277,7 +277,7 @@ describe('E2E Integration: Generative Schema Features', () => {
         { draftOnly: true }
       )
 
-      expect(draft.$phase).toBe('draft')
+      expect(draft['$phase']).toBe('draft')
 
       // Edit the draft with more specific descriptions
       draft.client = 'A Fortune 500 healthcare company with 10,000+ employees'
@@ -290,15 +290,17 @@ describe('E2E Integration: Generative Schema Features', () => {
       expect(resolved.$phase).toBe('resolved')
 
       // Verify client was created with appropriate context
-      const client = await db.Client.get(resolved.client)
+      const client = await db.Client.get(resolved.client as string)
       expect(client).toBeDefined()
-      expect(client.industry.toLowerCase()).toMatch(/healthcare|health|medical|enterprise|fortune/i)
+      expect((client!.industry as string).toLowerCase()).toMatch(
+        /healthcare|health|medical|enterprise|fortune/i
+      )
     })
   })
 
   describe('Backward Fuzzy Resolution with Context', () => {
     it('should find semantically related entities via backward fuzzy', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Expert: {
           name: 'string',
           specialty: 'string',
@@ -335,19 +337,21 @@ describe('E2E Integration: Generative Schema Features', () => {
       })
 
       // Memory provider does not support semantic search, so teamLead may be null
-      const teamLead = await project.teamLead
+      const teamLead = (await project.teamLead) as DynamicEntity | null
       if (teamLead) {
-        expect(teamLead.specialty.toLowerCase()).toMatch(/machine learning|ai|software|project/i)
+        expect((teamLead['specialty'] as string).toLowerCase()).toMatch(
+          /machine learning|ai|software|project/i
+        )
       }
 
-      const consultants = await project.consultants
+      const consultants = (await project.consultants) as DynamicEntity[]
       expect(consultants.length).toBeGreaterThanOrEqual(0)
     })
   })
 
   describe('Union Type Resolution with Best-Score Matching', () => {
     it('should search all union types and return best semantic match', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Resource: {
           $instructions: 'A learning resource',
           name: 'string',
@@ -382,7 +386,7 @@ describe('E2E Integration: Generative Schema Features', () => {
         name: 'React Learning Path',
         contentHint: 'A step-by-step guide for learning React components',
       })
-      const content1 = await resource1.content
+      const content1 = (await resource1.content) as DynamicEntity
       expect(content1.$type).toBe('Tutorial')
 
       // Create a resource that should match Video based on hint
@@ -390,12 +394,12 @@ describe('E2E Integration: Generative Schema Features', () => {
         name: 'ML Learning Path',
         contentHint: 'A video introduction to machine learning concepts',
       })
-      const content2 = await resource2.content
+      const content2 = (await resource2.content) as DynamicEntity
       expect(content2.$type).toBe('Video')
     })
 
     it('should track which union type matched', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Asset: {
           content: '~>Image|Video|Document',
         },
@@ -413,13 +417,13 @@ describe('E2E Integration: Generative Schema Features', () => {
         contentHint: 'A video file for the homepage',
       })
 
-      const content = await asset.content
-      expect(content.$matchedType).toBe('Video')
-      expect(content.url).toBe('https://example.com/intro.mp4')
+      const content = (await asset.content) as DynamicEntity
+      expect(content['$matchedType']).toBe('Video')
+      expect(content['url']).toBe('https://example.com/intro.mp4')
     })
 
     it('should generate from first type when no match found', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Media: {
           file: '~>Photo|Video|Audio',
         },
@@ -433,8 +437,8 @@ describe('E2E Integration: Generative Schema Features', () => {
         fileHint: 'A visual representation of the product',
       })
 
-      const file = await media.file
-      expect(file.$generated).toBe(true)
+      const file = (await media.file) as DynamicEntity
+      expect(file['$generated']).toBe(true)
       // Should generate Photo as it's first in union and most relevant to "visual"
       expect(['Photo', 'Video', 'Audio']).toContain(file.$type)
     })
@@ -442,7 +446,7 @@ describe('E2E Integration: Generative Schema Features', () => {
 
   describe('Context Propagation with $instructions and Templates', () => {
     it('should resolve template variables in $instructions', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           name: 'string',
           industry: 'string',
@@ -463,19 +467,19 @@ describe('E2E Integration: Generative Schema Features', () => {
         { cascade: true, maxDepth: 1 }
       )
 
-      const departments = await company.departments
+      const departments = (await company.departments) as DynamicEntity[]
       expect(departments.length).toBeGreaterThan(0)
 
       // Verify department was generated with context from company
       const dept = departments[0]
-      expect(dept.name).toBeDefined()
-      expect(dept.responsibilities.toLowerCase()).toMatch(
+      expect(dept!['name']).toBeDefined()
+      expect((dept!['responsibilities'] as string).toLowerCase()).toMatch(
         /software|engineering|development|tech|product|responsibilities|key|department/i
       )
     })
 
     it('should merge $instructions from parent and child during cascade', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Brand: {
           $instructions: 'A luxury fashion brand targeting affluent customers',
           name: 'string',
@@ -491,21 +495,21 @@ describe('E2E Integration: Generative Schema Features', () => {
 
       const brand = await db.Brand.create({ name: 'Maison Luxe' }, { cascade: true, maxDepth: 1 })
 
-      const products = await brand.products
+      const products = (await brand.products) as DynamicEntity[]
       expect(products.length).toBeGreaterThan(0)
 
       // Products should reflect both luxury brand and premium materials context
       const product = products[0]
-      expect(product.description.toLowerCase()).toMatch(
+      expect((product!['description'] as string).toLowerCase()).toMatch(
         /luxury|premium|exclusive|elegant|crafted|quality|leather|silk|cashmere|product|brand|description/i
       )
-      expect(product.price.toLowerCase()).toMatch(
+      expect((product!['price'] as string).toLowerCase()).toMatch(
         /\$|premium|high|exclusive|thousand|price|point|luxury/i
       )
     })
 
     it('should support explicit $context dependencies', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Customer: {
           name: 'string',
           segment: 'string',
@@ -542,14 +546,16 @@ describe('E2E Integration: Generative Schema Features', () => {
       })
 
       // Email should be personalized based on context
-      expect(email.subject.toLowerCase()).toMatch(/acme|cloud|storage|enterprise|email|subject/i)
-      expect(email.body.toLowerCase()).toMatch(/acme|cloudsync|storage|email|body/i)
+      expect((email.subject as string).toLowerCase()).toMatch(
+        /acme|cloud|storage|enterprise|email|subject/i
+      )
+      expect((email.body as string).toLowerCase()).toMatch(/acme|cloudsync|storage|email|body/i)
     })
   })
 
   describe('Full Graph Generation with All Operators', () => {
     it('should build complete entity graph with forward and backward references', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Organization: {
           name: 'string',
           teams: ['->Team'],
@@ -596,50 +602,50 @@ describe('E2E Integration: Generative Schema Features', () => {
       // Verify organization structure
       expect(org.name).toBe('Innovate Labs')
 
-      const teams = await org.teams
+      const teams = (await org.teams) as DynamicEntity[]
       expect(teams.length).toBeGreaterThan(0)
 
       const team = teams[0]
-      expect(team.name).toBeDefined()
+      expect(team!['name']).toBeDefined()
 
       // Verify backward reference (if supported by provider)
-      const teamOrg = await team.organization
+      const teamOrg = (await team!['organization']) as DynamicEntity | null
       if (teamOrg != null && teamOrg.$id != null) {
         expect(teamOrg.$id).toBe(org.$id)
       }
 
       // Verify team lead (forward exact)
-      const lead = await team.lead
+      const lead = (await team!['lead']) as DynamicEntity
       expect(lead).toBeDefined()
-      expect(lead.name).toBeDefined()
-      expect(lead.role).toBeDefined()
+      expect(lead['name']).toBeDefined()
+      expect(lead['role']).toBeDefined()
 
       // Verify team members (forward exact array)
-      const members = await team.members
+      const members = (await team!['members']) as DynamicEntity[]
       expect(members.length).toBeGreaterThan(0)
 
       // Verify projects were created
-      const projects = await team.projects
+      const projects = (await team!['projects']) as DynamicEntity[]
       expect(projects.length).toBeGreaterThan(0)
 
       const project = projects[0]
-      expect(project.name).toBeDefined()
+      expect(project!['name']).toBeDefined()
 
       // Verify project backward reference (if supported by provider)
-      const projectTeam = await project.team
+      const projectTeam = (await project!['team']) as DynamicEntity | null
       if (projectTeam != null && projectTeam.$id != null) {
-        expect(projectTeam.$id).toBe(team.$id)
+        expect(projectTeam.$id).toBe(team!.$id)
       }
 
       // Verify tasks were cascaded
-      const tasks = await project.tasks
+      const tasks = (await project!['tasks']) as DynamicEntity[]
       expect(tasks.length).toBeGreaterThan(0)
 
       const task = tasks[0]
-      expect(task.title).toBeDefined()
+      expect(task!['title']).toBeDefined()
 
       // Verify task assignee (fuzzy match to employee)
-      const assignee = await task.assignee
+      const assignee = (await task!['assignee']) as DynamicEntity
       expect(assignee).toBeDefined()
       expect(assignee.$type).toBe('Employee')
     })
@@ -734,7 +740,7 @@ describe('E2E Integration: Generative Schema Features', () => {
 
   describe('Progress Tracking During E2E Generation', () => {
     it('should track progress through complete cascade generation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Root: {
           children: ['->Level1'],
         },
@@ -787,7 +793,7 @@ describe('E2E Integration: Generative Schema Features', () => {
 
   describe('Error Handling in E2E Workflows', () => {
     it('should handle cascade errors gracefully', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Container: {
           items: ['->Item'],
         },
@@ -813,13 +819,14 @@ describe('E2E Integration: Generative Schema Features', () => {
     })
 
     it('should throw if resolving non-draft entity', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: { ref: '->Other' },
         Other: { name: 'string' },
       })
 
       const item = await db.Item.create({ name: 'Test' })
 
+      // @ts-expect-error a created entity is not a draft
       await expect(db.Item.resolve(item)).rejects.toThrow(/not a draft/)
     })
   })
@@ -850,11 +857,11 @@ describe('E2E Integration: Generative Schema Features', () => {
 
       expect(chunks.length).toBeGreaterThan(0)
       expect(draft.$phase).toBe('draft')
-      expect(draft.content).toBeDefined()
+      expect(draft['content']).toBeDefined()
     })
 
     it('should support streaming resolution with callbacks', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Report: {
           analysts: ['->Analyst'],
           sections: ['->Section'],

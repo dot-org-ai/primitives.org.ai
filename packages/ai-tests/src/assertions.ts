@@ -5,6 +5,9 @@
  * Uses Chai under the hood for battle-tested assertions.
  */
 
+// The declarations name the global `Chai`, which only @types/chai declares
+/// <reference types="chai" preserve="true" />
+
 import * as chai from 'chai'
 import { RpcTarget } from 'cloudflare:workers'
 
@@ -172,15 +175,15 @@ export class Assertion extends RpcTarget {
   }
 
   // Type assertions
-  get ok() { this.assertion.ok; return this }
-  get true() { this.assertion.true; return this }
-  get false() { this.assertion.false; return this }
-  get null() { this.assertion.null; return this }
-  get undefined() { this.assertion.undefined; return this }
-  get NaN() { this.assertion.NaN; return this }
-  get exist() { this.assertion.exist; return this }
-  get empty() { this.assertion.empty; return this }
-  get arguments() { this.assertion.arguments; return this }
+  get ok() { void this.assertion.ok; return this }
+  get true() { void this.assertion.true; return this }
+  get false() { void this.assertion.false; return this }
+  get null() { void this.assertion.null; return this }
+  get undefined() { void this.assertion.undefined; return this }
+  get NaN() { void this.assertion.NaN; return this }
+  get exist() { void this.assertion.exist; return this }
+  get empty() { void this.assertion.empty; return this }
+  get arguments() { void this.assertion.arguments; return this }
 
   // Value assertions
   equal(value: unknown, message?: string) {
@@ -346,8 +349,9 @@ export class Assertion extends RpcTarget {
       // First overload: (expected?: string | RegExp, message?: string)
       this.assertion.throw(errorLike, errMsgMatcher as string | undefined)
     } else {
-      // Second overload: (constructor: Error | Function, expected?: string | RegExp, message?: string)
-      this.assertion.throw(errorLike as Error | Function, errMsgMatcher, message)
+      // Second overload: (constructor: Error | Function, expected?: string | RegExp, message?: string).
+      // The cast covers the constructor case, which Chai types as a bare Function.
+      this.assertion.throw(errorLike as Error, errMsgMatcher, message)
     }
     return this
   }
@@ -440,32 +444,32 @@ export class Assertion extends RpcTarget {
   }
 
   toBeTruthy() {
-    this.assertion.ok
+    void this.assertion.ok
     return this
   }
 
   toBeFalsy() {
-    this.assertion.not.ok
+    void this.assertion.not.ok
     return this
   }
 
   toBeNull() {
-    this.assertion.null
+    void this.assertion.null
     return this
   }
 
   toBeUndefined() {
-    this.assertion.undefined
+    void this.assertion.undefined
     return this
   }
 
   toBeDefined() {
-    this.assertion.not.undefined
+    void this.assertion.not.undefined
     return this
   }
 
   toBeNaN() {
-    this.assertion.NaN
+    void this.assertion.NaN
     return this
   }
 
@@ -513,7 +517,7 @@ export class Assertion extends RpcTarget {
       this.assertion.throw(expected)
     } else {
       // Error instance or constructor
-      this.assertion.throw(expected as Error | Function)
+      this.assertion.throw(expected as Error)
     }
     return this
   }

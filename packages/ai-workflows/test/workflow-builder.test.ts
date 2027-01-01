@@ -15,7 +15,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 // ============================================================================
 // These imports will FAIL because WorkflowBuilder does not exist yet.
@@ -24,12 +24,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   workflow,
   WorkflowBuilder,
-  type WorkflowDefinition,
-  type StepDefinition,
-  type StepChain,
-  type ConditionalChain,
-  type LoopChain,
-  type BuiltWorkflow,
   type StepContext,
   type RetryConfig,
 } from '../src/workflow-builder.js'
@@ -44,18 +38,6 @@ const validateOrder = async (input: { orderId: string }) => {
 
 const chargePayment = async (input: { orderId: string; amount: number }) => {
   return { charged: true, transactionId: `txn_${input.orderId}` }
-}
-
-const fulfillOrder = async (input: { orderId: string; transactionId: string }) => {
-  return { fulfilled: true, trackingNumber: `track_${input.orderId}` }
-}
-
-const sendNotification = async (input: { to: string; message: string }) => {
-  return { sent: true }
-}
-
-const processItem = async (input: { item: string; index: number }) => {
-  return { processed: true, item: input.item }
 }
 
 // ============================================================================
@@ -227,23 +209,25 @@ describe('Sequential and Parallel Steps', () => {
     })
 
     it('parallel steps execute concurrently', async () => {
-      const startTimes: Record<string, number> = {}
+      const events: string[] = []
 
       const built = workflow('concurrent')
         .parallel([
           {
             name: 'slow1',
             fn: async () => {
-              startTimes.slow1 = Date.now()
-              await new Promise((r) => setTimeout(r, 50))
+              events.push('slow1:start')
+              await new Promise((r) => setTimeout(r, 10))
+              events.push('slow1:end')
               return { done: 1 }
             },
           },
           {
             name: 'slow2',
             fn: async () => {
-              startTimes.slow2 = Date.now()
-              await new Promise((r) => setTimeout(r, 50))
+              events.push('slow2:start')
+              await new Promise((r) => setTimeout(r, 10))
+              events.push('slow2:end')
               return { done: 2 }
             },
           },
@@ -252,9 +236,8 @@ describe('Sequential and Parallel Steps', () => {
 
       await built.execute({})
 
-      // Both should start at approximately the same time
-      const timeDiff = Math.abs(startTimes.slow1 - startTimes.slow2)
-      expect(timeDiff).toBeLessThan(20)
+      // Both start before either ends
+      expect(events).toEqual(['slow1:start', 'slow2:start', 'slow1:end', 'slow2:end'])
     })
 
     it('parallel results are merged', async () => {
@@ -688,15 +671,16 @@ describe('Loops', () => {
     })
 
     it('supports parallel iteration with concurrency option', async () => {
-      const startTimes: number[] = []
+      const events: string[] = []
 
       const built = workflow('parallel-foreach')
         .step('init', async () => ({ items: [1, 2, 3, 4] }))
         .forEach(
           (ctx) => ctx.result.items,
           workflow('slow-process').step('slow', async () => {
-            startTimes.push(Date.now())
-            await new Promise((r) => setTimeout(r, 50))
+            events.push('start')
+            await new Promise((r) => setTimeout(r, 10))
+            events.push('end')
             return {}
           }),
           { concurrency: 2 }
@@ -705,13 +689,11 @@ describe('Loops', () => {
 
       await built.execute({})
 
-      // With concurrency 2, items 1&2 should start together, then 3&4
-      // So first two should have similar start times, last two should have similar start times
-      const diff12 = Math.abs(startTimes[0] - startTimes[1])
-      const diff34 = Math.abs(startTimes[2] - startTimes[3])
-
-      expect(diff12).toBeLessThan(20)
-      expect(diff34).toBeLessThan(20)
+      // All four items ran, and at most two were in progress at once
+      let running = 0
+      const inProgress = events.map((event) => (event === 'start' ? ++running : --running))
+      expect(events.filter((event) => event === 'start')).toHaveLength(4)
+      expect(Math.max(...inProgress)).toBe(2)
     })
 
     it('handles empty arrays gracefully', async () => {
@@ -866,6 +848,123 @@ describe('Error Handlers', () => {
       expect(result.error).toBe('Step 2 failed')
     })
 
+    it('ends with the error of the handler, and does not call it again for that', async () => {
+      for (const limit of [undefined, 1000]) {
+        const seen: string[] = []
+        const builder = workflow('failing-handler').onError(async (error) => {
+          seen.push(error.message)
+          throw new Error('from the handler')
+        })
+        const built = (limit ? builder.timeout(limit) : builder)
+          .step('step1', async () => {
+            throw new Error('from the step')
+          })
+          .build()
+        await expect(built.execute({})).rejects.toThrow('from the handler')
+        expect(seen).toEqual(['from the step'])
+      }
+    })
+
+    it('keeps the earlier results after abort(), and knows the step', async () => {
+      for (const limit of [undefined, 1000]) {
+        const seen: unknown[] = []
+        const builder = workflow('aborted').onError(async (error, ctx) => {
+          seen.push([error.message, ctx.currentStep, ctx.result])
+          return { failed: true }
+        })
+        const built = (limit ? builder.timeout(limit) : builder)
+          .step('first', async () => ({ first: 1 }))
+          .timeout(1000)
+          .step('second', async () => {
+            throw new Error('x')
+          })
+          // After the timeout of one step, this is for the next step only
+          .onError(async (_error, ctx) => ctx.abort('stop'))
+          .build()
+        expect(await built.execute({})).toEqual({ first: 1, failed: true })
+        expect(seen).toEqual([['stop', 'second', { first: 1 }]])
+      }
+    })
+
+    it('keeps the earlier results after the timeout of the workflow', async () => {
+      let currentStep: string | undefined
+      const built = workflow('slow')
+        .timeout(50)
+        .onError(async (_error, ctx) => {
+          currentStep = ctx.currentStep
+          return { failed: true }
+        })
+        .step('first', async () => ({ first: 1 }))
+        .step('second', () => new Promise(() => {}))
+        .build()
+      expect(await built.execute({})).toEqual({ first: 1, failed: true })
+      expect(currentStep).toBe('second')
+    })
+
+    describe.each(['the timeout of the workflow', 'the error of a step'])('after %s', (cause) => {
+      const endWith = (value: unknown) =>
+        workflow('ends')
+          .timeout(cause.includes('timeout') ? 50 : 10_000)
+          .onError(async () => value)
+          .step('first', async () => ({ first: 1 }))
+          .step('second', async () => {
+            if (cause.includes('timeout')) await new Promise(() => {})
+            throw new Error('x')
+          })
+          .build()
+          .execute({})
+
+      it.each(['failed', '', ['a', 'b']].map((value) => [value]))(
+        'is %j the result, and not split up into its parts',
+        async (value) => expect(await endWith(value)).toEqual(value)
+      )
+
+      it.each([
+        ['a Map', new Map([['a', 1]])],
+        ['a Set', new Set([1])],
+        ['a Date', new Date(0)],
+        ['an Error', Object.assign(new Error('failed'), { code: 'E' })],
+        ['a typed array', new Uint8Array([1, 2])],
+        ['a class instance without fields', new (class Done {})()],
+      ])('is %s the result itself', async (_, value) => expect(await endWith(value)).toBe(value))
+
+      it.each([
+        ['an object without a prototype', Object.assign(Object.create(null), { failed: true })],
+        [
+          'a class instance with fields',
+          new (class Failure {
+            failed = true
+          })(),
+        ],
+      ])('adds %s to the earlier results', async (_, value) =>
+        expect(await endWith(value)).toEqual({ first: 1, failed: true })
+      )
+
+      it('keeps the earlier results with an empty object', async () =>
+        expect(await endWith({})).toEqual({ first: 1 }))
+
+      it.each([undefined, null])('keeps the earlier results with %j', async (value) =>
+        expect(await endWith(value)).toEqual({ first: 1 })
+      )
+    })
+
+    it('ends with a number after the timeout of the workflow, but not after an error', async () => {
+      const failures: Error[] = []
+      const count = async (error: Error) => failures.push(error)
+      const slow = workflow('slow').timeout(50).onError(count)
+      expect(
+        await slow
+          .step('wait', () => new Promise(() => {}))
+          .build()
+          .execute({})
+      ).toBe(1)
+      const failing = workflow('failing')
+        .onError(count)
+        .step('first', async () => ({ first: 1 }))
+      const built = failing.step('second', () => Promise.reject(new Error('x'))).build()
+      expect(await built.execute({})).toEqual({ first: 1 })
+    })
+
     it('step-level error handler takes precedence over workflow-level', async () => {
       let workflowHandlerCalled = false
 
@@ -898,7 +997,7 @@ describe('Error Handlers', () => {
           handlersCalled.push('handler1')
           throw error // Re-throw to next handler
         })
-        .onError(async (error) => {
+        .onError(async (_error) => {
           handlersCalled.push('handler2')
           return { recovered: true }
         })
@@ -1453,7 +1552,7 @@ describe('Complete Integration Example', () => {
       })
       .retry({ attempts: 3, backoff: 'exponential', delay: 100 })
       .timeout(10000)
-      .onError(async (error, ctx) => ({
+      .onError(async (error, _ctx) => ({
         paymentFailed: true,
         error: error.message,
         refundRequired: false,

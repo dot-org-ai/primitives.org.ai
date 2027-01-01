@@ -11,7 +11,6 @@
  * @packageDocumentation
  */
 
-import { randomUUID } from 'crypto'
 import type { EvalLogEntry, EvalLogListOptions, EvalLogStore } from './types.js'
 
 /**
@@ -28,7 +27,7 @@ export class InMemoryEvalLogStore implements EvalLogStore {
     entry: Omit<EvalLogEntry, '$id' | 'createdAt'> &
       Partial<Pick<EvalLogEntry, '$id' | 'createdAt'>>
   ): Promise<EvalLogEntry> {
-    const $id = entry.$id ?? randomUUID()
+    const $id = entry.$id ?? crypto.randomUUID()
     const createdAt = entry.createdAt ?? Date.now()
     const stored: EvalLogEntry = {
       $id,

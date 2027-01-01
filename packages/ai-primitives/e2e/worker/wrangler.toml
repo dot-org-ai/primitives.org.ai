@@ -7,7 +7,9 @@ name = "ai-primitives-e2e"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
 
-# Service bindings to deployed workers
+# Service bindings to deployed workers. The tests open the namespace 'default', so
+# deploy ai-database with DATABASE_NAMESPACE = "default" and digital-objects with
+# NS_NAMESPACE = "default". Each refuses any other name.
 [[services]]
 binding = "AI_DATABASE"
 service = "ai-database"

@@ -37,13 +37,13 @@ import {
   type ForEachResult,
 } from './ai-promise-db.js'
 import type { EmbeddingsConfig } from './semantic.js'
-import { isDraft, extractRefs, isPlainObject, getSchemaMetadata } from './type-guards.js'
+import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
-import { lookupReference, matchedType } from './dataloader.js'
-import { logWarn } from './logger.js'
+import { logError, logWarn } from './logger.js'
+import { thrownError } from '@org.ai/types'
 
 // =============================================================================
 // Re-exports from modular files
@@ -177,11 +177,27 @@ import {
   type AIGenerationConfig,
   getAIGenerationConfig,
   generateAIFields,
-  generateEntity as cascadeGenerateEntity,
+  generateEntity,
   generateContextAwareValue,
   generateNaturalLanguageContent,
   DEFAULT_MAX_DEPTH,
+  dropDraftText,
+  dropFields,
+  markPlaceholders,
+  type KnownRecords,
 } from './schema/cascade.js'
+import {
+  checkMaxGenerated,
+  countGenerated,
+  generateId,
+  recordWrites,
+  refuseTooMany,
+} from './schema/recorded-writes.js'
+import { withReferenceIds } from './schema/reference-ids.js'
+import type { SystemEntities } from './schema/system-records.js'
+export type { NounEntity, VerbEntity, EdgeEntity } from './schema/system-records.js'
+import { replaceEntity } from './schema/replace.js'
+import { upsertEntity } from './schema/upsert.js'
 
 // Import entity operation factories for internal use
 import {
@@ -192,6 +208,8 @@ import {
   createNounEntityOperations,
   createVerbEntityOperations,
 } from './schema/entity-operations.js'
+import { relationsOfGivenIds } from './schema/union-types.js'
+import { lookupReference, matchedType } from './dataloader.js'
 
 import {
   providerFor,
@@ -200,15 +218,25 @@ import {
   hasSemanticSearch,
   hasEmbeddingsConfig,
   type DBProvider,
-  type SemanticSearchResult,
+  knownProvider,
+  noteHandler,
 } from './schema/provider.js'
 import {
   createRelationHydrator,
   hydrateEntity,
   isPromptField,
+  knownKey,
   resolveNestedPending,
 } from './schema/resolve.js'
+import { countRequired, refuseRequiredCycle } from './schema/required-cycle.js'
+import { readHint } from './schema/exact-match.js'
 import { createNLQueryFn } from './schema/nl-query.js'
+import {
+  resolveBackwardFuzzy,
+  resolveForwardFuzzy,
+  resolveReferenceList,
+  resolveReferenceSpec,
+} from './schema/semantic.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema } from './schema/parse.js'
@@ -260,6 +288,7 @@ import type {
   SearchOptions,
   SemanticSearchOptions,
   HybridSearchOptions,
+  DBEvent,
   EventsAPI,
   ActionsAPI,
   ArtifactsAPI,
@@ -269,7 +298,12 @@ import type {
 } from './schema/types.js'
 
 // Import error handling utilities
-import { wrapDatabaseError, DatabaseError, CapabilityNotSupportedError } from './errors.js'
+import {
+  wrapDatabaseError,
+  DatabaseError,
+  PartialGenerationError,
+  CapabilityNotSupportedError,
+} from './errors.js'
 
 // Re-export linguistic utilities from linguistic.ts
 export {
@@ -294,31 +328,6 @@ import type {
 } from './types.js'
 
 import { Verbs } from './types.js'
-
-// =============================================================================
-// Internal Type Definitions for Type Safety
-// =============================================================================
-
-/**
- * Result from semantic search with matched type info for union types
- * @internal
- */
-interface SemanticMatchResult {
-  id: string
-  type: string
-  score: number
-}
-
-/**
- * Schema metadata fields that can be present in raw EntitySchema
- * Used for type-safe access to $fuzzyThreshold and other schema metadata
- * These are $ prefixed fields that are not FieldDefinitions
- * @internal
- */
-interface SchemaMetadata {
-  $fuzzyThreshold?: number
-  $instructions?: string
-}
 
 /**
  * Create a Noun definition with type inference
@@ -555,6 +564,9 @@ export const SystemSchema: DatabaseSchema = {
  * - Forward: from = typeName, to = relatedType
  * - Backward: from = relatedType, to = typeName
  *
+ * A union has an edge for each of its types. Those after the first have the id `from:name:to`,
+ * because `from:name` belongs to the first.
+ *
  * This enables proper graph traversal where backward edges represent
  * "pointing to" relationships (e.g., Post.comments -> Comments that point TO Post)
  */
@@ -572,8 +584,6 @@ export function createEdgeRecords(
 
       // For backward edges, invert from/to and adjust cardinality
       const isBackward = direction === 'backward'
-      const from = isBackward ? field.relatedType : typeName
-      const to = isBackward ? typeName : field.relatedType
 
       // Cardinality from the perspective of the field definition
       // - Array with backref = many-to-many (Post.tags <-> Tag.posts)
@@ -588,15 +598,21 @@ export function createEdgeRecords(
         cardinality = 'many-to-one'
       }
 
-      edges.push({
-        from,
-        name: fieldName,
-        to,
-        backref: field.backref,
-        cardinality,
-        direction,
-        matchMode,
-      })
+      const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType]
+      for (const [index, type] of types.entries()) {
+        const from = isBackward ? type : typeName
+        const to = isBackward ? typeName : type
+        edges.push({
+          ...(index > 0 && { $id: `${from}:${fieldName}:${to}` }),
+          from,
+          name: fieldName,
+          to,
+          backref: field.backref,
+          cardinality,
+          direction,
+          matchMode,
+        })
+      }
     }
   }
 
@@ -681,8 +697,23 @@ export interface CascadeOptions {
   onProgress?: (progress: CascadeProgress) => void
   /** Error callback for handling cascade errors */
   onError?: (error: Error, context: { type: string; depth: number }) => void
-  /** Stop cascade on first error */
+  /**
+   * Whether a failure stops the cascade (default: true).
+   *
+   * By default create() rejects and removes everything it stored, the root included. With `false`
+   * the cascade skips what failed and goes on, and the returned entity lists the failures in
+   * `$errors`.
+   */
   stopOnError?: boolean
+}
+
+/** A relation that a cascade with `stopOnError: false` could not fill, listed in `$errors` */
+export interface CascadeError {
+  /** Entity that is missing the relation */
+  type: string
+  id: string
+  field: string
+  error: string
 }
 
 /**
@@ -691,6 +722,13 @@ export interface CascadeOptions {
 export interface CreateEntityOptions extends CascadeOptions {
   /** Only create a draft, don't resolve references */
   draftOnly?: boolean
+  /**
+   * The most records that this create() may generate for references, not counting the record itself.
+   * No limit unless it is set. With more, it rejects and undoes what it stored. If required `->`
+   * references alone need more, that is before the first model call. Otherwise the calls made until
+   * then are paid for. Replaces the `maxGenerated` of `DB()`.
+   */
+  maxGenerated?: number
 }
 
 // =============================================================================
@@ -728,6 +766,9 @@ type InferReference<
   ? InferReference<S, First> | InferReference<S, Rest>
   : T extends keyof S
   ? InferEntity<S, T>
+  : // With a back reference: 'Entity.field'
+  T extends `${infer Type}.${string}`
+  ? InferReference<S, Type>
   : string
 
 /**
@@ -772,6 +813,62 @@ export type InferEntity<TSchema extends DatabaseSchema, TEntity extends keyof TS
     ? InferFieldValue<TSchema, TSchema[TEntity][K]>
     : unknown
 }
+
+/** A field that a caller can leave out: optional, or `create()` generates or loads it */
+type IsOptional<Definition> = Definition extends readonly [infer Inner]
+  ? IsOptional<Inner>
+  : Definition extends string
+  ? string extends Definition
+    ? true // Without `as const` the definition is not known
+    : Definition extends
+        | `${string}?`
+        | `->${string}`
+        | `~>${string}`
+        | `<-${string}`
+        | `<~${string}`
+    ? true
+    : Definition extends `${string} | ${string}`
+    ? false
+    : Definition extends `${string}.${string}`
+    ? true
+    : unknown extends FieldToTS<Definition extends `${infer Item}[]` ? Item : Definition>
+    ? true // A description, or the name of a type
+    : false
+  : true
+
+/** A record, or a list of records, can also be given by id */
+type OrId<Value> = Value extends { $id: string }
+  ? Value | string
+  : Value extends Array<infer Item>
+  ? Item extends { $id: string }
+    ? Array<Item | string>
+    : Value
+  : Value
+
+/**
+ * The data for `create()` and `upsert()`. Fields that are optional can be left out, and so can
+ * relations and described fields, which `create()` generates or loads.
+ */
+export type EntityInput<TSchema extends DatabaseSchema, TEntity extends keyof TSchema> = Flat<
+  {
+    [K in keyof TSchema[TEntity] as IsOptional<TSchema[TEntity][K]> extends true ? never : K]: OrId<
+      InferEntity<TSchema, TEntity>[K]
+    >
+  } & {
+    [K in keyof TSchema[TEntity] as IsOptional<TSchema[TEntity][K]> extends true ? K : never]?:
+      | OrId<InferEntity<TSchema, TEntity>[K]>
+      | null
+      | undefined
+  } & {
+    /** What to search for, for a `~>` or `<~` field */
+    [K in keyof TSchema[TEntity] & string as `${K}Hint`]?: unknown
+  }
+>
+/** What `create()` returns. `$errors` is there if a cascade with `stopOnError: false` failed in part */
+export type Created<T> = T & { $errors?: CascadeError[] }
+
+/** One type in place of an intersection, which would accept a text if all fields are optional */
+type Flat<T> = { [K in keyof T]: T[K] }
 
 // =============================================================================
 // Typed Operations
@@ -853,8 +950,10 @@ export interface EntityOperations<T> {
  *   customer: o.customer,  // Batch loaded!
  * }))
  * ```
+ *
+ * `TInput` is the data that `create()` and `upsert()` take, and `update()` in part.
  */
-export interface PipelineEntityOperations<T> {
+export interface PipelineEntityOperations<T, TInput = Omit<T, '$id' | '$type'>> {
   /** Get an entity by ID */
   get(id: string): DBPromise<T | null>
 
@@ -870,13 +969,21 @@ export interface PipelineEntityOperations<T> {
   /** Get first matching entity */
   first(): DBPromise<T | null>
 
-  /** Create a new entity */
-  create(data: Omit<T, '$id' | '$type'>, options?: CreateEntityOptions): Promise<T | Draft<T>>
+  /** Create a new entity. With `draftOnly: true` this is a draft, which is not stored */
+  create(data: TInput, options: CreateEntityOptions & { draftOnly: true }): Promise<Draft<T>>
   create(
     id: string,
-    data: Omit<T, '$id' | '$type'>,
-    options?: CreateEntityOptions
-  ): Promise<T | Draft<T>>
+    data: TInput,
+    options: CreateEntityOptions & { draftOnly: true }
+  ): Promise<Draft<T>>
+  create(data: TInput, options?: CreateEntityOptions & { draftOnly?: false }): Promise<Created<T>>
+  create(
+    id: string,
+    data: TInput,
+    options?: CreateEntityOptions & { draftOnly?: false }
+  ): Promise<Created<T>>
+  create(data: TInput, options?: CreateEntityOptions): Promise<T | Draft<T>>
+  create(id: string, data: TInput, options?: CreateEntityOptions): Promise<T | Draft<T>>
 
   /**
    * Create a draft entity with natural language placeholders for references
@@ -891,7 +998,7 @@ export interface PipelineEntityOperations<T> {
    * // draft.$refs.idea contains reference spec for resolution
    * ```
    */
-  draft(data: Partial<Omit<T, '$id' | '$type'>>, options?: DraftOptions): Promise<Draft<T>>
+  draft(data: Partial<TInput>, options?: DraftOptions): Promise<Draft<T>>
 
   /**
    * Resolve a draft entity by converting natural language references to entity IDs
@@ -909,10 +1016,10 @@ export interface PipelineEntityOperations<T> {
   resolve(draft: Draft<T>, options?: ResolveOptions): Promise<Resolved<T>>
 
   /** Update an entity */
-  update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T>
+  update(id: string, data: Partial<TInput>): Promise<T>
 
   /** Upsert an entity */
-  upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T>
+  upsert(id: string, data: TInput): Promise<T>
 
   /** Delete an entity */
   delete(id: string): Promise<boolean>
@@ -1019,6 +1126,13 @@ export interface DBOptions {
    * ```
    */
   aiGeneration?: Partial<AIGenerationConfig>
+  /**
+   * The most records that one create() may generate for references, not counting the record itself.
+   * No limit unless it is set. With more, it rejects and undoes what it stored. If required `->`
+   * references alone need more, that is before the first model call. Otherwise the calls made until
+   * then are paid for. With `stopOnError: false`, the cascade keeps what is within the limit.
+   */
+  maxGenerated?: number
 }
 
 // =============================================================================
@@ -1044,71 +1158,86 @@ export interface DBOptions {
  * ```
  */
 export type TypedDB<TSchema extends DatabaseSchema> = {
-  [K in keyof TSchema]: PipelineEntityOperations<InferEntity<TSchema, K>> &
+  [K in keyof TSchema]: PipelineEntityOperations<InferEntity<TSchema, K>, EntityInput<TSchema, K>> &
     NLQueryFn<InferEntity<TSchema, K>>
-} & {
-  /** The parsed schema */
-  readonly $schema: ParsedSchema
+} & SystemEntities & {
+    /** The parsed schema */
+    readonly $schema: ParsedSchema
 
-  /** Get any entity by URL */
-  get(url: string): Promise<unknown>
+    /** Get any entity by URL */
+    get(url: string): Promise<unknown>
 
-  /** Search across all entities */
-  search(query: string, options?: SearchOptions): Promise<unknown[]>
+    /** Search across all entities */
+    search(query: string, options?: SearchOptions): Promise<unknown[]>
 
-  /** Count entities of a type */
-  count(type: string, where?: Record<string, unknown>): Promise<number>
+    /** Count entities of a type */
+    count(type: string, where?: Record<string, unknown>): Promise<number>
 
-  /** Iterate over entities with a callback */
-  forEach(
-    options: { type: string; where?: Record<string, unknown>; concurrency?: number },
-    callback: (entity: unknown) => void | Promise<void>
-  ): Promise<void>
+    /** Iterate over entities with a callback */
+    forEach(
+      options: { type: string; where?: Record<string, unknown>; concurrency?: number },
+      callback: (entity: unknown) => void | Promise<void>
+    ): Promise<void>
 
-  /** Set entity data by ID (creates or replaces) */
-  set(type: string, id: string, data: Record<string, unknown>): Promise<unknown>
+    /** Set entity data by ID (creates or replaces). A field that `data` leaves out is removed. */
+    set(type: string, id: string, data: Record<string, unknown>): Promise<unknown>
 
-  /** Generate entities using AI */
-  generate(options: GenerateOptions): Promise<unknown | { id: string }>
+    /**
+     * Create one record. A model gives the described fields and required relations that `data` leaves
+     * out, as in `db.Post.create()`. Throws if the model fails. A field with only a type, such as
+     * `'string'`, stays empty.
+     *
+     * With a `count` above 1, this creates the records one after another and returns an array. If one
+     * fails, the earlier ones stay, and a {@link PartialGenerationError} has them in `created`.
+     *
+     * With `mode: 'background'`, this stores a pending `generate` action and returns it. Nothing in this
+     * package runs that action: a worker of the host must.
+     */
+    generate(options: GenerateOptions): Promise<unknown | { id: string }>
 
-  /**
-   * Natural language query across all types
-   *
-   * @example
-   * ```ts
-   * const results = await db`what orders are pending for customers in california?`
-   * const results = await db`show me joe's recent activity`
-   * const results = await db`what changed in the last hour?`
-   * ```
-   */
-  ask: NLQueryFn
+    /**
+     * Natural language query across all types
+     *
+     * @example
+     * ```ts
+     * const results = await db`what orders are pending for customers in california?`
+     * const results = await db`show me joe's recent activity`
+     * const results = await db`what changed in the last hour?`
+     * ```
+     */
+    ask: NLQueryFn
 
-  /**
-   * Global semantic search across all entity types
-   *
-   * @example
-   * ```ts
-   * const results = await db.semanticSearch('artificial intelligence')
-   * // Returns results from all types with $type and $score fields
-   * ```
-   */
-  semanticSearch(
-    query: string,
-    options?: SemanticSearchOptions
-  ): Promise<Array<{ $id: string; $type: string; $score: number; [key: string]: unknown }>>
+    /**
+     * Global semantic search across all entity types
+     *
+     * @example
+     * ```ts
+     * const results = await db.semanticSearch('artificial intelligence')
+     * // Returns results from all types with $type and $score fields
+     * ```
+     */
+    semanticSearch(
+      query: string,
+      options?: SemanticSearchOptions
+    ): Promise<Array<{ $id: string; $type: string; $score: number; [key: string]: unknown }>>
 
-  /**
-   * Subscribe to database events (draft, resolve, create, update, delete)
-   *
-   * @example
-   * ```ts
-   * db.on('draft', (entity) => console.log('Draft created:', entity.$type))
-   * db.on('resolve', (entity) => console.log('Entity resolved:', entity.$type))
-   * db.on('Post.created', (event) => console.log('Post created'))
-   * ```
-   */
-  on(event: string, handler: (data: unknown) => void): () => void
-}
+    /**
+     * Subscribe to `draft` and `resolve`, or to the events of the store, as `events.on()` does:
+     * `Post.created`, `Post.updated` and `Post.deleted`, with patterns such as `Post.*` and `*.created`.
+     *
+     * Throws for a store without events, such as Postgres, ClickHouse or DO SQLite. If the store is not
+     * there yet, because `provider` is a function, that is an error in the log instead.
+     *
+     * @example
+     * ```ts
+     * db.on('draft', (entity) => console.log('Draft created:', entity.$type))
+     * db.on('resolve', (entity) => console.log('Entity resolved:', entity.$type))
+     * db.on('Post.created', (event) => console.log('Post created:', event.object))
+     * ```
+     */
+    on(event: 'draft' | 'resolve', handler: (entity: unknown) => void): () => void
+    on(event: string, handler: (event: DBEvent) => void | Promise<void>): () => void
+  }
 
 // =============================================================================
 // DB Result Type
@@ -1158,6 +1287,8 @@ export type DBResult<TSchema extends DatabaseSchema> = TypedDB<TSchema> & {
 // DB Factory
 // =============================================================================
 
+let hasWarnedOfEmbeddings = false
+
 /**
  * Create a typed database from a schema definition
  *
@@ -1200,6 +1331,7 @@ export function DB<TSchema extends DatabaseSchema>(
   schema: TSchema,
   options?: DBOptions
 ): DBResult<TSchema> {
+  checkMaxGenerated(options?.maxGenerated)
   const parsedSchema = parseSchema(schema)
 
   // Validate union types - ensure all union type references point to existing types
@@ -1258,7 +1390,9 @@ export function DB<TSchema extends DatabaseSchema>(
       .then((provider) => {
         if (hasEmbeddingsConfig(provider)) {
           provider.setEmbeddingsConfig(embeddingsConfig)
-        } else {
+        } else if (!hasWarnedOfEmbeddings) {
+          // Once, because an app can call DB() for each request
+          hasWarnedOfEmbeddings = true
           // Warn that embeddings configuration was provided but provider doesn't support it
           logWarn(
             'Embeddings configuration provided but current provider does not support semantic search. ' +
@@ -1267,7 +1401,7 @@ export function DB<TSchema extends DatabaseSchema>(
         }
       })
       .catch((error) => {
-        console.error('Failed to configure embeddings on provider:', error)
+        logError('Failed to configure embeddings on provider:', thrownError(error, 'The provider'))
       })
   }
 
@@ -1307,7 +1441,7 @@ export function DB<TSchema extends DatabaseSchema>(
         try {
           handler(data)
         } catch (e) {
-          console.error(`Error in event handler for ${eventType}:`, e)
+          logError(`Error in event handler for ${eventType}:`, thrownError(e, 'The handler'))
         }
       }
     }
@@ -1372,7 +1506,8 @@ export function DB<TSchema extends DatabaseSchema>(
         entity,
         parsedSchema,
         emitInternalEventForOps,
-        generation
+        generation,
+        options?.maxGenerated
       )
       const wrappedOps = wrapEntityOperations(entityName, ops, forEachActionsAPI, readContext)
       wrappedOps.draft = ops.draft
@@ -1390,13 +1525,7 @@ export function DB<TSchema extends DatabaseSchema>(
 
           for (const record of records) {
             const { $id, ...data } = record
-            // Upsert: check if exists, then update or create
-            const existing = await provider.get(entityName, $id)
-            if (existing) {
-              await provider.update(entityName, $id, data as Record<string, unknown>)
-            } else {
-              await provider.create(entityName, $id, data as Record<string, unknown>)
-            }
+            await upsertEntity(provider, entityName, $id, data as Record<string, unknown>, entity)
           }
 
           return { count: records.length }
@@ -1413,8 +1542,10 @@ export function DB<TSchema extends DatabaseSchema>(
   // Build noun and verb definition caches
   const { nounDefinitions, verbDefinitions } = buildDefinitionCaches(parsedSchema)
 
-  // Use the event handlers defined earlier for entity operations
-  function onInternal(eventType: string, handler: (data: unknown) => void): () => void {
+  // Drafts have events of this DB() only. All others come from the store
+  function onInternal(eventType: string, given: (data: never) => void): () => void {
+    const handler = given as (data: unknown) => void
+    if (eventType !== 'draft' && eventType !== 'resolve') return events.on(eventType, handler)
     if (!eventHandlersForOps.has(eventType)) {
       eventHandlersForOps.set(eventType, new Set())
     }
@@ -1502,18 +1633,20 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async set(type: string, id: string, data: Record<string, unknown>) {
-      const provider = await getProvider()
-      const existing = await provider.get(type, id)
-      if (existing) {
-        // Replace entirely (not merge)
-        return provider.update(type, id, data)
-      }
-      return provider.create(type, id, data)
+      const entity = parsedSchema.entities.get(type)
+      const stored = withReferenceIds(entity, data)
+      return replaceEntity(await getProvider(), type, id, stored, entity)
     },
 
     async generate(options: GenerateOptions) {
-      // Placeholder - actual AI generation would be implemented here
-      // For now, just create with provided data
+      const { type, data = {}, count = 1 } = options
+      const operations = parsedSchema.entities.has(type)
+        ? (entityOperations[type] as EntityOperations<Record<string, unknown>>)
+        : undefined
+      if (!operations) throw new Error(`Cannot generate '${type}': the schema has no such type`)
+      if (!Number.isSafeInteger(count) || count < 1) {
+        throw new RangeError(`count must be a whole number from 1, but is ${count}`)
+      }
       const provider = await getProvider()
       if (options.mode === 'background') {
         // Return action ID for tracking
@@ -1521,12 +1654,20 @@ export function DB<TSchema extends DatabaseSchema>(
           return provider.createAction({
             type: 'generate',
             data: options,
-            total: options.count ?? 1,
+            total: count,
           })
         }
       }
-      // Sync mode - create single entity
-      return provider.create(options.type, undefined, options.data ?? {})
+      const created: unknown[] = []
+      while (created.length < count) {
+        try {
+          created.push(await operations.create({ ...data }))
+        } catch (error) {
+          if (created.length === 0) throw error
+          throw new PartialGenerationError(type, created, count, thrownError(error, 'The record'))
+        }
+      }
+      return count === 1 ? created[0] : created
     },
 
     ask: createNLQueryFn(parsedSchema),
@@ -1534,10 +1675,13 @@ export function DB<TSchema extends DatabaseSchema>(
     on: onInternal,
 
     ...entityOperations,
-  } as TypedDB<TSchema>
+  } as unknown as TypedDB<TSchema>
 
   // Create sub-APIs using extracted factory functions
-  const events = createEventsAPI(getProvider)
+  const events = createEventsAPI(getProvider, () => {
+    noteHandler(parsedSchema)
+    return knownProvider(parsedSchema)
+  })
   const artifacts = createArtifactsAPI(getProvider)
   const nouns = createNounsAPI(nounDefinitions)
   const verbs = createVerbsAPI(verbDefinitions)
@@ -1585,117 +1729,19 @@ function parseUrl(url: string): { type: string; id: string } {
 }
 
 // =============================================================================
-// Forward Exact Resolution - Auto-generate related entities
+// Reference Resolution
 // =============================================================================
 
 /**
- * Generate an entity based on its type and context
+ * Find the type of each supplied forward ID and queue the links of the array fields.
  *
- * For testing, generates deterministic content based on the prompt and type.
- * In production, this would integrate with AI generation.
- *
- * @param type - The type of entity to generate
- * @param prompt - Optional prompt for generation context
- * @param context - Parent context information (parent type name, parentData, and optional parentId)
- * @param schema - The parsed schema
- */
-async function generateEntity(
-  type: string,
-  prompt: string | undefined,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
-  schema: ParsedSchema
-): Promise<Record<string, unknown>> {
-  const entity = schema.entities.get(type)
-  if (!entity) throw new Error(`Unknown type: ${type}`)
-
-  // Gather context for generation
-  const parentEntity = schema.entities.get(context.parent)
-  // EntitySchema is Record<string, FieldDefinition | unknown> - safe to treat as Record
-  const parentSchema = parentEntity?.schema ?? {}
-  // Use type guard helper to safely extract schema metadata
-  const instructions = getSchemaMetadata<string>(
-    parentSchema as Record<string, unknown>,
-    '$instructions'
-  )
-  const schemaContext = getSchemaMetadata<string>(
-    parentSchema as Record<string, unknown>,
-    '$context'
-  )
-
-  // Extract relevant parent data for context (excluding metadata fields)
-  const parentContextFields: string[] = []
-  for (const [key, value] of Object.entries(context.parentData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      parentContextFields.push(`${key}: ${value}`)
-    }
-  }
-
-  // Build context string for generation
-  const contextParts: string[] = []
-  if (prompt && prompt.trim()) {
-    contextParts.push(prompt)
-  }
-  if (instructions) {
-    contextParts.push(instructions)
-  }
-  if (schemaContext) {
-    contextParts.push(schemaContext)
-  }
-  if (parentContextFields.length > 0) {
-    contextParts.push(parentContextFields.join(', '))
-  }
-
-  const fullContext = contextParts.join(' | ')
-
-  const data: Record<string, unknown> = {}
-  for (const [fieldName, field] of entity.fields) {
-    if (!field.isRelation) {
-      if (field.type === 'string') {
-        const value = generateContextAwareValue(fieldName, type, fullContext, prompt)
-        data[fieldName] = field.isArray ? [value] : value
-      }
-    } else if (field.operator === '<-' && field.direction === 'backward') {
-      // Backward relation to parent - set the parent's ID if this entity's
-      // related type matches the parent type
-      if (field.relatedType === context.parent && context.parentId) {
-        // Store the parent ID directly - this is a reference back to the parent
-        data[fieldName] = context.parentId
-      }
-    } else if (field.operator === '->' && field.direction === 'forward') {
-      // Recursively generate nested forward exact relations
-      // This handles cases like Person.bio -> Bio (single relations, not arrays)
-      // Array generation is handled by cascadeGenerate.
-      if (!field.isOptional && !field.isArray) {
-        const nestedGenerated = await generateEntity(
-          field.relatedType!,
-          field.prompt,
-          { parent: type, parentData: data },
-          schema
-        )
-        // We need to create the nested entity too, but we can't do that here
-        // because we don't have access to the provider yet.
-        // This will be handled by resolveForwardExact when it calls us
-        data[`_pending_${fieldName}`] = { type: field.relatedType!, data: nestedGenerated }
-      }
-    }
-  }
-  return data
-}
-
-/**
- * Resolve supplied forward IDs, queue array links and generate missing
- * required single references. Only cascadeGenerate creates array entries.
- *
- * @param parentId - Pre-generated ID of the parent entity, so generated children
- *                   can set backward references to it
+ * resolve() has already created the missing required references, and only cascadeGenerate()
+ * creates array entries.
  */
 async function resolveForwardExact(
-  typeName: string,
   data: Record<string, unknown>,
   entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  parentId: string
+  provider: DBProvider
 ): Promise<{
   data: Record<string, unknown>
   pendingRelations: PendingRelation[]
@@ -1705,66 +1751,13 @@ async function resolveForwardExact(
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '->' && field.direction === 'forward') {
-      // Resolve supplied IDs once, respecting explicit union members even
-      // when a different collection contains a record with the same ID.
-      const supplied = resolved[fieldName]
-      if (supplied != null) {
-        const ids = field.isArray ? supplied : [supplied]
-        if (!Array.isArray(ids)) continue
-        const matches: string[] = []
-        for (const [index, targetId] of ids.entries()) {
-          const types = field.unionTypes
-          const match = types
-            ? matchedType(resolved, fieldName, types, field.isArray ? index : undefined) ??
-              (await lookupReference(targetId, types, undefined, provider.get.bind(provider)))?.type
-            : field.relatedType
-          // Array edges require a concrete type. An unresolved scalar ID can
-          // still match any declared member when its target is created later.
-          if (!match && !field.isArray) {
-            delete resolved[`${fieldName}$matchedType`]
-            continue
-          }
-          const targetType = match ?? field.relatedType!
-          if (field.isArray) pendingRelations.push({ fieldName, targetType, targetId })
-          matches.push(targetType)
-        }
-        if (field.unionTypes && matches.length) {
-          if (field.isArray) resolved[`${fieldName}$matchedTypes`] = matches
-          else resolved[`${fieldName}$matchedType`] = matches[0]
-        }
-        continue
-      }
-
-      if (field.isOptional || field.isArray) continue
-
-      // Single non-optional forward relation - generate the related entity
-      // For union types, use first type for generation
-      const generateType = field.relatedType!
-      const generated = await generateEntity(
-        generateType,
-        field.prompt,
-        { parent: typeName, parentData: data, parentId },
-        schema
+      const relations = await relationsOfGivenIds(
+        resolved,
+        fieldName,
+        field,
+        provider.get.bind(provider)
       )
-
-      // Resolve any pending nested relations in the generated data
-      const relatedEntity = schema.entities.get(generateType)
-      if (relatedEntity) {
-        const resolvedGenerated = await resolveNestedPending(
-          generated,
-          relatedEntity,
-          schema,
-          provider
-        )
-        const created = await provider.create(generateType, undefined, resolvedGenerated)
-        resolved[fieldName] = created['$id']
-        resolved[`${fieldName}$autoGenerated`] = true
-
-        // Store matched type for union types
-        if (field.unionTypes) {
-          resolved[`${fieldName}$matchedType`] = generateType
-        }
-      }
+      if (field.isArray) pendingRelations.push(...relations)
     }
   }
   return { data: resolved, pendingRelations }
@@ -1783,15 +1776,19 @@ async function resolveForwardExact(
  * @param options - Cascade options including maxDepth and type filters
  * @param depth - Current recursion depth
  * @param progress - Progress tracking object (mutated)
+ * @param errors - Collects the failures that `stopOnError: false` steps over (mutated)
+ * @param knownBefore - The records that the prompts of the children may have, if $context names them
  */
 async function cascadeGenerate(
   entity: Record<string, unknown>,
   entityDef: ParsedEntity,
   schema: ParsedSchema,
-  provider: DBProvider,
+  store: DBProvider,
   options: CascadeOptions,
   depth: number,
   progress: CascadeProgress,
+  errors: CascadeError[],
+  knownBefore: KnownRecords,
   generation?: AIGenerationConfig
 ): Promise<void> {
   const maxDepth = options.maxDepth ?? 3
@@ -1808,6 +1805,8 @@ async function cascadeGenerate(
   options.onProgress?.({ ...progress, phase: 'generating' })
 
   const entityId = (entity['$id'] || entity['id']) as string
+  // A copy, so that a prompt does not depend on the fields that were generated before
+  const known = new Map(knownBefore).set(knownKey(entityDef.name, entityId), entity)
 
   for (const [fieldName, field] of entityDef.fields) {
     // Only cascade through forward relationships (-> or ~>) that are arrays
@@ -1818,9 +1817,17 @@ async function cascadeGenerate(
     if (!isGeneratableRelation) continue
 
     // Check if this type should be cascaded (if cascadeTypes filter is set)
-    if (options.cascadeTypes && !options.cascadeTypes.includes(field.relatedType!)) {
-      continue
-    }
+    const isIncluded = (type: string) =>
+      !options.cascadeTypes || options.cascadeTypes.includes(type)
+    const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType!]
+    const value = entity[fieldName]
+    const given: string[] = Array.isArray(value)
+      ? value
+      : typeof value === 'string' && value
+      ? [value]
+      : []
+    // What is generated has the first type of a union
+    if (!(given.length > 0 ? types : [field.relatedType!]).some(isIncluded)) continue
 
     // Report progress for this type
     progress.currentDepth = depth
@@ -1830,61 +1837,56 @@ async function cascadeGenerate(
     }
     options.onProgress?.({ ...progress, phase: 'generating' })
 
+    const { provider, undo } = recordWrites(store)
+    const existing = entity[fieldName]
     try {
+      // Cascade into the records that are there already
+      for (const [index, childId] of given.entries()) {
+        const match = matchedType(entity, fieldName, types, field.isArray ? index : undefined)
+        const found = await lookupReference(childId, types, match, provider.get.bind(provider))
+        const definition = found && schema.entities.get(found.type)
+        if (!definition || !isIncluded(found.type)) continue
+        await cascadeGenerate(
+          found.row,
+          definition,
+          schema,
+          provider,
+          options,
+          depth + 1,
+          progress,
+          errors,
+          known,
+          generation
+        )
+      }
+      if (given.length > 0) continue
+
       const relatedEntityDef = schema.entities.get(field.relatedType!)
       if (!relatedEntityDef) continue
 
-      // Check if field already has values (from existing resolution)
-      const existingValue = entity[fieldName]
-      if (existingValue && Array.isArray(existingValue) && existingValue.length > 0) {
-        // Already has values, cascade into each child
-        for (const childId of existingValue) {
-          const childData = await provider.get(field.relatedType!, childId as string)
-          if (childData) {
-            await cascadeGenerate(
-              childData,
-              relatedEntityDef,
-              schema,
-              provider,
-              options,
-              depth + 1,
-              progress,
-              generation
-            )
-          }
-        }
-        continue
-      } else if (existingValue && typeof existingValue === 'string') {
-        // Single reference already populated, cascade into it
-        const childData = await provider.get(field.relatedType!, existingValue)
-        if (childData) {
-          await cascadeGenerate(
-            childData,
-            relatedEntityDef,
-            schema,
-            provider,
-            options,
-            depth + 1,
-            progress,
-            generation
-          )
-        }
-        continue
-      }
-
       // Generate new related entities
+      const parentContext = {
+        ...{ parent: entityDef.name, parentData: entity, parentId: entityId },
+        // One for a `~>` or a required `->` gets only its parent, as outside of a cascade
+        ...(field.operator === '->' && (field.isArray || field.isOptional) && { known }),
+      }
       if (field.isArray) {
+        countGenerated(provider, field.relatedType!, schema)
         // Generate array of related entities using AI-enabled generation
-        const generated = await cascadeGenerateEntity(
+        const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId },
+          parentContext,
           schema,
           0,
           generation
         )
 
-        const created = await provider.create(field.relatedType!, undefined, generated)
+        const created = await provider.create(
+          field.relatedType!,
+          undefined,
+          await resolveNestedPending(generated, relatedEntityDef, schema, provider)
+        )
 
         // Update the parent entity with the new relation
         const existingIds = (entity[fieldName] as string[]) || []
@@ -1915,20 +1917,27 @@ async function cascadeGenerate(
           options,
           depth + 1,
           progress,
+          errors,
+          known,
           generation
         )
       } else {
+        countGenerated(provider, field.relatedType!, schema)
         // Generate single related entity using AI-enabled generation
-        const generated = await cascadeGenerateEntity(
+        const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId },
+          parentContext,
           schema,
           0,
           generation
         )
 
-        const created = await provider.create(field.relatedType!, undefined, generated)
+        const created = await provider.create(
+          field.relatedType!,
+          undefined,
+          await resolveNestedPending(generated, relatedEntityDef, schema, provider)
+        )
 
         // Update the parent entity with the new relation
         await provider.update(entityDef.name, entityId, { [fieldName]: created['$id'] })
@@ -1948,534 +1957,25 @@ async function cascadeGenerate(
           options,
           depth + 1,
           progress,
+          errors,
+          known,
           generation
         )
       }
     } catch (error) {
       options.onError?.(error as Error, { type: field.relatedType!, depth })
-      if (options.stopOnError) throw error
-    }
-  }
-}
-
-/**
- * Resolve backward fuzzy (<~) fields by using semantic search to find existing entities
- *
- * The <~ operator differs from <- in that it uses semantic/fuzzy matching:
- * - Uses AI/embedding-based similarity to find the best match from existing entities
- * - Does NOT generate new entities - only grounds to existing reference data
- * - Uses hint fields (e.g., categoryHint for category field) to guide matching
- *
- * @param typeName - The type of entity being created
- * @param data - The input data including hint fields
- * @param entity - The parsed entity definition
- * @param schema - The parsed schema
- * @param provider - The database provider (must support semanticSearch)
- * @returns The resolved data with backward fuzzy fields populated with matched entity IDs
- */
-async function resolveBackwardFuzzy(
-  typeName: string,
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider
-): Promise<Record<string, unknown>> {
-  const resolved = { ...data }
-  // Type-safe access to schema metadata with default fallback
-  const schemaWithMeta = entity.schema as SchemaMetadata | undefined
-  const threshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
-
-  /**
-   * Search all union types in parallel and return matches
-   */
-  async function searchUnionTypes(
-    types: string[],
-    searchQuery: string,
-    threshold: number,
-    limit: number
-  ): Promise<SemanticMatchResult[]> {
-    if (!hasSemanticSearch(provider)) return []
-
-    // Search all types in parallel
-    const allMatches = await Promise.all(
-      types.map(async (type) => {
-        const matches = await provider.semanticSearch(type, searchQuery, {
-          minScore: threshold,
-          limit,
-        })
-        return matches.map((m): SemanticMatchResult => ({ id: m.$id, type, score: m.$score }))
-      })
-    )
-
-    // Flatten and sort by score (best first)
-    return allMatches.flat().sort((a, b) => b.score - a.score)
-  }
-
-  for (const [fieldName, field] of entity.fields) {
-    if (field.operator === '<~' && field.direction === 'backward') {
-      // Skip if value already provided
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        continue
-      }
-
-      // Get the hint field value - uses fieldNameHint convention
-      const hintKey = `${fieldName}Hint`
-      const searchQuery = (data[hintKey] as string) || field.prompt || ''
-
-      // Skip if no search query available (optional fields without hint)
-      if (!searchQuery) {
-        continue
-      }
-
-      // Get all types to search (union types or just the single related type)
-      const typesToSearch = field.unionTypes || [field.relatedType!]
-
-      // Check if provider supports semantic search
-      if (hasSemanticSearch(provider)) {
-        if (field.unionTypes && field.unionTypes.length > 0) {
-          // Union type - search all types
-          const matches = await searchUnionTypes(
-            typesToSearch,
-            searchQuery,
-            threshold,
-            field.isArray ? 10 : 1
-          )
-
-          if (matches.length > 0) {
-            if (field.isArray) {
-              // For array fields, return all matches above threshold
-              const validMatches = matches.filter((m) => m.score >= threshold)
-              resolved[fieldName] = validMatches.map((m) => m.id)
-              resolved[`${fieldName}$matchedTypes`] = validMatches.map((m) => m.type)
-              resolved[`${fieldName}$scores`] = validMatches.map((m) => m.score)
-              resolved[`${fieldName}$searchOrder`] = typesToSearch
-              // Check if any match came from a non-first type (fallback)
-              const firstType = typesToSearch[0]
-              const fallbackUsed = validMatches.some((m) => m.type !== firstType)
-              if (fallbackUsed) {
-                resolved[`${fieldName}$fallbackUsed`] = true
-              }
-            } else {
-              // For single fields, return the best match
-              const firstMatch = matches[0]
-              if (firstMatch) {
-                resolved[fieldName] = firstMatch.id
-                resolved[`${fieldName}$matchedType`] = firstMatch.type
-                resolved[`${fieldName}$score`] = firstMatch.score
-                resolved[`${fieldName}$searchOrder`] = typesToSearch
-                // Fallback is triggered if the matched type is not the first type in the union
-                const firstType = typesToSearch[0]
-                if (firstMatch.type !== firstType) {
-                  resolved[`${fieldName}$fallbackUsed`] = true
-                }
-              }
-            }
-          }
-        } else {
-          // Non-union type - use standard search
-          const matches = await provider.semanticSearch(field.relatedType!, searchQuery, {
-            minScore: threshold,
-            limit: field.isArray ? 10 : 1,
-          })
-
-          if (matches.length > 0) {
-            if (field.isArray) {
-              // For array fields, return all matches above threshold
-              // SemanticSearchResult has $id and $score properties
-              resolved[fieldName] = matches.filter((m) => m.$score >= threshold).map((m) => m.$id)
-            } else {
-              // For single fields, return the best match
-              const firstMatch = matches[0]
-              if (firstMatch) {
-                resolved[fieldName] = firstMatch.$id
-              }
-            }
-          }
-        }
-      }
-      // Note: <~ typically doesn't generate - it grounds to existing data
-      // If no match found and field is optional, leave as undefined
-    }
-  }
-
-  return resolved
-}
-
-/**
- * Resolve forward fuzzy (~>) fields via semantic search then generation
- *
- * The ~> operator differs from -> in that it first attempts semantic search:
- * - Searches existing entities via embedding similarity
- * - If a match is found above threshold, reuses the existing entity
- * - If no match is found, generates a new entity
- * - Respects configurable similarity threshold ($fuzzyThreshold or field-level)
- *
- * @param typeName - The type of entity being created
- * @param data - The input data including hint fields
- * @param entity - The parsed entity definition
- * @param schema - The parsed schema
- * @param provider - The database provider (must support semanticSearch)
- * @param parentId - Pre-generated ID of the parent entity for backward refs
- * @returns Object with resolved data and pending relations for array fields
- */
-async function resolveForwardFuzzy(
-  typeName: string,
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  parentId: string
-): Promise<{
-  data: Record<string, unknown>
-  pendingRelations: PendingRelation[]
-}> {
-  const resolved = { ...data }
-  const pendingRelations: PendingRelation[] = []
-  // Type-safe access to schema metadata with default fallback
-  const schemaWithMeta = entity.schema as SchemaMetadata | undefined
-  const defaultThreshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
-
-  /**
-   * Search all union types in parallel and return the best match
-   */
-  async function searchUnionTypes(
-    types: string[],
-    searchQuery: string,
-    threshold: number
-  ): Promise<SemanticMatchResult | null> {
-    if (!hasSemanticSearch(provider)) return null
-
-    // Search all types in parallel - results include $matchedType for tracking
-    interface SearchResultWithType extends SemanticSearchResult {
-      $matchedType: string
-    }
-
-    const allMatches = await Promise.all(
-      types.map(async (type) => {
-        const matches = await provider.semanticSearch(type, searchQuery, {
-          minScore: threshold,
-          limit: 3,
-        })
-        return matches.map((m): SearchResultWithType => ({ ...m, $matchedType: type }))
-      })
-    )
-
-    // Flatten and find the best match
-    const flat = allMatches.flat()
-    if (flat.length === 0) return null
-
-    const best = flat.reduce((a, b) => (a.$score > b.$score ? a : b))
-    return best.$score >= threshold
-      ? { id: best.$id, type: best.$matchedType, score: best.$score }
-      : null
-  }
-
-  for (const [fieldName, field] of entity.fields) {
-    if (field.operator === '~>' && field.direction === 'forward') {
-      // Skip if value already provided (e.g., resolved by draft/resolve pipeline)
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        if (field.isArray && Array.isArray(resolved[fieldName])) {
-          // Array field - create relationships with matched type metadata
-          const ids = resolved[fieldName] as string[]
-          const matchedTypes = resolved[`${fieldName}$matchedTypes`] as string[] | undefined
-          for (let i = 0; i < ids.length; i++) {
-            const targetType = matchedTypes?.[i] || field.relatedType!
-            pendingRelations.push({
-              fieldName,
-              targetType,
-              targetId: ids[i]!,
-              matchedType: targetType,
-            })
-          }
-        } else if (typeof resolved[fieldName] === 'string') {
-          // Single field - create relationship with matched type metadata
-          const targetId = resolved[fieldName] as string
-          const matchedType = (resolved[`${fieldName}$matchedType`] as string) || field.relatedType!
-          const score = resolved[`${fieldName}$score`] as number | undefined
-          pendingRelations.push({
-            fieldName,
-            targetType: matchedType,
-            targetId,
-            ...(score !== undefined ? { similarity: score } : {}),
-            matchedType,
-          })
-        }
-        continue
-      }
-
-      // Get the hint field value - uses fieldNameHint convention
-      const hintKey = `${fieldName}Hint`
-      const hintValue = data[hintKey]
-      const searchQuery =
-        (typeof hintValue === 'string' ? hintValue : undefined) || field.prompt || fieldName
-
-      // Get threshold - field-level overrides entity-level
-      const threshold = field.threshold ?? defaultThreshold
-
-      // Get all types to search (union types or just the single related type)
-      const typesToSearch = field.unionTypes || [field.relatedType!]
-
-      if (field.isArray) {
-        // Array fuzzy field - can contain both matched and generated
-        const hints = Array.isArray(hintValue) ? hintValue : [hintValue].filter(Boolean)
-        const resultIds: string[] = []
-        const matchedTypes: string[] = []
-
-        for (const hint of hints) {
-          const hintStr = String(hint || fieldName)
-          let matched = false
-
-          // Try semantic search across all union types
-          const match = await searchUnionTypes(typesToSearch, hintStr, threshold)
-          if (match) {
-            resultIds.push(match.id)
-            matchedTypes.push(match.type)
-            pendingRelations.push({
-              fieldName,
-              targetType: match.type,
-              targetId: match.id,
-              similarity: match.score,
-              matchedType: match.type,
-            })
-            matched = true
-          }
-
-          // Generate if no match found - use first type in union
-          if (!matched) {
-            const generateType = typesToSearch[0]!
-            const generated = await generateEntity(
-              generateType,
-              hintStr,
-              { parent: typeName, parentData: data, parentId },
-              schema
-            )
-
-            // Resolve any pending nested relations
-            const relatedEntity = schema.entities.get(generateType)
-            if (relatedEntity) {
-              const resolvedGenerated = await resolveNestedPending(
-                generated,
-                relatedEntity,
-                schema,
-                provider
-              )
-              const created = await provider.create(generateType, undefined, {
-                ...resolvedGenerated,
-                $generated: true,
-                $generatedBy: parentId,
-                $sourceField: fieldName,
-              })
-              resultIds.push(created['$id'] as string)
-              matchedTypes.push(generateType)
-              pendingRelations.push({
-                fieldName,
-                targetType: generateType,
-                targetId: created['$id'] as string,
-                matchedType: generateType,
-              })
-            }
-          }
-        }
-
-        resolved[fieldName] = resultIds
-        // Store matched types for array fields
-        if (matchedTypes.length > 0) {
-          resolved[`${fieldName}$matchedTypes`] = matchedTypes
-        }
-      } else {
-        // Single fuzzy field
-        let matched = false
-
-        // Try semantic search across all union types
-        const match = await searchUnionTypes(typesToSearch, searchQuery, threshold)
-        if (match) {
-          resolved[fieldName] = match.id
-          resolved[`${fieldName}$matched`] = true
-          resolved[`${fieldName}$score`] = match.score
-          resolved[`${fieldName}$matchedType`] = match.type
-          pendingRelations.push({
-            fieldName,
-            targetType: match.type,
-            targetId: match.id,
-            similarity: match.score,
-            matchedType: match.type,
-          })
-          matched = true
-        }
-
-        // Generate if no match found - use first type in union
-        if (!matched) {
-          const generateType = typesToSearch[0]!
-          const generated = await generateEntity(
-            generateType,
-            searchQuery, // Use searchQuery which prioritizes hint over field.prompt
-            { parent: typeName, parentData: data, parentId },
-            schema
-          )
-
-          // Resolve any pending nested relations
-          const relatedEntity = schema.entities.get(generateType)
-          if (relatedEntity) {
-            const resolvedGenerated = await resolveNestedPending(
-              generated,
-              relatedEntity,
-              schema,
-              provider
-            )
-            const created = await provider.create(generateType, undefined, {
-              ...resolvedGenerated,
-              $generated: true,
-              $generatedBy: parentId,
-              $sourceField: fieldName,
-            })
-            resolved[fieldName] = created['$id']
-            resolved[`${fieldName}$matchedType`] = generateType
-            pendingRelations.push({
-              fieldName,
-              targetType: generateType,
-              targetId: created['$id'] as string,
-              matchedType: generateType,
-            })
-          }
-        }
-      }
-    }
-  }
-
-  return { data: resolved, pendingRelations }
-}
-
-// =============================================================================
-// Two-Phase Draft/Resolve Helper Functions
-// =============================================================================
-
-/**
- * Resolve a single reference specification to an entity ID
- *
- * For exact matches (-> and <-), creates new entities.
- * For fuzzy matches (~> and <~), searches for existing entities first.
- */
-async function resolveReferenceSpec(
-  spec: ReferenceSpec,
-  contextData: Record<string, unknown>,
-  schema: ParsedSchema,
-  provider: DBProvider
-): Promise<string | null> {
-  const targetEntity = schema.entities.get(spec.type)
-  if (!targetEntity) {
-    throw new Error(`Unknown target type: ${spec.type}`)
-  }
-
-  if (spec.matchMode === 'fuzzy') {
-    // For fuzzy references, try to find an existing entity first
-    if (hasSemanticSearch(provider)) {
-      const searchQuery = spec.generatedText || spec.prompt || spec.field
-      const threshold = spec.threshold ?? 0.75
-      // Search across all union types (or just the single type)
-      const typesToSearch = spec.unionTypes || [spec.type]
-
-      let bestMatch: { $id: string; $score: number; $matchedType: string } | null = null
-
-      for (const searchType of typesToSearch) {
-        const matches = await provider.semanticSearch(searchType, searchQuery, {
-          minScore: threshold,
-          limit: 1,
-        })
-
-        if (matches.length > 0 && matches[0]) {
-          if (!bestMatch || matches[0].$score > bestMatch.$score) {
-            bestMatch = {
-              $id: matches[0].$id,
-              $score: matches[0].$score,
-              $matchedType: searchType,
-            }
-          }
-        }
-      }
-
-      if (bestMatch) {
-        // Set metadata on contextData so it's available in the resolved entity
-        contextData[`${spec.field}$matched`] = true
-        contextData[`${spec.field}$score`] = bestMatch.$score
-        contextData[`${spec.field}$matchedType`] = bestMatch.$matchedType
-        return bestMatch.$id
-      }
-    }
-
-    // If no match found for fuzzy, fall through to create
-  }
-
-  // Create a new entity
-  const generatedData: Record<string, unknown> = {}
-
-  // Build context for generation from contextData
-  const genCtxParts: string[] = []
-  // Include $instructions from source entity schema (injected during resolve)
-  if (typeof contextData['$instructions'] === 'string') {
-    genCtxParts.push(contextData['$instructions'])
-  }
-  // Include target entity's $instructions
-  const tgtInstructions = targetEntity.schema?.['$instructions']
-  if (typeof tgtInstructions === 'string') {
-    genCtxParts.push(tgtInstructions)
-  }
-  // Include spec prompt
-  if (spec.prompt) {
-    genCtxParts.push(spec.prompt)
-  }
-  for (const [key, value] of Object.entries(contextData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      genCtxParts.push(`${key}: ${value}`)
-    }
-  }
-  const genCtx = genCtxParts.filter(Boolean).join(' | ')
-
-  // Generate default values for the target entity's fields
-  for (const [fieldName, field] of targetEntity.fields) {
-    if (!field.isRelation) {
-      const isPrompt = isPromptField(field)
-      // Generate both required fields and optional prompt fields
-      if (!field.isOptional || isPrompt) {
-        if (field.type === 'string' || isPrompt) {
-          const fldHint = isPrompt ? field.type : undefined
-          generatedData[fieldName] = generateContextAwareValue(
-            fieldName,
-            spec.type,
-            genCtx,
-            fldHint
-          )
-        } else if (field.type === 'number') {
-          generatedData[fieldName] = 0
-        } else if (field.type === 'boolean') {
-          generatedData[fieldName] = false
-        }
-      }
-    } else if (field.isRelation && field.operator === '->' && !field.isArray && !field.isOptional) {
-      // Recursively resolve nested forward exact relations
-      const nestedSpec: ReferenceSpec = {
+      // create() takes back the whole graph. Otherwise take back this field only and go on.
+      if (options.stopOnError !== false) throw error
+      entity[fieldName] = existing
+      const failure = await undo(error)
+      errors.push({
+        type: entityDef.name,
+        id: entityId,
         field: fieldName,
-        operator: '->',
-        type: field.relatedType!,
-        matchMode: 'exact',
-        resolved: false,
-        ...(field.prompt !== undefined && { prompt: field.prompt }),
-      }
-      const nestedId = await resolveReferenceSpec(nestedSpec, generatedData, schema, provider)
-      if (nestedId) {
-        generatedData[fieldName] = nestedId
-      }
+        error: failure instanceof Error ? failure.message : String(failure),
+      })
     }
   }
-
-  const created = await provider.create(spec.type, undefined, {
-    ...generatedData,
-    $generated: true,
-    $generatedBy:
-      (contextData['$id'] as string) ||
-      (spec.matchMode === 'fuzzy' ? 'fuzzy-resolution' : 'reference-resolution'),
-    $sourceField: spec.field,
-  })
-  return created['$id'] as string
 }
 
 /** The DB creation pipeline owns draft, resolve and their lifecycle events. */
@@ -2484,25 +1984,47 @@ function createSchemaOperations(
   entity: ParsedEntity,
   schema: ParsedSchema,
   emit: (phase: 'draft' | 'resolve', data: unknown) => void,
-  generation?: AIGenerationConfig
+  generation?: AIGenerationConfig,
+  maxGenerated?: number
 ) {
   type Row = Record<string, unknown>
   const resolveProvider = providerFor(schema)
   const hydrate = (row: Row) => hydrateEntity(row, entity, schema, resolveProvider, 'references')
   const ops = {
-    ...storedEntityOperations<Row>(typeName, resolveProvider, hydrate),
+    ...storedEntityOperations<Row>(typeName, entity, resolveProvider, hydrate),
 
-    async create(first: unknown, second?: unknown, third?: unknown): Promise<Row> {
+    async create(
+      first: unknown,
+      second?: unknown,
+      third?: unknown,
+      /** Internal: the recorded provider of this creation */
+      provider?: DBProvider
+    ): Promise<Row> {
+      if (!provider) {
+        const own: unknown = typeof first === 'string' ? third : second
+        const max = (isPlainObject(own) ? (own as CreateEntityOptions) : undefined)?.maxGenerated
+        const recorded = recordWrites(await resolveProvider(), max ?? maxGenerated)
+        try {
+          return await ops.create(first, second, third, recorded.provider)
+        } catch (error) {
+          throw await recorded.undo(error)
+        }
+      }
+
       // Normalize (data, options?) and (id, data, options?) exactly once.
       const [id, input, opts] =
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
       const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
-      const supplied = isPlainObject(input) ? input : {}
+      const supplied = withReferenceIds(entity, isPlainObject(input) ? input : {})
+      if (!options?.draftOnly) {
+        refuseRequiredCycle(typeName, schema, supplied)
+        refuseTooMany(provider, typeName, countRequired(typeName, schema, supplied) - 1)
+      }
       const draft = await ops.draft(supplied)
       if (options?.draftOnly) return draft
 
       // Child entities reference this ID during resolution. Cascade owns arrays.
-      const entityId = id || crypto.randomUUID()
+      const entityId = id || generateId(provider)
       draft['$id'] = entityId
       for (const [name, spec] of Object.entries(draft.$refs)) {
         if (Array.isArray(spec)) {
@@ -2510,7 +2032,9 @@ function createSchemaOperations(
           draft[name] = undefined
         }
       }
-      const data: Row = { ...(await ops.resolve(draft)) }
+      const enabled = (generation ?? getAIGenerationConfig()).enabled
+      if (enabled) dropDraftText(draft, supplied, entity)
+      const data: Row = { ...(await ops.resolve(draft, undefined, provider)) }
       delete data['$phase']
       delete data['$refs']
       delete data['$errors']
@@ -2522,34 +2046,37 @@ function createSchemaOperations(
       const dependencies = entity.schema?.['$context']
       const instructions = entity.schema?.['$instructions']
       if (
-        (generation?.enabled ?? getAIGenerationConfig().enabled) ||
+        enabled ||
         (Array.isArray(dependencies) && dependencies.length > 0) ||
         (typeof instructions === 'string' && instructions.includes('{'))
       ) {
         for (const [name, field] of entity.fields) {
           if (!field.isRelation && isPromptField(field) && supplied[name] == null) {
-            delete data[name]
+            dropFields(data, [name])
           }
         }
       }
 
-      const provider = await resolveProvider()
       const { data: resolvedData, pendingRelations } = await resolveForwardExact(
-        typeName,
         data,
         entity,
-        schema,
-        provider,
-        entityId
+        provider
       )
 
       // Resolve forward fuzzy (~>) fields by semantic search then generation
       const { data: fuzzyResolvedData, pendingRelations: fuzzyPendingRelations } =
-        await resolveForwardFuzzy(typeName, resolvedData, entity, schema, provider, entityId)
+        await resolveForwardFuzzy(
+          typeName,
+          resolvedData,
+          entity,
+          schema,
+          provider,
+          entityId,
+          generation
+        )
 
       // Resolve backward fuzzy (<~) fields by semantic search against existing entities
       const backwardResolvedData = await resolveBackwardFuzzy(
-        typeName,
         fuzzyResolvedData,
         entity,
         schema,
@@ -2558,6 +2085,7 @@ function createSchemaOperations(
 
       // Generate AI fields for entities with $context dependencies
       // This handles prompt fields like 'string (compelling title)' that need context
+      const known: KnownRecords = new Map()
       const finalData = await generateAIFields(
         backwardResolvedData,
         typeName,
@@ -2565,7 +2093,7 @@ function createSchemaOperations(
         schema,
         provider,
         generation,
-        { preserveProvided: true }
+        { preserveProvided: true, known }
       )
 
       let result: Record<string, unknown>
@@ -2576,12 +2104,15 @@ function createSchemaOperations(
         throw wrapDatabaseError(error, 'create', typeName, entityId)
       }
 
+      // resolve() has found or created the others
+      const checked = (relation: PendingRelation): PendingRelation =>
+        supplied[relation.fieldName] == null ? { ...relation, isUnchecked: false } : relation
       await writeRelations(
         provider,
         typeName,
         entityId,
-        pendingRelations,
-        fuzzyPendingRelations,
+        pendingRelations.map(checked),
+        fuzzyPendingRelations.map(checked),
         '-'
       )
 
@@ -2596,11 +2127,24 @@ function createSchemaOperations(
           typesGenerated: [typeName],
         }
 
+        const errors: CascadeError[] = []
+
         // Report initial progress
         options.onProgress?.({ ...progress })
 
         try {
-          await cascadeGenerate(result, entity, schema, provider, options, 0, progress, generation)
+          await cascadeGenerate(
+            result,
+            entity,
+            schema,
+            provider,
+            options,
+            0,
+            progress,
+            errors,
+            known,
+            generation
+          )
 
           // Report completion
           progress.phase = 'complete'
@@ -2608,8 +2152,9 @@ function createSchemaOperations(
         } catch (error) {
           progress.phase = 'error'
           options.onProgress?.({ ...progress })
-          if (options.stopOnError) throw error
+          throw error
         }
+        if (errors.length > 0) result['$errors'] = errors
       }
 
       return hydrate(result)
@@ -2649,6 +2194,7 @@ function createSchemaOperations(
               field.type
             )
             draftData[fieldName] = generatedText
+            markPlaceholders(draftData, [fieldName])
             if (options?.stream && options.onChunk) {
               options.onChunk(generatedText)
             }
@@ -2686,6 +2232,7 @@ function createSchemaOperations(
 
             const refSpecs: ReferenceSpec[] = hints.map((hint: unknown) => {
               const generatedText = String(hint)
+              const given = hintValue ? readHint(hint) : undefined
               return {
                 field: fieldName,
                 operator: field.operator!,
@@ -2694,6 +2241,7 @@ function createSchemaOperations(
                 resolved: false,
                 ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
                 ...(field.prompt !== undefined && { prompt: field.prompt }),
+                ...(given !== undefined && { hint: given }),
                 ...(generatedText !== undefined && { generatedText }),
                 ...(threshold !== undefined && { threshold }),
               } as ReferenceSpec
@@ -2717,6 +2265,7 @@ function createSchemaOperations(
               hintValue ||
               generateNaturalLanguageContent(fieldName, field.prompt, field.relatedType, data)
             draftData[fieldName] = generatedText
+            const given = readHint(hintValue)
 
             refs[fieldName] = {
               field: fieldName,
@@ -2726,6 +2275,7 @@ function createSchemaOperations(
               resolved: false,
               ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
               ...(field.prompt !== undefined && { prompt: field.prompt }),
+              ...(given !== undefined && { hint: given }),
               ...(generatedText !== undefined && { generatedText }),
               ...(threshold !== undefined && { threshold }),
             }
@@ -2742,21 +2292,28 @@ function createSchemaOperations(
       return draft
     },
 
-    async resolve(draft: unknown, options?: ResolveOptions): Promise<Resolved<Row>> {
+    async resolve(
+      draft: unknown,
+      options?: ResolveOptions,
+      /** Internal: the provider of the creation that this belongs to */
+      store?: DBProvider
+    ): Promise<Resolved<Row>> {
       // Validate that this is actually a draft - use type guard for safe access
       if (!isDraft(draft)) {
         throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
       }
 
-      const provider = await resolveProvider()
+      const { provider: recorded, undo } = recordWrites(
+        store ?? (await resolveProvider()),
+        maxGenerated
+      )
       const resolved: Resolved<Row> = { ...draft, $phase: 'resolved' }
       const errors: Array<{ field: string; error: string }> = []
 
-      // Inject $instructions from entity schema into resolved context for reference resolution
-      const entityInstructions = entity.schema?.['$instructions']
-      if (entityInstructions && typeof entityInstructions === 'string') {
-        resolved['$instructions'] = entityInstructions
-      }
+      // The placeholder text of a referenced record follows the $instructions of this type
+      const instructions = entity.schema?.['$instructions']
+      const withInstructions = (spec: ReferenceSpec): ReferenceSpec =>
+        typeof instructions === 'string' ? { ...spec, sourceInstructions: instructions } : spec
 
       // Remove draft markers
       delete resolved['$refs']
@@ -2766,21 +2323,27 @@ function createSchemaOperations(
 
       // Resolve each reference
       for (const [fieldName, refSpec] of Object.entries(refs)) {
+        const { provider, undo: undoField } = recordWrites(recorded)
         try {
           if (Array.isArray(refSpec)) {
             // Array of references
-            const resolvedIds: string[] = []
-            for (const spec of refSpec) {
-              const resolvedId = await resolveReferenceSpec(spec, resolved, schema, provider)
-              if (resolvedId) {
-                resolvedIds.push(resolvedId)
-                options?.onResolved?.(fieldName, resolvedId)
-              }
-            }
-            resolved[fieldName] = resolvedIds
+            resolved[fieldName] = await resolveReferenceList(
+              refSpec.map(withInstructions),
+              resolved,
+              schema,
+              provider,
+              generation,
+              (id) => options?.onResolved?.(fieldName, id)
+            )
           } else {
             // Single reference
-            const resolvedId = await resolveReferenceSpec(refSpec, resolved, schema, provider)
+            const resolvedId = await resolveReferenceSpec(
+              withInstructions(refSpec),
+              resolved,
+              schema,
+              provider,
+              generation
+            )
             if (resolvedId) {
               resolved[fieldName] = resolvedId
               resolved[`${fieldName}$autoGenerated`] = true
@@ -2788,12 +2351,10 @@ function createSchemaOperations(
             }
           }
         } catch (err) {
-          const errorMsg = err instanceof Error ? err.message : String(err)
-          if (options?.onError === 'skip') {
-            errors.push({ field: fieldName, error: errorMsg })
-          } else {
-            throw err
-          }
+          if (options?.onError !== 'skip') throw await undo(err)
+          const failure = await undoField(err)
+          const errorMsg = failure instanceof Error ? failure.message : String(failure)
+          errors.push({ field: fieldName, error: errorMsg })
         }
       }
 

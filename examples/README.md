@@ -6,13 +6,13 @@ Real-world examples of digital businesses built with primitives.org.ai packages.
 import { saas, marketplace, vcFirm } from '@org.ai/examples'
 
 // Complete SaaS business model
-const { business, kpis, metrics } = saas.getBusinessSummary()
-console.log(business.name)  // 'CloudMetrics Inc.'
+const { company, kpis, metrics } = saas.getBusinessSummary()
+console.log(company.name)  // 'CloudMetrics Inc.'
 console.log(metrics.mrr)    // 780000
 
 // VC firm with portfolio
 const portfolio = vcFirm.getPortfolioSummary()
-console.log(portfolio.unicorns)  // 6
+console.log(portfolio.unicorns)  // 1
 ```
 
 ## Installation

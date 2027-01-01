@@ -79,6 +79,8 @@ const result = await translationService.call('translate', {
 - **`quote()`** - Request a quote helper
 - **`subscribe()`** - Subscription management helper
 
+Not supported yet: a `Service` only stores the handlers that you give to `service.on()`, `service.every()` and `service.queue()`. Nothing runs them, and each of the three warns about that once per service. `service.asRPC()` throws. `service.asAPI()` returns the `method`, `path` and `handler` of each endpoint, for your own router.
+
 ### Business Metrics
 
 - **`entitlements()`** - Access entitlements helper
@@ -171,6 +173,83 @@ const aws = providers.aws({
 const translate = aws.service('translate')
 const result = await translate.do('translate', { text: 'Hello', to: 'es' })
 ```
+
+## Sign-off by a person
+
+In the `./v3` API, an agentic step with `mode: 'manual'`, `mode: 'supervised'` or
+`signOff: 'human'` needs the approval of a person, and so does any agentic, code
+or generative step with an `oversight` in one of these modes. A `Human` step with
+the `rationale` `'approval'` or `'regulatory'` asks in the same way for what it
+got. The invocation waits for the answer:
+
+```typescript
+const handle = service.invoke(input, { clarificationTimeout: 24 * 60 * 60 * 1000 })
+for await (const event of handle.events) {
+  if (event.kind !== 'clarification-needed') continue
+  const { id: requestId, question, choices, output } = event.request
+  // `askPerson` is yours. It returns one of the choices: 'approve' or 'reject'.
+  const choice = await askPerson(question, choices, output)
+  await handle.clarify({ requestId, choice })
+}
+```
+
+- Nothing is delivered without `'approve'`. The invocation fails after
+  `'reject'`, without an answer in time (30 seconds by default), and if nobody
+  reads `handle.events` within five seconds after the question.
+- A question stays open when its reader leaves. A new loop over `handle.events`
+  gets it first. With `clarificationTimeout: 0` it waits until somebody answers
+  or calls `handle.cancel()`.
+- `output` is a copy, and what was approved is delivered, whatever changes later.
+  So it must be plain data, without functions or instances of classes.
+- A `Human` step with another `rationale` has no `choices`, but
+  `refuseWith: 'reject'`. Offer that too: any other answer, such as `'no'`, is
+  taken as the work of the person.
+- The step has done its work by then. A refusal does not undo what its tools did,
+  and `costUsd` of the `cost-incurred` event still reports the cost of the model.
+- The wait does not survive a restart, and this package does not check who answers.
+- `verify()` needs `onClarification` to answer for such a service.
+
+## Service disputes
+
+In the `./v3` API, `handle.dispute(reason)` moves a delivered invocation to
+`ESCALATED_TO_HUMAN_REVIEW`, where it waits. Closing it takes a ruling from a
+reviewer who is not the buyer, seller, caller or service.
+
+```typescript
+import {
+  AiDatabaseDisputeRepo,
+  completeDisputeRemedy,
+  configureDisputeAuthority,
+  configureDisputeRepo,
+  decideDispute,
+  loadDispute,
+} from 'services-as-software/v3'
+
+// At startup. Spread DisputeRepoSchema into the DB() schema.
+configureDisputeRepo(new AiDatabaseDisputeRepo(db))
+configureDisputeAuthority({ authorizeDecision, confirmRemedy })
+
+// In any process, once the host has authenticated the reviewer.
+const { reviews } = await loadDispute(invocationId)
+await decideDispute(invocationId, {
+  reviewRef: reviews.at(-1).$id,
+  decidedBy: 'worker:arbiter',
+  evidence: ['doc:invoice', 'doc:delivery-log'],
+  rationale: 'The invoice shows a double charge.',
+  remedy: { kind: 'refund', amount: { amount: 4000n, currency: 'USD' } },
+})
+await completeDisputeRemedy(invocationId, 'refund:1')
+```
+
+- `no-refund` moves the invocation to `CLOSED`. A refund moves it to `REFUNDED`
+  once `confirmRemedy` accepts the receipt. This package does not pay refunds.
+- A refund needs a `refundContract` and cannot exceed the outcome contract's
+  amount. Both are fixed when the service is invoked.
+- A review lasts 14 days, or `oversight.maxDwell.ESCALATED_TO_HUMAN_REVIEW` up to
+  30 days. After that the invocation returns to `DISPUTED`, and
+  `escalateDispute` requests a new review.
+- Without a configured authority, no ruling is accepted. The default repository
+  is process-local, so configure a durable one to keep disputes across restarts.
 
 ## Features
 

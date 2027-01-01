@@ -47,6 +47,7 @@
 import { generateObject, type LanguageModelV3 } from 'ai-functions'
 import {
   ask as workerAsk,
+  readApprovalDecision,
   type Worker as DigitalWorker,
   type WorkerDispatcher,
   type WorkerAskInput,
@@ -54,7 +55,7 @@ import {
 } from 'digital-workers'
 import { z } from 'zod'
 
-import { estimateCostFromUsage } from './invoke/cost-estimate.js'
+import { estimateCostFromUsage, isEstimated } from './invoke/cost-estimate.js'
 
 // ============================================================================
 // Persona shape
@@ -91,7 +92,7 @@ export interface AgenticPersona {
    * Sign-off requirement for *this* persona within the panel.
    *   - `'must-approve'` — this persona's approval is load-bearing; rejection
    *     blocks the overall verdict regardless of `signOffPolicy`.
-   *   - `'advisory'` — verdict counts toward `majority` / `weighted` policies
+   *   - `'advisory'` — verdict counts toward the `majority` policy
    *     but rejection alone does not block the panel.
    */
   signOff: 'must-approve' | 'advisory'
@@ -177,6 +178,8 @@ export interface PanelVerdict {
    * warn). Always >= 0; `0` for the defensive no-personas case.
    */
   costUsd: number
+  /** A call reported neither its cost nor its tokens, so that `costUsd` has a guess for it. */
+  estimated?: true
 }
 
 // ============================================================================
@@ -191,13 +194,8 @@ export interface PanelVerdict {
  */
 export interface PanelRunContext {
   /**
-   * Optional kill-threshold predicate / score the panel may use to short-
-   * circuit. Opaque pending integration with `ProofPredicate` (v3 §8).
-   */
-  killThreshold?: unknown
-  /**
    * Tenant scope for persisted artefacts emitted by the panel run (verdict,
-   * per-persona transcript). Per ADR-0007.
+   * per-persona transcript). Per ADR-0007. The panel persists nothing yet, so it does not read this.
    */
   tenantRef?: string
   /**
@@ -235,10 +233,9 @@ export interface EvaluatorPanelSpec {
   /**
    * Aggregation policy across persona verdicts:
    *   - `'all-approve'` — every must-approve persona must approve;
-   *   - `'majority'`    — > 50% of votes (weighted by must-approve = 1, advisory = 1);
-   *   - `'weighted'`    — runtime resolves a weight map (deferred; pending v3 §9 follow-up).
+   *   - `'majority'`    — > 50% of votes, each with the same weight.
    */
-  signOffPolicy: 'all-approve' | 'majority' | 'weighted'
+  signOffPolicy: 'all-approve' | 'majority'
   /**
    * Iteration policy when at least one persona rejects.
    *   - `maxRounds`      — total review rounds, including the first.
@@ -255,9 +252,17 @@ export interface EvaluatorPanelSpec {
    *
    *   - `'parallel-multi-call'` — N personas, N LLM calls, parallel.
    *   - `'aggregate-single-call'` — N personas, 1 LLM call with merged rubric;
-   *     cost-aware shortcut from v3 §9.
+   *     cost-aware shortcut from v3 §9. One call has one model, so persona
+   *     hints do not apply. Set {@link modelHint} or {@link model}, or
+   *     {@link EvaluatorPanel.define} throws.
    */
   mode?: 'parallel-multi-call' | 'aggregate-single-call'
+  /**
+   * Model alias for the panel, such as `'opus'` or `'sonnet'`. In
+   * `'aggregate-single-call'` mode it selects the model for every persona. In
+   * `'parallel-multi-call'` mode it applies to personas without their own hint.
+   */
+  modelHint?: string
   /**
    * Optional panel-level default model. When supplied, every internal
    * `generateObject` / `generateText` call routes through this model unless
@@ -271,10 +276,11 @@ export interface EvaluatorPanelSpec {
    *
    * Resolution order (highest precedence first):
    *
-   *   1. per-persona `config.modelHint` (string alias resolved via ai-providers)
+   *   1. per-persona `config.modelHint` (`'parallel-multi-call'` only)
    *   2. per-call `panel.run(input, { model })`
    *   3. panel-level `EvaluatorPanelSpec.model` (this field)
-   *   4. legacy string-name fallback (`'sonnet'`)
+   *   4. panel-level `EvaluatorPanelSpec.modelHint`
+   *   5. legacy string-name fallback (`'sonnet'`, `'parallel-multi-call'` only)
    *
    * Backward compat: when this field is omitted at every layer, the existing
    * round-7 string-name resolution path is preserved.
@@ -290,7 +296,7 @@ export interface EvaluatorPanel {
   readonly $id: string
   readonly $type: 'EvaluatorPanel'
   readonly personas: AgenticPersona[]
-  readonly signOffPolicy: 'all-approve' | 'majority' | 'weighted'
+  readonly signOffPolicy: 'all-approve' | 'majority'
   readonly iterationPolicy: {
     maxRounds: number
     onMaxRoundsExceeded: 'escalate' | 'auto-fail'
@@ -303,6 +309,8 @@ export interface EvaluatorPanel {
    * when no panel-level model was provided.
    */
   readonly model?: LanguageModelV3
+  /** Panel-level model alias, when one was provided. */
+  readonly modelHint?: string
   /**
    * Run the panel against `target`.
    *
@@ -318,7 +326,7 @@ export interface EvaluatorPanel {
    *      not applicable.
    *   2. For the synthesized-worker path, resolve the model in this order:
    *      `persona.config.modelHint` > `ctx.model` > `spec.model` >
-   *      legacy `'sonnet'` string-name fallback. For the explicit-worker
+   *      `spec.modelHint` > legacy `'sonnet'` string-name fallback. For the explicit-worker
    *      path, the worker is authoritative for HOW the answer is produced —
    *      model resolution is the worker's concern.
    *   3. Aggregate the per-persona verdicts under `signOffPolicy`.
@@ -397,7 +405,7 @@ function synthesizeAgentWorker(
   persona: AgenticPersona,
   resolvedModel: string | LanguageModelV3,
   costModelId: string,
-  onCost: (usd: number) => void
+  onCost: (usd: number, estimated: boolean) => void
 ): DigitalWorker {
   const dispatch: WorkerDispatcher = {
     async ask<T = string>(input: WorkerAskInput): Promise<WorkerAskOutput<T>> {
@@ -406,7 +414,10 @@ function synthesizeAgentWorker(
         schema: input.schema ?? VerdictSchema,
         prompt: input.question,
       })
-      onCost(estimateCostFromUsage(result.usage, costModelId))
+      onCost(
+        estimateCostFromUsage(result.usage, costModelId, result.providerMetadata),
+        isEstimated(result)
+      )
       return {
         answer: result.object as T,
         answeredBy: { id: `persona_${persona.name}`, type: 'agent', name: persona.name },
@@ -429,17 +440,21 @@ function synthesizeAgentWorker(
  * - Synthesized-agent path: `generateObject({ schema: VerdictSchema })`
  *   returns the parsed object directly.
  * - External-worker path (Person / custom Agent): the dispatcher may
- *   return a string ("approve, looks good") or a `{ verdict, rationale }`
- *   object. We accept either: a string is normalized to
- *   `{ verdict: 'approve', rationale: <string> }` unless it parses as
- *   `'reject'`. This keeps the Person path practical without forcing the
- *   resolver to know the panel's internal schema.
+ *   return a string ("approve, looks good", with any reason on the next line) or a `{ verdict, rationale }`
+ *   object. We accept either: a string approves only when it clearly says so.
+ *   Anything else, including an unclear answer, is a rejection whose rationale
+ *   quotes the answer, so the panel never approves what nobody approved.
  */
 function coerceVerdict(raw: unknown): z.infer<typeof VerdictSchema> {
   if (typeof raw === 'string') {
-    const lowered = raw.trim().toLowerCase()
-    const isReject = lowered.startsWith('reject') || lowered.startsWith('no')
-    return { verdict: isReject ? 'reject' : 'approve', rationale: raw }
+    const { approved } = readApprovalDecision(raw)
+    if (approved === undefined) {
+      return {
+        verdict: 'reject',
+        rationale: `(unclear) no clear decision, defaulting to reject: ${raw}`,
+      }
+    }
+    return { verdict: approved ? 'approve' : 'reject', rationale: raw }
   }
   return VerdictSchema.parse(raw)
 }
@@ -459,7 +474,7 @@ function coerceVerdict(raw: unknown): z.infer<typeof VerdictSchema> {
  *  - `persona.worker` absent (default) — the panel synthesizes an
  *    Agent-as-Worker inline. The synthesized Worker's `dispatch.ask`
  *    invokes `generateObject` with the cluster-5 resolved model
- *    (`persona.config.modelHint` > `injectedModel` > `'sonnet'`) and the
+ *    (`persona.config.modelHint` > `panelModel` > `'sonnet'`) and the
  *    same prompt construction as before. `costUsd` is priced via
  *    {@link estimateCostFromUsage}.
  *
@@ -472,14 +487,19 @@ async function runPersonaCall(
   persona: AgenticPersona,
   target: unknown,
   round: number,
-  injectedModel: LanguageModelV3 | undefined
-): Promise<{ approval?: PanelApproval; rejection?: PanelRejection; costUsd: number }> {
+  panelModel: string | LanguageModelV3 | undefined
+): Promise<{
+  approval?: PanelApproval
+  rejection?: PanelRejection
+  costUsd: number
+  estimated: boolean
+}> {
   const prompt = buildPersonaPrompt(persona, target, round)
 
-  // Resolution order: persona.config.modelHint > injectedModel > 'sonnet'.
+  // Resolution order: persona.config.modelHint > panelModel > 'sonnet'.
   const modelHint = persona.config['modelHint']
   const personaHint: string | undefined = typeof modelHint === 'string' ? modelHint : undefined
-  const resolvedModel: string | LanguageModelV3 = personaHint ?? injectedModel ?? 'sonnet'
+  const resolvedModel: string | LanguageModelV3 = personaHint ?? panelModel ?? 'sonnet'
   // For cost estimation we need a model identifier string. When a wrapped
   // V3 model is supplied, use its `modelId`; otherwise use the string alias.
   const costModelId =
@@ -489,10 +509,12 @@ async function runPersonaCall(
   // External workers (Person, custom Agent) leave this at 0; the synthesized
   // worker updates it from `generateObject`'s usage report.
   let costUsd = 0
+  let estimated = false
   const worker =
     persona.worker ??
-    synthesizeAgentWorker(persona, resolvedModel, costModelId, (usd) => {
+    synthesizeAgentWorker(persona, resolvedModel, costModelId, (usd, guessed) => {
       costUsd = usd
+      estimated = guessed
     })
 
   // Dispatch via the unified Worker action surface — for the synthesized
@@ -508,11 +530,13 @@ async function runPersonaCall(
     return {
       approval: { reviewer: persona.name, rationale: verdict.rationale },
       costUsd,
+      estimated,
     }
   }
   return {
     rejection: { reviewer: persona.name, rationale: verdict.rationale },
     costUsd,
+    estimated,
   }
 }
 
@@ -525,8 +549,13 @@ async function runAggregateCall(
   personas: AgenticPersona[],
   target: unknown,
   round: number,
-  injectedModel: LanguageModelV3 | undefined
-): Promise<{ approvals: PanelApproval[]; rejections: PanelRejection[]; costUsd: number }> {
+  resolvedModel: string | LanguageModelV3
+): Promise<{
+  approvals: PanelApproval[]
+  rejections: PanelRejection[]
+  costUsd: number
+  estimated: boolean
+}> {
   // Build a per-persona schema slot keyed by name. Zod accepts a record-like
   // shape via z.object on a literal — we construct it dynamically from the
   // persona list.
@@ -557,11 +586,8 @@ async function runAggregateCall(
 
   // Aggregate mode runs every persona under a SINGLE LLM call — per-persona
   // `modelHint` is intentionally NOT honoured here (you can't ask one model
-  // to roleplay another model's pricing). The panel-level / per-call
-  // `injectedModel` IS honoured though, so the harness's `wrapForV3`
-  // middleware still binds to this single LLM call. Falls back to the
-  // legacy `'sonnet'` string-name when no model is injected.
-  const resolvedModel: string | LanguageModelV3 = injectedModel ?? 'sonnet'
+  // to roleplay another model's pricing). `define` requires an explicit
+  // panel-level choice instead.
   const costModelId =
     typeof resolvedModel === 'string' ? resolvedModel : resolvedModel.modelId ?? 'sonnet'
   const result = await generateObject({
@@ -569,7 +595,7 @@ async function runAggregateCall(
     schema: aggregateSchema,
     prompt,
   })
-  const costUsd = estimateCostFromUsage(result.usage, costModelId)
+  const costUsd = estimateCostFromUsage(result.usage, costModelId, result.providerMetadata)
   const approvals: PanelApproval[] = []
   const rejections: PanelRejection[] = []
   // See note in `runPersonaCall`: `result.object` is typed as the schema arg.
@@ -594,7 +620,7 @@ async function runAggregateCall(
       rejections.push({ reviewer: p.name, rationale: slot.rationale })
     }
   }
-  return { approvals, rejections, costUsd }
+  return { approvals, rejections, costUsd, estimated: isEstimated(result) }
 }
 
 // ============================================================================
@@ -612,13 +638,12 @@ async function runAggregateCall(
  *     approval exists → `'partial'`; else `'rejected'`. Must-approve
  *     rejections still hard-block to `'rejected'` (a must-approve persona
  *     overriding majority is the whole point of the must-approve flag).
- *   - `'weighted'`    — TODO: weight metadata pending. Treat as 'majority'.
  */
 function resolveVerdict(
   personas: AgenticPersona[],
   approvals: PanelApproval[],
   rejections: PanelRejection[],
-  policy: 'all-approve' | 'majority' | 'weighted'
+  policy: 'all-approve' | 'majority'
 ): 'all-approved' | 'partial' | 'rejected' {
   const personaByName = new Map(personas.map((p) => [p.name, p]))
 
@@ -635,7 +660,6 @@ function resolveVerdict(
     return 'partial'
   }
 
-  // 'majority' (and 'weighted' for now — TODO: weight metadata pending).
   if (mustApproveRejected) return 'rejected'
   const total = approvals.length + rejections.length
   if (total === 0) return 'rejected'
@@ -654,7 +678,22 @@ function resolveVerdict(
  */
 function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
   const mode = spec.mode ?? 'parallel-multi-call'
-  const panelModel = spec.model
+  if (spec.signOffPolicy !== 'all-approve' && spec.signOffPolicy !== 'majority') {
+    throw new Error(
+      `EvaluatorPanel.define(${JSON.stringify(spec.$id)}): the signOffPolicy ` +
+        `${JSON.stringify(
+          spec.signOffPolicy
+        )} is not supported. Use 'all-approve' or 'majority'. ` +
+        `Personas have no weights, so there is no 'weighted'.`
+    )
+  }
+  const { model: panelModel, modelHint } = spec
+  if (mode === 'aggregate-single-call' && panelModel === undefined && !modelHint?.trim()) {
+    throw new Error(
+      `EvaluatorPanel.define(${JSON.stringify(spec.$id)}): set a panel-level modelHint or model ` +
+        `in 'aggregate-single-call' mode. Persona modelHints cannot apply to a single call.`
+    )
+  }
   return {
     $id: spec.$id,
     $type: 'EvaluatorPanel',
@@ -666,7 +705,11 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
     // SaS introspection layer can read this to confirm the injection point
     // is bound. `exactOptionalPropertyTypes` requires conditional spread.
     ...(panelModel !== undefined && { model: panelModel }),
+    ...(modelHint !== undefined && { modelHint }),
     async run(target: unknown, ctx?: PanelRunContext): Promise<PanelVerdict> {
+      if ((ctx as { killThreshold?: unknown } | undefined)?.killThreshold != null) {
+        throw new Error('A panel has no `killThreshold`: it always asks every persona.')
+      }
       // Defensive no-personas case — return an empty all-approved verdict.
       if (spec.personas.length === 0) {
         return {
@@ -686,25 +729,27 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
       const cappedMax = Math.min(spec.iterationPolicy.maxRounds, HARD_MAX_ROUNDS)
       const round = Math.max(1, Math.min(requestedRound, cappedMax))
 
-      // Cluster-5: resolve the injected model for THIS run. Per-call
-      // `ctx.model` beats the panel-level default. Per-persona `modelHint`
+      // Cluster-5: resolve the panel's model for THIS run. Per-call
+      // `ctx.model` beats the panel-level default, which beats its alias. Per-persona `modelHint`
       // is resolved inside `runPersonaCall` (string-name escalation path)
-      // and trumps `injectedModel` for that one persona's call.
-      const injectedModel: LanguageModelV3 | undefined = ctx?.model ?? panelModel
+      // and trumps this model for that one persona's call.
+      const runModel = ctx?.model ?? panelModel ?? modelHint
 
       let approvals: PanelApproval[]
       let rejections: PanelRejection[]
       let costUsd: number
+      let estimated = false
 
       if (mode === 'aggregate-single-call') {
-        const agg = await runAggregateCall(spec.personas, target, round, injectedModel)
+        const agg = await runAggregateCall(spec.personas, target, round, runModel ?? 'sonnet')
         approvals = agg.approvals
         rejections = agg.rejections
         costUsd = agg.costUsd
+        estimated = agg.estimated
       } else {
         // 'parallel-multi-call' — N independent LLM calls in parallel.
         const results = await Promise.all(
-          spec.personas.map((p) => runPersonaCall(p, target, round, injectedModel))
+          spec.personas.map((p) => runPersonaCall(p, target, round, runModel))
         )
         approvals = []
         rejections = []
@@ -713,6 +758,7 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
           if (r.approval) approvals.push(r.approval)
           if (r.rejection) rejections.push(r.rejection)
           costUsd += r.costUsd
+          estimated ||= r.estimated
         }
       }
 
@@ -731,6 +777,7 @@ function buildPanel(spec: EvaluatorPanelSpec): EvaluatorPanel {
         approvals,
         rounds: round,
         costUsd,
+        ...(estimated && { estimated: true as const }),
       }
     },
   }

@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { resolve, get, list, type ModelInfo } from 'language-models'
+import { resolve, get, type ModelInfo } from 'language-models'
 
 export type ModelTier = 'best' | 'fast' | 'cheap'
 

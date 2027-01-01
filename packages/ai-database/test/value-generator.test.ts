@@ -16,12 +16,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { GenerationContext, Entity } from '../src/schema/generation-context.js'
 
 // Import from non-existent module - tests will fail until implementation exists
 import {
   type ValueGenerator,
-  type ValueGeneratorConfig,
   type GenerationRequest,
   type GenerationResult,
   PlaceholderValueGenerator,
@@ -56,7 +54,7 @@ describe('ValueGenerator Interface', () => {
   describe('Interface Contract', () => {
     it('should define generate() method that returns a string', async () => {
       const generator: ValueGenerator = {
-        generate: async (request: GenerationRequest): Promise<GenerationResult> => {
+        generate: async (_request: GenerationRequest): Promise<GenerationResult> => {
           return {
             value: 'test value',
             metadata: { source: 'test' },
@@ -384,7 +382,7 @@ describe('AIValueGenerator', () => {
         hint: 'elegant design',
       })
 
-      const callArgs = mockAIFunction.mock.calls[0][0]
+      const callArgs = mockAIFunction.mock.calls[0]![0]
       expect(callArgs).toContain('description')
       expect(callArgs).toContain('Product')
     })
@@ -441,7 +439,7 @@ describe('AIValueGenerator', () => {
         },
       })
 
-      const callArgs = mockAIFunction.mock.calls[0][0]
+      const callArgs = mockAIFunction.mock.calls[0]![0]
       expect(callArgs).toContain('Acme Corp')
     })
 
@@ -462,7 +460,7 @@ describe('AIValueGenerator', () => {
         },
       })
 
-      const callArgs = mockAIFunction.mock.calls[0][0]
+      const callArgs = mockAIFunction.mock.calls[0]![0]
       expect(callArgs).toContain('Milk')
       expect(callArgs).toContain('Bread')
     })

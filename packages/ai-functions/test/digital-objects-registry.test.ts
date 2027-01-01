@@ -7,14 +7,13 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createMemoryProvider } from 'digital-objects'
 import type { DigitalObjectsProvider } from 'digital-objects'
+import type { DigitalObjectsFunctionRegistry } from '../src/digital-objects-registry.js'
 import {
   createDigitalObjectsRegistry,
-  DigitalObjectsFunctionRegistry,
   FUNCTION_NOUNS,
   FUNCTION_VERBS,
 } from '../src/digital-objects-registry.js'
 import { defineFunction } from '../src/index.js'
-import type { DefinedFunction } from '../src/types.js'
 
 describe('createDigitalObjectsRegistry', () => {
   let provider: DigitalObjectsProvider
@@ -24,7 +23,7 @@ describe('createDigitalObjectsRegistry', () => {
   })
 
   it('creates a registry with nouns defined', async () => {
-    const registry = await createDigitalObjectsRegistry({ provider })
+    await createDigitalObjectsRegistry({ provider })
 
     // Check that nouns were defined
     const nouns = await provider.listNouns()
@@ -37,7 +36,7 @@ describe('createDigitalObjectsRegistry', () => {
   })
 
   it('creates a registry with verbs defined', async () => {
-    const registry = await createDigitalObjectsRegistry({ provider })
+    await createDigitalObjectsRegistry({ provider })
 
     // Check that verbs were defined
     const verbs = await provider.listVerbs()
@@ -651,6 +650,19 @@ describe('DigitalObjectsFunctionRegistry - Action Tracking', () => {
       const recent = await registry.getRecentCalls()
       expect(recent.length).toBe(10)
     })
+
+    it('returns the latest calls, the newest first', async () => {
+      const fn = defineFunction({ type: 'generative', name: 'busy', args: {}, output: 'string' })
+      await registry.setAsync('busy', fn)
+      for (let i = 0; i < 1005; i++) await registry.trackCall('busy', { index: i })
+
+      const indexes = async (limit?: number) =>
+        (await registry.getRecentCalls(limit)).map(({ data }) => data?.args)
+      expect(await indexes(3)).toEqual([{ index: 1004 }, { index: 1003 }, { index: 1002 }])
+      expect((await indexes()).at(-1)).toEqual({ index: 995 })
+      expect(await indexes(0)).toEqual([])
+      expect(await indexes(2000)).toHaveLength(1005)
+    })
   })
 
   describe('getProvider()', () => {
@@ -756,5 +768,120 @@ describe('DigitalObjectsFunctionRegistry - Edge Cases', () => {
       name: 'newFunc',
       type: 'generative',
     })
+  })
+})
+
+describe('DigitalObjectsFunctionRegistry - more than one page', () => {
+  // A provider returns 100 records unless a caller asks for more, and at most 1,000
+  const TOTAL = 1_050
+  let provider: DigitalObjectsProvider
+  let registry: DigitalObjectsFunctionRegistry
+
+  beforeEach(async () => {
+    provider = createMemoryProvider()
+    registry = await createDigitalObjectsRegistry({ provider })
+  })
+
+  async function storeFunctions() {
+    for (let index = 0; index < TOTAL; index++) {
+      const name = `fn${index}`
+      await provider.create(FUNCTION_NOUNS.GENERATIVE, {
+        name,
+        type: 'generative',
+        args: {},
+        output: 'string',
+      })
+    }
+  }
+
+  it('clearAsync() removes every function', async () => {
+    await storeFunctions()
+    await registry.clearAsync()
+    expect(await provider.list(FUNCTION_NOUNS.GENERATIVE)).toEqual([])
+  })
+
+  it('clearAsync() removes every function while somebody else deletes some', async () => {
+    await storeFunctions()
+    const list = provider.list.bind(provider)
+    let reads = 0
+    provider.list = async (noun, options) => {
+      const page = await list(noun, options)
+      if (noun === FUNCTION_NOUNS.GENERATIVE && ++reads === 1) {
+        for (const { id } of page.slice(0, 300)) await provider.delete(id)
+      }
+      return page as never
+    }
+    await registry.clearAsync()
+    expect(await list(FUNCTION_NOUNS.GENERATIVE)).toEqual([])
+  })
+
+  it('clearAsync() ends with an error when the provider does not delete', async () => {
+    await registry.setAsync(
+      'stays',
+      defineFunction({ type: 'generative', name: 'stays', args: {}, output: 'string' })
+    )
+    provider.delete = async () => false
+    await expect(registry.clearAsync()).rejects.toThrow(/did not delete/)
+  })
+
+  it('clearAsync() ends when somebody else keeps adding functions', async () => {
+    let added = 0
+    provider.list = async () => [{ id: `new-${added++}` }] as never
+    provider.delete = async () => true
+    await expect(registry.clearAsync()).rejects.toThrow(/keep/)
+  })
+
+  it('clearAsync() clears the other kinds when some fail', async () => {
+    for (const noun of Object.values(FUNCTION_NOUNS)) await provider.create(noun, { name: noun })
+    const list = provider.list.bind(provider)
+    provider.list = async (noun, options) => {
+      if (noun === FUNCTION_NOUNS.CODE) throw new Error('code is locked')
+      return list(noun, options) as never
+    }
+    await expect(registry.clearAsync()).rejects.toThrow(/^code is locked$/)
+    for (const noun of Object.values(FUNCTION_NOUNS)) {
+      expect(await list(noun)).toHaveLength(noun === FUNCTION_NOUNS.CODE ? 1 : 0)
+    }
+
+    provider.list = async (noun) => {
+      throw new Error(`${noun} is locked`)
+    }
+    const error = await registry.clearAsync().catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(AggregateError)
+    expect((error as AggregateError).errors).toHaveLength(Object.keys(FUNCTION_NOUNS).length)
+    expect((error as AggregateError).message).toContain('CodeFunction is locked')
+  })
+
+  it('clearAsync() does not blame the provider when somebody creates the same function again', async () => {
+    await provider.create(FUNCTION_NOUNS.CODE, { name: 'again' }, 'again')
+    const remove = provider.delete.bind(provider)
+    provider.delete = async (id) => {
+      const deleted = await remove(id)
+      await provider.create(FUNCTION_NOUNS.CODE, { name: 'again' }, 'again')
+      return deleted
+    }
+    await expect(registry.clearAsync()).rejects.toThrow(/created .* again/)
+  })
+
+  it('listAsync() names every function', async () => {
+    await storeFunctions()
+    expect(new Set(await registry.listAsync()).size).toBe(TOTAL)
+  })
+
+  it('getCallHistory() returns every call', async () => {
+    const fn = defineFunction({ type: 'generative', name: 'busy', args: {}, output: 'string' })
+    await registry.setAsync('busy', fn)
+    for (let index = 0; index < TOTAL; index++) await registry.trackCall('busy', { index })
+    const history = await registry.getCallHistory('busy')
+    expect(history.map(({ data }) => (data?.args as { index: number }).index)).toEqual(
+      Array.from({ length: TOTAL }, (_, index) => index)
+    )
+  })
+
+  it('ends with a provider that ignores the offset', async () => {
+    await provider.create(FUNCTION_NOUNS.CODE, { name: 'only' })
+    const list = provider.list.bind(provider)
+    provider.list = (noun) => list(noun)
+    expect(await registry.listAsync()).toEqual(['only'])
   })
 })

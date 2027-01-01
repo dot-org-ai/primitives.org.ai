@@ -6,7 +6,6 @@
  * @packageDocumentation
  */
 
-import { registerProvider } from '../registry.js'
 import type { StorageProvider } from '../types.js'
 import { s3Provider, s3Info, createS3Provider } from './s3.js'
 

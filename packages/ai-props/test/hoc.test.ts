@@ -10,11 +10,11 @@ import {
   createConditionalGenerator,
   createBatchGenerator,
 } from '../src/hoc.js'
-import { configureAIProps, resetConfig } from '../src/generate.js'
+import { resetConfig } from '../src/generate.js'
 import { clearCache } from '../src/cache.js'
 
 // Mock the ai-functions generateObject
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockImplementation(async ({ schema }) => {
     // Generate mock data based on schema
     const mockData: Record<string, unknown> = {}
@@ -106,9 +106,7 @@ describe('createPropsEnhancer', () => {
       required: ['email'],
     })
 
-    await expect(enhancer({ name: 'John' })).rejects.toThrow(
-      'Missing required props'
-    )
+    await expect(enhancer({ name: 'John' })).rejects.toThrow('Missing required props')
   })
 
   it('excludes specified props from generation', async () => {
@@ -127,6 +125,7 @@ describe('createPropsEnhancer', () => {
   })
 
   it('uses fallback on error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const enhancer = createPropsEnhancer({
       schema: {
         name: 'User name',
@@ -144,6 +143,11 @@ describe('createPropsEnhancer', () => {
 
     expect(props.name).toBe('John')
     expect(props.email).toBe('fallback@example.com')
+    // Else nobody would know, because the props look like generated ones
+    expect(warn.mock.calls).toEqual([
+      ['[ai-props] The fallback is used: Missing required props: email'],
+    ])
+    warn.mockRestore()
   })
 
   it('respects config model', async () => {
@@ -207,10 +211,7 @@ describe('createAsyncPropsProvider', () => {
       schema: { title: 'Page title' },
     })
 
-    const results = await provider.getManyProps([
-      { slug: 'page-1' },
-      { slug: 'page-2' },
-    ])
+    const results = await provider.getManyProps([{ slug: 'page-1' }, { slug: 'page-2' }])
 
     expect(results).toHaveLength(2)
     expect(results[0]?.title).toBe('generated-title')
@@ -357,11 +358,7 @@ describe('createBatchGenerator', () => {
       schema: { title: 'Item title' },
     })
 
-    const results = await batch.generate([
-      { id: 1 },
-      { id: 2 },
-      { id: 3 },
-    ])
+    const results = await batch.generate([{ id: 1 }, { id: 2 }, { id: 3 }])
 
     expect(results).toHaveLength(3)
     expect(results[0]?.title).toBe('generated-title')
@@ -374,10 +371,7 @@ describe('createBatchGenerator', () => {
       schema: { title: 'Item title' },
     })
 
-    const results = await batch.generateSequential([
-      { id: 1 },
-      { id: 2 },
-    ])
+    const results = await batch.generateSequential([{ id: 1 }, { id: 2 }])
 
     expect(results).toHaveLength(2)
     expect(results[0]?.title).toBe('generated-title')

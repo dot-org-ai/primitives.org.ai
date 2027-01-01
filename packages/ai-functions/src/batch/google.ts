@@ -1,23 +1,29 @@
 /**
  * Google GenAI (Gemini) Adapter
  *
- * Google doesn't have a native batch API like OpenAI/Anthropic, so this
- * adapter fakes batch processing via concurrent direct calls and tracks the
- * job state locally (see `LocalJobStore` in `./provider.js`).
+ * This adapter sends concurrent direct calls and tracks the job state locally (see
+ * `LocalJobStore` in `./provider.js`), so a batch has the full price. Google has a batch
+ * API at half the price, which this adapter does not use.
  *
- * For true async batch processing, consider Google Cloud Batch with Vertex AI.
- *
- * @see https://ai.google.dev/gemini-api/docs
+ * @see https://ai.google.dev/gemini-api/docs/batch-api
  *
  * @packageDocumentation
  */
 
 import {
+  DEFAULT_BATCH_MODELS,
+  checkGatewayToken,
   LocalJobStore,
   processConcurrently,
+  promptWithSchema,
   registerBatchAdapter,
   registerFlexAdapter,
+  checkAnswer,
+  joinedText,
+  type AnswerPart,
+  textOf,
   tryParseJson,
+  usageWithCache,
   type BatchAdapter,
   type BatchItem,
   type BatchJob,
@@ -38,17 +44,21 @@ interface GeminiMessage {
 
 interface GeminiResponse {
   candidates: Array<{
-    content: {
-      parts: Array<{ text: string }>
+    content?: {
+      parts?: AnswerPart[]
       role: string
     }
     finishReason: string
     safetyRatings?: Array<{ category: string; probability: string }>
   }>
+  /** Why there is no candidate, if Google blocked the prompt */
+  promptFeedback?: { blockReason?: string }
   usageMetadata?: {
-    promptTokenCount: number
-    candidatesTokenCount: number
-    totalTokenCount: number
+    promptTokenCount?: number
+    candidatesTokenCount?: number
+    /** Thinking, which is paid as output but is not in `candidatesTokenCount` */
+    thoughtsTokenCount?: number
+    totalTokenCount?: number
   }
 }
 
@@ -119,7 +129,7 @@ const jobs = new LocalJobStore('google_batch')
 
 const googleAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'gemini-2.0-flash'
+    const model = options.model || DEFAULT_BATCH_MODELS.google
     const { id, state } = jobs.create(items, options)
 
     // Drive the job state machine in the background; `waitForCompletion`
@@ -177,7 +187,7 @@ const googleAdapter: BatchAdapter = {
 
 const googleFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || 'gemini-2.0-flash'
+    const model = options.model || DEFAULT_BATCH_MODELS.google
     return processConcurrently(items, (item) => processGoogleItem(item, model), {
       concurrency: 10,
     })
@@ -195,11 +205,14 @@ async function processGoogleItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const modelName = model.startsWith('models/') ? model : `models/${model}`
-  const url = `${config.baseUrl}/${modelName}:generateContent?key=${config.apiKey}`
+  const url = `${config.baseUrl}/${modelName}:generateContent`
 
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // On a redirect to another host fetch() would send the key along
+    redirect: 'manual',
+    // Not in the address, which is in logs and in some errors of fetch()
+    headers: { 'x-goog-api-key': config.apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify(buildGeminiBody(item)),
   })
 
@@ -220,11 +233,13 @@ async function processGoogleItemViaGateway(
   config: GoogleConfig,
   model: string
 ): Promise<BatchResult> {
+  checkGatewayToken(config.gatewayToken)
   const modelName = model.startsWith('models/') ? model.replace('models/', '') : model
   const url = `${config.gatewayUrl}/google-ai-studio/v1beta/models/${modelName}:generateContent`
 
   const response = await fetch(url, {
     method: 'POST',
+    redirect: 'manual',
     headers: {
       'cf-aig-authorization': `Bearer ${config.gatewayToken}`,
       'Content-Type': 'application/json',
@@ -240,16 +255,22 @@ async function processGoogleItemViaGateway(
   return parseGeminiResponse(item, (await response.json()) as GeminiResponse)
 }
 
+function geminiUsage(usage: GeminiResponse['usageMetadata'] = {}): Pick<BatchResult, 'usage'> {
+  const { candidatesTokenCount: answer, thoughtsTokenCount: thoughts } = usage
+  return usageWithCache(usage, answer === undefined ? thoughts : answer + (thoughts ?? 0))
+}
+
 function buildGeminiBody(item: BatchItem): Record<string, unknown> {
+  const prompt = promptWithSchema(item)
   // Gemini handles system instructions as part of the user message.
   const userText = item.options?.system
-    ? `System instruction: ${item.options.system}\n\nUser request: ${item.prompt}`
-    : item.prompt
+    ? `System instruction: ${item.options.system}\n\nUser request: ${prompt}`
+    : prompt
 
   const contents: GeminiMessage[] = [{ role: 'user', parts: [{ text: userText }] }]
 
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: item.options?.maxTokens || 8192,
+    ...(item.options?.maxTokens && { maxOutputTokens: item.options.maxTokens }),
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
     ...(item.schema && { responseMimeType: 'application/json' }),
   }
@@ -258,21 +279,21 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 }
 
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
-  const content = data.candidates?.[0]?.content?.parts?.[0]?.text
+  const candidate = data.candidates?.[0]
+  const stopReason = candidate?.finishReason ?? data.promptFeedback?.blockReason
+  const content = textOf(joinedText(candidate?.content?.parts), !!candidate, stopReason)
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    ...(data.usageMetadata && {
-      usage: {
-        promptTokens: data.usageMetadata.promptTokenCount,
-        completionTokens: data.usageMetadata.candidatesTokenCount,
-        totalTokens: data.usageMetadata.totalTokenCount,
-      },
-    }),
-  }
+  return checkAnswer(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      ...geminiUsage(data.usageMetadata),
+    },
+    stopReason,
+    { maxTokens: item.options?.maxTokens, hasSchema: !!item.schema }
+  )
 }
 
 // ============================================================================

@@ -139,8 +139,12 @@ function parseField(
     }
   }
 
+  if (values.size === 0) throw new Error(`Invalid cron field value: ${field} (empty range)`)
   return Array.from(values).sort((a, b) => a - b)
 }
+
+/** The most days that each month can have */
+const MONTH_LENGTHS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 /**
  * Parse a cron expression
@@ -167,7 +171,7 @@ export function parseCron(expression: string): ParsedCron {
   const monthsField = fields[offset + 4]!
   const daysOfWeekField = fields[offset + 5]!
 
-  return {
+  const cron: ParsedCron = {
     seconds: parseField(secondsField, 0, 59),
     minutes: parseField(minutesField, 0, 59),
     hours: parseField(hoursField, 0, 23),
@@ -177,6 +181,16 @@ export function parseCron(expression: string): ParsedCron {
     dayOfMonthWildcard: daysOfMonthField === '*',
     dayOfWeekWildcard: daysOfWeekField === '*',
   }
+  const firstDay = cron.daysOfMonth[0]!
+  if (
+    cron.dayOfWeekWildcard &&
+    !cron.months.some((month) => firstDay <= MONTH_LENGTHS[month - 1]!)
+  ) {
+    throw new Error(
+      `Invalid cron expression: it never runs, because no selected month has a day ${firstDay}`
+    )
+  }
+  return cron
 }
 
 /**
@@ -194,6 +208,16 @@ export function matchesCron(date: Date, cron: ParsedCron): boolean {
   if (!cron.seconds.includes(second)) return false
   if (!cron.minutes.includes(minute)) return false
   if (!cron.hours.includes(hour)) return false
+  return matchesDay(cron, dayOfMonth, month, dayOfWeek)
+}
+
+/** Check if a day matches the day and month fields */
+function matchesDay(
+  cron: ParsedCron,
+  dayOfMonth: number,
+  month: number,
+  dayOfWeek: number
+): boolean {
   if (!cron.months.includes(month)) return false
 
   // Handle day matching (special cron semantics)
@@ -316,6 +340,134 @@ export function getNextCronDate(
   }
 
   return null
+}
+
+const zoneFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** The format that reads the wall clock of a timezone. Throws for an unknown timezone. */
+function zoneFormat(timezone: string): Intl.DateTimeFormat {
+  let format = zoneFormats.get(timezone)
+  if (!format) {
+    try {
+      format = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: 'numeric',
+        second: 'numeric',
+      })
+    } catch {
+      throw new Error(`Unknown timezone: "${timezone}". Use an IANA name such as America/New_York`)
+    }
+    zoneFormats.set(timezone, format)
+  }
+  return format
+}
+
+/** Throw unless the runtime knows the timezone */
+export function assertTimezone(timezone: string): void {
+  zoneFormat(timezone)
+}
+
+/** A date whose UTC fields hold the wall clock of the timezone */
+function toWallClock(time: number, format: Intl.DateTimeFormat): Date {
+  const parts: Record<string, number> = {}
+  for (const { type, value } of format.formatToParts(time)) parts[type] = Number(value)
+  const { year, month, day, hour, minute, second } = parts
+  return new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second!))
+}
+
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
+// Two leap days can be eight years apart, as around 2100.
+const MAX_ZONE_SEARCH_MS = (8 * 366 + 1) * DAY_MS
+
+/** A moment at which the clocks of a timezone move forward, or back (negative) */
+interface ClockChange {
+  at: number
+  moved: number
+}
+
+/** Finds the clock change of a timezone that still counts at a time, or that is the next within an hour */
+function clockChanges(format: Intl.DateTimeFormat): (time: number) => ClockChange | null {
+  const offset = (time: number) => toWallClock(time, format).getTime() - time
+  let day = NaN
+  let change: ClockChange | null = null
+  return (time) => {
+    // Most days have no change, and reading a clock is slow
+    const today = Math.floor(time / DAY_MS)
+    if (today === day) return change
+    day = today
+    change = null
+    // The clocks move by a day at most, so a change counts for a day at most
+    let before = (day - 1) * DAY_MS
+    let at = (day + 1) * DAY_MS + HOUR_MS
+    const old = offset(before)
+    if (offset(at) === old) return null
+    while (at - before > 1000) {
+      const middle = Math.floor((before + at) / 2000) * 1000
+      if (offset(middle) === old) before = middle
+      else at = middle
+    }
+    change = { at, moved: offset(at) - old }
+    return change
+  }
+}
+
+/**
+ * Find the next time that a cron expression matches on the wall clock of a timezone
+ *
+ * When the clocks change, a schedule for set hours runs once: a time that is
+ * skipped runs later, by as much as the clocks go forward, and a time that
+ * repeats runs only the first time. A schedule for every hour follows elapsed
+ * time instead.
+ *
+ * @returns Next matching Date, or null if there is none
+ */
+export function getNextCronDateInZone(
+  cron: ParsedCron,
+  timezone: string,
+  from: Date = new Date()
+): Date | null {
+  const format = zoneFormat(timezone)
+  const everyHour = cron.hours.length === 24
+  const clockChange = clockChanges(format)
+  let time = Math.floor(from.getTime() / 1000) * 1000 + 1000
+  const end = time + MAX_ZONE_SEARCH_MS
+
+  while (time < end) {
+    const change = clockChange(time)
+    const wall = toWallClock(time, format)
+    // The times of the schedule that are now: none when this one repeats, and also the skipped one
+    let clocks = [wall]
+    if (change && !everyHour && time >= change.at && time < change.at + Math.abs(change.moved)) {
+      clocks = change.moved < 0 ? [] : [wall, new Date(wall.getTime() - change.moved)]
+    }
+    const steps = clocks.map((clock) => timeToNext(cron, clock))
+    if (steps.includes(0)) return new Date(time)
+
+    // Neither the change nor the end of what it repeats or skips may be passed over
+    if (change) {
+      for (const stop of [change.at, change.at + Math.abs(change.moved)]) {
+        if (stop > time) steps.push(stop - time)
+      }
+    }
+    time += Math.min(...steps)
+  }
+  return null
+}
+
+/** How long a clock can run on without a match, up to its next hour, minute or second. 0 is a match. */
+function timeToNext(cron: ParsedCron, clock: Date): number {
+  const isDue =
+    cron.hours.includes(clock.getUTCHours()) &&
+    matchesDay(cron, clock.getUTCDate(), clock.getUTCMonth() + 1, clock.getUTCDay())
+  if (!isDue) return HOUR_MS - (clock.getTime() % HOUR_MS)
+  if (!cron.minutes.includes(clock.getUTCMinutes())) return 60_000 - (clock.getTime() % 60_000)
+  return cron.seconds.includes(clock.getUTCSeconds()) ? 0 : 1000
 }
 
 /**

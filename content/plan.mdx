@@ -10,138 +10,93 @@ Plans define the strategy and approach to achieve [Goals](/goal). Plans break do
 
 ## Overview
 
-A **Plan** bridges the gap between aspirational goals and executable work. It outlines the approach, resources, milestones, and success criteria.
+A **Plan** bridges the gap between aspirational goals and executable work. It outlines the approach, decisions, risks, and success criteria.
+
+`business-as-code` describes a plan as an entity: its fields, its relationships, and the actions it allows. Use the description to store plans in your own database or to give an agent context.
 
 ```typescript
-import { Plan } from 'business-as-code'
+import { Entities } from 'business-as-code'
 
-const plan = Plan('Customer Retention Initiative', {
-  goal: retentionGoal,
+const plan = Entities.Plan
 
-  approach: `
-    Focus on early warning detection and proactive engagement.
-    Invest in customer success tooling and expand the CS team.
-  `,
-
-  phases: [
-    { name: 'Discovery', duration: '2 weeks' },
-    { name: 'Build', duration: '6 weeks' },
-    { name: 'Rollout', duration: '4 weeks' },
-  ],
-})
+Object.keys(plan.properties ?? {}) // 'title', 'objectives', 'approach', 'decisions', 'risks', ...
+plan.actions // 'create', 'update', 'submit', 'approve', ...
 ```
+
+The package describes plans but does not store or run them. To run the work in a plan, turn it into a project.
 
 ## Creating Plans
 
+A plan is a plain object with the fields that the entity describes:
+
 ```typescript
-import { Plan } from 'business-as-code'
-
-const plan = Plan('Mobile App Launch', {
-  // Link to goal
-  goal: Goal.get('launch-mobile-app'),
-
-  // High-level approach
+const mobileLaunch = {
+  title: 'Mobile App Launch',
+  description: 'Ship the iOS and Android apps',
+  objectives: ['Launch mobile app'],
   approach: 'Build native apps with shared business logic',
-
-  // Key decisions
   decisions: [
     'Use React Native for cross-platform development',
     'Launch iOS first, Android 2 weeks later',
-    'Soft launch to beta users before public release',
   ],
-
-  // Resource requirements
-  resources: {
-    team: ['2 mobile devs', '1 designer', '0.5 PM'],
-    budget: 150000,
-    duration: '4 months',
-  },
-
-  // Risk mitigation
-  risks: [
-    { risk: 'App Store rejection', mitigation: 'Early TestFlight reviews' },
-    { risk: 'Scope creep', mitigation: 'Strict MVP definition' },
-  ],
-})
+  risks: ['App Store rejection', 'Scope creep'],
+  successCriteria: ['Rating above 4 stars'],
+  status: 'draft',
+}
 ```
 
 ## Plan Phases
 
-```typescript
-const plan = Plan('Platform Migration', {
-  phases: [
-    {
-      name: 'Assessment',
-      duration: '2 weeks',
-      deliverables: ['Current state analysis', 'Migration roadmap'],
-    },
-    {
-      name: 'Pilot',
-      duration: '4 weeks',
-      deliverables: ['Migrate 1 service', 'Validate approach'],
-    },
-    {
-      name: 'Migration',
-      duration: '8 weeks',
-      deliverables: ['All services migrated', 'Data validated'],
-    },
-    {
-      name: 'Cutover',
-      duration: '1 week',
-      deliverables: ['Production traffic switched', 'Old system decommissioned'],
-    },
-  ],
-})
+Build the phases as a workflow. Each `then` waits for the step before it, and the tasks inside `parallel` can run together:
 
-// Track phase progress
-plan.currentPhase  // 'Pilot'
-plan.phaseProgress // 0.6 (60% through current phase)
+```typescript
+import { task, workflow } from 'digital-tasks'
+
+const migration = workflow('Platform Migration')
+  .parallel(task('Analyze current state'), task('Write migration roadmap'))
+  .then(task('Migrate one service'))
+  .then(task('Migrate all services'))
+  .then(task('Switch production traffic'))
+  .build()
 ```
 
 ## Plans to Projects
 
-Plans spawn concrete projects:
+`build` returns a [Project](/project). `materializeProject` turns it into tasks with their dependencies set:
 
 ```typescript
-import { Project } from 'business-as-code'
+import { getReadyTasks, materializeProject } from 'digital-tasks'
 
-// Generate projects from plan
-const projects = await plan.createProjects()
+const { tasks } = await materializeProject(migration)
 
-// Or manually
-const project = Project.for(plan, {
-  name: 'Build Churn Prediction Model',
-  phase: 'Build',
-  deliverables: ['ML model', 'Integration API', 'Dashboard'],
-})
+const ready = getReadyTasks(tasks)
+// The two assessment tasks. The rest wait for them.
 ```
 
 ## AI-Assisted Planning
 
+Ask a model for a list of steps, then review it before you create any tasks:
+
 ```typescript
-import { AI } from 'ai-functions'
+import { list } from 'ai-functions'
 
-// Generate plan from goal
-const plan = await AI.plan(goal, {
-  constraints: ['Budget under $100k', '3 month timeline'],
-  context: await getCompanyContext(),
-})
+const steps = await list`steps to reduce customer churn by 20% in three months`
+const churnPlan = workflow('Reduce churn')
 
-// Critique and improve plan
-const feedback = await AI.review(plan, {
-  criteria: ['feasibility', 'completeness', 'risk coverage'],
-})
+for (const step of steps) churnPlan.then(task(step))
+const churnProject = churnPlan.build()
 ```
 
 ## Plan States
 
-```typescript
-plan.status  // 'draft' | 'approved' | 'in_progress' | 'completed' | 'cancelled'
+The entity lists the states a plan can be in:
 
-await plan.submit()   // Submit for approval
-await plan.approve()  // Approve and start
-await plan.complete() // Mark as done
+```typescript
+plan.properties?.['status']?.examples
+// ['draft', 'review', 'approved', 'in_progress', 'completed', 'abandoned']
 ```
+
+To have a person approve a plan, use [`human-in-the-loop`](/packages/human-in-the-loop).
 
 ## See Also
 

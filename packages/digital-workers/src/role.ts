@@ -4,7 +4,7 @@
 
 import type { WorkerRole } from './types.js'
 
-// Note: Role type is re-exported from types.ts which imports from org.ai
+// Note: Role type is re-exported from types.ts which imports from @org.ai/types
 
 /**
  * Define a worker role

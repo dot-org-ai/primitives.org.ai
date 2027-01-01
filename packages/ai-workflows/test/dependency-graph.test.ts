@@ -10,9 +10,6 @@ import {
   CircularDependencyError,
   MissingDependencyError,
   type DependencyConfig,
-  type DependencyType,
-  type GraphNode,
-  type ParallelGroup,
 } from '../src/dependency-graph.js'
 
 describe('DependencyGraph', () => {

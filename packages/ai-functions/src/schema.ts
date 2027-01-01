@@ -14,7 +14,7 @@
  * @packageDocumentation
  */
 
-import { z, type ZodTypeAny } from 'zod'
+import { z, type ZodType, type ZodTypeAny } from 'zod'
 import { isZodSchema } from './type-guards.js'
 
 /**
@@ -69,7 +69,7 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
     }
 
     // Type hint syntax: 'description (type)'
-    const typeMatch = input.match(/^(.+?)\s*\((number|boolean|integer|date)\)$/i)
+    const typeMatch = input.match(/^(.+?)(?:(?<!\s)|(?<=^.))\s*\((number|boolean|integer|date)\)$/i)
     if (typeMatch) {
       const [, description, type] = typeMatch
       const desc = description!.trim()
@@ -109,6 +109,12 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
     return z.array(convertToZod(desc as SimpleSchema))
   }
 
+  // Several texts → also one z.array(z.string()), not an object with the keys 0 and 1
+  const list: unknown = input
+  if (Array.isArray(list) && list.length > 1 && list.every((item) => typeof item === 'string')) {
+    return z.array(z.string()).describe(list.join(', '))
+  }
+
   // Object → z.object() with recursive conversion
   if (typeof input === 'object' && input !== null) {
     const shape: Record<string, ZodTypeAny> = {}
@@ -125,14 +131,45 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
 }
 
 /**
- * Type helper to infer the output type from a simple schema
+ * The type of the values that `schema()` accepts for a schema, with the type hints `(number)`, `(integer)` and
+ * `(boolean)`, and with `'low | high'` as these two texts. A text that TypeScript does not know, such as that of a variable, is a `string`.
  */
-export type InferSimpleSchema<T> = T extends string
-  ? string
-  : T extends [string]
-  ? string[]
-  : T extends [number]
-  ? number[]
-  : T extends { [K in keyof T]: SimpleSchema }
-  ? { [K in keyof T]: InferSimpleSchema<T[K]> }
+export type ValueOfSchema<T> = Value<T, false>
+
+/**
+ * What a handler may return for a schema: as {@link ValueOfSchema}, but any text where the schema has options.
+ * TypeScript takes `n > 5 ? 'high' : 'low'` in an object for a `string`.
+ */
+export type HandlerValueOfSchema<T> = Value<T, true>
+
+/** @deprecated Use {@link ValueOfSchema} */
+export type InferSimpleSchema<T> = ValueOfSchema<T>
+
+type Value<T, TAnyText extends boolean> = T extends { _zod: { output: infer Output } } // Zod 4
+  ? Output
+  : T extends ZodType<infer Output>
+  ? Output
+  : T extends string
+  ? T extends `${string} | ${string}`
+    ? TAnyText extends true
+      ? string
+      : OptionsOf<T>
+    : ValueOfHint<Lowercase<T>>
+  : T extends readonly [infer Item]
+  ? (Item extends string ? string : Item extends number ? number : Value<Item, TAnyText>)[]
+  : T extends object
+  ? { -readonly [K in keyof T]: Value<T[K], TAnyText> }
   : unknown
+
+/** `'low | high'` as `'low' | 'high'`. `Found` makes this a tail call, which TypeScript can repeat 1,000 times. */
+type OptionsOf<T extends string, Found = never> = T extends `${infer Option} | ${infer Rest}`
+  ? OptionsOf<Rest, Found | Trimmed<Option>>
+  : Found | Trimmed<T>
+
+type Trimmed<T extends string> = T extends ` ${infer Rest}` | `${infer Rest} ` ? Trimmed<Rest> : T
+
+type ValueOfHint<T extends string> = T extends `${infer _First}${string}(${'number' | 'integer'})`
+  ? number
+  : T extends `${infer _First}${string}(boolean)`
+  ? boolean
+  : string

@@ -15,7 +15,6 @@ import {
   cloudflare,
   DEFAULT_CF_EMBEDDING_MODEL,
   type CloudflareConfig,
-  type CloudflareEmbeddingModel,
 } from '../../src/providers/cloudflare.js'
 
 describe('cloudflareEmbedding', () => {

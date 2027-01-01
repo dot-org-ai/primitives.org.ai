@@ -217,7 +217,7 @@ const ideas = await list`5 startup ideas`
 
 ```typescript
 // Direct template literal usage
-const summary = await ai`summarize: ${document}`
+const summary = await summarize`${document}`
 const valid = await is`${email} is a valid email address`
 ```
 
@@ -255,13 +255,13 @@ const tracker = new BudgetTracker({ maxCost: 10.00 })
 **Batch processing:**
 
 ```typescript
-import { list, is, ai } from 'ai-functions'
+import { list, is, write } from 'ai-functions'
 
 // Map operations are batched automatically
 const ideas = await list`startup ideas`.map(idea => ({
   idea,
   viable: is`${idea} is technically feasible`,
-  market: ai`market size for ${idea}`,
+  market: write`market size for ${idea}`,
 }))
 ```
 
@@ -308,11 +308,14 @@ const result = await ai.analyze(text)
 `digital-workers` provides a single interface for both AI agents and humans:
 
 ```typescript
-import { worker$ } from 'digital-workers'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
+
+const $ = createDollar({ workflow }).extend(workers)
 
 // Same interface, different implementations
-await worker$.approve('Deploy to production', alice)  // Human
-await worker$.approve('Validate code style', linter)  // AI agent
+await $.approve('Deploy to production', alice)  // Human
+await $.approve('Validate code style', linter)  // AI agent
 
 // Swap implementations without changing workflow code
 ```
@@ -366,7 +369,7 @@ Built-in support for:
 - **Circuit breakers**: Fail-fast when services are down
 - **Budget tracking**: Token and cost limits with alerts
 - **Caching**: LRU cache for generations and embeddings
-- **Batch processing**: 50% cost savings via provider batch APIs
+- **Batch processing**: 50% cost savings via the batch APIs of OpenAI and Anthropic
 
 ---
 

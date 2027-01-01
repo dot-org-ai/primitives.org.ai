@@ -21,6 +21,8 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 
 export { OutboundGateway, SandboxHost } from '../../src/worker.js'
+// The ai-tests service, bound as `env.AI_TESTS`
+export { TestService } from '../../../ai-tests/src/worker.js'
 
 export class Ping extends WorkerEntrypoint {
   ping(): string {

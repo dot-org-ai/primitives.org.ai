@@ -1,6 +1,6 @@
 {
   "name": "ai-database",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "AI-powered database interface primitives with mdxld conventions",
   "type": "module",
   "main": "dist/index.js",
@@ -13,6 +13,14 @@
     "./worker": {
       "types": "./dist/worker/index.d.ts",
       "import": "./dist/worker/index.js"
+    },
+    "./client/core": {
+      "types": "./dist/client-core.d.ts",
+      "import": "./dist/client-core.js"
+    },
+    "./transports/rpc": {
+      "types": "./dist/transports/rpc.d.ts",
+      "import": "./dist/transports/rpc.js"
     },
     "./client": {
       "types": "./dist/client/index.d.ts",
@@ -33,9 +41,13 @@
   },
   "files": [
     "dist",
+    "src/**/*.ts",
     "src/docs-rels/migrations/*.sql",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "repository": {
     "type": "git",
@@ -46,8 +58,10 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
+    "test:live": "AI_LIVE_TESTS=true vitest run",
+    "test:workers": "vitest run --config vitest.workers.config.ts",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"
   },
@@ -64,6 +78,7 @@
     "@cloudflare/vitest-pool-workers": "^0.8.0",
     "@cloudflare/workers-types": "^4.20250124.0",
     "drizzle-orm": "^0.36.0",
+    "esbuild": "0.27.0",
     "mdxld": "^1.0.1",
     "vitest": "3.0.4"
   },

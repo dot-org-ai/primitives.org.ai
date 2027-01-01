@@ -19,11 +19,11 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { env, SELF } from 'cloudflare:test'
 
 // Import the worker exports for type checking
-import { DatabaseService, DatabaseServiceCore, DatabaseDO } from '../../src/worker.js'
+import { DatabaseService, DatabaseServiceCore } from '../../src/worker.js'
 
 // =============================================================================
 // Type Definitions
@@ -121,17 +121,6 @@ interface SemanticSearchOptions {
   threshold?: number
 }
 
-/**
- * Expected env with DATABASE service binding
- */
-interface TestEnv {
-  DATABASE_SERVICE: {
-    connect(namespace?: string): DatabaseServiceRpc
-  }
-  DATABASE: DurableObjectNamespace
-  AI?: unknown
-}
-
 // =============================================================================
 // Helpers
 // =============================================================================
@@ -153,9 +142,9 @@ function getStub(name?: string): DurableObjectStub {
 function createService(namespace?: string): DatabaseServiceRpc {
   // Use DatabaseServiceCore directly instead of service binding's connect()
   // This tests the same functionality without requiring working service bindings
-  return new DatabaseServiceCore(
-    namespace ?? `test-${crypto.randomUUID()}`
-  ) as unknown as DatabaseServiceRpc
+  return new DatabaseServiceCore({
+    namespace: namespace ?? `test-${crypto.randomUUID()}`,
+  }) as unknown as DatabaseServiceRpc
 }
 
 // =============================================================================
@@ -180,7 +169,7 @@ describe('WorkerEntrypoint - RPC methods', () => {
     expect(result).toBeDefined()
     expect(result?.$id).toBe('user-1')
     expect(result?.$type).toBe('User')
-    expect(result?.name).toBe('Alice')
+    expect(result?.['name']).toBe('Alice')
   })
 
   it('should expose list() via RPC', async () => {
@@ -200,7 +189,7 @@ describe('WorkerEntrypoint - RPC methods', () => {
   it('should expose find() via RPC', async () => {
     // find() is exposed as findOne() on DatabaseServiceCore
     // Check if findOne exists, fall back to list-based find
-    const findOneMethod = (service as unknown as Record<string, unknown>).findOne
+    const findOneMethod = (service as unknown as Record<string, unknown>)['findOne']
 
     await service.create('User', { email: 'test@example.com' }, 'user-1')
 
@@ -238,8 +227,8 @@ describe('WorkerEntrypoint - RPC methods', () => {
     const result = await service.create('Product', { name: 'Widget', price: 99 })
     expect(result).toBeDefined()
     expect(result.$type).toBe('Product')
-    expect(result.name).toBe('Widget')
-    expect(result.price).toBe(99)
+    expect(result['name']).toBe('Widget')
+    expect(result['price']).toBe(99)
     expect(result.$id).toBeDefined()
   })
 
@@ -250,7 +239,7 @@ describe('WorkerEntrypoint - RPC methods', () => {
     const updated = await service.update('Item', 'item-1', { status: 'published' })
 
     expect(updated.$id).toBe('item-1')
-    expect(updated.status).toBe('published')
+    expect(updated['status']).toBe('published')
   })
 
   it('should expose delete() via RPC', async () => {
@@ -278,7 +267,7 @@ describe('WorkerEntrypoint - RPC methods', () => {
     // Verify relationship
     const books = await service.related('Author', 'author-1', 'wrote')
     expect(books.length).toBe(1)
-    expect(books[0].$id).toBe('book-1')
+    expect(books[0]!.$id).toBe('book-1')
   })
 
   it('should expose unrelate() via RPC', async () => {
@@ -327,7 +316,7 @@ describe('WorkerEntrypoint - RPC methods', () => {
     expect(Array.isArray(results)).toBe(true)
     // AI paper should be more relevant
     if (results.length > 0) {
-      expect(results[0].$score).toBeDefined()
+      expect(results[0]!.$score).toBeDefined()
     }
   })
 })
@@ -347,7 +336,7 @@ describe('WorkerEntrypoint - namespace routing', () => {
     // Check namespace 1 has the data
     const result1 = await service1.get('User', 'user-1')
     expect(result1).toBeDefined()
-    expect(result1?.name).toBe('Alice')
+    expect(result1?.['name']).toBe('Alice')
 
     // Check namespace 2 does NOT have the data (isolation)
     const result2 = await service2.get('User', 'user-1')
@@ -365,7 +354,7 @@ describe('WorkerEntrypoint - namespace routing', () => {
 
     const result = await service2.get('Test', 'test-1')
     expect(result).toBeDefined()
-    expect(result?.value).toBe(42)
+    expect(result?.['value']).toBe(42)
   })
 
   it('should validate namespace format', async () => {
@@ -396,8 +385,8 @@ describe('WorkerEntrypoint - namespace routing', () => {
     const fromNs1 = await ns1.get('Entity', 'shared-id')
     const fromNs2 = await ns2.get('Entity', 'shared-id')
 
-    expect(fromNs1?.source).toBe('ns1')
-    expect(fromNs2?.source).toBe('ns2')
+    expect(fromNs1?.['source']).toBe('ns1')
+    expect(fromNs2?.['source']).toBe('ns2')
   })
 
   it('should persist namespace data across connections', async () => {
@@ -412,7 +401,7 @@ describe('WorkerEntrypoint - namespace routing', () => {
     const result = await service2.get('Persistent', 'p-1')
 
     expect(result).toBeDefined()
-    expect(result?.value).toBe('stored')
+    expect(result?.['value']).toBe('stored')
   })
 })
 
@@ -438,7 +427,7 @@ describe('WorkerEntrypoint - HTTP API', () => {
     if (response.status === 200) {
       const data = (await response.json()) as EntityResult
       expect(data.$id).toBe('user-1')
-      expect(data.name).toBe('John')
+      expect(data['name']).toBe('John')
     }
   })
 
@@ -475,7 +464,7 @@ describe('WorkerEntrypoint - HTTP API', () => {
     if (response.status === 200 || response.status === 201) {
       const data = (await response.json()) as EntityResult
       expect(data.$type).toBe('Product')
-      expect(data.name).toBe('New Product')
+      expect(data['name']).toBe('New Product')
       expect(data.$id).toBeDefined()
     }
   })
@@ -497,7 +486,7 @@ describe('WorkerEntrypoint - HTTP API', () => {
     expect([200, 404]).toContain(response.status)
     if (response.status === 200) {
       const data = (await response.json()) as EntityResult
-      expect(data.status).toBe('completed')
+      expect(data['status']).toBe('completed')
     }
   })
 
@@ -567,7 +556,7 @@ describe('WorkerEntrypoint - HTTP API', () => {
     if (response.status === 200) {
       const data = (await response.json()) as EntityResult[]
       expect(data.length).toBe(2)
-      expect(data.every((d) => d.category === 'tech')).toBe(true)
+      expect(data.every((d) => d['category'] === 'tech')).toBe(true)
     }
   })
 
@@ -684,10 +673,10 @@ describe('RPC communication', () => {
     expect(created).toBeDefined()
 
     const retrieved = await service.get('Complex', 'complex-1')
-    expect(retrieved?.nested).toEqual({ deeply: { value: 42 } })
-    expect(retrieved?.array).toEqual([1, 2, 3])
-    expect(retrieved?.boolean).toBe(true)
-    expect(retrieved?.nullable).toBeNull()
+    expect(retrieved?.['nested']).toEqual({ deeply: { value: 42 } })
+    expect(retrieved?.['array']).toEqual([1, 2, 3])
+    expect(retrieved?.['boolean']).toBe(true)
+    expect(retrieved?.['nullable']).toBeNull()
   })
 
   it('should handle concurrent RPC calls', async () => {
@@ -703,7 +692,7 @@ describe('RPC communication', () => {
     expect(results.length).toBe(3)
     results.forEach((result, i) => {
       expect(result.$id).toBe(`c-${i + 1}`)
-      expect(result.index).toBe(i + 1)
+      expect(result['index']).toBe(i + 1)
     })
   })
 
@@ -729,7 +718,7 @@ describe('RPC communication', () => {
 
     // List should return in order
     const results = await service.list('Ordered')
-    const indices = results.map((r) => r.index as number)
+    const indices = results.map((r) => r['index'] as number)
     expect(indices).toEqual([0, 1, 2, 3, 4])
   })
 })
@@ -757,7 +746,7 @@ describe('Service binding integration', () => {
 
     // conn3 should see conn1's data (same namespace)
     const fromConn3 = await conn3.get('Test', 'test-1')
-    expect(fromConn3?.from).toBe('conn1')
+    expect(fromConn3?.['from']).toBe('conn1')
   })
 
   it('should work with Durable Object stub directly', async () => {
@@ -776,7 +765,7 @@ describe('Service binding integration', () => {
     const getRes = await stub.fetch('https://do.test/data/do-1')
     expect(getRes.status).toBe(200)
     const data = (await getRes.json()) as Record<string, unknown>
-    expect((data.data as Record<string, unknown>).source).toBe('do')
+    expect((data['data'] as Record<string, unknown>)['source']).toBe('do')
   })
 })
 
@@ -791,12 +780,8 @@ describe('Edge cases and error handling', () => {
     service = createService(`edge-${crypto.randomUUID()}`)
   })
 
-  it('should handle empty namespace gracefully', async () => {
-    const emptyNsService = createService('')
-
-    // Should either use default or handle empty string
-    const result = await emptyNsService.create('Test', { value: 1 }, 'test-1')
-    expect(result).toBeDefined()
+  it('should refuse an empty namespace', () => {
+    expect(() => createService('')).toThrow('Set DATABASE_NAMESPACE')
   })
 
   it('should handle special characters in IDs', async () => {
@@ -819,7 +804,7 @@ describe('Edge cases and error handling', () => {
     expect(created).toBeDefined()
 
     const retrieved = await service.get('Large', 'large-1')
-    expect((retrieved?.items as unknown[]).length).toBe(1000)
+    expect((retrieved?.['items'] as unknown[]).length).toBe(1000)
   })
 
   it('should handle Unicode content', async () => {
@@ -833,8 +818,8 @@ describe('Edge cases and error handling', () => {
     await service.create('Unicode', unicodeData, 'unicode-1')
     const result = await service.get('Unicode', 'unicode-1')
 
-    expect(result?.japanese).toBe('\u65e5\u672c\u8a9e')
-    expect(result?.emoji).toBe('\ud83d\ude80\ud83c\udf89\ud83c\udf1f')
+    expect(result?.['japanese']).toBe('\u65e5\u672c\u8a9e')
+    expect(result?.['emoji']).toBe('\ud83d\ude80\ud83c\udf89\ud83c\udf1f')
   })
 
   it('should handle rapid create/delete cycles', async () => {

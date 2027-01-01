@@ -4,6 +4,8 @@
  * The registry tracks drafts, verification, publication, retirement and
  * discard within one process. Repository adapters persist the runtime unit
  * and listing. A publication reserves its verified entry across both writes.
+ * Other processes cannot see that reservation. They recover an interrupted
+ * publication from the runtime unit (see `recoverPublication`).
  *
  * @packageDocumentation
  */
@@ -172,6 +174,18 @@ export function beginPublication(service: ServiceInstance<unknown, unknown>, for
     release() {
       delete entry.publishing
     },
+  }
+}
+
+/**
+ * Keep a local publication and a recovery of the same service apart. A service
+ * published by another process has no local registration to reserve.
+ */
+export function beginRecovery(serviceId: string): () => void {
+  const entry = mutableEntry(serviceId)
+  if (entry) entry.publishing = true
+  return () => {
+    if (entry) delete entry.publishing
   }
 }
 

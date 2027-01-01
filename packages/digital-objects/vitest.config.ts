@@ -1,4 +1,8 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { configDefaults } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 export default defineWorkersConfig({
   test: {
@@ -7,6 +11,7 @@ export default defineWorkersConfig({
     maxWorkers: 1,
     minWorkers: 1,
     fileParallelism: false,
+    testTimeout: 60_000,
 
     poolOptions: {
       workers: {
@@ -14,13 +19,14 @@ export default defineWorkersConfig({
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
-          durableObjects: {
-            DIGITAL_OBJECTS: 'DigitalObjectsWorker',
-          },
+          bindings: { NS_NAMESPACE: 'bound' },
         },
       },
     },
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    setupFiles: ['./test/support/offline.ts'],
+    include: ['test/**/*.test.ts'],
+    // Needs a real clock: see vitest.benchmark.config.ts
+    exclude: [...configDefaults.exclude, 'test/benchmark.test.ts', 'test/long-definitions.test.ts'],
 
     // Coverage configuration
     coverage: {

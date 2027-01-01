@@ -34,6 +34,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import type { DatabaseContext, ActionData, ArtifactData } from './types.js'
 
 /**
@@ -60,7 +61,7 @@ export interface StoredAction {
   actor: string
   object: string
   action: string
-  status: 'pending' | 'active' | 'completed' | 'failed'
+  status: ActionStatusType
   metadata: string // JSON serialized
   result?: string // JSON serialized
   createdAt: number
@@ -350,12 +351,22 @@ export function createDatabaseContext(options: DatabaseContextOptions): EventSou
         createdAt: Date.now(),
       }
 
-      // Use key as ID for easy lookup
-      await db.create(
-        ENTITY_TYPES.ARTIFACT,
-        storedArtifact as unknown as Record<string, unknown>,
-        artifact.key
-      )
+      // Use key as ID for easy lookup. Storing a key again replaces the artifact, and create()
+      // rejects an id that exists.
+      const data = { metadata: undefined, ...storedArtifact }
+      const replace = () => db.update(ENTITY_TYPES.ARTIFACT, artifact.key, data)
+      const exists = async () => Boolean(await db.get(ENTITY_TYPES.ARTIFACT, artifact.key))
+      if (await exists()) {
+        await replace()
+        return
+      }
+      try {
+        await db.create(ENTITY_TYPES.ARTIFACT, data, artifact.key)
+      } catch (error) {
+        // Another caller may have stored the key in the meantime
+        if (!(await exists())) throw error
+        await replace()
+      }
     },
 
     /**

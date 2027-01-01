@@ -20,12 +20,26 @@ import type { SimpleSchema } from 'ai-functions'
 import type { Thing, ThingRef } from 'digital-objects'
 import type { ThingRef as SchemaThingRef } from 'schema.org.ai'
 import type { CapabilityTier, CapabilityProfile } from './capability-tiers.js'
+import type { DeliveryOptions } from './transports.js'
 
-// Import consolidated types from org.ai
-import type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult } from 'org.ai'
+// Import consolidated types from @org.ai/types
+import type {
+  Role,
+  Team,
+  Goal,
+  Goals,
+  KPI,
+  OKR,
+  TeamMember,
+  KeyResult,
+  WorkerKind,
+} from '@org.ai/types'
 
-// Re-export org.ai types for convenience
+// Re-export @org.ai/types types for convenience
 export type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult }
+
+// The schema.org.ai entities, which have a `$id` and a `$type`
+export type { AgentType, HumanType, RoleType, TeamType, TaskType } from '@org.ai/types'
 
 // Re-export digital-objects core types used by Worker/Role surfaces
 export type { Thing, ThingRef }
@@ -57,9 +71,16 @@ export type IdentityRef = SchemaThingRef
 // ============================================================================
 
 /**
- * Worker type - either an AI agent or a human
+ * Who or what performs the work:
+ *
+ * - `code` - a deterministic handler, with no model involved
+ * - `generative` - a single model call
+ * - `agent` - a model working in a loop with tools
+ * - `human` - a person
+ *
+ * Derived from the canonical `FunctionKind`, so the two cannot drift apart.
  */
-export type WorkerType = 'agent' | 'human'
+export type WorkerType = WorkerKind
 
 /**
  * Worker status
@@ -318,8 +339,13 @@ export interface WorkerAskInput {
   schema?: SimpleSchema
   /** Optional context object (becomes system context for an Agent filler). */
   context?: Record<string, unknown>
-  /** Optional timeout in milliseconds. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -347,10 +373,15 @@ export interface WorkerApproveInput {
   request: string
   /** Optional context object (decision pros/cons, deadline, etc.). */
   context?: Record<string, unknown>
-  /** Optional timeout in milliseconds (becomes the lifecycle SLA window). */
+  /** Optional timeout in milliseconds (becomes the lifecycle SLA window). 0 means no limit. */
   timeout?: number
   /** Whether rejection or timeout should escalate to the next tier. */
   escalate?: boolean
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -367,6 +398,11 @@ export interface WorkerApproveOutput {
    * populate `ApprovalResult.approvedBy` when the dispatcher supplies it.
    */
   approvedBy?: WorkerRef
+  /**
+   * Set when nobody decided, and `approved` is the default that the host chose for that.
+   * Then `approvedBy` is not set.
+   */
+  byDefault?: true
 }
 
 /**
@@ -382,6 +418,11 @@ export interface WorkerNotifyInput {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
   /** Free-form metadata forwarded to the channel adapter. */
   metadata?: Record<string, unknown>
+  /**
+   * The channels that the caller asked for. The dispatcher chooses the channel, so it may use
+   * another. `personAsWorker()` of human-in-the-loop always uses its own channel adapter.
+   */
+  via?: ContactChannel | ContactChannel[]
 }
 
 /**
@@ -411,7 +452,7 @@ export interface WorkerDoInput {
   context?: Record<string, unknown>
   /** Optional structured-response schema. */
   schema?: SimpleSchema
-  /** Optional timeout in milliseconds. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -435,7 +476,7 @@ export interface WorkerDecideInput<T = string> {
   context?: string | Record<string, unknown>
   /** Optional structured-response schema (override). */
   schema?: SimpleSchema
-  /** Optional timeout in milliseconds. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -447,6 +488,10 @@ export interface WorkerDecideOutput<T = string> {
   decision: T
   /** Who made the decision. */
   decidedBy?: WorkerRef
+  /** Why, if the worker says so */
+  reasoning?: string
+  /** How sure the worker is, from 0 to 1, if it says so */
+  confidence?: number
 }
 
 /**
@@ -461,7 +506,7 @@ export interface WorkerGenerateInput {
   system?: string
   /** Optional context. */
   context?: Record<string, unknown>
-  /** Optional timeout. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -485,7 +530,7 @@ export interface WorkerIsInput {
   type: string | SimpleSchema
   /** Optional context. */
   context?: Record<string, unknown>
-  /** Optional timeout. */
+  /** Optional timeout in milliseconds. 0 or `Infinity` means no limit. */
   timeout?: number
 }
 
@@ -554,7 +599,7 @@ export interface WorkerRef {
  *
  * This is the digital-workers team interface that includes
  * worker-specific contact channels. For the base Team type,
- * use Team from org.ai.
+ * use Team from @org.ai/types.
  *
  * @example
  * ```ts
@@ -641,6 +686,10 @@ export interface NotifyActionData extends WorkerActionData {
   action: 'notify'
   message: string
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /** See `NotifyOptions` */
+  fallback?: boolean
+  /** See `NotifyOptions` */
+  timeout?: number
 }
 
 /**
@@ -661,6 +710,7 @@ export interface AskActionData extends WorkerActionData {
   action: 'ask'
   question: string
   schema?: SimpleSchema
+  context?: Record<string, unknown>
   timeout?: number
 }
 
@@ -670,8 +720,8 @@ export interface AskActionData extends WorkerActionData {
  * @example
  * ```ts
  * const result = await $.do('Worker.approve', {
- *   actor: manager,
- *   object: expense,
+ *   actor: system,
+ *   object: manager,
  *   request: 'Expense: $500 for AWS',
  *   via: 'slack',
  * })
@@ -688,10 +738,13 @@ export interface ApproveActionData extends WorkerActionData {
 /**
  * Decide action data
  *
+ * If `object` is text, it names the subject, and the AI decides. If it is a worker, that
+ * worker decides.
+ *
  * @example
  * ```ts
  * const decision = await $.do('Worker.decide', {
- *   actor: alice,
+ *   actor: 'ai',
  *   object: 'technology choice',
  *   options: ['React', 'Vue', 'Svelte'],
  *   criteria: ['DX', 'Performance', 'Ecosystem'],
@@ -703,17 +756,18 @@ export interface DecideActionData extends WorkerActionData {
   options: unknown[]
   context?: string | Record<string, unknown>
   criteria?: string[]
+  includeReasoning?: boolean
 }
 
 /**
- * Do action data - execute a task
+ * Do action data - give a task to the worker in `object`, which needs a `do` dispatcher
  *
  * @example
  * ```ts
  * const result = await $.do('Worker.do', {
- *   actor: deployBot,
- *   object: 'production',
- *   instruction: 'Deploy v2.1.0',
+ *   actor: system,
+ *   object: deployBot,
+ *   instruction: 'Deploy v2.1.0 to production',
  * })
  * ```
  */
@@ -721,6 +775,7 @@ export interface DoActionData extends WorkerActionData {
   action: 'do'
   instruction: string
   timeout?: number
+  /** @deprecated Has no effect. A repeat could do half-finished work twice. */
   maxRetries?: number
 }
 
@@ -742,27 +797,55 @@ export interface NotifyResult {
     status: 'sent' | 'delivered' | 'failed'
     error?: string
   }>
+  /** What the `notify` dispatcher of the worker says about it, such as why nothing was sent */
+  notes?: string
+}
+
+/**
+ * What is known about a request that nobody has answered yet
+ */
+export interface PendingRequest {
+  /** Whether a transport accepted it. If not, nobody will see it, unless it has a `requestId`. */
+  sent: boolean
+  /** If not sent, why each channel could not be used */
+  reason?: string
+  /**
+   * The ID that the transport sent with it, to match the answer when that arrives. With
+   * `sent: false`, the transport took too long, and the request may still arrive.
+   */
+  requestId?: string
 }
 
 /**
  * Ask result
  */
 export interface AskResult<T = string> {
+  /** Only an answer if there is no `pending` */
   answer: T
   answeredBy?: WorkerRef
   answeredAt?: Date
   via?: ContactChannel
+  /** Set when nobody has answered yet, as on a channel such as Slack or email */
+  pending?: PendingRequest
 }
 
 /**
  * Approve result
  */
 export interface ApprovalResult {
+  /** `false` is a refusal, unless `pending` or `byDefault` says that nobody has decided */
   approved: boolean
   approvedBy?: WorkerRef
+  /**
+   * Set when nobody decided, and `approved` is the default that the host chose for that.
+   * Then `approvedBy` is not set.
+   */
+  byDefault?: true
   approvedAt?: Date
   notes?: string
   via?: ContactChannel
+  /** Set when nobody has decided yet, as on a channel such as Slack or email */
+  pending?: PendingRequest
 }
 
 /**
@@ -771,7 +854,8 @@ export interface ApprovalResult {
 export interface DecideResult<T = string> {
   choice: T
   reasoning: string
-  confidence: number
+  /** From 0 to 1. Absent when a worker decided and did not say how sure it was. */
+  confidence?: number
   alternatives?: Array<{ option: T; score: number }>
 }
 
@@ -902,7 +986,7 @@ export interface WorkerContext {
   notify(
     target: Worker | Team | WorkerRef | string,
     message: string,
-    options?: NotifyOptions
+    options?: NotifyOptions & DeliveryOptions
   ): Promise<NotifyResult>
 
   /**
@@ -911,7 +995,7 @@ export interface WorkerContext {
   ask<T = string>(
     target: Worker | Team | WorkerRef | string,
     question: string,
-    options?: AskOptions
+    options?: AskOptions & DeliveryOptions
   ): Promise<AskResult<T>>
 
   /**
@@ -920,7 +1004,7 @@ export interface WorkerContext {
   approve(
     request: string,
     target: Worker | Team | WorkerRef | string,
-    options?: ApproveOptions
+    options?: ApproveOptions & DeliveryOptions
   ): Promise<ApprovalResult>
 
   /**
@@ -937,7 +1021,9 @@ export interface WorkerContext {
  * Base options for worker actions
  */
 export interface ActionOptions {
+  /** The channels to use. A worker with its own dispatcher receives them, but may use others. */
   via?: ContactChannel | ContactChannel[]
+  /** Milliseconds until an answer comes too late. 0 or `Infinity` means no limit. */
   timeout?: number
   context?: Record<string, unknown>
 }
@@ -947,8 +1033,20 @@ export interface ActionOptions {
  */
 export interface NotifyOptions extends ActionOptions {
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /**
+   * If no chosen channel works, try the others that have a transport, one by one, until one
+   * does. A worker with its own `notify` dispatcher picks its channels itself.
+   */
   fallback?: boolean
+  /**
+   * Milliseconds that each channel may take. 0 or `Infinity` means no limit. After it, the
+   * channel counts as failed, but the message may still arrive, so with `fallback` the worker
+   * may get it twice. If a dispatcher takes longer, `notify()` rejects.
+   */
+  timeout?: number
   metadata?: Record<string, unknown>
+  /** @deprecated Has no effect. Use `metadata` for details that the recipient may see. */
+  context?: Record<string, unknown>
 }
 
 /**
@@ -990,7 +1088,7 @@ export interface DecideOptions<T = string> {
  * `OrgRole` resolves to the current filler at invocation time.
  *
  * NAMING NOTE: the design doc calls this type `Role`, but `Role` is
- * already imported from `org.ai` and re-exported above as a different
+ * already imported from `@org.ai/types` and re-exported above as a different
  * concept (a job-description-shaped HR Role with skills, permissions,
  * responsibilities). Renamed here to `OrgRole` to avoid the collision;
  * see the aip-ttfk bead comment for the surfaced conflict.
@@ -1011,19 +1109,18 @@ export interface DecideOptions<T = string> {
  * }
  * ```
  */
-export interface OrgRole
-  extends Thing<{
-    $type: 'Role'
-    /** Display name of the slot (e.g., 'CEO', 'PDM') */
-    name: string
-    /** Current filler — a Person or Agent ThingRef */
-    filler: ThingRef
-    /** Fallback fillers tried in order if `filler` is unavailable */
-    fallbackChain?: ThingRef[]
-  }> {}
+export type OrgRole = Thing<{
+  $type: 'Role'
+  /** Display name of the slot (e.g., 'CEO', 'PDM') */
+  name: string
+  /** Current filler — a Person or Agent ThingRef */
+  filler: ThingRef
+  /** Fallback fillers tried in order if `filler` is unavailable */
+  fallbackChain?: ThingRef[]
+}>
 
 /**
- * WorkerRole - extends Role from org.ai with worker-specific requirements
+ * WorkerRole - extends Role from @org.ai/types with worker-specific requirements
  *
  * Inherits all fields from the base Role type (id, name, description, skills,
  * permissions, tools, outputs, type, department, etc.) and makes responsibilities
@@ -1051,7 +1148,7 @@ export interface WorkerRole extends Role {
  * Organizes goals by timeframe (short-term, long-term, strategic)
  * and includes associated KPI metrics for tracking.
  *
- * Note: org.ai's Goals is a simpler type (Goal[]). WorkerGoals
+ * Note: Goals in @org.ai/types is a simpler type (Goal[]). WorkerGoals
  * provides additional structure for worker/team goal planning
  * with string-based goals for simplicity.
  */
@@ -1071,7 +1168,7 @@ export interface WorkerGoals {
  *
  * A simpler KPI interface used in WorkerGoals.metrics.
  * For the full KPI type with id, category, history, etc.,
- * use KPI from org.ai.
+ * use KPI from @org.ai/types.
  */
 export interface WorkerKPI {
   /** KPI name */
@@ -1095,8 +1192,8 @@ export interface WorkerKPI {
  *
  * Uses WorkerRef for owner and simplified key results with
  * required `current` and `target` fields for progress tracking.
- * For the full org.ai OKR with `id`, `status`, `period`, etc.,
- * import OKR from 'org.ai' directly.
+ * For the full @org.ai/types OKR with `id`, `status`, `period`, etc.,
+ * import OKR from '@org.ai/types' directly.
  */
 export interface WorkerOKR {
   /** The objective - what you want to achieve */
@@ -1207,7 +1304,9 @@ export type ApprovalOptions = ApproveOptions
  */
 export interface DoOptions {
   maxRetries?: number
+  /** Milliseconds that each attempt may take. 0 or `Infinity` means no limit. */
   timeout?: number
+  /** @deprecated Has no effect: the call always waits for the result. */
   background?: boolean
   context?: Record<string, unknown>
 }
@@ -1228,10 +1327,12 @@ export interface GenerateOptions {
   type?: GenerationType
   model?: string
   instructions?: string
-  schema?: import('ai-functions').SimpleSchema
+  schema?: SimpleSchema
   maxTokens?: number
   temperature?: number
+  /** Has no effect yet */
   format?: string
+  /** The programming language, for the type 'code' only */
   language?: string
 }
 
@@ -1257,6 +1358,7 @@ export interface GenerateResult<T = string> {
 export interface IsOptions {
   coerce?: boolean
   strict?: boolean
+  /** Has no effect yet */
   errorMessages?: Record<string, string>
 }
 
@@ -1274,5 +1376,5 @@ export interface TypeCheckResult<T = unknown> {
 // Team Alias - Backwards Compatibility
 // ============================================================================
 
-// WorkerTeam is now the primary type that extends Team from org.ai
-// The base Team type is re-exported from org.ai
+// WorkerTeam is now the primary type that extends Team from @org.ai/types
+// The base Team type is re-exported from @org.ai/types

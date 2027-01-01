@@ -3,6 +3,7 @@ import { replayBooks, type BookScope, type BookStatement } from 'business-as-cod
 import type { Acceptance, Deployment, FranchiseHost, Job, Knowledge } from './contracts.js'
 import type { FranchiseJournal } from './journal.js'
 import { scoreOperations } from './score.js'
+import { EMPTY, link, pack, readSnapshot, sealSnapshot } from './snapshot.js'
 import {
   check,
   authorizeTrial,
@@ -42,33 +43,118 @@ function snapshot<T>(value: T): T {
   )
 }
 
+interface Position {
+  readonly revision: number
+  /** Digest of the events before the last one. */
+  readonly before: string
+  readonly digest: string
+  readonly state: State | undefined
+}
+
+const START: Position = { revision: 0, before: EMPTY, digest: EMPTY, state: undefined }
+
+/** The only way to advance through stored events, from the start or from a snapshot. */
+function advance(owner: BookScope, stream: string, from: Position, line: string): Position {
+  const row = JSON.parse(line)
+  const revision = from.revision + 1
+  check(
+    row.version === 1 && row.stream === stream && row.revision === revision,
+    'Wrong organization history'
+  )
+  return {
+    revision,
+    before: from.digest,
+    digest: link(from.digest, line),
+    state: transition(owner, from.state, row.at, row.event),
+  }
+}
+
+/**
+ * Ignore unreadable snapshots. An intact snapshot of events that are missing or different
+ * proves the history was truncated or replaced, so refuse to continue from either one.
+ */
+function restore(journal: FranchiseJournal, stream: string) {
+  for (const text of journal.snapshots?.read(stream) ?? []) {
+    const saved = readSnapshot(stream, text)
+    if (!saved) continue
+    const [last, ...recent] = journal.snapshots!.tail(stream, saved.revision)
+    check(
+      last !== undefined && link(saved.before, last) === saved.digest,
+      'Franchise history contradicts its snapshot'
+    )
+    return { saved, recent }
+  }
+  return { saved: START, recent: journal.read(stream) }
+}
+
+/**
+ * Replay every event and compare each readable snapshot with the state at its revision.
+ * Retain the digest outside the journal to detect a later rewrite of the same events.
+ */
+export function verifyOrganization(journal: FranchiseJournal, scope: BookScope) {
+  const owner = replayBooks(scope, []).scope
+  const stream = streamKey(owner)
+  let unreadable = 0
+  const saved = Array.from(journal.snapshots?.read(stream) ?? []).flatMap((text) => {
+    const found = readSnapshot(stream, text)
+    if (!found) unreadable++
+    return found ?? []
+  })
+  let position = START
+  const verified: number[] = []
+  for (const line of journal.read(stream)) {
+    position = advance(owner, stream, position, line)
+    for (const copy of saved) {
+      if (copy.revision !== position.revision) continue
+      check(
+        copy.before === position.before &&
+          copy.digest === position.digest &&
+          pack(copy.state) === pack(position.state!),
+        'Franchise history contradicts its snapshot'
+      )
+      verified.push(copy.revision)
+    }
+  }
+  check(verified.length === saved.length, 'Franchise history contradicts its snapshot')
+  const { revision, digest } = position
+  return { revision, digest, snapshots: verified, unreadable }
+}
+
 /** Host capability. Scope comes from authenticated routing. Never expose this handle to agents. */
 export function openOrganization(journal: FranchiseJournal, scope: BookScope, host: FranchiseHost) {
   const owner = replayBooks(scope, []).scope
   const stream = streamKey(owner)
-  const history = journal.read(stream)
-  let revision = history.length
-  let state: State | undefined
-  for (const [index, line] of history.entries()) {
-    const row = JSON.parse(line)
-    check(
-      row.version === 1 && row.stream === stream && row.revision === index + 1,
-      'Wrong organization history'
-    )
-    state = transition(owner, state, row.at, row.event)
+  const { snapshots } = journal
+  const { saved, recent } = restore(journal, stream)
+  let position: Position = saved
+  let floor = saved.revision
+  for (const line of recent) position = advance(owner, stream, position, line)
+  freeze(position.state)
+  save()
+
+  // The events are already committed. A failed snapshot costs a longer replay, never an order.
+  function save() {
+    const { state, revision } = position
+    if (!snapshots || !state || revision - floor < snapshots.every) return
+    // Wait a full interval before another attempt, whether or not this one succeeds.
+    floor = revision
+    try {
+      snapshots.write(stream, revision, sealSnapshot(stream, { ...position, state }))
+    } catch {
+      // verifyOrganization reports which snapshots exist.
+    }
   }
-  freeze(state)
 
   function current() {
-    check(state, 'Missing deployment')
-    return state
+    check(position.state, 'Missing deployment')
+    return position.state
   }
 
   // A handle is a snapshot. Fence both reentrant callbacks and concurrent owners.
   function fence(expected: State) {
     check(
       current() === expected &&
-        (journal.head?.(stream) ?? journal.read(stream).length) === revision,
+        (journal.head?.(stream) ?? journal.read(stream).length) === position.revision,
       'Stale franchise revision'
     )
     const at = stamp(host.now())
@@ -77,14 +163,17 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
   }
 
   function commit(event: Change, validate?: (next: State) => void) {
-    const before = state
-    const row = snapshot({ version: 1, stream, revision: revision + 1, at: host.now(), event })
-    const next = freeze(transition(owner, before, row.at, row.event))
+    const before = position
+    const revision = before.revision + 1
+    const row = snapshot({ version: 1, stream, revision, at: host.now(), event })
+    const next = freeze(transition(owner, before.state, row.at, row.event))
     validate?.(next)
-    check(before === state, 'Stale franchise revision')
-    journal.append(stream, revision, JSON.stringify(row))
-    state = next
-    revision++
+    check(before === position, 'Stale franchise revision')
+    const line = JSON.stringify(row)
+    const digest = link(before.digest, line)
+    journal.append(stream, before.revision, line)
+    position = { revision, before: before.digest, digest, state: next }
+    save()
     return next
   }
 
@@ -192,7 +281,7 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
       commit({ kind: 'close', statement })
     },
     inspect() {
-      return { revision, ...current() }
+      return { revision: position.revision, ...current() }
     },
     score(release: string) {
       const base = current()

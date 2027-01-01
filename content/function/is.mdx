@@ -15,7 +15,7 @@ import { is } from 'ai-functions'
 
 ```typescript
 is`${input} question?`
-is(classification: string, context: object)
+is(question: string, options?: FunctionOptions)
 ```
 
 ## Examples
@@ -27,8 +27,8 @@ const isUrgent = await is`${message} urgent?`
 const isValid = await is`${code} valid TypeScript?`
 const isProfessional = await is`${text} professional tone?`
 
-// With context object
-const isPositive = await is('positive sentiment', { review: 'Great product!' })
+// With an object
+const isPositive = await is`${{ review: 'Great product!' }} positive sentiment?`
 ```
 
 ## Use Cases
@@ -53,7 +53,7 @@ const isTechnical = await is`${article} technical content?`
 
 ```typescript
 // Use more powerful model for complex decisions
-const isFactual = await is`${claim} factually accurate?`({
+const isFactual = await is(`${claim} factually accurate?`, {
   model: 'claude-opus-4-5',
 })
 ```
@@ -63,6 +63,6 @@ const isFactual = await is`${claim} factually accurate?`({
 ```typescript
 type IsFunction = {
   (strings: TemplateStringsArray, ...values: unknown[]): Promise<boolean>
-  (classification: string, context: object): Promise<boolean>
+  (question: string, options?: FunctionOptions): Promise<boolean>
 }
 ```

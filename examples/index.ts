@@ -22,13 +22,13 @@
  * import { saas, apiPlatform, directory, marketplace, startupStudio, vcFirm } from '@org.ai/examples'
  *
  * // Access a complete SaaS business model
- * const { business, kpis, okrs, metrics } = saas.getBusinessSummary()
- * console.log(business.name) // 'CloudMetrics Inc.'
+ * const { company, kpis, okrs, metrics } = saas.getBusinessSummary()
+ * console.log(company.name) // 'CloudMetrics Inc.'
  * console.log(metrics.mrr) // 780000
  *
  * // Use the VC firm example
  * const portfolio = vcFirm.getPortfolioSummary()
- * console.log(portfolio.unicorns) // 6
+ * console.log(portfolio.unicorns) // 1
  * ```
  *
  * @packageDocumentation

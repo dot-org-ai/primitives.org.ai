@@ -77,6 +77,18 @@ export function Service(definition: ServiceDefinition): Service {
     }
   }
 
+  const warned = new Set<string>()
+  const warnOnce = (kind: 'on' | 'every' | 'queue') => {
+    if (warned.has(kind)) return
+    warned.add(kind)
+    console.warn(
+      `[services-as-software] ${kind}() of the service "${definition.name}" only stores its handlers: nothing runs them yet`
+    )
+  }
+  const addHandler = (event: string, handler: EventHandler['handler']) => {
+    eventHandlers.set(event, [...(eventHandlers.get(event) ?? []), { event, handler }])
+  }
+
   // Create the service instance
   const service: Service = {
     definition,
@@ -200,19 +212,13 @@ export function Service(definition: ServiceDefinition): Service {
       event: string,
       handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>
     ): void {
-      const handlers = eventHandlers.get(event) || []
-      handlers.push({
-        event,
-        handler: handler as (payload: unknown, context?: ServiceContext) => void | Promise<void>,
-      })
-      eventHandlers.set(event, handlers)
+      warnOnce('on')
+      addHandler(event, handler as EventHandler['handler'])
     },
 
     // Schedule recurring task
-    every(
-      schedule: string,
-      handler: (context?: ServiceContext) => void | Promise<void>
-    ): void {
+    every(schedule: string, handler: (context?: ServiceContext) => void | Promise<void>): void {
+      warnOnce('every')
       const taskName = `task-${scheduledTasks.size + 1}`
       scheduledTasks.set(taskName, {
         name: taskName,
@@ -227,26 +233,18 @@ export function Service(definition: ServiceDefinition): Service {
       name: string,
       handler: (job: TJob, context?: ServiceContext) => void | Promise<void>
     ): void {
-      // Queue processing would typically integrate with a queue system
-      // For now, we add it as an event handler
-      service.on(`queue:${name}`, handler)
+      warnOnce('queue')
+      addHandler(`queue:${name}`, handler as EventHandler['handler'])
     },
 
-    // Get service as RPC target
-    asRPC(): unknown {
-      // This would integrate with the RPC system from ai-functions
-      // For now, return a placeholder
-      return {
-        _type: 'rpc-target',
-        service: definition.name,
-        version: definition.version,
-      }
+    asRPC(): never {
+      throw new Error(
+        'asRPC() is not supported yet: there is no RPC target. Use call(), or asAPI() for the handlers'
+      )
     },
 
-    // Get service as API routes
+    // Get the method, path and handler of each endpoint
     asAPI(): unknown {
-      // This would generate HTTP/REST API routes
-      // For now, return a placeholder with route definitions
       return definition.endpoints.map((ep) => ({
         method: ep.method || 'POST',
         path: ep.path || `/${ep.name}`,

@@ -30,7 +30,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 describe('Backward Exact (<-) Resolution', () => {
   beforeEach(() => {
@@ -39,7 +40,7 @@ describe('Backward Exact (<-) Resolution', () => {
 
   describe('Inverted edge creation', () => {
     it('should create inverted edge for <- reference', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Blog: { posts: ['<-Post'] },
         Post: { title: 'string' },
       })
@@ -48,13 +49,13 @@ describe('Backward Exact (<-) Resolution', () => {
       const post = await db.Post.create({ title: 'Hello', blog: blog.$id })
 
       // Edge should be: Post -> Blog (Post points TO Blog)
-      const blogPosts = await blog.posts
+      const blogPosts = (await blog.posts) as DynamicEntity[]
       expect(blogPosts).toHaveLength(1)
-      expect(blogPosts[0].$id).toBe(post.$id)
+      expect(blogPosts[0]!.$id).toBe(post.$id)
     })
 
     it('should store edge with correct direction metadata', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Blog: { posts: ['<-Post'] },
         Post: { title: 'string' },
       })
@@ -62,15 +63,15 @@ describe('Backward Exact (<-) Resolution', () => {
       // Verify edge metadata shows inverted direction
       const edges = await db.Edge.find({ name: 'posts' })
       expect(edges).toHaveLength(1)
-      expect(edges[0]?.direction).toBe('backward')
-      expect(edges[0]?.from).toBe('Post')
-      expect(edges[0]?.to).toBe('Blog')
+      expect(edges[0]?.['direction']).toBe('backward')
+      expect(edges[0]?.['from']).toBe('Post')
+      expect(edges[0]?.['to']).toBe('Blog')
     })
   })
 
   describe('Aggregation queries', () => {
     it('should enable aggregation queries via backward refs', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Author: { articles: ['<-Article'] },
         Article: { title: 'string', author: '->Author' },
       })
@@ -81,12 +82,12 @@ describe('Backward Exact (<-) Resolution', () => {
       await db.Article.create({ title: 'Post 3', author: author.$id })
 
       const authorWithArticles = await db.Author.get(author.$id)
-      const articles = await authorWithArticles.articles
+      const articles = await authorWithArticles!.articles
       expect(articles).toHaveLength(3)
     })
 
     it('should return correct entities in aggregation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Author: { articles: ['<-Article'] },
         Article: { title: 'string', author: '->Author' },
       })
@@ -96,7 +97,7 @@ describe('Backward Exact (<-) Resolution', () => {
       const article2 = await db.Article.create({ title: 'Second Article', author: author.$id })
 
       const authorWithArticles = await db.Author.get(author.$id)
-      const articles = await authorWithArticles.articles
+      const articles = (await authorWithArticles!.articles) as DynamicEntity[]
 
       const articleIds = articles.map((a: any) => a.$id)
       expect(articleIds).toContain(article1.$id)
@@ -104,7 +105,7 @@ describe('Backward Exact (<-) Resolution', () => {
     })
 
     it('should not include unrelated entities in aggregation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Author: { articles: ['<-Article'] },
         Article: { title: 'string', author: '->Author' },
       })
@@ -116,16 +117,16 @@ describe('Backward Exact (<-) Resolution', () => {
       await db.Article.create({ title: 'Author 2 Article', author: author2.$id })
 
       const author1WithArticles = await db.Author.get(author1.$id)
-      const articles = await author1WithArticles.articles
+      const articles = (await author1WithArticles!.articles) as DynamicEntity[]
 
       expect(articles).toHaveLength(1)
-      expect(articles[0].title).toBe('Author 1 Article')
+      expect(articles[0]!['title']).toBe('Author 1 Article')
     })
   })
 
   describe('Backward ref in generation context', () => {
     it('should handle <- in generation context', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Problem: {
           task: '<-Task',
           description: 'string', // Plain string field for problem description
@@ -137,16 +138,16 @@ describe('Backward Exact (<-) Resolution', () => {
       })
 
       const task = await db.Task.create({ name: 'Data Entry' })
-      const problems = await task.problems
+      const problems = (await task.problems) as DynamicEntity[]
 
       for (const problem of problems) {
-        const resolvedTask = await problem.task
+        const resolvedTask = (await problem['task']) as DynamicEntity
         expect(resolvedTask.$id).toBe(task.$id)
       }
     })
 
     it('should resolve backward ref to correct parent', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Category: {
           items: ['<-Item'],
           name: 'string',
@@ -161,17 +162,17 @@ describe('Backward Exact (<-) Resolution', () => {
       const item = await db.Item.create({ name: 'Phone', category: category.$id })
 
       // The item's category should resolve to the original category
-      const resolvedCategory = await item.category
+      const resolvedCategory = (await item.category) as DynamicEntity
       expect(resolvedCategory.$id).toBe(category.$id)
 
       // The category's items should include the item
-      const items = await category.items
+      const items = (await category.items) as DynamicEntity[]
       expect(items).toHaveLength(1)
-      expect(items[0].$id).toBe(item.$id)
+      expect(items[0]!.$id).toBe(item.$id)
     })
 
     it('should handle nested backward refs', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Store: {
           departments: ['<-Department'],
           name: 'string',
@@ -192,34 +193,34 @@ describe('Backward Exact (<-) Resolution', () => {
       const product = await db.Product.create({ name: 'TV', department: department.$id })
 
       // Navigate the chain
-      const storeDepartments = await store.departments
+      const storeDepartments = (await store.departments) as DynamicEntity[]
       expect(storeDepartments).toHaveLength(1)
-      expect(storeDepartments[0].$id).toBe(department.$id)
+      expect(storeDepartments[0]!.$id).toBe(department.$id)
 
-      const departmentProducts = await department.products
+      const departmentProducts = (await department.products) as DynamicEntity[]
       expect(departmentProducts).toHaveLength(1)
-      expect(departmentProducts[0].$id).toBe(product.$id)
+      expect(departmentProducts[0]!.$id).toBe(product.$id)
     })
   })
 
   describe('No duplicate creation with symmetric refs', () => {
     it('should not create duplicates with symmetric <- and ->', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Parent: { children: ['->Child'] },
         Child: { parent: '<-Parent' },
       })
 
       const parent = await db.Parent.create({ name: 'P1' }, { cascade: true })
-      const children = await parent.children
+      const children = (await parent.children) as DynamicEntity[]
 
       expect(children.length).toBeGreaterThan(0)
       const child = children[0]
-      const childParent = await child.parent
+      const childParent = (await child!['parent']) as DynamicEntity
       expect(childParent.$id).toBe(parent.$id)
     })
 
     it('should maintain referential integrity with symmetric refs', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Team: { members: ['<-Member.team'] },
         Member: { team: '->Team', name: 'string' },
       })
@@ -228,19 +229,19 @@ describe('Backward Exact (<-) Resolution', () => {
       const member = await db.Member.create({ name: 'Alice', team: team.$id })
 
       // Get team members via forward ref
-      const teamMembers = await team.members
+      await team.members
 
       // Verify no duplicate members were created
       const allMembers = await db.Member.list()
       expect(allMembers).toHaveLength(1)
 
       // The member's team ref should point back correctly
-      const memberTeam = await member.team
+      const memberTeam = (await member.team) as DynamicEntity
       expect(memberTeam.$id).toBe(team.$id)
     })
 
     it('should handle bidirectional navigation consistently', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Project: { tasks: ['<-Task'] },
         Task: { project: '->Project', title: 'string' },
       })
@@ -250,18 +251,18 @@ describe('Backward Exact (<-) Resolution', () => {
       const task2 = await db.Task.create({ title: 'Implement UI', project: project.$id })
 
       // Navigate from project to tasks
-      const projectTasks = await project.tasks
+      const projectTasks = (await project.tasks) as DynamicEntity[]
       expect(projectTasks).toHaveLength(2)
 
       // Navigate from each task back to project
       for (const task of projectTasks) {
-        const taskProject = await task.project
+        const taskProject = (await task['project']) as DynamicEntity
         expect(taskProject.$id).toBe(project.$id)
       }
 
       // Ensure task1 and task2's project refs are correct
-      const task1Project = await task1.project
-      const task2Project = await task2.project
+      const task1Project = (await task1.project) as DynamicEntity
+      const task2Project = (await task2.project) as DynamicEntity
       expect(task1Project.$id).toBe(project.$id)
       expect(task2Project.$id).toBe(project.$id)
     })
@@ -269,7 +270,7 @@ describe('Backward Exact (<-) Resolution', () => {
 
   describe('Edge cases', () => {
     it('should handle empty backward ref arrays', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Folder: { files: ['<-File'] },
         File: { folder: '->Folder', name: 'string' },
       })
@@ -282,7 +283,7 @@ describe('Backward Exact (<-) Resolution', () => {
     })
 
     it('should handle <- with explicit backref', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: { employees: ['<-Employee.employer'] },
         Employee: { employer: '->Company', name: 'string' },
       })
@@ -290,13 +291,13 @@ describe('Backward Exact (<-) Resolution', () => {
       const company = await db.Company.create({ name: 'TechCorp' })
       const employee = await db.Employee.create({ name: 'Bob', employer: company.$id })
 
-      const companyEmployees = await company.employees
+      const companyEmployees = (await company.employees) as DynamicEntity[]
       expect(companyEmployees).toHaveLength(1)
-      expect(companyEmployees[0].$id).toBe(employee.$id)
+      expect(companyEmployees[0]!.$id).toBe(employee.$id)
     })
 
     it('should handle self-referential <- edges', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Node: {
           children: ['<-Node.parent'],
           parent: '->Node?',
@@ -307,7 +308,7 @@ describe('Backward Exact (<-) Resolution', () => {
       const child1 = await db.Node.create({ name: 'Child 1', parent: root.$id })
       const child2 = await db.Node.create({ name: 'Child 2', parent: root.$id })
 
-      const rootChildren = await root.children
+      const rootChildren = (await root.children) as DynamicEntity[]
       expect(rootChildren).toHaveLength(2)
 
       const childIds = rootChildren.map((c: any) => c.$id)

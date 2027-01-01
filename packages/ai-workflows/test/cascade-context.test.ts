@@ -1,11 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import {
-  createCascadeContext,
-  recordStep,
-  withCascadeContext,
-  type CascadeContext,
-  type CascadeStep,
-} from '../src/cascade-context.js'
+import { createCascadeContext, recordStep, withCascadeContext } from '../src/cascade-context.js'
 
 describe('cascade-context', () => {
   describe('correlation ID generation and propagation', () => {
@@ -215,7 +209,7 @@ describe('cascade-context', () => {
 
       try {
         await withCascadeContext(async (ctx) => {
-          const step = recordStep(ctx, 'failing-step')
+          recordStep(ctx, 'failing-step')
           throw new Error('Intentional failure')
         })
       } catch (error) {

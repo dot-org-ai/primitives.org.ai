@@ -12,10 +12,9 @@
 
 import { describe, it, expect, vi } from 'vitest'
 import { approve } from '../src/index.js'
-import type { Worker, WorkerRef, WorkerTeam, WorkerDispatcher, RoleTarget } from '../src/types.js'
+import type { Worker, WorkerTeam, WorkerDispatcher, RoleTarget } from '../src/types.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
 
 // Test fixtures
 const manager: Worker = {
@@ -27,12 +26,6 @@ const manager: Worker = {
     email: 'manager@example.com',
     slack: '@manager',
   },
-}
-
-const cto: WorkerRef = {
-  id: 'cto',
-  name: 'CTO',
-  type: 'human',
 }
 
 const finance: Worker = {
@@ -214,14 +207,11 @@ describe('approve() - Approval Workflow Primitive', () => {
       expect(result.approvedBy).toBeDefined()
     })
 
-    it('should handle past deadline gracefully', async () => {
+    it('should time out at once after the deadline', async () => {
       const pastDeadline = new Date(Date.now() - 1000) // 1 second ago
-      const result = await approve.withDeadline('Expired deadline', manager, pastDeadline, {
-        via: 'email',
-      })
-
-      expect(result).toBeDefined()
-      // Should still process even with past deadline
+      await expect(
+        approve.withDeadline('Expired deadline', manager, pastDeadline, { via: 'email' })
+      ).rejects.toMatchObject({ name: 'TimeoutError' })
     })
   })
 
@@ -233,7 +223,6 @@ describe('approve() - Approval Workflow Primitive', () => {
 
       expect(result).toBeDefined()
       expect(result.approved).toBeDefined()
-      // First approver to respond wins
     })
 
     it('should support all-of approval', async () => {

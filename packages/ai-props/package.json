@@ -1,8 +1,9 @@
 {
   "name": "ai-props",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "AI-powered props primitives for intelligent component properties",
   "type": "module",
+  "sideEffects": false,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -31,12 +32,22 @@
       "types": "./dist/client.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run",
-    "test:worker": "vitest --config vitest.workers.config.ts",
-    "typecheck": "tsc --noEmit",
+    "test:worker": "vitest run --config vitest.workers.config.ts",
+    "test:live": "AI_LIVE_TESTS=true vitest run --config vitest.workers.config.ts test/worker/live-model.test.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.types.json",
     "lint": "eslint .",
     "clean": "rm -rf dist"
   },

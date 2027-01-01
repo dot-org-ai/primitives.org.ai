@@ -30,13 +30,7 @@ import {
 } from '../../src/schema/nl-query.js'
 
 import { parseSchema, setProvider, createMemoryProvider } from '../../src/index.js'
-import type {
-  NLQueryContext,
-  NLQueryResult,
-  NLQueryFn,
-  NLQueryPlan,
-  NLQueryGenerator,
-} from '../../src/schema/types.js'
+import type { NLQueryContext, NLQueryResult, NLQueryGenerator } from '../../src/schema/types.js'
 
 // NL Query Module Interface tests - implementation complete
 describe('NL Query Module Interface', () => {
@@ -347,7 +341,7 @@ describe('NL Query Module Interface', () => {
       await provider.create('Lead', 'lead-2', { name: 'Inactive Lead', status: 'inactive' })
 
       // Configure a custom generator that filters by status
-      const customGenerator: NLQueryGenerator = async (query, context) => {
+      const customGenerator: NLQueryGenerator = async (_query, _context) => {
         return {
           types: ['Lead'],
           filters: { status: 'active' },

@@ -20,7 +20,10 @@
  * @packageDocumentation
  */
 
-import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring a sandbox and more into a Worker
+import { generateObject } from 'ai-functions/generate'
+import type { AIGenerateOptions, SimpleSchema } from 'ai-functions'
+import { CHOICE_INDEX, numbered, optionAt } from 'digital-workers/options'
 
 /**
  * The default response schema used by `ask` when the caller supplies none.
@@ -61,6 +64,7 @@ export function buildAskGenerateOptions(
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: options?.model || 'sonnet',
@@ -68,6 +72,7 @@ export function buildAskGenerateOptions(
     system: options?.system || DEFAULT_ASK_SYSTEM,
     prompt: `Question: ${question}\n\nContext: ${JSON.stringify(context || {})}`,
     temperature: options?.temperature ?? 0.7,
+    ...(options?.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   }
 }
 
@@ -118,6 +123,7 @@ export function buildDoGenerateOptions(
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: options?.model || 'sonnet',
@@ -125,6 +131,7 @@ export function buildDoGenerateOptions(
     system: options?.system || DEFAULT_DO_SYSTEM,
     prompt: `Task: ${task}\n\nContext: ${JSON.stringify(context || {})}`,
     temperature: options?.temperature ?? 0.7,
+    ...(options?.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   }
 }
 
@@ -165,6 +172,7 @@ export function buildDecideGenerateOptions<T extends string>(
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: settings?.model || 'sonnet',
@@ -178,6 +186,7 @@ export function buildDecideGenerateOptions<T extends string>(
       .map((o, i) => `${i + 1}. ${o}`)
       .join('\n')}\n\nContext: ${context || 'No additional context'}`,
     temperature: settings?.temperature ?? 0.7,
+    ...(settings?.maxTokens !== undefined && { maxTokens: settings.maxTokens }),
   }
 }
 
@@ -196,6 +205,30 @@ export async function runDecide<T extends string>(
     confidence: number
   }
   return response.decision
+}
+
+/**
+ * Like `runDecide`, for options that are not all text. The model gives the number of an
+ * option, and the option itself is returned.
+ */
+export async function runDecideByNumber<T>(
+  options: T[],
+  context?: string,
+  settings?: AIGenerateOptions
+): Promise<T> {
+  const result = await generateObject({
+    ...buildDecideGenerateOptions([], context, settings),
+    schema: {
+      choiceIndex: CHOICE_INDEX,
+      reasoning: 'Reasoning for this decision',
+      confidence: 'Confidence level 0-100 (number)',
+    },
+    prompt: `Make a decision between these options:\n${numbered(options)}\n\nContext: ${
+      context || 'No additional context'
+    }`,
+  })
+  const { choiceIndex } = result.object as { choiceIndex?: unknown }
+  return optionAt(options, choiceIndex, 'The agent')
 }
 
 // ---- generate --------------------------------------------------------------
@@ -217,6 +250,7 @@ export function buildGenerateGenerateOptions(options: AIGenerateOptions): {
   system: string
   prompt: string
   temperature: number
+  maxTokens?: number
 } {
   return {
     model: options.model || 'sonnet',
@@ -224,6 +258,7 @@ export function buildGenerateGenerateOptions(options: AIGenerateOptions): {
     system: options.system || DEFAULT_GENERATE_SYSTEM,
     prompt: options.prompt || '',
     temperature: options.temperature ?? 0.8,
+    ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   }
 }
 

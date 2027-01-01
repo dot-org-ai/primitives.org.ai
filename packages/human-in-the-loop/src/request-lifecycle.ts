@@ -157,7 +157,8 @@ export interface CascadeRef {
 export interface Resolution {
   /**
    * Action verb: 'approve' | 'reject' | 'answered' | 'decided' | 'reviewed' | 'done'
-   * For 'notify' kind the typical verb is 'acknowledged'.
+   * For 'notify' kind it is 'delivered' once the channel took the message (`resolvedBy` is
+   * then the channel), or 'acknowledged' if the person said that they saw it.
    */
   verb: string
   /** Who resolved it (personId / assignee identifier) */
@@ -251,8 +252,11 @@ export interface LifecycleItem {
   /** When the Function was created */
   createdAt: Date
 
-  /** When the SLA deadline fires */
+  /** When the SLA deadline fires. It is a target: a later response still counts. */
   slaDeadline: Date
+
+  /** When the request expires. A response at or after this time is refused. */
+  expiresAt?: Date
 
   /** When the item was last updated */
   updatedAt: Date
@@ -262,6 +266,9 @@ export interface LifecycleItem {
 
   /** When it was claimed */
   claimedAt?: Date
+
+  /** Who returned it to the queue, if released. `updatedAt` says when. */
+  releasedBy?: string
 
   /** When it reached a terminal status */
   completedAt?: Date
@@ -415,6 +422,7 @@ export function release(item: LifecycleItem, input: ReleaseInput): LifecycleItem
   return {
     ...rest,
     status: 'released',
+    releasedBy: input.releasedBy,
     updatedAt: now,
   }
 }
@@ -428,11 +436,15 @@ export function release(item: LifecycleItem, input: ReleaseInput): LifecycleItem
  * Resolving directly from 'claimed' is allowed as a shortcut for
  * approve/reject flows where clicking a button is the entire resolution.
  *
- * Fail-closed: returns Error if item is not in_progress or claimed.
+ * Fail-closed: returns Error if item is not in_progress or claimed, or has expired.
+ * Expiry goes by the clock, because `resolvedAt` comes from the caller.
  */
 export function resolve(item: LifecycleItem, input: ResolveInput): LifecycleItem | Error {
   if (item.status !== 'in_progress' && item.status !== 'claimed') {
     return invalidTransition(item, 'resolve', ['in_progress', 'claimed'])
+  }
+  if (item.expiresAt && !(Date.now() < item.expiresAt.getTime())) {
+    return new Error(`request-lifecycle: cannot resolve item "${item.id}" — it has expired.`)
   }
   const now = input.resolvedAt ?? new Date()
   const resolution: Resolution = {

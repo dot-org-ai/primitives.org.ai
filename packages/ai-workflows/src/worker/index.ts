@@ -137,11 +137,32 @@ export {
 export {
   WorkflowService,
   WorkflowServiceCore,
+  WorkflowServiceSession,
+  WorkflowStateDO,
   WorkflowWorker,
   TestWorkflow,
   type Env,
+  type Scope,
+  type ScopeGrant,
   type WorkflowInstanceInfo,
+  type WorkflowBatchResult,
+  type WorkflowAggregateMetrics,
+  type EmittedWorkflowEvent,
 } from '../worker.js'
+
+export type {
+  ExportedWorkflow,
+  PendingWorkflowEvent,
+  SerializableWorkflowDefinition,
+  WorkflowErrorListener,
+  WorkflowErrorRecord,
+  WorkflowEventListener,
+  WorkflowEventSubscription,
+  WorkflowMetrics,
+  WorkflowRetryResult,
+  WorkflowRunStatus,
+  WorkflowStatusInfo,
+} from './workflow-entry.js'
 
 // =============================================================================
 // WorkflowStateAdapter - Persistent workflow state storage
@@ -170,8 +191,17 @@ export {
   type ExecutionContext as GraphExecutionContext,
   type ProgressCallback,
   type ExecutionResult,
+  type ExecutionReport,
+  type ExecutionMeta,
+  type ExecutionStatus,
+  type ExecutionPlan,
+  type ExecutionSnapshot,
+  type GraphRunResult,
+  type StepExecutionResult,
   type ExecutorConfig,
 } from './topological-executor.js'
+
+export { DependencyTimeoutError } from './step-scheduler.js'
 
 // =============================================================================
 // Graph Utilities - Re-export from main package for convenience

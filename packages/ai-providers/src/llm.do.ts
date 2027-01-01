@@ -88,12 +88,15 @@ interface PendingRequest {
  */
 type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'closed'
 
+/** Default llm.do WebSocket URL */
+const DEFAULT_LLM_URL = 'wss://llm.do/ws'
+
 /**
  * llm.do configuration
  */
 export interface LLMConfig {
   /** llm.do WebSocket URL (default: wss://llm.do/ws) */
-  url: string
+  url?: string | undefined
   /** Authentication token (DO_TOKEN) */
   token: string
   /** Auto-reconnect on disconnect (default: true) */
@@ -130,17 +133,24 @@ export class LLM {
   private connectPromise: Promise<void> | null = null
   private reconnectAttempts = 0
   private eventIdCounter = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  /** Rejects the connection attempt in progress, if there is one */
+  private abortConnect: ((error: Error) => void) | null = null
 
-  readonly config: Required<
-    Omit<LLMConfig, 'autoReconnect' | 'maxReconnectAttempts' | 'reconnectDelay'>
-  > & { autoReconnect: boolean; maxReconnectAttempts: number; reconnectDelay: number }
+  readonly config: {
+    url: string
+    token: string
+    autoReconnect: boolean
+    maxReconnectAttempts: number
+    reconnectDelay: number
+  }
 
   constructor(config: LLMConfig) {
     this.config = {
       autoReconnect: config.autoReconnect ?? true,
       maxReconnectAttempts: config.maxReconnectAttempts ?? 5,
       reconnectDelay: config.reconnectDelay ?? 1000,
-      url: config.url,
+      url: config.url ?? DEFAULT_LLM_URL,
       token: config.token,
     }
   }
@@ -173,11 +183,16 @@ export class LLM {
     if (this.state === 'connected') return
     if (this.connectPromise) return this.connectPromise
 
-    this.connectPromise = this.doConnect()
+    // An explicit connect replaces any reconnect that is still waiting
+    this.cancelReconnect()
+
+    const attempt = this.doConnect()
+    this.connectPromise = attempt
     try {
-      await this.connectPromise
+      await attempt
     } finally {
-      this.connectPromise = null
+      // close() followed by connect() may already have started a newer attempt
+      if (this.connectPromise === attempt) this.connectPromise = null
     }
   }
 
@@ -187,46 +202,59 @@ export class LLM {
 
       // Create WebSocket with auth in subprotocol header (browser-compatible)
       const ws = new WebSocket(this.wsUrl, [`cf-aig-authorization.${this.config.token}`])
+      // Hold the socket from the start, so that close() can also close one that
+      // is still connecting. Events from a socket we no longer hold are ignored.
+      this.ws = ws
+      this.abortConnect = reject
 
       ws.addEventListener('open', () => {
-        this.ws = ws
+        if (this.ws !== ws) return
+        this.abortConnect = null
         this.state = 'connected'
         this.reconnectAttempts = 0
         resolve()
       })
 
       ws.addEventListener('error', () => {
-        const error = new Error('WebSocket connection failed')
-        if (this.state === 'connecting') {
-          reject(error)
-        }
+        if (this.ws !== ws || this.state !== 'connecting') return
+        reject(new Error('WebSocket connection failed'))
       })
 
       ws.addEventListener('close', () => {
+        if (this.ws !== ws) return
         this.handleDisconnect()
       })
 
       ws.addEventListener('message', (event) => {
+        if (this.ws !== ws) return
         this.handleMessage(event.data as string)
       })
     })
   }
 
-  private handleDisconnect(): void {
-    // Don't handle if already closed (explicit close() call)
-    if (this.state === 'closed') {
-      return
-    }
+  private cancelReconnect(): void {
+    clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = undefined
+  }
 
+  /** Fail the connection attempt and every request that is still waiting */
+  private failPending(error: Error): void {
+    this.abortConnect?.(error)
+    this.abortConnect = null
+
+    for (const request of this.pendingRequests.values()) {
+      // A streaming fetch has already resolved, so its reader must be told instead
+      request.controller?.error(error)
+      request.reject(error)
+    }
+    this.pendingRequests.clear()
+  }
+
+  private handleDisconnect(): void {
     const wasConnected = this.state === 'connected'
     this.state = 'disconnected'
     this.ws = null
-
-    // Reject all pending requests
-    for (const [eventId, request] of this.pendingRequests) {
-      request.reject(new Error('WebSocket disconnected'))
-    }
-    this.pendingRequests.clear()
+    this.failPending(new Error('WebSocket disconnected'))
 
     // Auto-reconnect if enabled
     if (
@@ -236,9 +264,10 @@ export class LLM {
     ) {
       this.reconnectAttempts++
       const delay = this.config.reconnectDelay * this.reconnectAttempts
-      setTimeout(() => {
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = undefined
         this.connect().catch(() => {
-          // Reconnect failed, will retry
+          // Reconnect failed; the next fetch() or connect() tries again
         })
       }, delay)
     }
@@ -469,20 +498,17 @@ export class LLM {
   }
 
   /**
-   * Close the WebSocket connection
+   * Close the WebSocket connection and cancel any reconnect that is waiting
    */
   close(): void {
     this.state = 'closed'
-    if (this.ws) {
-      this.ws.close()
-      this.ws = null
-    }
+    this.cancelReconnect()
 
-    // Reject all pending requests
-    for (const [eventId, request] of this.pendingRequests) {
-      request.reject(new Error('Connection closed'))
-    }
-    this.pendingRequests.clear()
+    const ws = this.ws
+    this.ws = null
+    ws?.close()
+
+    this.failPending(new Error('Connection closed'))
   }
 }
 
@@ -513,7 +539,7 @@ export function getLLM(config?: LLMConfig): LLM {
   }
 
   // Get config from environment
-  const url = process.env['LLM_URL'] || 'wss://llm.do/ws'
+  const url = process.env['LLM_URL'] || DEFAULT_LLM_URL
   const token = process.env['DO_TOKEN']
 
   if (!token) {

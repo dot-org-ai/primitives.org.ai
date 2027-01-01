@@ -27,24 +27,51 @@ import type { ForEachActionsAPI } from '../ai-promise-db.js'
 import type { Noun, Verb } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { hasEventsAPI, hasActionsAPI, hasArtifactsAPI } from './provider.js'
+import { thrownError } from '@org.ai/types'
 import { conjugate } from '../linguistic.js'
+import { logError } from '../logger.js'
+import { CapabilityNotSupportedError } from '../provider-capabilities.js'
+import { validateEventPattern } from '../validation.js'
+
+const noEvents = (pattern: string) =>
+  new CapabilityNotSupportedError(
+    'hasEvents',
+    `on('${pattern}') is not supported: the store has no events, so the handler would never run.`,
+    'Use a store with events, such as the memory provider or the ai-database service, or call your ' +
+      'code after the write.'
+  )
 
 /**
  * Create the Events API
  *
  * @param resolveProvider - Function to get the database provider
+ * @param knownProvider - The provider, if it is there already. on() can then refuse at once
  * @returns EventsAPI implementation
  */
-export function createEventsAPI(resolveProvider: () => Promise<DBProvider>): EventsAPI {
+export function createEventsAPI(
+  resolveProvider: () => Promise<DBProvider>,
+  knownProvider: () => DBProvider | null = () => null
+): EventsAPI {
   return {
     on(pattern, handler) {
-      let unsubscribe = () => {}
-      resolveProvider().then((provider) => {
-        if (hasEventsAPI(provider)) {
+      validateEventPattern(pattern)
+      const known = knownProvider()
+      if (known && !hasEventsAPI(known)) throw noEvents(pattern)
+      let unsubscribe: (() => void) | undefined
+      let isStopped = false
+      resolveProvider()
+        .then((provider) => {
+          if (isStopped) return
+          if (!hasEventsAPI(provider)) throw noEvents(pattern)
           unsubscribe = provider.on(pattern, handler)
-        }
-      })
-      return () => unsubscribe()
+        })
+        .catch((error) => {
+          logError(`Failed to subscribe to '${pattern}':`, thrownError(error, 'The provider'))
+        })
+      return () => {
+        isStopped = true
+        unsubscribe?.()
+      }
     },
 
     async emit(optionsOrType: CreateEventOptions | string, data?: unknown): Promise<DBEvent> {

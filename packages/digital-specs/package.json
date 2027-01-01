@@ -1,6 +1,6 @@
 {
   "name": "digital-specs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Compile readable specifications and replay claims against supplied evidence.",
   "type": "module",
@@ -10,12 +10,14 @@
   },
   "exports": {
     ".": "./src/index.mjs",
+    "./feature": "./src/feature.mjs",
     "./verify": "./src/verify.mjs",
     "./finite": "./src/finite.mjs",
     "./subject": "./src/subject.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@cucumber/gherkin": "43.1.1",

@@ -118,7 +118,7 @@ function hydrateServiceInstance<TIn, TOut>(
     name: listing.name,
     promise: listing.promise,
     ...(listing.description !== undefined && { description: listing.description }),
-    audience: listing.audience,
+    audience: listing.audiences ? [...listing.audiences] : listing.audience,
     archetype: listing.archetype,
     schema: runtimeUnit.commitment.schema as { input: Schema<TIn>; output: Schema<TOut> },
     binding: runtimeUnit.commitment.binding,

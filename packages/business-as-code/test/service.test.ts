@@ -213,6 +213,7 @@ describe('Service', () => {
     it('should parse weeks', () => {
       expect(parseDeliveryTimeToDays('2 weeks')).toBe(14)
       expect(parseDeliveryTimeToDays('1 week')).toBe(7)
+      expect(parseDeliveryTimeToDays('1.5 weeks')).toBe(10.5)
     })
 
     it('should parse months', () => {
@@ -251,6 +252,15 @@ describe('Service', () => {
       const completion = estimateCompletionDate(service, startDate)
 
       expect(completion.getTime()).toBe(new Date('2024-01-15').getTime())
+    })
+
+    it('adds part of a day', () => {
+      const startDate = new Date('2024-01-01T00:00:00Z')
+      const finish = (deliveryTime: string) =>
+        estimateCompletionDate(Service({ name: 'Project', deliveryTime }), startDate).toISOString()
+
+      expect(finish('8 hours')).toBe('2024-01-01T08:00:00.000Z')
+      expect(finish('1.5 days')).toBe('2024-01-02T12:00:00.000Z')
     })
 
     it('should use current date if no start date provided', () => {

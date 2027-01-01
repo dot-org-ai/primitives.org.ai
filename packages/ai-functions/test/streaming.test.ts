@@ -9,12 +9,18 @@
  * - Stream transformation (map/filter)
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { AIPromise, createTextPromise, createObjectPromise, createListPromise } from '../src/ai-promise.js'
+import { describe, it, expect } from 'vitest'
+import {
+  AIPromise,
+  createTextPromise,
+  createObjectPromise,
+  createListPromise,
+} from '../src/ai-promise.js'
 import { ai, list, write } from '../src/primitives.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip integration tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSonnetSkipReason()
 
 // ============================================================================
 // Unit Tests (Mock-based)
@@ -81,10 +87,12 @@ describe('AIPromise.stream() - Unit Tests', () => {
 
   describe('Property Access on Streaming Results', () => {
     it('should track property access for schema inference on stream', () => {
-      const promise = new AIPromise<{ summary: string; points: string[] }>('test', { type: 'object' })
+      const promise = new AIPromise<{ summary: string; points: string[] }>('test', {
+        type: 'object',
+      })
 
       // Access properties
-      const { summary, points } = promise
+      const { summary: _summary, points: _points } = promise
 
       // The stream should include these properties
       const stream = promise.stream()
@@ -97,7 +105,7 @@ describe('AIPromise.stream() - Unit Tests', () => {
 // Integration Tests (Real AI calls)
 // ============================================================================
 
-describe.skipIf(!hasGateway)('AIPromise.stream() - Integration Tests', () => {
+describe.skipIf(skipReason)(liveTitle('AIPromise.stream() - Integration Tests', skipReason), () => {
   describe('Text Streaming', () => {
     it('should stream text chunks from ai template', async () => {
       const promise = write`Say hello in 3 words`
@@ -134,7 +142,7 @@ describe.skipIf(!hasGateway)('AIPromise.stream() - Integration Tests', () => {
       const promise = ai`Generate a person with name and age`
 
       // Access properties to set schema
-      const { name, age } = promise
+      const { name: _name, age: _age } = promise
 
       const stream = promise.stream()
 
@@ -152,7 +160,7 @@ describe.skipIf(!hasGateway)('AIPromise.stream() - Integration Tests', () => {
 
     it('should support property access on stream result', async () => {
       const promise = ai`Generate recipe: name, ingredients list, steps list`
-      const { name, ingredients, steps } = promise
+      const { name: _name, ingredients: _ingredients, steps: _steps } = promise
 
       const stream = promise.stream()
       const result = await stream.result
@@ -214,7 +222,7 @@ describe.skipIf(!hasGateway)('AIPromise.stream() - Integration Tests', () => {
       const chunks: string[] = []
       for await (const chunk of stream.textStream) {
         // Simulate slow consumer
-        await new Promise(resolve => setTimeout(resolve, 5))
+        await new Promise((resolve) => setTimeout(resolve, 5))
         chunks.push(chunk)
       }
 
@@ -255,7 +263,7 @@ describe.skipIf(!hasGateway)('AIPromise.stream() - Integration Tests', () => {
       const colors = list`3 colors`
 
       // Map should work on stream results
-      const result = await colors.map(color => ({
+      const result = await colors.map((color) => ({
         color,
         hex: ai`hex code for ${color}`,
       }))

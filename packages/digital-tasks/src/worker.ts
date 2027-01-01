@@ -5,13 +5,21 @@
  * It exposes TaskServiceCore via Workers RPC through the TaskService WorkerEntrypoint.
  *
  * Uses Cloudflare Workers RPC (WorkerEntrypoint, RpcTarget) for communication.
- * Uses Durable Objects for task state persistence.
+ * Uses one Durable Object per trusted scope for task state persistence.
  *
  * @packageDocumentation
  */
 
 /// <reference types="@cloudflare/workers-types" />
 
+import {
+  answerText,
+  isCutOff,
+  outputLimit,
+  requestFailed,
+  workersAIModel,
+  type WorkersAIVariables,
+} from '@org.ai/types/workers-ai'
 import {
   blockers,
   isBlocking,
@@ -23,8 +31,17 @@ import {
   validScheduledTime,
 } from './eligibility.js'
 import { pageTasks } from './query.js'
+import {
+  bindOwner,
+  putAll,
+  scopeName,
+  type Scope,
+  type ScopeGrant,
+  type ScopeOwners,
+} from 'digital-objects/scope'
 import { WorkerEntrypoint, RpcTarget, DurableObject } from 'cloudflare:workers'
 import type {
+  AttemptOptions,
   CreateTaskOptions,
   EnqueueOptions,
   ExecuteOptions,
@@ -34,9 +51,11 @@ import type {
   TaskServiceAPI,
   TaskStats,
   WorkerRef,
-} from './client.js'
+} from './client-core.js'
 
+export type { Scope, ScopeGrant } from 'digital-objects/scope'
 export type {
+  AttemptOptions,
   CreateTaskOptions,
   EnqueueOptions,
   ExecuteOptions,
@@ -50,17 +69,21 @@ export type {
   TaskStats,
   TaskStatus,
   WorkerRef,
-} from './client.js'
+} from './client-core.js'
 
 // Cloudflare's generated RPC type narrows TaskData's unknown payloads to never.
 // Expose the owner's public methods with their declared task return types.
 type TaskStateStub = Pick<TaskStateDO, Exclude<keyof TaskStateDO, keyof DurableObject>> &
   Pick<DurableObjectStub, 'id' | 'name'>
 
-export interface Env {
+export interface Env extends WorkersAIVariables {
   TASK_STATE: Pick<DurableObjectNamespace, 'idFromName' | 'idFromString' | 'newUniqueId'> & {
     get(id: DurableObjectId): TaskStateStub
   }
+  /** The scope that TaskService serves. It refuses connections when this is absent. */
+  TASK_SCOPE?: Scope
+  /** The one scope that owns tasks stored before scopes, in the object named 'global'. */
+  TASK_GLOBAL_SCOPE?: Scope
   TASK_QUEUE?: Queue
   AI?: { run(model: string, inputs: unknown): Promise<unknown> }
 }
@@ -97,6 +120,15 @@ function executionBlock(task: TaskData, now: Date): string | undefined {
 function retryCount(task: TaskData): number | null {
   const count = task.metadata?.['retryCount'] ?? 0
   return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
+/** Refuse a result unless it belongs to the current attempt or no claim has ever moved. */
+function staleAttempt(task: TaskData, attempt?: number | null): string | undefined {
+  const current = retryCount(task)
+  if (attempt === undefined)
+    return current ? `Task ${task.id} was retried. Pass its attempt to update it` : undefined
+  if (attempt !== current) return `Task ${task.id} execution attempt is no longer active`
+  return undefined
 }
 
 function dependencyFailure(task: TaskData, get: TaskLookup): string | undefined {
@@ -163,18 +195,27 @@ function resolveDependencies(task: TaskData, get: TaskLookup): TaskData {
 /**
  * Durable Object for persisting task state
  *
- * Uses a single DO instance to store all tasks for simplicity.
- * In production, you might shard by project or date.
+ * One instance owns every task, dependency and queue position in one scope.
+ * The host selects the instance, so nothing here accepts or reports a scope.
  */
 export class TaskStateDO extends DurableObject<Env> {
   private readonly tasks = new Map<string, TaskData>()
   private readonly dependants = new Map<string, Set<string>>()
   private queue = new Set<string>()
-  private readonly ready: Promise<void>
+  #restored: Promise<void> | undefined
 
   constructor(state: DurableObjectState, env: Env) {
     super(state, env)
-    this.ready = this.#restore()
+    // The first call reports a failure
+    this.ready.catch(() => {})
+  }
+
+  /** Reads storage once. If that fails, the next call tries again. */
+  private get ready(): Promise<void> {
+    return (this.#restored ??= this.#restore().catch((error: unknown) => {
+      this.#restored = undefined
+      throw error
+    }))
   }
 
   async #restore(): Promise<void> {
@@ -202,7 +243,18 @@ export class TaskStateDO extends DurableObject<Env> {
       if (task.status === 'queued') this.queue.add(task.id)
     }
     // Older owners wrote outcomes and notified children in separate RPCs.
-    await this.#commit([...this.tasks.values()])
+    const tasks = [...this.tasks.values()]
+    try {
+      await this.#commit([...tasks])
+    } catch {
+      // Older owners could also store a failed parent beside a child with no room for its error.
+      // Settle the others, and leave such a child as stored: it must not keep the scope from starting.
+      for (const task of tasks) {
+        await this.#commit([task]).catch((error: unknown) =>
+          console.warn(`Task ${task.id} stays ${task.status}: ${String(error)}`)
+        )
+      }
+    }
   }
 
   #remember(task: TaskData) {
@@ -285,16 +337,7 @@ export class TaskStateDO extends DurableObject<Env> {
 
     // Storage operations hold the input gate. Publish the cache only once
     // the outcome, dependants and queue have all been accepted together.
-    const limit = 128
-    if (entries.length <= limit) {
-      await this.ctx.storage.put(Object.fromEntries(entries))
-    } else {
-      await this.ctx.storage.transaction(async (tx) => {
-        for (let i = 0; i < entries.length; i += limit) {
-          await tx.put(Object.fromEntries(entries.slice(i, i + limit)))
-        }
-      })
-    }
+    await putAll(this.ctx.storage, entries)
     for (const task of changes.values()) this.#remember(task)
     if (queue) this.queue = queue
     return changes
@@ -337,8 +380,8 @@ export class TaskStateDO extends DurableObject<Env> {
     await this.ready
     const task = this.tasks.get(id)
     if (!task) return { denied: `Task ${id} not found` }
-    if (attempt !== undefined && (task.status !== 'in_progress' || retryCount(task) !== attempt))
-      return { denied: `Task ${id} execution attempt is no longer active` }
+    const stale = staleAttempt(task, attempt)
+    if (stale) return { denied: stale }
 
     const completedAt = new Date()
     if (outcome.status === 'completed') {
@@ -350,10 +393,17 @@ export class TaskStateDO extends DurableObject<Env> {
     return this.#persist({ ...task, status: 'failed', error: outcome.error, completedAt })
   }
 
-  async updateProgress(id: string, percent: number, step?: string): Promise<TaskData | Denied> {
+  async updateProgress(
+    id: string,
+    percent: number,
+    step?: string,
+    attempt?: number | null
+  ): Promise<TaskData | Denied> {
     await this.ready
     const task = this.tasks.get(id)
     if (!task) return { denied: `Task ${id} not found` }
+    const stale = staleAttempt(task, attempt)
+    if (stale) return { denied: stale }
     if (task.status !== 'in_progress')
       return { denied: 'Cannot update progress of task that is not in progress' }
     if (!validProgress(percent)) return { denied: 'Progress percent must be between 0 and 100' }
@@ -487,26 +537,72 @@ export class TaskStateDO extends DurableObject<Env> {
 // TaskServiceCore - RpcTarget for task operations
 // ============================================================================
 
+// Bindings whose unscoped object is known to hold no tasks.
+const vacant = new WeakSet<Env['TASK_STATE']>()
+
+/** Starting empty beside existing tasks would hide them, so stop until they are assigned. */
+async function checkUnscoped({ TASK_STATE: owners, TASK_GLOBAL_SCOPE }: Env): Promise<void> {
+  if (TASK_GLOBAL_SCOPE !== undefined || vacant.has(owners)) return
+  if ((await owners.get(owners.idFromName('global')).getStats()).total > 0)
+    throw new Error('Tasks stored before scopes have no owner. Set TASK_GLOBAL_SCOPE')
+  vacant.add(owners)
+}
+
+/** The object of each scope. One scope can be configured to own the unscoped object. */
+function taskOwners({ TASK_STATE: owners, TASK_GLOBAL_SCOPE }: Env): ScopeOwners<TaskStateStub> {
+  return {
+    idFromName: (name) => {
+      const unscoped = TASK_GLOBAL_SCOPE !== undefined && scopeName(TASK_GLOBAL_SCOPE) === name
+      return owners.idFromName(unscoped ? 'global' : name)
+    },
+    get: (id) => owners.get(id),
+  }
+}
+
 /**
  * Core task service - extends RpcTarget so it can be passed over RPC
  *
  * Contains all task functionality: create, schedule, execute, complete, etc.
+ *
+ * The host supplies a grant from configuration or an authenticated session.
+ * The scope stays fixed for the connection and access is checked on every call.
  */
 export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
-  private readonly env: Env
-  private readonly doStub: TaskStateStub
+  readonly #env: Env
+  readonly #bound: () => Promise<TaskStateStub>
+  readonly #claims = new Map<string, number | null>()
 
-  constructor(env: Env) {
+  constructor(env: Env, grant: ScopeGrant) {
     super()
-    this.env = env
-    this.doStub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+    this.#env = env
+    const owners = env.TASK_STATE && taskOwners(env)
+    this.#bound = bindOwner(owners, grant, 'TASK_STATE to TaskStateDO')
+  }
+
+  async #owner(): Promise<TaskStateStub> {
+    const owner = await this.#bound()
+    await checkUnscoped(this.#env)
+    return owner
+  }
+
+  /** Remember the attempt this connection started, so that a later one cannot be mistaken for it. */
+  #claimed(task: TaskData): TaskData {
+    this.#claims.set(task.id, retryCount(task))
+    return task
+  }
+
+  async #finish(id: string, outcome: TaskOutcome, options?: AttemptOptions): Promise<TaskData> {
+    const attempt = options?.attempt ?? this.#claims.get(id)
+    const task = requireTask(await (await this.#owner()).finishTask(id, outcome, attempt))
+    this.#claims.delete(id)
+    return task
   }
 
   /**
    * Create a new task
    */
   async create(options: CreateTaskOptions): Promise<TaskData> {
-    return requireTask(await this.doStub.createTask(options))
+    return requireTask(await (await this.#owner()).createTask(options))
   }
 
   /**
@@ -514,7 +610,7 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
    */
   async schedule(taskId: string, scheduledFor: Date, options?: ScheduleOptions): Promise<TaskData> {
     return requireTask(
-      await this.doStub.planTask(taskId, { ...options, action: 'schedule', scheduledFor })
+      await (await this.#owner()).planTask(taskId, { ...options, action: 'schedule', scheduledFor })
     )
   }
 
@@ -522,88 +618,104 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
    * Start task execution
    */
   async execute(taskId: string, options?: ExecuteOptions): Promise<TaskData> {
-    return requireTask(await this.doStub.transitionAttempt(taskId, 'execute', options?.worker))
+    const owner = await this.#owner()
+    return this.#claimed(
+      requireTask(await owner.transitionAttempt(taskId, 'execute', options?.worker))
+    )
   }
 
   /**
-   * Complete a task with output
+   * Complete a task with output. A result from a superseded attempt is refused.
    */
-  async complete(taskId: string, output: unknown): Promise<TaskData> {
-    return requireTask(await this.doStub.finishTask(taskId, { status: 'completed', output }))
+  async complete(taskId: string, output: unknown, options?: AttemptOptions): Promise<TaskData> {
+    return this.#finish(taskId, { status: 'completed', output }, options)
   }
 
   /** Fail a waiting or running task. */
-  async fail(taskId: string, error: string | Error): Promise<TaskData> {
+  async fail(taskId: string, error: string | Error, options?: AttemptOptions): Promise<TaskData> {
     const message = error instanceof Error ? error.message : error
-    return requireTask(await this.doStub.finishTask(taskId, { status: 'failed', error: message }))
+    return this.#finish(taskId, { status: 'failed', error: message }, options)
   }
 
   /**
    * Get task status
    */
   async getStatus(taskId: string): Promise<TaskData | null> {
-    return this.doStub.getTask(taskId)
+    return (await this.#owner()).getTask(taskId)
   }
 
   /**
    * Update task progress
    */
-  async updateProgress(taskId: string, percent: number, step?: string): Promise<TaskData> {
-    return requireTask(await this.doStub.updateProgress(taskId, percent, step))
+  async updateProgress(
+    taskId: string,
+    percent: number,
+    step?: string,
+    options?: AttemptOptions
+  ): Promise<TaskData> {
+    const attempt = options?.attempt ?? this.#claims.get(taskId)
+    const owner = await this.#owner()
+    return requireTask(await owner.updateProgress(taskId, percent, step, attempt))
   }
 
   /** Cancel a waiting or running task. */
   async cancel(taskId: string, reason?: string): Promise<boolean> {
-    return this.doStub.cancelTask(taskId, reason)
+    return (await this.#owner()).cancelTask(taskId, reason)
   }
 
   /**
    * List tasks with optional filtering
    */
   async list(options?: ListOptions): Promise<TaskData[]> {
-    return this.doStub.listTasks(options)
+    return (await this.#owner()).listTasks(options)
   }
 
   /**
    * Get task statistics
    */
   async getStats(): Promise<TaskStats> {
-    return this.doStub.getStats()
+    return (await this.#owner()).getStats()
   }
 
   /**
    * Retry a failed task
    */
   async retry(taskId: string): Promise<TaskData> {
-    return requireTask(await this.doStub.transitionAttempt(taskId, 'retry'))
+    const owner = await this.#owner()
+    const task = requireTask(await owner.transitionAttempt(taskId, 'retry'))
+    this.#claims.delete(taskId)
+    return task
   }
 
   /**
    * Get tasks that are ready for execution (not blocked)
    */
   async getReadyTasks(): Promise<TaskData[]> {
-    return this.doStub.getReadyTasks()
+    return (await this.#owner()).getReadyTasks()
   }
 
   /**
    * Get tasks that depend on a given task
    */
   async getDependants(taskId: string): Promise<TaskData[]> {
-    return this.doStub.getDependants(taskId)
+    return (await this.#owner()).getDependants(taskId)
   }
 
   /**
    * Enqueue a task for background processing
    */
   async enqueue(taskId: string, options?: EnqueueOptions): Promise<TaskData> {
-    return requireTask(await this.doStub.planTask(taskId, { ...options, action: 'enqueue' }))
+    return requireTask(
+      await (await this.#owner()).planTask(taskId, { ...options, action: 'enqueue' })
+    )
   }
 
   /**
    * Dequeue and start the next task
    */
   async dequeue(): Promise<TaskData | null> {
-    return this.doStub.dequeue()
+    const task = await (await this.#owner()).dequeue()
+    return task && this.#claimed(task)
   }
 
   /**
@@ -612,30 +724,28 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
   async executeWithAI(taskId: string): Promise<TaskData> {
     const task = await this.execute(taskId)
     const outcome = await this.#runAI(task)
-    return requireTask(await this.doStub.finishTask(taskId, outcome, retryCount(task)))
+    const owner = await this.#owner()
+    return requireTask(await owner.finishTask(taskId, outcome, retryCount(task)))
   }
 
   async #runAI(task: TaskData): Promise<TaskOutcome> {
-    if (!this.env.AI) return { status: 'failed', error: 'AI binding unavailable' }
+    if (!this.#env.AI) return { status: 'failed', error: 'AI binding unavailable' }
 
     const input = task.input as { text?: string; prompt?: string } | undefined
     const prompt = input?.text || input?.prompt || task.description
+    const { model, contextWindow } = workersAIModel(this.#env)
+    const limit = outputLimit(prompt, contextWindow)
     let response: unknown
     try {
-      response = await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-        prompt,
-        max_tokens: 256,
-      })
+      response = await this.#env.AI.run(model, { prompt, max_tokens: limit })
     } catch {
       // The provider error may include the prompt or private account details.
-      return { status: 'failed', error: 'AI request failed' }
+      return { status: 'failed', error: `AI request failed: ${requestFailed(model)}` }
     }
-    const output =
-      typeof response === 'string'
-        ? response
-        : (response as { response?: unknown } | null)?.response
-    if (typeof output !== 'string' || !output.trim())
-      return { status: 'failed', error: 'AI returned no text' }
+    const output = answerText(response)
+    if (isCutOff(response, limit, contextWindow))
+      return { status: 'failed', error: 'The answer of the AI was too long and was cut off' }
+    if (!output.trim()) return { status: 'failed', error: 'AI returned no text' }
     return { status: 'completed', output }
   }
 }
@@ -647,15 +757,33 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
 /**
  * Main task service exposed via RPC as WorkerEntrypoint
  *
+ * Serves the single scope in the TASK_SCOPE variable. A host with several tenants
+ * authenticates each caller and constructs TaskServiceCore with that caller's grant.
+ *
  * Usage:
- *   const tasks = await env.TASKS.connect()
+ *   const tasks = await env.TASKS.open()
  *   const task = await tasks.create({ name: 'My Task', description: 'Do something' })
  *   await tasks.execute(task.id)
  *   await tasks.complete(task.id, { result: 'done' })
  */
 export class TaskService extends WorkerEntrypoint<Env> {
+  /**
+   * Get the task service. This is the method to call over a service binding.
+   * Takes no arguments. A caller must not be able to choose a scope.
+   */
+  open(): TaskServiceCore {
+    return this.connect()
+  }
+
+  /**
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
   connect(): TaskServiceCore {
-    return new TaskServiceCore(this.env)
+    const scope = this.env.TASK_SCOPE
+    if (!scope) throw new Error('missing_scope: set the TASK_SCOPE variable')
+    return new TaskServiceCore(this.env, { scope })
   }
 }
 

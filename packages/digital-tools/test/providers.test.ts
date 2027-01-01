@@ -4,17 +4,10 @@
  * Covers provider registration, discovery, and instantiation.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
-  // Provider registry
-  providerRegistry,
   createProviderRegistry,
-  registerProvider,
-  getProvider,
-  listProviders,
   defineProvider,
-
-  // Provider info exports
   sendgridInfo,
   resendInfo,
   slackInfo,
@@ -38,26 +31,14 @@ import {
   jitsiInfo,
   googleCalendarInfo,
   s3Info,
-
-  // Registration helpers
-  registerAllProviders,
-  registerEmailProviders,
-  registerMessagingProviders,
-  registerSpreadsheetProviders,
-
-  // Provider collections
   allProviders,
 } from '../src/providers/index.js'
 
 import type {
   BaseProvider,
-  ProviderCategory,
   ProviderConfig,
   ProviderInfo,
   ProviderHealth,
-  EmailProvider,
-  MessagingProvider,
-  SpreadsheetProvider,
 } from '../src/providers/types.js'
 
 describe('Provider Registry', () => {
@@ -99,7 +80,7 @@ describe('Provider Registry', () => {
         requiredConfig: ['apiKey'],
       }
 
-      registry.register(mockInfo, async (config) => createMockProvider(mockInfo))
+      registry.register(mockInfo, async (_config) => createMockProvider(mockInfo))
 
       expect(registry.has('mock.email')).toBe(true)
     })
@@ -157,11 +138,11 @@ describe('Provider Registry', () => {
 
       registry.register(
         { id: 'list.a', name: 'A', description: 'A', category: 'email', requiredConfig: [] },
-        async (config) => createMockProvider({ id: 'list.a', name: 'A', description: 'A', category: 'email', requiredConfig: [] })
+        async (_config) => createMockProvider({ id: 'list.a', name: 'A', description: 'A', category: 'email', requiredConfig: [] })
       )
       registry.register(
         { id: 'list.b', name: 'B', description: 'B', category: 'messaging', requiredConfig: [] },
-        async (config) => createMockProvider({ id: 'list.b', name: 'B', description: 'B', category: 'messaging', requiredConfig: [] })
+        async (_config) => createMockProvider({ id: 'list.b', name: 'B', description: 'B', category: 'messaging', requiredConfig: [] })
       )
 
       const all = registry.list()
@@ -204,7 +185,7 @@ describe('Provider Registry', () => {
         requiredConfig: [],
       }
 
-      registry.register(mockInfo, async (config) => createMockProvider(mockInfo))
+      registry.register(mockInfo, async (_config) => createMockProvider(mockInfo))
 
       const provider = await registry.create('create.test', {})
 
@@ -230,7 +211,7 @@ describe('Provider Registry', () => {
         requiredConfig: ['apiKey', 'apiSecret'],
       }
 
-      registry.register(mockInfo, async (config) => createMockProvider(mockInfo))
+      registry.register(mockInfo, async (_config) => createMockProvider(mockInfo))
 
       await expect(registry.create('config.test', { apiKey: 'key' })).rejects.toThrow(
         "missing required config: apiSecret"
@@ -335,7 +316,7 @@ describe('Provider Info Exports', () => {
   describe('Spreadsheet Providers', () => {
     it('xlsx info is valid', () => {
       expect(xlsxInfo.id).toBe('spreadsheet.xlsx')
-      expect(xlsxInfo.name).toBe('XLSX (SheetJS)')
+      expect(xlsxInfo.name).toBe('XLSX (in-memory)')
       expect(xlsxInfo.category).toBe('spreadsheet')
       expect(xlsxInfo.requiredConfig).toHaveLength(0) // No required config for local xlsx
     })
@@ -507,29 +488,29 @@ describe('All Providers Collection', () => {
     expect(allProviders.spreadsheet).toContain('spreadsheet.xlsx')
     expect(allProviders.spreadsheet).toContain('spreadsheet.google-sheets')
 
-    expect(allProviders.task).toContain('task.todoist')
+    expect(allProviders.task).toContain('tasks.todoist')
 
-    expect(allProviders.project).toContain('project.linear')
+    expect(allProviders.project).toContain('project-management.linear')
 
-    expect(allProviders.code).toContain('code.github')
+    expect(allProviders.code).toContain('development.github')
 
-    expect(allProviders.sales).toContain('sales.hubspot')
+    expect(allProviders.sales).toContain('crm.hubspot')
 
     expect(allProviders.finance).toContain('finance.stripe')
 
     expect(allProviders.support).toContain('support.zendesk')
 
-    expect(allProviders.commerce).toContain('commerce.shopify')
+    expect(allProviders.commerce).toContain('ecommerce.shopify')
 
     expect(allProviders.knowledge).toContain('knowledge.notion')
 
     expect(allProviders.media).toContain('media.cloudinary')
 
-    expect(allProviders.form).toContain('form.typeform')
+    expect(allProviders.form).toContain('forms.typeform')
 
     expect(allProviders.analytics).toContain('analytics.mixpanel')
 
-    expect(allProviders.meeting).toContain('meeting.zoom')
+    expect(allProviders.meeting).toContain('video-conferencing.zoom')
     expect(allProviders.meeting).toContain('meeting.google-meet')
     expect(allProviders.meeting).toContain('meeting.teams')
     expect(allProviders.meeting).toContain('meeting.jitsi')
@@ -567,7 +548,7 @@ describe('All Providers Collection', () => {
 function createMockProvider(info: ProviderInfo): BaseProvider {
   return {
     info,
-    initialize: async (config: ProviderConfig) => {},
+    initialize: async (_config: ProviderConfig) => {},
     healthCheck: async (): Promise<ProviderHealth> => ({
       healthy: true,
       latencyMs: 10,

@@ -4,6 +4,14 @@ import type { ValidationResult } from '../src/index.js'
 
 describe('Validation Engine', () => {
   describe('validateGraph()', () => {
+    it.each(['constructor', 'toString', 'valueOf'])(
+      'reports a field type named %s instead of reading an inherited property',
+      (type) => {
+        const result = validateGraph(Graph({ User: { name: type } }))
+        expect(result.errors.map((error) => error.code)).toEqual(['UNKNOWN_TYPE'])
+      }
+    )
+
     describe('valid graphs', () => {
       it('returns no errors for a valid graph', () => {
         const schema = Graph({

@@ -8,8 +8,10 @@
  */
 
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
-import { Assertion, expect, should, assert } from './assertions.js'
-import { TestRunner, createRunner } from './runner.js'
+import type { Assertion } from './assertions.js'
+import { expect, should, assert } from './assertions.js'
+import type { TestRunner } from './runner.js'
+import { createRunner } from './runner.js'
 
 /**
  * Core test service - extends RpcTarget so it can be passed over RPC
@@ -37,8 +39,8 @@ export class TestServiceCore extends RpcTarget {
     return assert
   }
 
-  describe(name: string, fn: () => void): void {
-    this.runner.describe(name, fn)
+  describe(name: string, fn: () => void | Promise<void>): void | Promise<void> {
+    return this.runner.describe(name, fn)
   }
 
   it(name: string, fn: () => void | Promise<void>): void {
@@ -90,9 +92,11 @@ export class TestServiceCore extends RpcTarget {
  * Main test service exposed via RPC as WorkerEntrypoint
  *
  * Usage:
- *   const tests = await env.TEST.connect()
- *   tests.expect(1).to.equal(1)
- *   tests.describe('suite', () => { ... })
+ *   const tests = await env.TEST.open()
+ *   await tests.expect(1).to.equal(1)
+ *   await tests.describe('suite', async () => {
+ *     await tests.it('test', async () => { ... })
+ *   })
  *   const results = await tests.run()
  */
 export class TestService extends WorkerEntrypoint {
@@ -100,8 +104,19 @@ export class TestService extends WorkerEntrypoint {
    * Get a test service instance - returns an RpcTarget that can be used directly
    * This avoids boilerplate delegation and allows using `test` method name
    */
-  connect(): TestServiceCore {
+  open(): TestServiceCore {
     return new TestServiceCore()
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): TestServiceCore {
+    return this.open()
   }
 }
 

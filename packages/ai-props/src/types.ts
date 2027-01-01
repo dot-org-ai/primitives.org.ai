@@ -16,11 +16,16 @@ export interface AIPropsConfig {
   system?: string
   /** Whether to cache generated props */
   cache?: boolean
-  /** Cache TTL in milliseconds (default: 5 minutes) */
+  /** How long the default cache keeps props, in milliseconds (default: 5 minutes) */
   cacheTTL?: number
   /** Custom generation function */
   generate?: <T>(schema: SimpleSchema, context: Record<string, unknown>) => Promise<T>
 }
+
+/**
+ * What a component or another wrapper can set for itself. `configureAIProps()` sets the rest, for all of them.
+ */
+export type AIComponentConfig = Pick<AIPropsConfig, 'model' | 'system'>
 
 /**
  * Schema definition for component props
@@ -81,34 +86,6 @@ export interface PropsCache {
 }
 
 /**
- * Hook result for useAIProps
- */
-export interface UseAIPropsResult<T> {
-  /** Generated props (null while loading) */
-  props: T | null
-  /** Whether generation is in progress */
-  loading: boolean
-  /** Error if generation failed */
-  error: Error | null
-  /** Regenerate props */
-  regenerate: () => Promise<void>
-  /** Whether props were from cache */
-  cached: boolean
-}
-
-/**
- * Options for useAIProps hook
- */
-export interface UseAIPropsOptions<T> extends Omit<GeneratePropsOptions, 'context'> {
-  /** Partial props to merge and use as context */
-  partialProps?: Partial<T>
-  /** Skip generation if all required props are provided */
-  skipIfComplete?: boolean
-  /** Dependencies that trigger regeneration */
-  deps?: unknown[]
-}
-
-/**
  * Component wrapper options for AI()
  */
 export interface AIComponentOptions<P> {
@@ -120,8 +97,8 @@ export interface AIComponentOptions<P> {
   required?: (keyof P)[]
   /** Props to exclude from generation */
   exclude?: (keyof P)[]
-  /** AI generation config */
-  config?: AIPropsConfig
+  /** The model and the system prompt */
+  config?: AIComponentConfig
 }
 
 /**
@@ -134,7 +111,7 @@ export interface AIComponent<P> {
   /** Generate props without rendering */
   generateProps: (context?: Partial<P>) => Promise<P>
   /** Configuration */
-  config: AIPropsConfig
+  config: AIComponentConfig
 }
 
 /**

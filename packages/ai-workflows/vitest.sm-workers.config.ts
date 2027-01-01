@@ -1,4 +1,7 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 export default defineWorkersConfig({
   test: {
@@ -10,7 +13,7 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.sm.jsonc' },
+        wrangler: { configPath: './test/worker/wrangler.sm.jsonc' },
         // Non-isolated storage so the DO's state.storage + alarms persist
         // across requests within a test (mirrors the SQLite-DO config).
         isolatedStorage: false,
@@ -22,6 +25,7 @@ export default defineWorkersConfig({
       },
     },
 
+    setupFiles: ['./test/support/offline.ts'],
     // Only the state-machine DO integration test.
     include: ['test/worker/state-machine-durable-object.test.ts'],
     testTimeout: 60000,

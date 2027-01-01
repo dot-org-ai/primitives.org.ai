@@ -5,7 +5,7 @@
  * and approval workflows using the Slack Web API and Block Kit.
  *
  * Features:
- * - Send notifications to channels (#channel) and DMs (@user)
+ * - Send notifications to channels (#channel) and DMs (user ID)
  * - Rich message formatting with Block Kit
  * - Interactive button components for approvals
  * - Webhook handling for button interactions
@@ -14,18 +14,19 @@
  * @packageDocumentation
  */
 
+import { thrownError } from '@org.ai/types'
 import type {
-  Transport,
   TransportConfig,
   MessagePayload,
-  MessageAction,
   DeliveryResult,
   TransportHandler,
 } from '../transports.js'
-import { registerTransport } from '../transports.js'
+import { registerTransport, type TransportRegistry } from '../transports.js'
 import type { Logger } from '../logger.js'
-import { noopLogger } from '../logger.js'
+import { noopLogger, safeLogger } from '../logger.js'
+import { withoutBroadcasts } from '../utils/slack-text.js'
 import { generateRequestId } from '../utils/id.js'
+import { dateAfter } from '../delay.js'
 
 // =============================================================================
 // Crypto Functions for Signature Verification
@@ -76,8 +77,8 @@ export async function verifySlackSignature(
   body: string,
   signingSecret: string
 ): Promise<boolean> {
-  // Slack signatures have the format "v0=<hex>"
-  if (!signature.startsWith('v0=')) {
+  // Slack signatures have the format "v0=<hex>". Anyone could sign with an empty secret.
+  if (!signingSecret || !signature.startsWith('v0=')) {
     return false
   }
 
@@ -119,15 +120,14 @@ export interface SlackTransportConfig extends TransportConfig {
   botToken: string
   /** Signing secret for webhook verification */
   signingSecret: string
-  /** Optional app ID */
-  appId?: string
-  /** Optional default channel for notifications */
-  defaultChannel?: string
   /** API base URL (for testing/enterprise) */
   apiUrl?: string
   /** Optional logger for error logging */
   logger?: Logger
 }
+
+/** How long one call, so the message to one recipient, waits in all if Slack answers that there were too many */
+const MAX_WAIT_SECONDS = 30
 
 /**
  * Slack Block Kit block types
@@ -404,6 +404,12 @@ export interface WebhookHandlerResult {
 // SlackTransport Class
 // =============================================================================
 
+/** How many answers to a question become buttons */
+export const MAX_CHOICES = 5
+
+/** The longest label that Slack accepts on a button */
+export const MAX_CHOICE_LENGTH = 75
+
 /**
  * Slack Transport for digital-workers communication
  *
@@ -418,13 +424,13 @@ export interface WebhookHandlerResult {
  * await slack.sendNotification('#engineering', 'Deployment complete!')
  *
  * // Send approval request
- * const result = await slack.sendApprovalRequest('@alice', 'Approve deployment?', {
+ * const result = await slack.sendApprovalRequest('U0123ABCD', 'Approve deployment?', {
  *   context: { version: '2.1.0' },
  * })
  *
- * // Handle webhook
+ * // Record a click, if it comes from a person who was asked
  * app.post('/slack/events', async (req, res) => {
- *   const result = await slack.handleWebhook(req)
+ *   const result = await processor.handleSlackWebhook(req)
  *   res.json({ ok: result.success })
  * })
  * ```
@@ -440,7 +446,7 @@ export class SlackTransport {
       transport: 'slack',
     }
     this.apiBaseUrl = config.apiUrl || 'https://slack.com/api'
-    this.logger = config.logger ?? noopLogger
+    this.logger = safeLogger(config.logger ?? noopLogger)
   }
 
   // ===========================================================================
@@ -450,7 +456,7 @@ export class SlackTransport {
   /**
    * Send a notification message
    *
-   * @param target - Channel (#channel) or user (@user or user ID)
+   * @param target - Channel (#channel) or user ID
    * @param message - Message text
    * @param options - Additional message options
    */
@@ -458,6 +464,8 @@ export class SlackTransport {
     target: string,
     message: string,
     options: {
+      /** Nothing is sent from this time on, also when Slack asks to wait */
+      sendBefore?: Date
       threadTs?: string
       priority?: 'low' | 'normal' | 'high' | 'urgent'
       metadata?: Record<string, unknown>
@@ -475,13 +483,16 @@ export class SlackTransport {
           }
         : undefined
 
-      const response = await this.postMessage({
-        channel,
-        text: message,
-        blocks,
-        ...(thread_ts !== undefined && { thread_ts }),
-        ...(metadata !== undefined && { metadata }),
-      })
+      const response = await this.postMessage(
+        {
+          channel,
+          text: message,
+          blocks,
+          ...(thread_ts !== undefined && { thread_ts }),
+          ...(metadata !== undefined && { metadata }),
+        },
+        options.sendBefore
+      )
 
       return {
         success: response.ok,
@@ -504,7 +515,7 @@ export class SlackTransport {
   /**
    * Send an approval request with interactive buttons
    *
-   * @param target - Channel (#channel) or user (@user or user ID)
+   * @param target - Channel (#channel) or user ID
    * @param request - Approval request text
    * @param options - Additional options
    */
@@ -515,8 +526,11 @@ export class SlackTransport {
       context?: Record<string, unknown>
       approveLabel?: string
       rejectLabel?: string
+      threadTs?: string
       requestId?: string
       timeout?: number
+      /** Nothing is sent from this time on, also when Slack asks to wait */
+      sendBefore?: Date
     } = {}
   ): Promise<DeliveryResult> {
     try {
@@ -527,19 +541,23 @@ export class SlackTransport {
         requestId,
       })
 
-      const response = await this.postMessage({
-        channel,
-        text: `Approval Request: ${request}`,
-        blocks,
-        metadata: {
-          event_type: 'approval_request',
-          event_payload: {
-            requestId,
-            context: options.context,
-            timeout: options.timeout,
+      const response = await this.postMessage(
+        {
+          channel,
+          text: `Approval Request: ${request}`,
+          blocks,
+          ...(options.threadTs !== undefined && { thread_ts: options.threadTs }),
+          metadata: {
+            event_type: 'approval_request',
+            event_payload: {
+              requestId,
+              context: options.context,
+              timeout: options.timeout,
+            },
           },
         },
-      })
+        options.sendBefore
+      )
 
       return {
         success: response.ok,
@@ -563,9 +581,9 @@ export class SlackTransport {
   /**
    * Send a question with optional response options
    *
-   * @param target - Channel (#channel) or user (@user or user ID)
+   * @param target - Channel (#channel) or user ID
    * @param question - Question text
-   * @param options - Additional options
+   * @param options - Additional options. Only the first 5 choices become buttons.
    */
   async sendQuestion(
     target: string,
@@ -574,6 +592,8 @@ export class SlackTransport {
       choices?: string[]
       threadTs?: string
       requestId?: string
+      /** Nothing is sent from this time on, also when Slack asks to wait */
+      sendBefore?: Date
     } = {}
   ): Promise<DeliveryResult> {
     try {
@@ -594,13 +614,16 @@ export class SlackTransport {
         },
       }
 
-      const response = await this.postMessage({
-        channel,
-        text: question,
-        blocks,
-        ...(thread_ts !== undefined && { thread_ts }),
-        ...(metadata !== undefined && { metadata }),
-      })
+      const response = await this.postMessage(
+        {
+          channel,
+          text: question,
+          blocks,
+          ...(thread_ts !== undefined && { thread_ts }),
+          ...(metadata !== undefined && { metadata }),
+        },
+        options.sendBefore
+      )
 
       return {
         success: response.ok,
@@ -623,6 +646,10 @@ export class SlackTransport {
 
   /**
    * Handle incoming webhook from Slack (button interactions, etc.)
+   *
+   * Verifies the signature, then reports who clicked what. It does not know who was
+   * asked: use `HumanRequestProcessor.handleSlackWebhook()`, which checks that, or
+   * compare `userId` with the people you asked before you act on a click.
    *
    * @param request - Webhook request with headers and body
    */
@@ -730,9 +757,9 @@ export class SlackTransport {
    */
   async lookupUserByEmail(email: string): Promise<string | null> {
     try {
-      const response = await this.callApi<SlackUserInfoResponse>('users.lookupByEmail', {
-        email,
-      })
+      // Slack ignores JSON for the methods that only read
+      const form = new URLSearchParams({ email })
+      const response = await this.callApi<SlackUserInfoResponse>('users.lookupByEmail', form)
 
       if (!response.ok) {
         return null
@@ -741,7 +768,7 @@ export class SlackTransport {
       return response.user?.id || null
     } catch (error) {
       // User not found or other API error - log for debugging
-      this.logger.error('lookupUserByEmail failed', error instanceof Error ? error : undefined, {
+      this.logger.error('lookupUserByEmail failed', thrownError(error, 'The request'), {
         email,
         operation: 'lookupUserByEmail',
       })
@@ -750,12 +777,25 @@ export class SlackTransport {
   }
 
   /**
-   * Get the transport handler for registration
+   * Get the transport handler for registration.
+   *
+   * `threadId` is the `ts` of the message in Slack to answer to. It takes one recipient, because the
+   * message is in one channel.
+   *
+   * With several recipients, each gets a message of its own. An approval or a question has the same
+   * `requestId` for all of them. The result is a success if every message was sent, and has the
+   * result for each recipient in `metadata.deliveries`.
    */
   getHandler(): TransportHandler {
-    return async (payload: MessagePayload, config: TransportConfig): Promise<DeliveryResult> => {
-      const target = Array.isArray(payload.to) ? payload.to[0] : payload.to
-      if (!target) {
+    return async (payload: MessagePayload, _config: TransportConfig): Promise<DeliveryResult> => {
+      // `#general` and `general` are the same channel, and get the message once
+      const channels = new Map<string, string>()
+      for (const to of Array.isArray(payload.to) ? payload.to : [payload.to]) {
+        const channel = to?.replace(/^#/, '') ?? ''
+        if (!channels.has(channel)) channels.set(channel, to)
+      }
+      const targets = [...channels.values()]
+      if (targets.length === 0 || channels.has('')) {
         return {
           success: false,
           transport: 'slack',
@@ -763,44 +803,105 @@ export class SlackTransport {
         }
       }
 
-      if (payload.type === 'approval') {
-        const context = payload.metadata
-        return this.sendApprovalRequest(target, payload.body, {
-          ...(context !== undefined && { context }),
-        })
+      const given = payload.metadata?.['requestId']
+      const requestId =
+        payload.type === 'notification'
+          ? undefined
+          : typeof given === 'string' && given
+          ? given
+          : this.generateRequestId()
+      // ask() and approve() give the ID of their request, which is no message in Slack to answer to
+      const threadTs = payload.threadId === requestId ? undefined : payload.threadId
+      if (threadTs !== undefined && !/^\d+\.\d+$/.test(threadTs)) {
+        return {
+          success: false,
+          transport: 'slack',
+          error: `Not sent, because the threadId "${threadTs}" is not the ts of a Slack message`,
+        }
       }
-
-      if (payload.type === 'question') {
-        const choices = payload.actions?.map((a) => a.label)
-        return this.sendQuestion(target, payload.body, {
-          ...(choices !== undefined && { choices }),
-        })
+      if (threadTs !== undefined && targets.length > 1) {
+        return {
+          success: false,
+          transport: 'slack',
+          error: 'Not sent, because a threadId belongs to one channel. Give one recipient with it.',
+        }
       }
+      // Whoever sends this waits no longer than its timeout
+      const sendBefore = payload.timeout ? dateAfter(new Date(), payload.timeout) : undefined
+      const send = (to: string) => this.deliver(to, payload, requestId, threadTs, sendBefore)
+      if (targets.length === 1) return send(targets[0]!)
 
-      const priority = payload.priority
-      const metadata = payload.metadata
-      return this.sendNotification(target, payload.body, {
-        ...(priority !== undefined && { priority }),
-        ...(metadata !== undefined && { metadata }),
-      })
+      const deliveries: (DeliveryResult & { to: string })[] = []
+      for (const to of targets) {
+        deliveries.push({ to, ...(await send(to)) })
+      }
+      const failed = deliveries.filter(({ success }) => !success)
+      return {
+        success: failed.length === 0,
+        transport: 'slack',
+        ...(failed.length > 0 && {
+          error: `Not sent to ${failed
+            .map(({ to, error }) => `${to} (${error ?? 'unknown error'})`)
+            .join(', ')}`,
+        }),
+        metadata: { ...(requestId !== undefined && { requestId }), deliveries },
+      }
     }
   }
 
   /**
-   * Register this transport with the transport registry
+   * Register this transport in a registry. Without one, it is registered for the whole process,
+   * so give a registry in a process that serves several customers.
    */
-  register(): void {
-    registerTransport('slack', this.getHandler())
+  register(...registry: [registry?: TransportRegistry]): void {
+    registerTransport('slack', this.getHandler(), ...registry)
   }
 
   // ===========================================================================
   // Private Methods
   // ===========================================================================
 
+  /** Send a payload to one recipient */
+  private deliver(
+    target: string,
+    payload: MessagePayload,
+    requestId: string | undefined,
+    threadTs: string | undefined,
+    sendBefore: Date | undefined
+  ): Promise<DeliveryResult> {
+    const { body, metadata, priority } = payload
+    const common = {
+      ...(threadTs !== undefined && { threadTs }),
+      ...(sendBefore !== undefined && { sendBefore }),
+    }
+    if (payload.type === 'approval') {
+      return this.sendApprovalRequest(target, body, {
+        ...common,
+        ...(metadata !== undefined && { context: metadata }),
+        ...(requestId !== undefined && { requestId }),
+      })
+    }
+
+    if (payload.type === 'question') {
+      const choices = payload.actions?.map((a) => a.label)
+      return this.sendQuestion(target, body, {
+        ...common,
+        ...(choices !== undefined && { choices }),
+        ...(requestId !== undefined && { requestId }),
+      })
+    }
+
+    return this.sendNotification(target, body, {
+      ...common,
+      ...(priority !== undefined && { priority }),
+      ...(metadata !== undefined && { metadata }),
+    })
+  }
+
   /**
    * Resolve target to channel ID
    * - #channel -> channel name lookup
-   * - @user -> DM with user
+   * - @user -> refused, because several people can have the same name
    * - C/U/D ID -> direct use
    */
   private async resolveTarget(target: string): Promise<string> {
@@ -817,27 +918,15 @@ export class SlackTransport {
 
     // User reference (@user)
     if (target.startsWith('@')) {
-      const username = target.slice(1)
-      // Try to find user and open DM
-      const userId = await this.findUserByName(username)
-      if (userId) {
-        return this.openDM(userId)
-      }
-      throw new Error(`User not found: ${username}`)
+      throw new Error(
+        `User not found: ${target.slice(
+          1
+        )}. A Slack user name is not supported. Use the user ID, such as U0123ABCD, which lookupUserByEmail() finds.`
+      )
     }
 
     // Assume it's a channel name or ID
     return target
-  }
-
-  /**
-   * Find user by display name (limited functionality)
-   */
-  private async findUserByName(name: string): Promise<string | null> {
-    // Note: This would require users:read scope and iterating through users
-    // For production, you'd want to implement proper user lookup
-    // or use users.lookupByEmail if you have the email
-    return null
   }
 
   /**
@@ -885,7 +974,7 @@ export class SlackTransport {
           {
             type: 'mrkdwn',
             text: Object.entries(options.metadata)
-              .map(([k, v]) => `*${k}:* ${v}`)
+              .map(([k, v]) => withoutBroadcasts(`*${k}:* ${v}`))
               .join(' | '),
           },
         ],
@@ -936,7 +1025,7 @@ export class SlackTransport {
 
       const contextFields: SlackTextObject[] = Object.entries(options.context).map(([k, v]) => ({
         type: 'mrkdwn' as const,
-        text: `*${k}:*\n${v}`,
+        text: withoutBroadcasts(`*${k}:*\n${v}`),
       }))
 
       // Split into chunks of 10 (Slack's limit for fields)
@@ -1023,7 +1112,7 @@ export class SlackTransport {
       blocks.push({
         type: 'actions',
         block_id: `question_choices_${options.requestId}`,
-        elements: options.choices.slice(0, 5).map(
+        elements: options.choices.slice(0, MAX_CHOICES).map(
           (choice, index): SlackButtonElement => ({
             type: 'button',
             text: {
@@ -1044,10 +1133,14 @@ export class SlackTransport {
   /**
    * Post a message to Slack
    */
-  private async postMessage(message: SlackMessage): Promise<SlackPostMessageResponse> {
+  private async postMessage(
+    message: SlackMessage,
+    sendBefore: Date | undefined
+  ): Promise<SlackPostMessageResponse> {
     return this.callApi<SlackPostMessageResponse>(
       'chat.postMessage',
-      message as unknown as Record<string, unknown>
+      message as unknown as Record<string, unknown>,
+      sendBefore
     )
   }
 
@@ -1056,16 +1149,43 @@ export class SlackTransport {
    */
   private async callApi<T extends SlackApiResponse = SlackApiResponse>(
     method: string,
-    body: Record<string, unknown>
+    body: Record<string, unknown> | URLSearchParams,
+    sendBefore?: Date
   ): Promise<T> {
-    const response = await fetch(`${this.apiBaseUrl}/${method}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.config.botToken}`,
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify(body),
-    })
+    const isForm = body instanceof URLSearchParams
+    const timeLeft = () => (sendBefore ? sendBefore.getTime() - Date.now() : Infinity)
+    const request = () => {
+      if (timeLeft() <= 0) throw new Error('Not sent, because its time has passed.')
+      return fetch(`${this.apiBaseUrl}/${method}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.config.botToken}`,
+          // fetch() names the type of a form itself
+          ...(!isForm && { 'Content-Type': 'application/json; charset=utf-8' }),
+        },
+        body: isForm ? body : JSON.stringify(body),
+      })
+    }
+
+    let response = await request()
+    let waited = 0
+    // Slack did nothing with a request that it refused with 429
+    while (response.status === 429) {
+      const asked = Number(response.headers.get('Retry-After') ?? NaN)
+      if (!(asked >= 0)) break
+      const seconds = Math.max(asked, 1)
+      waited += seconds
+      const isLate = seconds * 1000 >= timeLeft()
+      if (waited > MAX_WAIT_SECONDS || isLate) {
+        throw new Error(
+          `Slack API error: 429 ${response.statusText}. Slack asks to wait ${seconds} seconds${
+            isLate ? ', and then it is too late to send this' : ''
+          }.`
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+      response = await request()
+    }
 
     if (!response.ok) {
       throw new Error(`Slack API error: ${response.status} ${response.statusText}`)
@@ -1094,7 +1214,7 @@ export class SlackTransport {
     // Check timestamp to prevent replay attacks (5 minutes)
     const now = Math.floor(Date.now() / 1000)
     const requestTimestamp = parseInt(timestamp, 10)
-    if (Math.abs(now - requestTimestamp) > 300) {
+    if (!(Math.abs(now - requestTimestamp) <= 300)) {
       return false
     }
 
@@ -1112,19 +1232,22 @@ export class SlackTransport {
    */
   private parseWebhookPayload(request: SlackWebhookRequest): SlackInteractionPayload | null {
     try {
-      if (typeof request.body === 'string') {
+      // The signature covers the raw body, so prefer it to a body parsed by someone else.
+      const body = request.rawBody || request.body
+      if (typeof body === 'string') {
         // URL-encoded payload (application/x-www-form-urlencoded)
-        if (request.body.startsWith('payload=')) {
-          const decoded = decodeURIComponent(request.body.slice(8))
+        if (body.startsWith('payload=')) {
+          // A form writes a space as `+`, which decodeURIComponent() keeps
+          const decoded = new URLSearchParams(body).get('payload')!
           return JSON.parse(decoded) as SlackInteractionPayload
         }
         // JSON payload
-        return JSON.parse(request.body) as SlackInteractionPayload
+        return JSON.parse(body) as SlackInteractionPayload
       }
       return request.body as SlackInteractionPayload
     } catch (error) {
       // Parse error - log for debugging
-      this.logger.error('parseWebhookPayload failed', error instanceof Error ? error : undefined, {
+      this.logger.error('parseWebhookPayload failed', thrownError(error, 'The payload'), {
         operation: 'parseWebhookPayload',
         bodyType: typeof request.body,
         bodyPreview: typeof request.body === 'string' ? request.body.slice(0, 100) : '[object]',
@@ -1201,7 +1324,8 @@ export function createSlackTransport(
 }
 
 /**
- * Create and register a Slack transport handler
+ * Create and register a Slack transport handler. Without a registry, it is registered for the
+ * whole process, so give a registry in a process that serves several customers.
  *
  * @example
  * ```ts
@@ -1215,10 +1339,11 @@ export function createSlackTransport(
  * ```
  */
 export function registerSlackTransport(
-  config: Omit<SlackTransportConfig, 'transport'>
+  config: Omit<SlackTransportConfig, 'transport'>,
+  ...registry: [registry?: TransportRegistry]
 ): SlackTransport {
   const transport = createSlackTransport(config)
-  transport.register()
+  transport.register(...registry)
   return transport
 }
 

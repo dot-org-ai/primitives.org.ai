@@ -6,11 +6,13 @@
  * ai-functions.decide() which is an LLM-as-judge comparison, this function
  * provides comprehensive decision analysis.
  *
- * These tests use real AI calls via the Cloudflare AI Gateway.
- * Tests are skipped if AI_GATEWAY_URL is not configured.
+ * The tests that use real AI calls via the Cloudflare AI Gateway are skipped
+ * if AI_GATEWAY_URL is not configured.
  */
 
 import { describe, it, expect, vi } from 'vitest'
+import type * as AiFunctions from 'ai-functions/generate'
+import { generateObject } from 'ai-functions/generate'
 import { decide } from '../src/index.js'
 import type {
   Worker,
@@ -19,9 +21,13 @@ import type {
   WorkerDecideOutput,
   RoleTarget,
 } from '../src/types.js'
+import { hasGateway } from './support/live.js'
 
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+// The real function, unless a test gives it an answer
+vi.mock('ai-functions/generate', async (importOriginal) => {
+  const original = await importOriginal<typeof AiFunctions>()
+  return { ...original, generateObject: vi.fn(original.generateObject) }
+})
 
 describe('decide() - Decision Making Primitive', () => {
   describe('Unit Tests (no AI)', () => {
@@ -250,6 +256,92 @@ describe('decide() - Decision Making Primitive', () => {
     })
   })
 
+  describe('The choice', () => {
+    const plans = [
+      { id: 'a', price: 10, tags: ['x'] },
+      { id: 'b', price: 25, since: new Date(0) },
+    ]
+
+    it('is the option that the model gives the number of, also an object', async () => {
+      const object = {
+        choiceIndex: 1,
+        reasoning: 'Better',
+        confidence: 0.9,
+        alternatives: [
+          { index: 0, score: 40 },
+          { index: 7, score: 90 },
+        ],
+      }
+      vi.mocked(generateObject).mockResolvedValueOnce({ object } as never)
+      const decision = await decide({ options: plans })
+      expect(decision.choice).toBe(plans[1])
+      expect(decision.alternatives).toEqual([{ option: plans[0], score: 40 }])
+      expect(decision.alternatives?.[0]?.option).toBe(plans[0])
+    })
+
+    it.each([2, -1, 0.5, NaN, null, undefined, '1', 'length', 'map', 'constructor', '__proto__'])(
+      'is refused when the model gives the number %s',
+      async (choiceIndex) => {
+        const object = { choiceIndex, reasoning: 'Better', confidence: 0.9, alternatives: [] }
+        vi.mocked(generateObject).mockResolvedValueOnce({ object } as never)
+        await expect(decide({ options: ['A', 'B'] })).rejects.toThrow(/chose none of the options/)
+      }
+    )
+
+    const deciding = (decision: unknown): Worker => ({
+      id: 'w',
+      name: 'W',
+      type: 'agent',
+      status: 'available',
+      contacts: {},
+      dispatch: {
+        ask: async () => ({ answer: 'noop' as never }),
+        decide: async () => ({ decision: decision as never }),
+      },
+    })
+
+    it.each<[string, unknown[], unknown, unknown]>([
+      ['the option', plans, plans[1], plans[1]],
+      ['a copy', plans, { tags: ['x'], price: 10, id: 'a' }, plans[0]],
+      ['a copy that went through JSON', plans, JSON.parse(JSON.stringify(plans[1])), plans[1]],
+      ['the text of an object', plans, JSON.stringify(plans[1]), plans[1]],
+      ['the text of a number', [1, 2], '2', 2],
+      ['a text', ['A', 'B'], 'B', 'B'],
+    ])(
+      'is the option itself when a worker answers with %s',
+      async (_n, options, answer, option) => {
+        expect((await decide(deciding(answer), { options })).choice).toBe(option)
+      }
+    )
+
+    it('has a confidence only if the worker gave one', async () => {
+      const worker = deciding('A')
+      expect(await decide(worker, { options: ['A', 'B'] })).toEqual({
+        choice: 'A',
+        reasoning: '',
+        alternatives: [],
+      })
+      const given = { decision: 'A', confidence: 0.6, reasoning: 'Cheaper' } as never
+      worker.dispatch!.decide = async () => given
+      expect(await decide(worker, { options: ['A', 'B'] })).toMatchObject({
+        confidence: 0.6,
+        reasoning: 'Cheaper',
+      })
+    })
+
+    it.each<[unknown[], unknown]>([
+      [['A', 'B'], 'C'],
+      [['A', 'B'], undefined],
+      [['A', 'B'], 'length'],
+      [plans, { id: 'b' }],
+      [plans, '[object Object]'],
+    ])('is refused when a worker, asked for %j, answers with %j', async (options, answer) => {
+      await expect(decide(deciding(answer), { options })).rejects.toThrow(
+        /'w' chose none of the options/
+      )
+    })
+  })
+
   describe('Decision with Approval', () => {
     it('should have withApproval method that requires approver', async () => {
       // Just verify the signature - actual approval routing is tested in approve.test.ts
@@ -337,13 +429,13 @@ describe('decide() - Decision Making Primitive', () => {
     })
 
     it('falls back to LLM path when dispatcher has no decide method', async () => {
-      // The dispatcher only implements ask — decide should fall through to
-      // the legacy LLM behaviour. This test doesn't run the LLM (no network);
-      // we just confirm the dispatcher's decide is NOT called.
-      const dispatcherDecide = vi.fn()
-      const dispatcher: WorkerDispatcher = {
-        ask: async () => ({ answer: 'noop' }),
-      }
+      const answer = { reasoning: 'B is cheaper', confidence: 0.8 }
+      const object = { ...answer, choiceIndex: 1, alternatives: [{ index: 0, score: 40 }] }
+      vi.mocked(generateObject)
+        .mockClear()
+        .mockResolvedValueOnce({ object } as never)
+      const ask = vi.fn(async () => ({ answer: 'noop' }))
+      const dispatcher: WorkerDispatcher = { ask }
       const worker: Worker = {
         id: 'w',
         name: 'W',
@@ -353,13 +445,15 @@ describe('decide() - Decision Making Primitive', () => {
         dispatch: dispatcher,
       }
 
-      // Calling decide with this worker should NOT invoke dispatcher.decide
-      // (it's undefined). It would otherwise try to hit the LLM — we verify by
-      // checking the mock was never called BEFORE the LLM call kicks off.
-      void decide(worker, { options: ['A', 'B'] }).catch(() => {})
-      // Yield once to let the dispatch resolution run.
-      await Promise.resolve()
-      expect(dispatcherDecide).not.toHaveBeenCalled()
+      const result = await decide(worker, { options: ['A', 'B'], context: 'Pick a supplier' })
+
+      const alternatives = [{ option: 'A', score: 40 }]
+      expect(result).toEqual({ ...answer, choice: 'B', alternatives })
+      expect(generateObject).toHaveBeenCalledOnce()
+      const { prompt } = vi.mocked(generateObject).mock.calls[0]![0]
+      expect(prompt).toContain('Pick a supplier')
+      expect(prompt).toMatch(/Options:\n.*"A"\n.*"B"\n/)
+      expect(ask).not.toHaveBeenCalled()
     })
   })
 })

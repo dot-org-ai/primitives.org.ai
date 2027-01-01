@@ -5,6 +5,8 @@ description: Cached embeddings and computed content
 
 Artifacts store computed content with automatic cache invalidation.
 
+They need a provider that stores them, such as the memory provider. With another one, `set()` does nothing and `get()` returns `null`.
+
 ## Import
 
 ```typescript
@@ -26,20 +28,24 @@ Artifacts are cached outputs associated with entities:
 | Bundles | Compiled JavaScript/CSS |
 | AST | Parsed code/content |
 
+The name of an entity is its type and ID, such as `'Post/hello'`.
+
 ## Automatic Embeddings
 
 When you create entities, embeddings are auto-generated:
 
 ```typescript
-const post = await db.Post.create({
+await db.Post.create('first', {
   title: 'Hello',
   content: 'This is my post...',
 })
 
 // Embedding artifact auto-created
-const embedding = await artifacts.get(post.$id, 'embedding')
-// { vectors: Float32Array, model: '...', dimensions: 3072 }
+const embedding = await artifacts.get('Post/first', 'embedding')
+// { content: [0.12, ...], metadata: { fields: ['title', 'content'], dimensions: 384, ... }, ... }
 ```
+
+The memory provider makes these from a small word list, for tests. See [Embeddings](/database/search#embeddings).
 
 ## Operations
 
@@ -48,8 +54,8 @@ const embedding = await artifacts.get(post.$id, 'embedding')
 Get an artifact:
 
 ```typescript
-const embedding = await artifacts.get(entityId, 'embedding')
-const html = await artifacts.get(entityId, 'html')
+const embedding = await artifacts.get('Post/hello', 'embedding')
+const html = await artifacts.get('Post/hello', 'html')
 ```
 
 ### set
@@ -57,9 +63,9 @@ const html = await artifacts.get(entityId, 'html')
 Store an artifact:
 
 ```typescript
-await artifacts.set(entityId, 'html', {
-  content: renderedHtml,
-  sourceHash: hash(content),
+await artifacts.set('Post/hello', 'html', {
+  content: '<h1>Hello</h1>',
+  sourceHash: hash('# Hello'),
 })
 ```
 
@@ -68,8 +74,8 @@ await artifacts.set(entityId, 'html', {
 Delete artifacts:
 
 ```typescript
-await artifacts.delete(entityId, 'html')  // specific type
-await artifacts.delete(entityId)          // all for entity
+await artifacts.delete('Post/hello', 'html')  // specific type
+await artifacts.delete('Post/hello')          // all for entity
 ```
 
 ### list
@@ -77,16 +83,17 @@ await artifacts.delete(entityId)          // all for entity
 List artifacts for an entity:
 
 ```typescript
-const all = await artifacts.list(entityId)
+const all = await artifacts.list('Post/hello')
+const types = all.map((artifact) => artifact.type)
 // ['embedding', 'html', 'ast']
 ```
 
 ## Cache Invalidation
 
-When source content changes, artifacts invalidate:
+Any update of a record invalidates its artifacts:
 
 ```typescript
-await db.Post.update(post.$id, {
+await db.Post.update('hello', {
   content: 'New content...',
 })
 
@@ -99,25 +106,25 @@ await db.Post.update(post.$id, {
 | Type | Description |
 |------|-------------|
 | `embedding` | Vector embeddings (auto-generated) |
-| `chunks` | Chunked content for search |
-| `ast` | Parsed abstract syntax tree |
-| `html` | Rendered HTML |
-| `bundle` | Bundled JavaScript/CSS |
-| Custom | Any string type you define |
+| Custom | Any string that you choose, such as `html`, `ast`, `bundle` or `chunks` |
 
 ## Custom Artifacts
 
 ```typescript
-// Compute and store
-const html = await renderMarkdown(post.content)
-await artifacts.set(post.$id, 'html', {
-  content: html,
-  sourceHash: hash(post.content),
-})
+async function render(id: string) {
+  const cached = await artifacts.get(`Post/${id}`, 'html')
+  if (cached) return cached.content  // Cache hit
 
-// Retrieve later
-const cached = await artifacts.get(post.$id, 'html')
-if (cached && cached.sourceHash === hash(post.content)) {
-  return cached.content  // Cache hit
+  // Compute and store
+  const post = await db.Post.get(id)
+  const content = String(post?.content)
+  const html = await renderMarkdown(content)
+  await artifacts.set(`Post/${id}`, 'html', {
+    content: html,
+    sourceHash: hash(content),
+  })
+  return html
 }
+
+const html = await render('hello')
 ```

@@ -64,8 +64,8 @@ import { Experiment } from 'ai-experiments'
 // Test different prompt strategies
 const experiment = Experiment('email-generation', {
   variants: {
-    concise: AI('Write a brief, professional email', { maxTokens: 200 }),
-    detailed: AI('Write a comprehensive, friendly email', { maxTokens: 500 }),
+    concise: AI('Write a brief, professional email', { maxTokens: 2000 }),
+    detailed: AI('Write a comprehensive, friendly email', { maxTokens: 5000 }),
   },
   metrics: ['user_satisfaction', 'response_rate'],
 })

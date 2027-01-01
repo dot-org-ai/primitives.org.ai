@@ -308,6 +308,29 @@ describe('budgetMiddleware', () => {
     expect(tracker.getTotalCost()).toBeCloseTo(18, 4)
   })
 
+  it('takes the price of `pricing` before every other', async () => {
+    const price = { inputPricePerMillion: 1, outputPricePerMillion: 2 }
+    const tracker = new BudgetTracker({ customPricing: { 'gpt-4o': price } })
+    const base = new MockLanguageModelV3({
+      modelId: 'gpt-4o',
+      doGenerate: async () => makeGenerateResult('hi', 1_000_000, 1_000_000),
+      doStream: async () => makeStreamResult('hi', 1_000_000, 1_000_000),
+    })
+    const costOf = async (pricing: Record<string, typeof price>) => {
+      const before = tracker.getTotalCost()
+      const middleware = budgetMiddleware({ tracker, pricing })
+      const model = wrapLanguageModel({ model: base, middleware })
+      await model.doGenerate(makeCallOptions('hi'))
+      await consumeStream((await model.doStream(makeCallOptions('hi'))).stream)
+      return tracker.getTotalCost() - before
+    }
+    expect(await costOf({ 'gpt-4o': { inputPricePerMillion: 5, outputPricePerMillion: 6 } })).toBe(
+      22
+    )
+    expect(await costOf({ other: price })).toBe(6)
+    expect(await costOf({ 'gpt-4o': { ...price, inputPricePerMillion: NaN } })).toBe(6)
+  })
+
   it('streams: records usage from finish part', async () => {
     const tracker = new BudgetTracker()
     const base = new MockLanguageModelV3({

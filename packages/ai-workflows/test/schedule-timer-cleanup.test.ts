@@ -111,7 +111,6 @@ describe('Schedule Timer Cleanup', () => {
       // Verify timers are running
       await vi.advanceTimersByTimeAsync(2000)
       expect(handler).toHaveBeenCalled()
-      const callCountBefore = handler.mock.calls.length
 
       // There should be a way to clear all timers at once
       // This API doesn't exist yet

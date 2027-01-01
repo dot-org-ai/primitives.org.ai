@@ -9,7 +9,7 @@
  * - organization: Org structure (Organization, Department, Team, Position, Role, Worker)
  * - goals: Goal tracking (Goal, OKR, KeyResult, KPI, Metric, Initiative)
  * - offerings: Products & services (Product, Service, Feature, PricingPlan, RoadmapItem)
- * - operations: Processes & workflows (Process, ProcessStep, Workflow, WorkflowAction, WorkflowRun, Policy)
+ * - operations: Processes & workflows (Process, ProcessStep, Workflow, WorkflowAction, WorkflowRun, Policy, Change, Setting)
  * - financials: Financial entities (Budget, Revenue, Expense, Investment, FinancialPeriod, Forecast)
  * - customers: Customer management (Customer, Account, Contact, Segment, Persona, Interaction)
  * - sales: Sales & revenue (Deal, Pipeline, Stage, Contract, Subscription, Quote, Order, Invoice)
@@ -29,13 +29,7 @@
 // Business (Core business entities)
 // =============================================================================
 
-export {
-  Business,
-  Vision,
-  Value,
-  BusinessEntities,
-  BusinessCategories,
-} from './business.js'
+export { Business, Vision, Value, BusinessEntities, BusinessCategories } from './business.js'
 
 // =============================================================================
 // Organization (Org structure)
@@ -92,6 +86,8 @@ export {
   WorkflowAction,
   WorkflowRun,
   Policy,
+  Change,
+  Setting,
   OperationsEntities,
   OperationsCategories,
 } from './operations.js'
@@ -188,15 +184,7 @@ export {
 // Risk (Risk management)
 // =============================================================================
 
-export {
-  Risk,
-  Mitigation,
-  Incident,
-  Control,
-  Assessment,
-  Issue,
-  RiskEntities,
-} from './risk.js'
+export { Risk, Mitigation, Incident, Control, Assessment, Issue, RiskEntities } from './risk.js'
 
 // =============================================================================
 // Projects (Project management)
@@ -262,15 +250,7 @@ export {
 // Market (Market intelligence)
 // =============================================================================
 
-export {
-  Market,
-  Competitor,
-  Trend,
-  Opportunity,
-  SWOT,
-  Industry,
-  MarketEntities,
-} from './market.js'
+export { Market, Competitor, Trend, Opportunity, SWOT, Industry, MarketEntities } from './market.js'
 
 // =============================================================================
 // All Entities Collection

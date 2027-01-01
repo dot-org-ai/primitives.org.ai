@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { checkDelay, startTimer, withinTime } from './delay.js'
 import type { Worker, WorkerRef } from './types.js'
 
 // =============================================================================
@@ -240,6 +241,11 @@ export class AgentMessageBus {
     if (this.disposed) {
       return this.createFailedEnvelope(message, 'Message bus disposed')
     }
+    try {
+      checkDelay('ttl', message.ttl)
+    } catch (error) {
+      return this.createFailedEnvelope(message, (error as Error).message)
+    }
 
     const envelope: MessageEnvelope<T> = {
       message,
@@ -272,18 +278,20 @@ export class AgentMessageBus {
 
     // Setup TTL expiration
     if (message.ttl) {
-      setTimeout(() => {
-        if (this.messageStatus.get(message.id) !== 'acknowledged') {
+      startTimer(() => {
+        if (!this.isSettled(message.id)) {
           this.messageStatus.set(message.id, 'expired')
         }
       }, message.ttl)
     }
 
     // Deliver to matching subscribers
+    this.messageStatus.set(message.id, 'pending')
     try {
       await this.deliverMessage(message, subs)
       envelope.status = 'delivered'
-      this.messageStatus.set(message.id, 'delivered')
+      // A handler may already have acknowledged the message
+      if (!this.isSettled(message.id)) this.messageStatus.set(message.id, 'delivered')
     } catch (error) {
       envelope.status = 'failed'
       envelope.error = error instanceof Error ? error.message : String(error)
@@ -363,15 +371,24 @@ export class AgentMessageBus {
     }
   }
 
+  /** Whether the outcome of a message is known, so that delivery and expiry must not replace it */
+  private isSettled(messageId: string): boolean {
+    const status = this.messageStatus.get(messageId)
+    return status === 'acknowledged' || status === 'failed'
+  }
+
   /**
    * Acknowledge a message
+   *
+   * The recipient has answered, so the message is no longer pending. Its
+   * delivery status becomes `failed` for 'failed', otherwise `acknowledged`.
    */
   async acknowledge(
     messageId: string,
-    agentId: string,
+    _agentId: string,
     status: 'received' | 'processed' | 'failed'
   ): Promise<void> {
-    this.messageStatus.set(messageId, 'acknowledged')
+    this.messageStatus.set(messageId, status === 'failed' ? 'failed' : 'acknowledged')
 
     // Remove from pending acks
     for (const entry of Array.from(this.pendingAcks.entries())) {
@@ -417,6 +434,7 @@ export class AgentMessageBus {
    * Register a handoff
    */
   registerHandoff(request: HandoffRequest, originalMessage?: AgentMessage): void {
+    checkDelay('timeout', request.timeout)
     const state: HandoffState = {
       request,
       status: 'pending',
@@ -426,7 +444,7 @@ export class AgentMessageBus {
 
     // Setup timeout if specified
     if (request.timeout) {
-      state.timeoutId = setTimeout(() => {
+      const timeoutId = startTimer(() => {
         const currentState = this.handoffs.get(request.id)
         if (currentState && currentState.status === 'pending') {
           currentState.status = 'expired'
@@ -446,6 +464,7 @@ export class AgentMessageBus {
           }
         }
       }, request.timeout)
+      if (timeoutId !== undefined) state.timeoutId = timeoutId
     }
 
     this.handoffs.set(request.id, state)
@@ -667,9 +686,9 @@ export async function broadcastToGroup<T>(
 }
 
 /**
- * Request options
+ * Request options. There is no `correlationId`: the ID of the request finds its response.
  */
-export interface RequestOptions extends SendOptions {
+export interface RequestOptions extends Omit<SendOptions, 'correlationId'> {
   /** Request timeout in milliseconds */
   timeout?: number
 }
@@ -688,15 +707,17 @@ export async function requestFromAgent<TReq, TRes>(
   const recipientId = resolveAgentId(recipient)
   const messageId = generateMessageId()
   const timeout = options?.timeout ?? 30000
+  checkDelay('timeout', timeout)
 
   return new Promise<AgentMessage<TRes>>((resolve, reject) => {
-    let timeoutId: ReturnType<typeof setTimeout>
-    let unsubscribe: (() => void) | undefined
+    // Set after the handler that uses them is registered
+    let timeoutId: ReturnType<typeof setTimeout> | undefined = undefined
+    let unsubscribe: (() => void) | undefined = undefined
 
     // Setup response handler
     unsubscribe = bus.subscribe(senderId, (response) => {
       if (response.correlationId === messageId) {
-        clearTimeout(timeoutId)
+        if (timeoutId !== undefined) clearTimeout(timeoutId)
         unsubscribe?.()
 
         if (response.type === 'error') {
@@ -708,11 +729,13 @@ export async function requestFromAgent<TReq, TRes>(
       }
     })
 
-    // Setup timeout
-    timeoutId = setTimeout(() => {
-      unsubscribe?.()
-      reject(new Error('Request timeout'))
-    }, timeout)
+    // Setup timeout, where 0 means none
+    if (timeout > 0) {
+      timeoutId = startTimer(() => {
+        unsubscribe?.()
+        reject(new Error('Request timeout'))
+      }, timeout)
+    }
 
     // Send request
     const message: AgentMessage<TReq> = {
@@ -734,13 +757,13 @@ export async function requestFromAgent<TReq, TRes>(
       .then((envelope) => {
         // Fail fast if delivery failed (recipient not found, etc.)
         if (envelope.status === 'failed') {
-          clearTimeout(timeoutId)
+          if (timeoutId !== undefined) clearTimeout(timeoutId)
           unsubscribe?.()
           reject(new Error(envelope.error ?? 'Message delivery failed'))
         }
       })
       .catch((error) => {
-        clearTimeout(timeoutId)
+        if (timeoutId !== undefined) clearTimeout(timeoutId)
         unsubscribe?.()
         reject(error)
       })
@@ -778,8 +801,9 @@ export function onMessage<T = unknown>(
 export async function acknowledge(
   bus: AgentMessageBus,
   message: AgentMessage,
-  status: 'received' | 'processed',
-  result?: unknown
+  status: 'received' | 'processed' | 'failed',
+  result?: unknown,
+  error?: string
 ): Promise<void> {
   // Send ack message to original sender
   const ackMessage: AgentMessage = {
@@ -793,6 +817,7 @@ export async function acknowledge(
       timestamp: new Date(),
       agentId: message.recipient,
       result,
+      ...(error !== undefined && { error }),
     },
     timestamp: new Date(),
     correlationId: message.id,
@@ -872,7 +897,6 @@ export async function fanOut<TReq, TRes>(
   bus: AgentMessageBus,
   options: FanOutOptions<TReq>
 ): Promise<FanOutResult<TRes>[]> {
-  const correlationId = generateCorrelationId()
   const timeout = options.timeout ?? 30000
   const fromId = resolveAgentId(options.from)
 
@@ -883,7 +907,6 @@ export async function fanOut<TReq, TRes>(
       try {
         const response = await requestFromAgent<TReq, TRes>(bus, fromId, agentId, options.payload, {
           timeout,
-          correlationId,
         })
 
         return {
@@ -916,7 +939,7 @@ export interface FanInOptions<T> {
   collector: Worker | WorkerRef | string
   /** Source agents to collect from */
   sources: (Worker | WorkerRef | string)[]
-  /** Timeout for all sources */
+  /** Milliseconds that all sources together may take. 0 or none means no limit. */
   timeout?: number
   /** Handler to get data from each source */
   onSourceMessage: (sourceId: string) => Promise<T>
@@ -926,14 +949,15 @@ export interface FanInOptions<T> {
  * Execute fan-in pattern - collect responses from multiple agents
  */
 export async function fanIn<T>(bus: AgentMessageBus, options: FanInOptions<T>): Promise<T[]> {
-  const results = await Promise.all(
+  checkDelay('timeout', options.timeout)
+  const results = Promise.all(
     options.sources.map((source) => {
       const sourceId = resolveAgentId(source)
       return options.onSourceMessage(sourceId)
     })
   )
 
-  return results
+  return withinTime(results, options.timeout, 'Fan-in timeout')
 }
 
 /**

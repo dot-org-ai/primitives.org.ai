@@ -8,7 +8,7 @@
  * The GREEN phase (aip-eihe) will add the implementation.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { MemoryProvider } from '../src/memory-provider.js'
 import { ValidationError } from '../src/errors.js'
 import type { DigitalObjectsProvider } from '../src/types.js'
@@ -148,18 +148,12 @@ describe('Batch Operation Size Limits', () => {
       // This ensures the validation happens BEFORE any expensive operations
       // Not after processing some items
       const items = Array.from({ length: 1001 }, (_, i) => ({ name: `Item ${i}` }))
+      const create = vi.spyOn(provider, 'create')
 
-      const startTime = Date.now()
-      try {
-        await provider.createMany('thing', items)
-        expect.fail('Expected ValidationError to be thrown')
-      } catch (error) {
-        const elapsed = Date.now() - startTime
-        // Should fail fast - well under 100ms for just validation
-        // If it takes longer, items are being processed before validation
-        expect(elapsed).toBeLessThan(100)
-        expect(error).toBeInstanceOf(ValidationError)
-      }
+      await expect(provider.createMany('thing', items)).rejects.toThrow(ValidationError)
+
+      expect(create).not.toHaveBeenCalled()
+      expect(await provider.list('thing')).toEqual([])
     })
   })
 })

@@ -29,7 +29,7 @@ describe('ALIASES', () => {
   })
 
   it('all values are valid model IDs with provider prefix', () => {
-    for (const [key, value] of Object.entries(ALIASES)) {
+    for (const [, value] of Object.entries(ALIASES)) {
       expect(value).toContain('/')
       const [provider, modelName] = value.split('/')
       expect(provider.length).toBeGreaterThan(0)

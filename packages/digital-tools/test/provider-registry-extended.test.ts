@@ -4,16 +4,14 @@
  * Comprehensive tests for provider registration, creation, and discovery.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   createProviderRegistry,
-  providerRegistry,
   registerProvider,
   getProvider,
   listProviders,
   defineProvider,
   type ProviderInfo,
-  type BaseProvider,
   type ProviderConfig,
 } from '../src/providers/index.js'
 

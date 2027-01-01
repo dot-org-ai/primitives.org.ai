@@ -1197,7 +1197,7 @@ export interface MCPTool {
   name: string
   /** Description for AI */
   description: string
-  /** Input schema */
+  /** As given to `Tool()`: a JSON Schema, or the short form, which MCP itself does not know */
   inputSchema: SimpleSchema
   /** Handler implementation */
   handler?: (input: unknown) => Promise<unknown>

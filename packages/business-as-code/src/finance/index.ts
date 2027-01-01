@@ -47,6 +47,77 @@ export type {
 } from './books.js'
 export { BookError, replayBooks } from './books.js'
 
+// Purchases: delegated authority, quoted terms and delivery evidence on one receipt
+export type { Price } from './wire.js'
+export { TermsError, moneyOf, priceOf } from './wire.js'
+export type {
+  AttestedResult,
+  DelegatedAct,
+  DelegatedOperation,
+  Delegation,
+  DeliveryResult,
+  DeliveryStatus,
+  DeliveryTerms,
+  PurchaseEvent,
+  PurchaseQuote,
+  PurchaseReceipt,
+  Purchases,
+  ResultRecord,
+} from './purchase.js'
+export {
+  authorizeAct,
+  compareReceipt,
+  evaluateDelivery,
+  explainPrice,
+  replayPurchases,
+} from './purchase.js'
+export type {
+  CatalogChange,
+  CatalogEntries,
+  CatalogEntry,
+  CatalogItem,
+  CatalogRule,
+  CatalogSnapshot,
+  FieldValue,
+} from './offer-catalog.js'
+export { selectCatalog } from './offer-catalog.js'
+export type { CostBasis, PriceDecision, PriceInputs, PricePolicy } from './price-decision.js'
+export { decidePrice } from './price-decision.js'
+export type {
+  Exposure,
+  PricingEvent,
+  PurchaseExposure,
+  QuotePricing,
+  RecordedDecision,
+} from './offer-pricing.js'
+export type { CatalogOffer, OfferGraph, OfferPath, OfferedDefinition } from './offer-graph.js'
+export { offersUsing } from './offer-graph.js'
+
+// Settlement: supplier bills, sponsor funding, collections and draws
+export type {
+  AdvanceSettlement,
+  Allocation,
+  AllocationSource,
+  CollectionAgreement,
+  CreditSettlement,
+  DiscountAgreement,
+  DrawLimit,
+  DrawSettlement,
+  FundingAgreement,
+  MovementKind,
+  ObligationSettlement,
+  RecoveryTerms,
+  SaleSettlement,
+  Settlement,
+  SettlementAgreement,
+  SettlementAuthorization,
+  SettlementEvent,
+  SettlementMovement,
+  SettlementSale,
+  SupplierObligation,
+} from './settlement.js'
+export { drawOf, replaySettlement, saleOf, settlementBookEvents } from './settlement.js'
+
 // Identity (cross-provider)
 export type { AgentIdentity, AgentMerchant } from './identity.js'
 

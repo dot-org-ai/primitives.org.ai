@@ -17,6 +17,8 @@
  * @module
  */
 
+import { getEnv } from './env.js'
+
 /**
  * Available image style presets
  */
@@ -63,6 +65,8 @@ export interface ImageOptions {
   seed?: number
   /** Additional model-specific parameters */
   parameters?: Record<string, unknown>
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -108,6 +112,8 @@ export interface VariationOptions {
   model?: string
   /** Output format */
   format?: ImageFormat
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -126,6 +132,8 @@ export interface EditOptions {
   n?: number
   /** Output format */
   format?: ImageFormat
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -140,6 +148,8 @@ export interface UpscaleOptions {
   format?: ImageFormat
   /** Denoise level (0-1) */
   denoise?: number
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -184,29 +194,86 @@ const DEFAULTS = {
   n: 1,
 }
 
-// Declare process for environments where it exists (Node.js)
-declare const process: { env?: Record<string, string | undefined> } | undefined
+/**
+ * Resolve the image gateway base URL from options or environment
+ */
+function resolveGatewayUrl(gatewayUrl?: string): string {
+  const [setting, address] =
+    [
+      ['options.gatewayUrl', gatewayUrl],
+      ['AI_GATEWAY_URL', getEnv('AI_GATEWAY_URL')],
+      ['IMAGE_GATEWAY_URL', getEnv('IMAGE_GATEWAY_URL')],
+    ].find(([, value]) => value) ?? []
+  if (!setting || !address) {
+    throw new Error(
+      'No image gateway URL configured. ' +
+        'Pass options.gatewayUrl or set AI_GATEWAY_URL or IMAGE_GATEWAY_URL.'
+    )
+  }
+  parseGatewayUrl(setting, address)
+  return address.replace(/\/+$/, '')
+}
 
 /**
- * Get environment variable safely (works in both Node.js and Workers)
+ * Parse the address of a gateway, or name the setting that is wrong. The address can hold a
+ * password, so the error does not show it.
  */
-function getEnv(key: string): string | undefined {
-  if (typeof process !== 'undefined' && process?.env) {
-    return process.env[key]
+function parseGatewayUrl(setting: string, address: string): URL {
+  let url: URL | undefined
+  try {
+    url = new URL(address)
+  } catch {
+    // Not a complete address
   }
-  return undefined
+  if (url?.protocol !== 'https:' && url?.protocol !== 'http:') {
+    throw new Error(
+      `${setting} must be a complete address that starts with https://, so no request was sent.`
+    )
+  }
+  return url
+}
+
+/**
+ * Whether an address is OpenAI itself. A region has its own host, such as `eu.api.openai.com`.
+ *
+ * @see https://developers.openai.com/api/docs/guides/data-residency
+ */
+function isOpenAIHost(address: string): boolean {
+  return `.${new URL(address).hostname}`.endsWith('.api.openai.com')
+}
+
+/**
+ * The address of an OpenAI method. A gateway has OpenAI on a path of its own.
+ */
+function getOpenAIEndpoint(baseUrl: string, method: string): string {
+  return `${baseUrl}${isOpenAIHost(baseUrl) ? '' : '/openai'}/images/${method}`
+}
+
+/**
+ * The model name for a request to `endpoint`. OpenAI itself does not know the prefix `openai/`.
+ */
+function modelNameFor(endpoint: string, model: string): string {
+  return isOpenAIHost(endpoint) ? model.replace(/^openai\//, '') : model
+}
+
+/**
+ * Reject source images that are neither HTTP nor data URLs
+ */
+function assertImageUrl(imageUrl: string): void {
+  if (!imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
+    throw new Error('Invalid image URL format. Must be an HTTP URL or data URL.')
+  }
 }
 
 /**
  * Get the image generation endpoint based on model
  */
-function getImageEndpoint(model: string): string {
+function getImageEndpoint(model: string, gatewayUrl?: string): string {
   // Route to appropriate worker based on model
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
+  const baseUrl = resolveGatewayUrl(gatewayUrl)
 
   if (model.startsWith('dall-e') || model.startsWith('openai/')) {
-    return `${baseUrl}/openai/images/generations`
+    return getOpenAIEndpoint(baseUrl, 'generations')
   }
 
   if (model.startsWith('stable-diffusion') || model.startsWith('stability/')) {
@@ -226,19 +293,28 @@ function getImageEndpoint(model: string): string {
 }
 
 /**
- * Get authorization headers
+ * Get the authorization headers for a request to `endpoint`.
+ *
+ * The OpenAI key goes only to OpenAI: on its path of the gateway, or at its own host. No key of
+ * another image provider is known here, so on the other paths the gateway must supply it.
  */
-function getAuthHeaders(): Record<string, string> {
+function getAuthHeaders(endpoint: string): Record<string, string> {
   const headers: Record<string, string> = {}
+  const { origin, pathname } = new URL(endpoint)
+  const isOpenAI = isOpenAIHost(endpoint)
 
   const openaiKey = getEnv('OPENAI_API_KEY')
-  if (openaiKey) {
+  if (openaiKey && (isOpenAI || /\/openai\/images\/[a-z]+$/.test(pathname))) {
     headers['Authorization'] = `Bearer ${openaiKey}`
   }
 
+  // The token belongs to AI_GATEWAY_URL, if that is set
   const gatewayToken = getEnv('AI_GATEWAY_TOKEN')
-  if (gatewayToken) {
-    headers['X-Gateway-Token'] = gatewayToken
+  const gateway = getEnv('AI_GATEWAY_URL')
+  if (gatewayToken && !isOpenAI) {
+    if (!gateway || parseGatewayUrl('AI_GATEWAY_URL', gateway).origin === origin) {
+      headers['X-Gateway-Token'] = gatewayToken
+    }
   }
 
   return headers
@@ -320,10 +396,11 @@ export async function image(
     negativePrompt,
     seed,
     parameters = {},
+    gatewayUrl,
   } = options
 
   const enhancedPrompt = enhancePrompt(prompt, style)
-  const endpoint = getImageEndpoint(model)
+  const endpoint = getImageEndpoint(model, gatewayUrl)
 
   // Build the request payload
   const payload: Record<string, unknown> = {
@@ -348,15 +425,16 @@ export async function image(
   }
 
   if (model) {
-    payload['model'] = model
+    payload['model'] = modelNameFor(endpoint, model)
   }
 
   // Make the API request
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'manual', // fetch() would send the gateway token to another host
     headers: {
       'Content-Type': 'application/json',
-      ...getAuthHeaders(),
+      ...getAuthHeaders(endpoint),
     },
     body: JSON.stringify(payload),
   })
@@ -449,11 +527,12 @@ image.variations = async function variations(
     size = DEFAULTS.size,
     model = 'dall-e-2', // DALL-E 2 supports variations
     format = DEFAULTS.format,
+    gatewayUrl,
   } = options
 
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
-  const endpoint = `${baseUrl}/openai/images/variations`
+  // Fail on bad input or missing configuration before any request
+  assertImageUrl(imageUrl)
+  const endpoint = getOpenAIEndpoint(resolveGatewayUrl(gatewayUrl), 'variations')
 
   // Build form data for image upload
   const formData = new FormData()
@@ -463,24 +542,23 @@ image.variations = async function variations(
     const imageResponse = await fetch(imageUrl)
     const imageBlob = await imageResponse.blob()
     formData.append('image', imageBlob, 'image.png')
-  } else if (imageUrl.startsWith('data:')) {
+  } else {
     // Handle base64 data URL
     const blob = base64ToBlob(imageUrl)
     formData.append('image', blob, 'image.png')
-  } else {
-    throw new Error('Invalid image URL format. Must be an HTTP URL or data URL.')
   }
 
   formData.append('n', String(count))
   formData.append('size', size)
   formData.append('response_format', format === 'b64_json' ? 'b64_json' : 'url')
   if (model) {
-    formData.append('model', model)
+    formData.append('model', modelNameFor(endpoint, model))
   }
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    redirect: 'manual', // fetch() would send the gateway token to another host
+    headers: getAuthHeaders(endpoint),
     body: formData,
   })
 
@@ -549,11 +627,12 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
     model = 'dall-e-2', // DALL-E 2 supports edits
     n = 1,
     format = DEFAULTS.format,
+    gatewayUrl,
   } = options
 
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
-  const endpoint = `${baseUrl}/openai/images/edits`
+  // Fail on bad input or missing configuration before any request
+  assertImageUrl(imageUrl)
+  const endpoint = getOpenAIEndpoint(resolveGatewayUrl(gatewayUrl), 'edits')
 
   const formData = new FormData()
 
@@ -562,11 +641,9 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
     const imageResponse = await fetch(imageUrl)
     const imageBlob = await imageResponse.blob()
     formData.append('image', imageBlob, 'image.png')
-  } else if (imageUrl.startsWith('data:')) {
+  } else {
     const blob = base64ToBlob(imageUrl)
     formData.append('image', blob, 'image.png')
-  } else {
-    throw new Error('Invalid image URL format. Must be an HTTP URL or data URL.')
   }
 
   // Add mask if provided
@@ -586,12 +663,13 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
   formData.append('size', size)
   formData.append('response_format', format === 'b64_json' ? 'b64_json' : 'url')
   if (model) {
-    formData.append('model', model)
+    formData.append('model', modelNameFor(endpoint, model))
   }
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    redirect: 'manual', // fetch() would send the gateway token to another host
+    headers: getAuthHeaders(endpoint),
     body: formData,
   })
 
@@ -651,10 +729,15 @@ image.upscale = async function upscale(
 ): Promise<UpscaleResult> {
   const startTime = Date.now()
 
-  const { scale = 2, model = 'real-esrgan', format = DEFAULTS.format, denoise } = options
+  const {
+    scale = 2,
+    model = 'real-esrgan',
+    format = DEFAULTS.format,
+    denoise,
+    gatewayUrl,
+  } = options
 
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
+  const baseUrl = resolveGatewayUrl(gatewayUrl)
   const endpoint = `${baseUrl}/upscale`
 
   const payload: Record<string, unknown> = {
@@ -670,9 +753,10 @@ image.upscale = async function upscale(
 
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'manual', // fetch() would send the gateway token to another host
     headers: {
       'Content-Type': 'application/json',
-      ...getAuthHeaders(),
+      ...getAuthHeaders(endpoint),
     },
     body: JSON.stringify(payload),
   })

@@ -3,21 +3,7 @@
  *
  * Provides instrumented wrappers and telemetry utilities for database operations.
  *
- * @example
- * ```ts
- * import { DB } from 'ai-database'
- * import { withDatabaseTelemetry, instrumentDB } from 'ai-database/telemetry'
- *
- * // Enable telemetry globally
- * withDatabaseTelemetry({ provider: createConsoleTelemetryProvider() }, async () => {
- *   const { db } = DB({ Lead: { name: 'string' } })
- *   const leads = await db.Lead.list()
- * })
- *
- * // Or instrument a DB instance
- * const { db } = DB({ Lead: { name: 'string' } })
- * const tracedDb = instrumentDB(db)
- * ```
+ * `ai-database` does not export this module, nothing uses it yet, and it has no tests.
  *
  * @packageDocumentation
  */
@@ -28,7 +14,6 @@ import {
   getLogger,
   setTelemetryProvider,
   getTelemetryProvider,
-  createHandlerMetrics,
   SemanticAttributes,
   MetricNames,
   type Tracer,
@@ -37,8 +22,6 @@ import {
   type Span,
   type SpanAttributes,
   type TelemetryProvider,
-  type Counter,
-  type Histogram,
 } from '@org.ai/types'
 
 // Package info
@@ -135,10 +118,6 @@ export function resetTelemetry(): void {
 export interface WithDatabaseTelemetryOptions {
   /** Telemetry provider to use */
   provider?: TelemetryProvider
-  /** Database system name */
-  dbSystem?: string
-  /** Database name */
-  dbName?: string
 }
 
 /**
@@ -190,7 +169,6 @@ export function recordDBQuery(params: {
   entity?: string
   durationMs: number
   success: boolean
-  rowCount?: number
 }): void {
   const metrics = getDatabaseMetrics()
   const labels = {
@@ -263,7 +241,6 @@ export function tracedDBOperation<TArgs extends unknown[], TResult>(
           entity,
           durationMs,
           success: true,
-          ...(Array.isArray(result) ? { rowCount: result.length } : {}),
         })
 
         span.setStatus('ok')

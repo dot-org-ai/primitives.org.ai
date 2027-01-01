@@ -24,9 +24,14 @@ const pending = evaluate({
 // workerd child is visible among the process's active handles. Report its pid
 // so the test can check it was reaped after exit. (`_getActiveHandles` lists
 // only ref'd handles, which is also why this must be sampled mid-call.)
-await new Promise((resolve) => setTimeout(resolve, 300))
-const handles = (process as { _getActiveHandles?: () => unknown[] })._getActiveHandles?.() ?? []
-const workerd = handles.find((h): h is ChildProcess => h instanceof ChildProcess)
+let workerd: ChildProcess | undefined
+let isPending = true
+void pending.finally(() => (isPending = false))
+while (!workerd && isPending) {
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const handles = (process as { _getActiveHandles?: () => unknown[] })._getActiveHandles?.() ?? []
+  workerd = handles.find((h): h is ChildProcess => h instanceof ChildProcess)
+}
 
 const second = await pending
 

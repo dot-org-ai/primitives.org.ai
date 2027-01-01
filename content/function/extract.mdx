@@ -15,7 +15,6 @@ import { extract } from 'ai-functions'
 
 ```typescript
 extract`items from ${text}`
-extract`items from ${text}${{ schema }}`
 for await (const item of extract`...`) { }
 ```
 
@@ -27,12 +26,11 @@ const names = await extract`person names from ${article}`
 // ['John Smith', 'Jane Doe', 'Bob Wilson']
 
 // With schema
-const companies = await extract`companies from ${text}${{
+const companies = await generate('extract', `companies from ${text}`, {
   schema: {
-    name: 'Company name',
-    role: 'mentioned as: competitor | partner | customer',
+    items: [{ name: 'Company name', role: 'competitor | partner | customer' }],
   },
-}}`
+})
 // [{ name: 'Acme', role: 'competitor' }, ...]
 
 // Stream extraction
@@ -43,16 +41,24 @@ for await (const email of extract`email addresses from ${document}`) {
 
 ## Schema Extraction
 
-Define the shape of extracted items:
+`extract` gives a list of texts. For objects, use `generate('extract', …)` with the shape of an item in `items`:
 
 ```typescript
-const people = await extract`people from ${article}${{
+interface Person {
+  name: string
+  title: string
+  company: string
+}
+
+const people = (await generate('extract', `people from ${article}`, {
   schema: {
-    name: 'Full name',
-    title: 'Job title (if mentioned)',
-    company: 'Company name (if mentioned)',
+    items: [{
+      name: 'Full name',
+      title: 'Job title, or empty',
+      company: 'Company name, or empty',
+    }],
   },
-}}`
+})) as Person[]
 ```
 
 ## Use Cases
@@ -68,8 +74,8 @@ const companies = await extract`company names from ${article}`
 const products = await extract`product mentions from ${review}`
 
 // Research processing
-const research = await research`competitors in ${market}`
-for await (const competitor of extract`company names from ${research}`) {
+const overview = await research`competitors in ${market}`
+for await (const competitor of extract`company names from ${overview}`) {
   const analysis = await research`${competitor} vs ${ourProduct}`
 }
 ```

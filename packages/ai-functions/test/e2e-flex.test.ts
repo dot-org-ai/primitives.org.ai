@@ -4,21 +4,22 @@
  * These tests hit real APIs to verify the flex tier actually works.
  * Requires OPENAI_API_KEY environment variable.
  *
- * Run with: npx vitest run test/e2e-flex.test.ts
+ * Run with: pnpm test:live test/e2e-flex.test.ts
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { configure, resetContext, getExecutionTier, isFlexAvailable } from '../src/context.js'
-import { getFlexAdapter, type BatchItem, type BatchResult } from '../src/batch-queue.js'
+import { getFlexAdapter, type BatchItem } from '../src/batch-queue.js'
 
 // Import the OpenAI adapter to register it
 import { configureOpenAI } from '../src/batch/openai.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 import '../src/batch/openai.js'
 
 // Skip tests if no API key (either direct or via gateway)
-const hasApiKey = !!(process.env.OPENAI_API_KEY || (process.env.AI_GATEWAY_URL && process.env.AI_GATEWAY_TOKEN))
+const skipReason = liveSkipReason('OPENAI_API_KEY', 'AI_GATEWAY_URL+AI_GATEWAY_TOKEN')
 
-describe.skipIf(!hasApiKey)('E2E Flex Tier Processing', () => {
+describe.skipIf(skipReason)(liveTitle('E2E Flex Tier Processing', skipReason), () => {
   beforeAll(() => {
     // If using gateway, configure the base URL
     if (process.env.AI_GATEWAY_URL && process.env.AI_GATEWAY_TOKEN && !process.env.OPENAI_API_KEY) {
@@ -196,7 +197,7 @@ describe.skipIf(!hasApiKey)('E2E Flex Tier Processing', () => {
       const duration = Date.now() - startTime
 
       expect(results).toHaveLength(10)
-      results.forEach((result, i) => {
+      results.forEach((result) => {
         expect(result.status).toBe('completed')
       })
 

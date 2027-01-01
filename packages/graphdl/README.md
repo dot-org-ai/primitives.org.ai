@@ -74,6 +74,83 @@ console.log(publish)
 
 ## API Reference
 
+### Behavior specifications
+
+`@graphdl/core/behavior` binds expanded scenarios to named operations. A host such
+as MDXE parses the source, expands examples and resolves each step's phase first.
+Use `@vocabulary(support:1)` to select `support@1`. A second `@` would start a new Gherkin tag. Without a selector,
+all supplied vocabularies participate. Each step must match exactly once.
+
+```typescript
+import { bindBehavior, runBehavior } from '@graphdl/core/behavior'
+
+const plan = bindBehavior({
+  uri: 'support.feature',
+  cases: [{
+    name: 'Close a ticket', line: 2, tags: ['@vocabulary(support:1)'],
+    steps: [
+      { line: 3, phase: 'when', text: 'I close the ticket' },
+      { line: 4, phase: 'then', text: 'the ticket is closed' },
+    ],
+  }],
+}, [{
+  name: 'support@1',
+  bind({ text }) {
+    if (text === 'I close the ticket') return { phase: 'when', op: 'Ticket.close' }
+    if (text === 'the ticket is closed') return { phase: 'then', op: 'Ticket.check' }
+    return null
+  },
+}])
+
+const report = runBehavior(plan, {
+  createState: () => ({ closed: false }),
+  execute(ticket, step) {
+    if (step.op === 'Ticket.close') ticket.closed = true
+    if (step.op === 'Ticket.check') return { expected: true, actual: ticket.closed }
+    return undefined
+  },
+})
+```
+
+Each case starts with fresh state and must end with a Then. Each Then returns
+JSON `expected`, `actual` and optional `evidence`. A mismatch yields `passed: false`.
+Invalid plans or missing observations throw. Results preserve source lines and
+optional `exampleLine` for outlines. The synchronous runner is advisory
+(`attested: false`). Bindings and runtimes are trusted host code. Keep the
+approved spec, external observations and release authority with an independent verifier.
+
+### Extending a Feature
+
+Gherkin keeps text before the first scenario, rule or background in `feature.description`.
+For a controlled vocabulary, use `parseDeclarations` on that description. Every
+registered section is required exactly once. Unknown headings and unindented
+statements are errors. Ordinary Gherkin consumers can still read the scenarios.
+
+```gherkin
+@vocabulary(support:1)
+Feature: Keep support responsive
+  Objectives:
+    Period: 2027-Q1
+    Objective replies: Respond promptly
+      Owner: team Support
+      Key result speed: p95 response in minutes at most 15
+
+  Scenario: A request arrives
+    When a customer opens a ticket
+    Then a timer starts
+```
+
+```ts
+import { parseDeclarations } from '@graphdl/core/behavior'
+import { parseObjectives } from 'business-as-code/objectives'
+
+const { Objectives } = parseDeclarations(feature.description, { Objectives: parseObjectives })
+```
+
+The host chooses the readers for each vocabulary. GraphDL has no runtime dependency
+on the Gherkin parser, a business domain, MDX, or a verifier. Readers should only
+interpret data. A scenario illustrates a rule and cannot supply a metric observation.
+
 ### Graph DSL
 
 The `Graph()` function is the primary way to define entity schemas.
@@ -127,6 +204,42 @@ getRelationshipFields(schema, 'Post') // [{ name: 'author', ... }]
 }
 ```
 
+#### Named scalar types
+
+The type `VerifiedEmailAddress` can describe a string with extra rules.
+Supply those names explicitly after parsing. Without a catalog, `Graph` keeps
+the existing PascalCase relationship convention.
+
+```typescript
+import { Graph, bindScalarTypes, buildDependencyGraph } from '@graphdl/core'
+
+const types = {
+  EmailAddress: { base: 'string', ensures: { format: 'email' } },
+  VerifiedEmailAddress: { base: 'EmailAddress', ensures: { deliverable: true, maxAge: '30d' } },
+}
+const raw = Graph({
+  Company: { email: 'VerifiedEmailAddress', owner: 'Person' },
+  Person: { name: 'string' },
+})
+const bound = bindScalarTypes(raw, types)
+const email = bound.entities.get('Company')!.fields.get('email')!
+// email.type === 'string', email.scalarType === 'VerifiedEmailAddress'
+// email.isRelation === false
+buildDependencyGraph(bound).edges // Company.owner → Person
+```
+
+`bindScalarTypes` leaves the input graph intact. A new catalog can rebind
+the result. Removing a name restores the original inferred relationship.
+Explicit operators, back-references and generic arguments keep their parsed
+meaning. Only bare named fields, including their array and optional forms,
+are eligible for conversion.
+
+Catalog names start with an uppercase letter and cannot shadow a Noun,
+primitive or type alias. Each base chain must end at a scalar primitive.
+Missing bases and cycles are errors. The host supplies the meaning of the
+named rules and checks the field values. Binding a name by itself establishes
+no claim about an email address.
+
 ### Relationship Operators
 
 Four operators express different relationship semantics:
@@ -156,6 +269,10 @@ parseOperator('~>Category(0.8)')
 // Union types (polymorphic)
 parseOperator('->Person|Company|Organization')
 // => { ..., targetType: 'Person', unionTypes: ['Person', 'Company', 'Organization'] }
+
+// A backref stands once, after the last type. Graph() adds it to every type.
+parseOperator('->Person|Company.deals')
+// => { ..., targetType: 'Person', unionTypes: ['Person', 'Company'], backref: 'deals' }
 
 // With AI generation prompt
 parseOperator('What is the main category? ~>Category')
@@ -356,6 +473,69 @@ const optionalSchema = Graph({
 topologicalSort(buildDependencyGraph(optionalSchema), 'A', true)
 // Works! Optional deps are ignored
 ```
+
+#### Lists, Unions and Optional Fields
+
+| Field | In the node | In the order | Can make a cycle |
+| --- | --- | --- | --- |
+| `->Person`, required | `dependsOn` | its type comes first | yes |
+| `->Person[]`, a list, also with `!` | `softDependsOn` | its type comes first where possible | no, it can be empty |
+| `->Person\|Company`, a union | `softDependsOn` | its types come first where possible | only if no type of it can be created |
+| `->Person?`, `~>Person` | `softDependsOn` | no effect | no |
+| `<-Person` | not in `dependsOn` | no effect | no |
+| the list of a back reference: `deals` in `Person` for `->Person.deals` | not in `dependsOn` | no effect: `Person` comes first | no |
+
+"Where possible" means that a type is left out of the result if it needs the record itself, or if it cannot be created at all. `getAllDependencies()` has it. A type can be created if its required types can, and for a union at least one of them. If several fields have the same type, one required field is enough to need it. An edge shows why it is soft: `isArray` for a list, `isUnion` for a union, `isBackReference` for the list of a back reference, a `fieldName` that ends with `?` for an optional field, and the `operator` for a fuzzy one.
+
+```typescript
+const team = buildDependencyGraph(
+  Graph({
+    User: { reports: ['->User'], team: '->Team.members' },
+    Team: { name: 'string' },
+  })
+)
+detectCycles(team)             // => []
+topologicalSort(team, 'User')  // => ['Team', 'User']
+```
+
+#### Unions
+
+A union such as `->Person|Company` has an edge to each of its types, with `isUnion: true`. They are soft dependencies, because a record needs only one of them. So a union makes a cycle only if none of its types can be created.
+
+```typescript
+const unionSchema = Graph({
+  Deal: { owner: '->Person|Company' },
+  Person: { name: 'string' },
+  Company: { firstDeal: '->Deal' },
+})
+const graph = buildDependencyGraph(unionSchema)
+
+graph.nodes['Deal'].softDependsOn  // => ['Person', 'Company']
+detectCycles(graph)                // => []
+
+// Its types come first, but not one that needs the record
+topologicalSort(graph, 'Deal')     // => ['Person', 'Deal']
+topologicalSort(graph, 'Company')  // => ['Person', 'Deal', 'Company']
+
+// Every type of it, also one that needs the record
+getAllDependencies(graph, 'Deal')  // => Set { 'Person', 'Company', 'Deal' }
+
+// Neither can be created before a Deal, so there is no order
+detectCycles(
+  buildDependencyGraph(
+    Graph({
+      Deal: { owner: '->Person|Company' },
+      Person: { deal: '->Deal' },
+      Company: { deal: '->Deal' },
+    })
+  )
+)
+// => [['Deal', 'Person', 'Deal'], ['Deal', 'Company', 'Deal']]
+```
+
+An optional or fuzzy union (`->Person|Company?`, `~>Person|Company`) does not change the order, like a single type.
+
+`validateGraph()` reports each unknown type of a union.
 
 ### Linguistic Utilities
 

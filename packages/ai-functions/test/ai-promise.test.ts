@@ -15,11 +15,10 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   AIPromise,
   AI_PROMISE_SYMBOL,
-  RAW_PROMISE_SYMBOL,
   isAIPromise,
   getRawPromise,
   createTextPromise,
@@ -30,21 +29,40 @@ import {
   createExtractPromise,
   parseTemplateWithDependencies,
   createAITemplateFunction,
-  type AIPromiseOptions,
-  type StreamingAIPromise,
 } from '../src/ai-promise.js'
 import {
   createBatchMap,
   BatchMapPromise,
   isInRecordingMode,
   getCurrentItemPlaceholder,
-  captureOperation,
   isBatchMapPromise,
   BATCH_MAP_SYMBOL,
 } from '../src/batch-map.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
+import type * as generateModule from '../src/generate.js'
+
+// The tests of our own logic use the prompt 'test', and need no model in a live run either
+vi.mock('../src/generate.js', async (importActual) => {
+  const actual = await importActual<typeof generateModule>()
+  return {
+    ...actual,
+    generateObject: (async (options) =>
+      options.prompt === 'test'
+        ? { object: { result: 'fixture' } }
+        : actual.generateObject(options)) as typeof actual.generateObject,
+  }
+})
 
 // Skip integration tests that require AI gateway
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSonnetSkipReason()
+
+/**
+ * Wait for a generation that a test starts only as a side effect. Left running it would
+ * disturb the timing of the next test file.
+ */
+async function settle(promise: Promise<unknown>): Promise<void> {
+  await promise.catch(() => {})
+}
 
 // ============================================================================
 // 1. AIPromise Class Construction and Identification
@@ -153,7 +171,7 @@ describe('Property Access Tracking', () => {
       const promise = new AIPromise<{ name: string; age: number }>('test')
 
       // Access properties through destructuring
-      const { name, age } = promise as any
+      const { name: _name, age: _age } = promise as any
 
       expect(promise.accessedProps.has('name')).toBe(true)
       expect(promise.accessedProps.has('age')).toBe(true)
@@ -163,7 +181,7 @@ describe('Property Access Tracking', () => {
       const promise = new AIPromise<{ user: { name: string } }>('test')
 
       // Access nested property
-      const user = (promise as any).user
+      const _user = (promise as any).user
       expect(promise.accessedProps.has('user')).toBe(true)
     })
 
@@ -235,34 +253,38 @@ describe('Property Access Tracking', () => {
 
 describe('Promise Interface', () => {
   describe('then()', () => {
-    it('returns a promise from then()', () => {
+    it('returns a promise from then()', async () => {
       const promise = new AIPromise<string>('test')
       const result = promise.then((val) => val)
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
 
-    it('chains multiple then() calls', () => {
+    it('chains multiple then() calls', async () => {
       const promise = new AIPromise<string>('test')
       const result = promise.then((val) => val).then((val) => val.length)
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
   })
 
   describe('catch()', () => {
-    it('returns a promise from catch()', () => {
+    it('returns a promise from catch()', async () => {
       const promise = new AIPromise<string>('test')
-      const result = promise.catch((err) => 'fallback')
+      const result = promise.catch((_err) => 'fallback')
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
   })
 
   describe('finally()', () => {
-    it('returns a promise from finally()', () => {
+    it('returns a promise from finally()', async () => {
       const promise = new AIPromise<string>('test')
       const result = promise.finally(() => {})
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
@@ -275,8 +297,10 @@ describe('Promise Interface', () => {
       const result = promise.finally(() => {
         finallyCalled = true
       })
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
+      expect(finallyCalled).toBe(true)
     })
   })
 })
@@ -424,8 +448,10 @@ describe('Template Tag Helpers', () => {
       const aiPromise = new AIPromise<string>('generate a topic')
       const result = parseTemplateWithDependencies(strings, aiPromise)
 
-      expect(result.prompt).toContain('${dep_0}')
       expect(result.dependencies.length).toBe(1)
+      expect(result.prompt).toBe(
+        `The topic is: ${result.dependencies[0].placeholder} - please expand`
+      )
       expect(result.dependencies[0].promise.prompt).toBe('generate a topic')
     })
 
@@ -442,8 +468,8 @@ describe('Template Tag Helpers', () => {
       const result = parseTemplateWithDependencies(strings, promise1, promise2)
 
       expect(result.dependencies.length).toBe(2)
-      expect(result.prompt).toContain('${dep_0}')
-      expect(result.prompt).toContain('${dep_1}')
+      const [first, second] = result.dependencies.map(({ placeholder }) => placeholder)
+      expect(result.prompt).toBe(`Combine ${first} with ${second} to create something new`)
     })
 
     it('handles mixed interpolation (strings and AIPromises)', () => {
@@ -731,7 +757,7 @@ describe('Schema Building', () => {
       const promise = new AIPromise<{ items: string[] }>('test')
 
       // Access the property to track it
-      const { items } = promise as any
+      const { items: _items } = promise as any
 
       const schema = (promise as any)._buildSchema()
       expect(Array.isArray(schema.items)).toBe(true)
@@ -741,7 +767,7 @@ describe('Schema Building', () => {
       const promise = new AIPromise<{ isValid: boolean; hasError: boolean }>('test')
 
       // Access the properties
-      const { isValid, hasError } = promise as any
+      const { isValid: _isValid, hasError: _hasError } = promise as any
 
       const schema = (promise as any)._buildSchema()
       expect(schema.isValid).toContain('true/false')
@@ -752,7 +778,7 @@ describe('Schema Building', () => {
       const promise = new AIPromise<{ count: number; totalAmount: number }>('test')
 
       // Access the properties
-      const { count, totalAmount } = promise as any
+      const { count: _count, totalAmount: _totalAmount } = promise as any
 
       const schema = (promise as any)._buildSchema()
       expect(schema.count).toContain('number')
@@ -830,7 +856,8 @@ describe('Error Handling', () => {
         .then(() => {
           throw new Error('Test error')
         })
-        .catch((err) => 'caught')
+        .catch((_err) => 'caught')
+      await settle(result)
 
       // This tests the catch method behavior - it should handle the thrown error
       expect(result).toBeInstanceOf(Promise)
@@ -843,9 +870,11 @@ describe('Error Handling', () => {
       const result = promise.finally(() => {
         finallyCalled = true
       })
+      await settle(result)
 
       // finally() should return a promise
       expect(result).toBeInstanceOf(Promise)
+      expect(finallyCalled).toBe(true)
     })
   })
 })
@@ -861,7 +890,7 @@ describe('Parent-Child Promise Relationships', () => {
 
     // Get the raw promise to access _parent
     const rawChild = getRawPromise(child)
-    const rawParent = getRawPromise(parent)
+    getRawPromise(parent)
 
     // Check that the child's parent has the same prompt as the parent
     expect((rawChild as any)._parent?.prompt).toBe('test parent prompt')
@@ -937,7 +966,7 @@ describe('Type-Specific Behavior', () => {
 
     it('tracks accessed properties for schema', () => {
       const promise = createObjectPromise<{ name: string; age: number }>('person')
-      const { name, age } = promise as any
+      const { name: _name, age: _age } = promise as any
 
       expect(promise.accessedProps.has('name')).toBe(true)
       expect(promise.accessedProps.has('age')).toBe(true)
@@ -988,12 +1017,13 @@ describe('Resolution State Management', () => {
     expect(promise.isResolved).toBe(false)
   })
 
-  it('caches resolver promise', () => {
+  it('caches resolver promise', async () => {
     const promise = new AIPromise<string>('test')
 
     // Call then twice
     const result1 = promise.then((v) => v)
     const result2 = promise.then((v) => v)
+    await settle(Promise.all([result1, result2]))
 
     // Both should use the same resolver
     // (We can't directly test the internal _resolver, but the behavior should be consistent)
@@ -1006,7 +1036,7 @@ describe('Resolution State Management', () => {
 // Integration Tests (Real AI calls)
 // ============================================================================
 
-describe.skipIf(!hasGateway)('AIPromise Integration Tests', () => {
+describe.skipIf(skipReason)(liveTitle('AIPromise Integration Tests', skipReason), () => {
   describe('Basic Resolution', () => {
     it('resolves a text promise', async () => {
       const promise = createTextPromise('Say hello in exactly 2 words')
@@ -1022,7 +1052,7 @@ describe.skipIf(!hasGateway)('AIPromise Integration Tests', () => {
       )
 
       // Access properties to define schema
-      const { greeting, language } = promise as any
+      const { greeting: _greeting, language: _language } = promise as any
 
       const result = await promise
 
@@ -1054,7 +1084,7 @@ describe.skipIf(!hasGateway)('AIPromise Integration Tests', () => {
       )
 
       // Access properties
-      const { name } = promise as any
+      const { name: _name } = promise as any
 
       // Resolve the parent first
       const parent = await promise

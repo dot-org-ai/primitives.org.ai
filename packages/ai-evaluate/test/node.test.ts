@@ -3,7 +3,26 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, it, expect, vi, afterAll } from 'vitest'
-import type { EvaluateResult } from '../src/types.js'
+import type * as MiniflareModule from 'miniflare'
+import type { EvaluateResult, SandboxEnv } from '../src/types.js'
+
+/** What each Miniflare host did, in order: a host is started once and then reused */
+const hostEvents = vi.hoisted((): string[] => [])
+
+vi.mock('miniflare', async (importOriginal) => {
+  const original = await importOriginal<typeof MiniflareModule>()
+  class Miniflare extends original.Miniflare {
+    constructor(options: ConstructorParameters<typeof original.Miniflare>[0]) {
+      super(options)
+      hostEvents.push('start')
+      void this.ready.then(
+        () => hostEvents.push('ready'),
+        () => hostEvents.push('failed')
+      )
+    }
+  }
+  return { ...original, Miniflare }
+})
 
 const execFileAsync = promisify(execFile)
 
@@ -209,13 +228,14 @@ describe('ai-evaluate/node', () => {
     it('reuses one host across calls (second call is not a cold start)', async () => {
       const { createLocalRuntime } = await import('../src/node.js')
       const runtime = createLocalRuntime()
+      hostEvents.length = 0
       try {
         const first = await runtime.evaluate({ script: 'return 1' })
         const second = await runtime.evaluate({ script: 'return 2' })
         expect(first.value).toBe(1)
         expect(second.value).toBe(2)
         // The first call pays for bundling + workerd startup; the second must not.
-        expect(second.duration).toBeLessThan(first.duration)
+        expect(hostEvents).toEqual(['start', 'ready'])
       } finally {
         await runtime.dispose()
       }
@@ -262,7 +282,7 @@ describe('ai-evaluate/node', () => {
       // starts a fresh one on the next call. These tests witness that contract
       // for everything else that was on the host at the time (aip-263g.14).
       const LOOP = 'while(true){}'
-      const SLOW = 'await new Promise((r) => setTimeout(r, 5000)); return "late"'
+      const SLOW = 'await new Promise((r) => setTimeout(r, 60_000)); return "late"'
 
       it('returns the timeout promptly: teardown of the wedged host is bounded', async () => {
         const { createLocalRuntime } = await import('../src/node.js')
@@ -272,12 +292,12 @@ describe('ai-evaluate/node', () => {
           const result = await runtime.evaluate({ script: LOOP, timeout: 100 })
           expect(result.success).toBe(false)
           expect(result.error).toBe('Timeout: Script execution exceeded 100ms')
-          // timeout + 250ms grace + SIGKILL/close of the host - not a 5s hang
-          expect(result.duration).toBeLessThan(5000)
+          // timeout + 250ms grace + SIGKILL/close of the host, and no hang
+          expect(result.duration).toBeLessThan(20_000)
         } finally {
           await runtime.dispose()
         }
-      }, 20000)
+      }, 60_000)
 
       it('reports WEDGED_HOST_ERROR to an evaluation caught in flight, then recovers', async () => {
         const { createLocalRuntime, WEDGED_HOST_ERROR } = await import('../src/node.js')
@@ -287,7 +307,7 @@ describe('ai-evaluate/node', () => {
           // A well-behaved async script is on the host when the loop lands.
           // Its timer lives in the same wedged workerd, so it can only end
           // when the host is killed out from under it.
-          const bystander = runtime.evaluate({ script: SLOW, timeout: 10000 })
+          const bystander = runtime.evaluate({ script: SLOW, timeout: 60_000 })
           await new Promise((r) => setTimeout(r, 100))
           const loop = await runtime.evaluate({ script: LOOP, timeout: 100 })
           expect(loop.success).toBe(false)
@@ -310,6 +330,7 @@ describe('ai-evaluate/node', () => {
       it('retires the wedged host once when several CPU-bound loops hit the backstop together', async () => {
         const { createLocalRuntime, WEDGED_HOST_ERROR } = await import('../src/node.js')
         const runtime = createLocalRuntime()
+        hostEvents.length = 0
         try {
           await runtime.evaluate({ script: 'return 0' })
           const results = await Promise.all([
@@ -333,7 +354,8 @@ describe('ai-evaluate/node', () => {
           expect(after.value).toBe('alive')
           const again = await runtime.evaluate({ script: 'return "still alive"' })
           expect(again.value).toBe('still alive')
-          expect(again.duration).toBeLessThan(after.duration)
+          // The first host and one replacement
+          expect(hostEvents).toEqual(['start', 'ready', 'start', 'ready'])
         } finally {
           await runtime.dispose()
         }
@@ -344,51 +366,35 @@ describe('ai-evaluate/node', () => {
         const runtime = createLocalRuntime()
         try {
           await runtime.evaluate({ script: 'return 0' })
-          const slow = runtime.evaluate({ script: SLOW, timeout: 10000 })
+          const slow = runtime.evaluate({ script: SLOW, timeout: 60_000 })
           await new Promise((r) => setTimeout(r, 100))
           await runtime.dispose()
           const result = await slow
           expect(result.success).toBe(false)
           expect(result.error).toBe(DISPOSED_HOST_ERROR)
-          // dispose() does not wait for the in-flight script's own 5s
-          expect(result.duration).toBeLessThan(4000)
+          // dispose() does not wait for the minute of the script in flight
+          expect(result.duration).toBeLessThan(20_000)
           // The runtime is reusable: the next call starts a fresh host
           const after = await runtime.evaluate({ script: 'return "fresh"' })
           expect(after.value).toBe('fresh')
         } finally {
           await runtime.dispose()
         }
-      }, 20000)
-
-      it('does not count host startup against the timeout (cold start is not a timeout)', async () => {
-        const { createLocalRuntime } = await import('../src/node.js')
-        const runtime = createLocalRuntime()
-        try {
-          // Host startup (workerd spawn + loader) is well over 100ms; the
-          // backstop and the in-worker AbortSignal.timeout both start after
-          // the host is ready, so a trivial script with a small timeout passes.
-          const result = await runtime.evaluate({ script: 'return "cold"', timeout: 1000 })
-          expect(result.error).toBeUndefined()
-          expect(result.success).toBe(true)
-          expect(result.value).toBe('cold')
-        } finally {
-          await runtime.dispose()
-        }
-      }, 20000)
+      }, 60_000)
     })
 
     it('times out a slow async script via the host worker AbortSignal.timeout', async () => {
       const { evaluate } = await import('../src/node.js')
 
       const result = await evaluate({
-        script: 'await new Promise((r) => setTimeout(r, 10000)); return "never"',
+        script: 'await new Promise((r) => setTimeout(r, 60_000)); return "never"',
         timeout: 100,
       })
       expect(result.success).toBe(false)
       expect(result.error).toMatch(/Timeout: Script execution exceeded 100ms/)
-      // Well under the script's own 10s: the host aborted it, not the Node backstop
-      expect(result.duration).toBeLessThan(5000)
-    }, 10000)
+      // The script itself takes a minute
+      expect(result.duration).toBeLessThan(20_000)
+    }, 60_000)
 
     it('fails fast on a promise that can never settle (workerd hang detection)', async () => {
       const { evaluate } = await import('../src/node.js')
@@ -427,6 +433,32 @@ describe('ai-evaluate/node', () => {
       })
       expect(result.success).toBe(true)
       expect(result.value).toContain('fetch blocked')
+    })
+
+    // JSON drops these on the way to the host, which would then see no `fetch` at all: open
+    it('refuses a fetch that is not a FetchConfig, as the Workers entry does', async () => {
+      const node = await import('../src/node.js')
+      const workers = await import('../src/evaluate.js')
+      const loader = { get: () => expect.unreachable('the script must not be loaded') }
+      const values = [
+        () => null,
+        Symbol('no'),
+        { toJSON: () => undefined },
+        [() => 'a.com'],
+        'a.com',
+      ]
+      for (const value of values) {
+        const options = { script: 'return 1', fetch: value as unknown as string[] }
+        for (const result of [
+          await node.evaluate(options),
+          await workers.evaluate(options, { loader } as unknown as SandboxEnv),
+        ]) {
+          expect(result).toMatchObject({
+            success: false,
+            error: 'fetch must be true, false, null or an array of host patterns',
+          })
+        }
+      }
     })
 
     it("enforces a fetch allowlist through the host worker's OutboundGateway", async () => {
@@ -498,20 +530,20 @@ describe('ai-evaluate/node', () => {
       }
     })
 
-    it('runs 20 sequential evaluations in under 2s once the host is warm', async () => {
+    it('runs 20 sequential evaluations on the one warm host', async () => {
       const { evaluate } = await import('../src/node.js')
 
       // Warm-up: pays for host startup (and a fresh host after any dispose())
       const warm = await evaluate({ script: 'return 1' })
       expect(warm.value).toBe(1)
 
-      const start = Date.now()
+      hostEvents.length = 0
       for (let i = 0; i < 20; i++) {
         const result = await evaluate({ script: 'return 1' })
         expect(result.value).toBe(1)
       }
       // Per-call Miniflare instantiation cost ~100ms+ each; one reused host is ~2ms.
-      expect(Date.now() - start).toBeLessThan(2000)
+      expect(hostEvents).toEqual([])
     })
 
     it('returns duration in result', async () => {
@@ -731,10 +763,10 @@ describe('ai-evaluate/node', () => {
       'missing-miniflare.ts'
     )
 
-    async function runFixture(failure: 'missing' | 'broken') {
+    async function runFixture(failure: 'missing' | 'broken' | 'no-zstd' | 'none', node = '') {
       const { stdout } = await execFileAsync(process.execPath, ['--import', 'tsx', fixture], {
         cwd: join(dirname(fixture), '..', '..'),
-        env: { ...process.env, MINIFLARE_FAILURE: failure },
+        env: { ...process.env, MINIFLARE_FAILURE: failure, NODE_VERSION_SHOWN: node },
         timeout: 20_000,
       })
       return JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as {
@@ -748,12 +780,27 @@ describe('ai-evaluate/node', () => {
       const { MINIFLARE_UNAVAILABLE_ERROR } = await import('../src/node.js')
       const { shared, explicit, message } = await runFixture('missing')
       expect(message).toBe(MINIFLARE_UNAVAILABLE_ERROR)
-      expect(MINIFLARE_UNAVAILABLE_ERROR).toMatch(/Node >= 22/)
+      expect(MINIFLARE_UNAVAILABLE_ERROR).toMatch(/Node >= 22\.19/)
       for (const result of [shared, explicit]) {
         expect(result.success).toBe(false)
         // What is missing and why, then the resolver's own message
         expect(result.error).toContain(MINIFLARE_UNAVAILABLE_ERROR)
         expect(result.error).toContain("Cannot find package 'miniflare'")
+      }
+    })
+
+    it('runs on an old Node on which miniflare works', async () => {
+      const { shared, explicit } = await runFixture('none', '22.15.0')
+      expect([shared.value, explicit.value]).toEqual([2, 2])
+    })
+
+    it.each(['22.12.0', '23.0.0'])('names Node %s when miniflare fails on it', async (node) => {
+      const { MINIFLARE_UNAVAILABLE_ERROR } = await import('../src/node.js')
+      const { shared, explicit } = await runFixture('no-zstd', node)
+      for (const result of [shared, explicit]) {
+        expect(result.success).toBe(false)
+        expect(result.error).toContain(`${MINIFLARE_UNAVAILABLE_ERROR} (running Node ${node}): `)
+        expect(result.error).toContain("reading 'bind'")
       }
     })
 

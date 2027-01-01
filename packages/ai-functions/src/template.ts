@@ -1,15 +1,17 @@
 /**
  * Tagged template literal utilities
  *
- * Provides support for tagged template syntax across all AI functions:
+ * Provides support for tagged template syntax:
  * - fn`prompt ${variable}` - template literal syntax
  * - Objects/arrays auto-convert to YAML
- * - Options chaining: fn`prompt`({ model: '...' })
+ * - Options chaining: fn`prompt`({ model: '...' }), only for the functions that
+ *   `createTemplateFunction()` makes. `write`, `list` and the others take their
+ *   options as the second argument: write('prompt', { model: '...' })
  *
  * @packageDocumentation
  */
 
-import { stringify } from 'yaml'
+import { assertSettled, promisesIn, promptText, settle } from './prompt.js'
 
 /**
  * Common options for all AI functions
@@ -17,7 +19,10 @@ import { stringify } from 'yaml'
 export interface FunctionOptions {
   /** Model to use (e.g., 'claude-opus-4-5', 'gpt-5-1', 'gemini-3-pro') */
   model?: string
-  /** Thinking level: 'none', 'low', 'medium', 'high', or token budget number */
+  /**
+   * @deprecated Has no effect: no model gets it. To let a model think, give `providerOptions` to
+   * `generateText()` or `generateObject()`.
+   */
   thinking?: 'none' | 'low' | 'medium' | 'high' | number
   /** Temperature (0-2) */
   temperature?: number
@@ -25,29 +30,19 @@ export interface FunctionOptions {
   maxTokens?: number
   /** System prompt */
   system?: string
-  /** Processing mode */
-  mode?: 'default' | 'background'
 }
 
 /**
  * Parse a tagged template literal into a prompt string
  * Objects and arrays are converted to YAML for readability
+ *
+ * Throws if a value is a promise, because it cannot wait for that.
  */
 export function parseTemplate(strings: TemplateStringsArray, ...values: unknown[]): string {
   return strings.reduce((result, str, i) => {
     const value = values[i]
-    if (value === undefined) {
-      return result + str
-    }
-
-    // Convert objects/arrays to YAML
-    if (typeof value === 'object' && value !== null) {
-      const yaml = stringify(value).trim()
-      return result + str + '\n' + yaml
-    }
-
-    // Primitives use toString()
-    return result + str + String(value)
+    assertSettled(value)
+    return result + str + promptText(value)
   }, '')
 }
 
@@ -107,7 +102,14 @@ export function createTemplateFunction<T>(
   ): Promise<T> | ChainablePromise<T> {
     // Tagged template literal
     if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
-      const prompt = parseTemplate(promptOrStrings as TemplateStringsArray, ...args)
+      const strings = promptOrStrings as TemplateStringsArray
+      if (promisesIn(args).length > 0) {
+        const values = settle(args) as Promise<unknown[]>
+        return createChainablePromise(async (options) =>
+          handler(parseTemplate(strings, ...(await values)), options)
+        )
+      }
+      const prompt = parseTemplate(strings, ...args)
       return createChainablePromise((options) => handler(prompt, options))
     }
 

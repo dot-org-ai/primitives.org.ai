@@ -18,38 +18,38 @@ import {
 describe('Verb Derivation', () => {
   describe('FORWARD_TO_REVERSE mapping constant', () => {
     it('should have manages → managedBy', () => {
-      expect(FORWARD_TO_REVERSE.manages).toBe('managedBy')
+      expect(FORWARD_TO_REVERSE['manages']).toBe('managedBy')
     })
 
     it('should have owns → ownedBy', () => {
-      expect(FORWARD_TO_REVERSE.owns).toBe('ownedBy')
+      expect(FORWARD_TO_REVERSE['owns']).toBe('ownedBy')
     })
 
     it('should have creates → createdBy', () => {
-      expect(FORWARD_TO_REVERSE.creates).toBe('createdBy')
+      expect(FORWARD_TO_REVERSE['creates']).toBe('createdBy')
     })
 
     it('should have reviews → reviewedBy', () => {
-      expect(FORWARD_TO_REVERSE.reviews).toBe('reviewedBy')
+      expect(FORWARD_TO_REVERSE['reviews']).toBe('reviewedBy')
     })
 
     it('should have employs → employedBy', () => {
-      expect(FORWARD_TO_REVERSE.employs).toBe('employedBy')
+      expect(FORWARD_TO_REVERSE['employs']).toBe('employedBy')
     })
 
     it('should have contains → containedBy', () => {
-      expect(FORWARD_TO_REVERSE.contains).toBe('containedBy')
+      expect(FORWARD_TO_REVERSE['contains']).toBe('containedBy')
     })
 
     it('should have assigns → assignedBy', () => {
-      expect(FORWARD_TO_REVERSE.assigns).toBe('assignedBy')
+      expect(FORWARD_TO_REVERSE['assigns']).toBe('assignedBy')
     })
   })
 
   describe('BIDIRECTIONAL_PAIRS for symmetric relationships', () => {
     it('should have parent_of ↔ child_of', () => {
-      expect(BIDIRECTIONAL_PAIRS.parent_of).toBe('child_of')
-      expect(BIDIRECTIONAL_PAIRS.child_of).toBe('parent_of')
+      expect(BIDIRECTIONAL_PAIRS['parent_of']).toBe('child_of')
+      expect(BIDIRECTIONAL_PAIRS['child_of']).toBe('parent_of')
     })
   })
 

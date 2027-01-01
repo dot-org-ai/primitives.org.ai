@@ -5,17 +5,13 @@
  */
 
 import { describe, it, expect, expectTypeOf } from 'vitest'
-import { z } from 'zod'
 
 // These imports will fail initially (RED phase)
 import {
-  // Types
   type AgentCascadeContext,
   type AgentTier,
   type ContextVersion,
   type ContextEnrichment,
-  type ValidationResult,
-  // Functions
   createCascadeContext,
   validateContext,
   enrichContext,
@@ -24,7 +20,6 @@ import {
   mergeContexts,
   diffContexts,
   createContextVersion,
-  // Schemas
   AgentCascadeContextSchema,
   AgentTierSchema,
 } from '../src/cascade-context.js'

@@ -285,21 +285,9 @@ export const ProcessStep: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'move',
-    'duplicate',
-    'delete',
-  ],
+  actions: ['create', 'update', 'move', 'duplicate', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'moved',
-    'duplicated',
-    'deleted',
-  ],
+  events: ['created', 'updated', 'moved', 'duplicated', 'deleted'],
 }
 
 // =============================================================================
@@ -499,7 +487,18 @@ export const WorkflowAction: Noun = {
     type: {
       type: 'string',
       description: 'Action type',
-      examples: ['http', 'email', 'slack', 'database', 'transform', 'condition', 'loop', 'delay', 'approval', 'ai'],
+      examples: [
+        'http',
+        'email',
+        'slack',
+        'database',
+        'transform',
+        'condition',
+        'loop',
+        'delay',
+        'approval',
+        'ai',
+      ],
     },
     operation: {
       type: 'string',
@@ -556,24 +555,9 @@ export const WorkflowAction: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'move',
-    'duplicate',
-    'delete',
-    'test',
-  ],
+  actions: ['create', 'update', 'move', 'duplicate', 'delete', 'test'],
 
-  events: [
-    'created',
-    'updated',
-    'moved',
-    'duplicated',
-    'deleted',
-    'executed',
-    'failed',
-  ],
+  events: ['created', 'updated', 'moved', 'duplicated', 'deleted', 'executed', 'failed'],
 }
 
 // =============================================================================
@@ -675,23 +659,9 @@ export const WorkflowRun: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'pause',
-    'resume',
-    'cancel',
-    'retry',
-  ],
+  actions: ['start', 'pause', 'resume', 'cancel', 'retry'],
 
-  events: [
-    'started',
-    'paused',
-    'resumed',
-    'completed',
-    'failed',
-    'cancelled',
-    'retried',
-  ],
+  events: ['started', 'paused', 'resumed', 'completed', 'failed', 'cancelled', 'retried'],
 }
 
 // =============================================================================
@@ -820,25 +790,85 @@ export const Policy: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submit',
-    'approve',
-    'publish',
-    'supersede',
-    'archive',
-  ],
+  actions: ['create', 'update', 'submit', 'approve', 'publish', 'supersede', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'submitted',
-    'approved',
-    'published',
-    'superseded',
-    'archived',
-  ],
+  events: ['created', 'updated', 'submitted', 'approved', 'published', 'superseded', 'archived'],
+}
+
+// =============================================================================
+// Change
+// =============================================================================
+
+/**
+ * Change entity
+ *
+ * Records and rules are in ../changes.ts
+ */
+export const Change: Noun = {
+  singular: 'change',
+  plural: 'changes',
+  description: 'A proposed edit to Things, reviewed and merged, with its base Versions',
+
+  properties: {
+    name: { type: 'string', optional: true, description: 'What the change does' },
+    status: {
+      type: 'string',
+      description: 'Change status',
+      examples: ['open', 'reviewing', 'merged', 'closed'],
+    },
+    base: { type: 'string', description: 'Version of the namespace when the change opened' },
+    edits: {
+      type: 'json',
+      array: true,
+      description: 'For each Thing, its base Version and its data after the merge',
+    },
+    proposedBy: { type: 'string', optional: true, description: 'Who opened it' },
+    conflicts: {
+      type: 'string',
+      array: true,
+      optional: true,
+      description: 'Things whose base Version had moved when a merge was last tried',
+    },
+  },
+
+  relationships: {
+    decision: {
+      type: 'Decision',
+      required: false,
+      backref: 'change',
+      description: 'Why it was merged or refused',
+    },
+    reverts: { type: 'Change', required: false, description: 'The change that this one undoes' },
+  },
+
+  actions: ['open', 'review', 'merge', 'close', 'revert'],
+
+  events: ['opened', 'reviewed', 'merged', 'closed', 'reverted'],
+}
+
+// =============================================================================
+// Setting
+// =============================================================================
+
+/**
+ * Setting entity
+ *
+ * Resolution is in ../settings.ts
+ */
+export const Setting: Noun = {
+  singular: 'setting',
+  plural: 'settings',
+  description: 'A named value a namespace sets, inherited from its parent and overridable',
+
+  properties: {
+    name: { type: 'string', description: 'Setting name' },
+    namespace: { type: 'string', description: 'Namespace that sets it' },
+    value: { type: 'json', description: 'The value' },
+  },
+
+  actions: ['set', 'unset'],
+
+  events: ['set', 'unset'],
 }
 
 // =============================================================================
@@ -852,10 +882,12 @@ export const OperationsEntities = {
   WorkflowAction,
   WorkflowRun,
   Policy,
+  Change,
+  Setting,
 }
 
 export const OperationsCategories = {
   processes: ['Process', 'ProcessStep'],
   automation: ['Workflow', 'WorkflowAction', 'WorkflowRun'],
-  governance: ['Policy'],
+  governance: ['Policy', 'Change', 'Setting'],
 } as const

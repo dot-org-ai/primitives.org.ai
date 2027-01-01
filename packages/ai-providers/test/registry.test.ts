@@ -189,6 +189,17 @@ describe('getRegistry', () => {
   })
 })
 
+describe('model() and the default registry', () => {
+  it('uses the one cached registry for every call', async () => {
+    const languageModel = vi.spyOn(await getRegistry(), 'languageModel')
+
+    const first = await model('anthropic:claude-sonnet-4-5')
+    const second = await model('openai:gpt-4o')
+
+    expect(languageModel.mock.results.map(({ value }) => value)).toEqual([first, second])
+  })
+})
+
 describe('configureRegistry', () => {
   it('replaces the default registry with new config', async () => {
     const originalRegistry = await getRegistry()

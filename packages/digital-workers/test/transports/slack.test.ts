@@ -14,10 +14,10 @@ import {
   slackButton,
   slackActions,
 } from '../../src/transports/slack.js'
+import type { DeliveryResult } from '../../src/transports.js'
 import type {
   SlackTransportConfig,
   SlackWebhookRequest,
-  SlackInteractionPayload,
   SlackPostMessageResponse,
   SlackBlock,
 } from '../../src/transports/slack.js'
@@ -198,14 +198,15 @@ describe('SlackTransport', () => {
     })
 
     it('should handle @user reference when user not found', async () => {
-      // Mock user lookup to return a user ID
       const transportWithUserLookup = createSlackTransport(testConfig)
 
-      // For @user, it will try to find user (returns null), then return error
       const result = await transportWithUserLookup.sendNotification('@alice', 'Hello Alice!')
 
       expect(result.success).toBe(false)
       expect(result.error).toContain('User not found: alice')
+      // It never looked, so it says what works instead
+      expect(result.error).toMatch(/not supported.*user ID/)
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
     it('should send to user ID directly', async () => {
@@ -463,6 +464,19 @@ describe('SlackTransport', () => {
       expect(userId).toBe('U123456')
     })
 
+    it('sends a form, because Slack ignores JSON for this method', async () => {
+      mockFetch.mockImplementationOnce(async (url: string, init: RequestInit) => {
+        const email = new URLSearchParams(await new Request(url, init).text()).get('email')
+        const isForm = new Request(url, init).headers
+          .get('Content-Type')
+          ?.startsWith('application/x-www-form-urlencoded')
+        return isForm && email === 'ann+x@company.com'
+          ? Response.json({ ok: true, user: { id: 'U1' } })
+          : Response.json({ ok: false, error: 'invalid_arguments' })
+      })
+      expect(await transport.lookupUserByEmail('ann+x@company.com')).toBe('U1')
+    })
+
     it('should return null when not found', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -549,6 +563,185 @@ describe('SlackTransport', () => {
 
       expect(result.success).toBe(false)
       expect(result.error).toContain('No target')
+    })
+
+    describe('with recipients', () => {
+      const send = async (payload: object, refused = '') => {
+        const posted: {
+          channel: string
+          thread_ts?: string
+          metadata?: { event_payload: { requestId: string } }
+        }[] = []
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+          const message = JSON.parse(String(init!.body)) as (typeof posted)[number]
+          if (message.channel === refused) {
+            return Response.json({ ok: false, error: 'channel_not_found' })
+          }
+          posted.push(message)
+          return Response.json({ ok: true, channel: message.channel, ts: `1.${posted.length}` })
+        })
+        try {
+          const result = await transport.getHandler()(
+            { body: 'Deploy?', type: 'notification', to: [], ...payload },
+            testConfig as any
+          )
+          return { result, posted }
+        } finally {
+          vi.restoreAllMocks()
+        }
+      }
+
+      it('sends to each of them once', async () => {
+        const { result, posted } = await send({ to: ['U1', '#general', 'U1'] })
+        expect(posted.map(({ channel }) => channel)).toEqual(['U1', 'general'])
+        expect(result).toEqual({
+          success: true,
+          transport: 'slack',
+          metadata: {
+            deliveries: [
+              expect.objectContaining({ to: 'U1', success: true, messageId: '1.1' }),
+              expect.objectContaining({ to: '#general', success: true, messageId: '1.2' }),
+            ],
+          },
+        })
+      })
+
+      it('knows a channel with and without the #', async () => {
+        const { result, posted } = await send({ to: ['#general', 'general', '#C1', 'C1'] })
+        expect(posted.map(({ channel }) => channel)).toEqual(['general', 'C1'])
+        expect(result.metadata?.['deliveries']).toMatchObject([{ to: '#general' }, { to: '#C1' }])
+        expect((await send({ to: ['#'] })).result.error).toContain('No target')
+      })
+
+      it('sends to the others if one fails, and says which', async () => {
+        const { result, posted } = await send({ to: ['U1', 'U2', 'U3'] }, 'U1')
+        expect(posted.map(({ channel }) => channel)).toEqual(['U2', 'U3'])
+        expect(result.success).toBe(false)
+        expect(result.error).toContain('U1')
+        expect(result.error).toContain('channel_not_found')
+        expect(result.error).not.toContain('U2')
+        expect(result.metadata?.['deliveries']).toMatchObject([
+          { to: 'U1', success: false },
+          { to: 'U2', success: true },
+          { to: 'U3', success: true },
+        ])
+      })
+
+      it.each(['approval', 'question'])('asks everyone the same %s', async (type) => {
+        const { result, posted } = await send({ to: ['U1', 'U2'], type })
+        const ids = posted.map(({ metadata }) => metadata!.event_payload.requestId)
+        expect(ids).toEqual([result.metadata?.['requestId'], result.metadata?.['requestId']])
+        expect(ids[0]).toBeTruthy()
+        const own = await send({ to: ['U1', 'U2'], type, metadata: { requestId: 'mine' } })
+        expect(own.result.metadata?.['requestId']).toBe('mine')
+      })
+
+      it.each(['notification', 'approval', 'question'])('answers in a thread: %s', async (type) => {
+        const thread = '1700000000.000100'
+        const { posted } = await send({ to: ['U1'], type, threadId: thread })
+        expect(posted).toMatchObject([{ channel: 'U1', thread_ts: thread }])
+
+        const { posted: none } = await send({ to: ['U1'], type })
+        expect(none[0]).not.toHaveProperty('thread_ts')
+
+        // It would be a message outside the thread
+        const { result, posted: wrong } = await send({ to: ['U1'], type, threadId: 'deploys' })
+        expect(wrong).toEqual([])
+        expect(result).toMatchObject({ success: false, error: expect.stringContaining('deploys') })
+
+        // The message to answer to is in one channel only
+        const several = await send({ to: ['U1', 'U2'], type, threadId: thread })
+        expect(several.posted).toEqual([])
+        expect(several.result).toMatchObject({
+          success: false,
+          error: expect.stringContaining('one recipient'),
+        })
+      })
+
+      it.each(['approval', 'question'])('starts a thread for a new request: %s', async (type) => {
+        // ask() and approve() give the ID of the request
+        const metadata = { requestId: 'req_1' }
+        const { posted } = await send({ to: ['U1'], type, threadId: 'req_1', metadata })
+        expect(posted).toHaveLength(1)
+        expect(posted[0]).not.toHaveProperty('thread_ts')
+      })
+
+      it('sends nothing if one of them is empty', async () => {
+        const { result, posted } = await send({ to: ['U1', ''] })
+        expect(posted).toEqual([])
+        expect(result.error).toContain('No target')
+      })
+    })
+  })
+
+  describe('when Slack asks to wait', () => {
+    const post = async (...waits: (string | undefined)[]) =>
+      sendAll(() => transport.sendNotification('C1', 'Hi'), waits)
+    const sendAll = async (send: () => Promise<DeliveryResult>, waits: (string | undefined)[]) => {
+      vi.useFakeTimers()
+      const times: number[] = []
+      const start = Date.now()
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        const wait = waits[times.length]
+        const limited = times.length < waits.length && wait !== 'none'
+        times.push((Date.now() - start) / 1000)
+        if (!limited) return Response.json({ ok: true, channel: 'C1', ts: '1.1' })
+        const headers = wait === undefined ? {} : { 'Retry-After': wait }
+        return Response.json({ ok: false, error: 'ratelimited' }, { status: 429, headers })
+      })
+      try {
+        const sending = send()
+        await vi.runAllTimersAsync()
+        return { result: await sending, times }
+      } finally {
+        vi.useRealTimers()
+        vi.restoreAllMocks()
+      }
+    }
+
+    it('waits as long as Slack says, and sends again', async () => {
+      const { result, times } = await post('2', '3')
+      expect(times).toEqual([0, 2, 5])
+      expect(result).toMatchObject({ success: true, messageId: '1.1' })
+    })
+
+    it('waits 30 seconds at most, for all attempts together', async () => {
+      const long = await post('31')
+      expect(long.times).toEqual([0])
+      expect(long.result).toMatchObject({ success: false, error: expect.stringContaining('31') })
+      const twice = await post('20', '20')
+      expect(twice.times).toEqual([0, 20])
+      expect(twice.result.success).toBe(false)
+    })
+
+    it('waits a second at least', async () => {
+      for (const wait of ['0', '0.2']) expect((await post(wait)).times).toEqual([0, 1])
+    })
+
+    it('sends nothing after the time that the request has', async () => {
+      const ask = (to: string | string[], timeout: number, ...waits: string[]) => {
+        const payload = { to, body: 'Deploy?', type: 'approval' as const, timeout }
+        return sendAll(() => transport.getHandler()(payload, testConfig as never), waits)
+      }
+      const late = await ask('C1', 1000, '2')
+      expect(late.times).toEqual([0])
+      expect(late.result).toMatchObject({ success: false, error: expect.stringContaining('2 sec') })
+      expect((await ask('C1', 2000, '2')).times).toEqual([0])
+      expect((await ask('C1', 2001, '2')).result.success).toBe(true)
+      // 0 and Infinity are no limit
+      for (const none of [0, Infinity]) expect((await ask('C1', none, '2')).times).toEqual([0, 2])
+      // The time is for all recipients together
+      const several = await ask(['C1', 'C2'], 3000, '2', 'none', '2')
+      expect(several.times).toEqual([0, 2, 2])
+      expect(several.result.success).toBe(false)
+    })
+
+    it('does not guess a time', async () => {
+      for (const wait of [undefined, 'soon', '-1']) {
+        const { result, times } = await post(wait)
+        expect(times).toEqual([0])
+        expect(result).toMatchObject({ success: false, error: expect.stringContaining('429') })
+      }
     })
   })
 

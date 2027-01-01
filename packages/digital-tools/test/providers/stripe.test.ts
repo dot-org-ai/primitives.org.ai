@@ -10,7 +10,7 @@
  * - Error handling
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, type MockInstance } from 'vitest'
 import { createStripeProvider, stripeInfo } from '../../src/providers/finance/stripe.js'
 import type { FinanceProvider } from '../../src/providers/types.js'
 import {
@@ -175,6 +175,7 @@ describe('Stripe Finance Provider', () => {
         .mockResolvedValueOnce(mockJsonResponse(stripeMocks.invoice('inv_123')))
 
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_456',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 100 }],
       })
@@ -192,6 +193,7 @@ describe('Stripe Finance Provider', () => {
         .mockResolvedValueOnce(mockJsonResponse(stripeMocks.invoice('inv_123')))
 
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_123',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 49.99 }],
       })
@@ -199,7 +201,7 @@ describe('Stripe Finance Provider', () => {
       // Check the invoiceitem call
       const { options } = getFetchCall(mockFetch, 1)
       const params = new URLSearchParams(options?.body as string)
-      expect(params.get('unit_amount')).toBe('4999')
+      expect(params.get('unit_amount_decimal')).toBe('4999')
     })
 
     it('should set due date when provided', async () => {
@@ -210,6 +212,7 @@ describe('Stripe Finance Provider', () => {
 
       const dueDate = new Date('2024-12-31')
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_123',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 100 }],
         dueDate,
@@ -228,6 +231,7 @@ describe('Stripe Finance Provider', () => {
         .mockResolvedValueOnce(mockJsonResponse(stripeMocks.invoice('inv_123')))
 
       await provider.createInvoice({
+        currency: 'usd',
         customerId: 'cus_123',
         lineItems: [{ description: 'Item', quantity: 1, unitPrice: 100 }],
         memo: 'Thank you for your business',
@@ -513,6 +517,8 @@ describe('Stripe Finance Provider', () => {
     })
 
     it('should create partial refund', async () => {
+      // The payment, for its currency
+      mockFetch.mockResolvedValueOnce(mockJsonResponse({ id: 'pi_123', currency: 'usd' }))
       mockFetch.mockResolvedValueOnce(
         mockJsonResponse(stripeMocks.refund('re_123', 'pi_123', { amount: 2500 }))
       )
@@ -586,7 +592,7 @@ describe('Stripe Finance Provider', () => {
 
     it('should convert balance from cents', async () => {
       mockFetch.mockResolvedValueOnce(
-        mockJsonResponse(stripeMocks.customer('cus_123', { balance: -5000 }))
+        mockJsonResponse(stripeMocks.customer('cus_123', { balance: -5000, currency: 'usd' }))
       )
 
       const customer = await provider.getCustomer!('cus_123')

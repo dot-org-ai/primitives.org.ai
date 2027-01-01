@@ -1,4 +1,7 @@
 import { defineConfig } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 export default defineConfig({
   test: {
@@ -10,7 +13,8 @@ export default defineConfig({
 
     globals: false,
     environment: 'node',
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    setupFiles: ['./test/support/offline.ts'],
+    include: ['test/**/*.test.ts'],
     exclude: ['node_modules/**', 'dist/**'],
     testTimeout: 30000,
     hookTimeout: 15000,

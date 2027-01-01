@@ -44,6 +44,7 @@ import type { EvaluateOptions, LogEntry, WorkerLoader } from './types.js'
 import type { OutboundInterceptor } from './outbound.js'
 import { evaluate } from './evaluate.js'
 import { ValidationError } from './validation.js'
+import { readOptions } from './read-options.js'
 
 /**
  * Host of the sandbox's tool-call requests. `.invalid` is reserved (RFC 2606),
@@ -510,6 +511,11 @@ export function createExecutor(options: CodemodeExecutorOptions): Executor {
     bindings,
     evaluate: passthrough,
   } = options
+  // Said here, because evaluate() would only say "options" at each call. Null is none.
+  const given: unknown = passthrough ?? {}
+  if (typeof given !== 'object' || Array.isArray(given)) {
+    throw new ValidationError('the evaluate option of createExecutor() must be an object')
+  }
   // Not in `CodemodeEvaluateOptions`, but a JavaScript caller can still pass
   // it; the spread below would hand it to evaluate(), which would reject
   // every tool-bearing call - say so once, here, instead
@@ -535,7 +541,7 @@ export function createExecutor(options: CodemodeExecutorOptions): Executor {
       const needsGateway = hasTools || globalOutbound !== null
 
       const evaluateOptions: EvaluateOptions = {
-        ...passthrough,
+        ...(passthrough && readOptions(passthrough)),
         script: generateSandboxScript(code, providers, connectors, toolNames),
         timeout,
         fetch: false,

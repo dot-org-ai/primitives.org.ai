@@ -12,8 +12,8 @@
  *   is the behaviour of Dynamic Workers rather than a separate dev template.
  */
 
-import { evaluate } from './evaluate.js'
-import { EVALUATE_PATH } from './shared.js'
+import { evaluateWithin } from './evaluate.js'
+import { EVALUATE_PATH, START_LIMIT_HEADER } from './shared.js'
 import type { EvaluateOptions, EvaluateResult, SandboxEnv } from './types.js'
 
 /**
@@ -31,7 +31,10 @@ export { OutboundGateway, SandboxHost } from './worker.js'
  * Handle one host-worker request.
  *
  * `POST /evaluate` with an `EvaluateOptions` JSON body returns the
- * `EvaluateResult` as JSON. Anything else is 404.
+ * `EvaluateResult` as JSON. Anything else is 404. The header `START_LIMIT_HEADER`
+ * limits the work before the script. A script does not start any more once the runtime
+ * has aborted `request.signal`. For a caller that disconnects, Cloudflare does so with the
+ * compatibility flag `enable_request_signal`; local workerd did not when we tried.
  *
  * Besides `OutboundGateway` and `SandboxHost` only the default export leaves
  * this module: workerd requires every named export of a main module to be a
@@ -58,7 +61,13 @@ async function handleRequest(request: Request, env: SandboxEnv): Promise<Respons
     return Response.json(result, { status: 400 })
   }
 
-  return Response.json(await evaluate(options, env))
+  const limitMs = Number(request.headers.get(START_LIMIT_HEADER))
+  return Response.json(
+    await evaluateWithin(options, env, {
+      caller: request.signal,
+      ...(limitMs > 0 && Number.isFinite(limitMs) && { limitMs }),
+    })
+  )
 }
 
 export default {

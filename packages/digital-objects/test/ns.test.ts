@@ -37,6 +37,10 @@ const createMockSqlStorage = (): MockSqlStorage => {
     lastQuery = sql
     lastParams = params
 
+    // Workers refuse these statements. Transactions go through storage.transactionSync().
+    if (/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)\b/i.test(sql))
+      throw new Error('To execute a transaction, please use state.storage.transactionSync()')
+
     // Handle CREATE TABLE / CREATE INDEX (schema initialization)
     if (sql.includes('CREATE TABLE') || sql.includes('CREATE INDEX')) {
       return { rowsWritten: 0, [Symbol.iterator]: () => [][Symbol.iterator]() }
@@ -146,17 +150,38 @@ const createMockSqlStorage = (): MockSqlStorage => {
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
-    // Handle SELECT * FROM things WHERE id IN (?, ?, ...) - batch query for getMany()
-    if (sql.includes('SELECT * FROM things WHERE id IN (')) {
-      const ids = params as string[]
-      const results = tables.get('things')!.filter((t) => ids.includes(t.id as string))
+    // Handle the join of related(): one or two sets of edges, then the limit and the offset
+    if (sql.includes('SELECT things.* FROM (')) {
+      const ends = [
+        ...sql.matchAll(/SELECT (\w+) AS id, rowid AS edge FROM actions WHERE (\w+) = \?/g),
+      ]
+      const [limit, offset] = params.slice(-2) as [number, number]
+      const size = (params.length - 2) / ends.length
+      const ids = tables.get('actions')!.flatMap((action) =>
+        ends.flatMap(([, end, other], index) => {
+          const [id, verb] = params.slice(index * size, (index + 1) * size)
+          const matches = action[other!] === id && (size === 1 || action.verb === verb)
+          return matches ? [action[end!]] : []
+        })
+      )
+      const results = [...new Set(ids)]
+        .flatMap((id) => tables.get('things')!.filter((t) => t.id === id))
+        .slice(offset, offset + limit)
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
     // Handle SELECT * FROM things WHERE noun = ? (with potential json_extract, ORDER BY, LIMIT, OFFSET)
-    if (sql.includes('SELECT * FROM things WHERE noun = ?')) {
-      let results = tables.get('things')!.filter((t) => t.noun === params[0])
-      let paramIndex = 1
+    const paged = sql.includes(
+      'SELECT rowid AS position, * FROM things WHERE rowid > ? AND noun = ?'
+    )
+    if (paged || sql.includes('SELECT * FROM things WHERE noun = ?')) {
+      let paramIndex = 0
+      const after = paged ? Number(params[paramIndex++]) : 0
+      const noun = params[paramIndex++]
+      let results = tables
+        .get('things')!
+        .map((t, i) => ({ ...t, position: i + 1 } as Row))
+        .filter((t) => t.noun === noun && Number(t.position) > after)
 
       // Handle json_extract WHERE clauses for filtering
       const jsonExtractMatches = sql.match(/json_extract\(data, '\$\.(\w+)'\) = \?/g)
@@ -179,7 +204,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
       if (limitMatch) {
         const limit = params[paramIndex++] as number
         const offset = Number(params[paramIndex] ?? 0)
-        results = results.slice(offset, offset + limit)
+        results = results.slice(offset, limit < 0 ? undefined : offset + limit)
       }
 
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
@@ -208,17 +233,14 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle search query
-    if (sql.includes('WHERE LOWER(data) LIKE ?')) {
-      const query = (params[0] as string).replace(/%/g, '').toLowerCase()
-      let results = tables.get('things')!.filter((t) => {
-        const data = (t.data as string).toLowerCase()
-        return data.includes(query)
-      })
-
-      // Handle LIMIT for search
-      if (params.length > 1) {
-        results = results.slice(0, params[1] as number)
-      }
+    if (sql.includes('instr(LOWER(data), ?) > 0')) {
+      const [after, query, limit] = params as [number, string, number]
+      const results = tables
+        .get('things')!
+        .map((t, i): Row => ({ ...t, position: i + 1 }))
+        .filter((t) => Number(t.position) > after)
+        .filter((t) => (t.data as string).toLowerCase().includes(query))
+        .slice(0, limit)
 
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
@@ -264,7 +286,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle SELECT * FROM actions WHERE object = ? (edges in)
-    if (sql.includes('SELECT * FROM actions WHERE object = ?') && !sql.includes('OR')) {
+    if (sql.includes('SELECT * FROM actions WHERE object = ?') && !sql.includes('OR subject')) {
       let results = tables.get('actions')!.filter((a) => a.object === params[0])
       if (sql.includes('AND verb = ?') && params.length > 1) {
         results = results.filter((a) => a.verb === params[1])
@@ -272,8 +294,8 @@ const createMockSqlStorage = (): MockSqlStorage => {
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
-    // Handle SELECT * FROM actions WHERE subject = ? OR object = ? (edges both)
-    if (sql.includes('SELECT * FROM actions WHERE subject = ? OR object = ?')) {
+    // Handle SELECT * FROM actions WHERE (subject = ? OR object = ?) (edges both)
+    if (sql.includes('SELECT * FROM actions WHERE (subject = ? OR object = ?)')) {
       let results = tables
         .get('actions')!
         .filter((a) => a.subject === params[0] || a.object === params[1])
@@ -299,6 +321,8 @@ const createMockSqlStorage = (): MockSqlStorage => {
 const createMockState = (mockSql: MockSqlStorage) => ({
   storage: {
     sql: mockSql,
+    // batch.integration.ts covers rollback, on real Durable Objects
+    transactionSync: <T>(run: () => T): T => run(),
   },
 })
 
@@ -1144,6 +1168,36 @@ describe('NS Durable Object', () => {
         expect(actions).toHaveLength(1)
         expect(actions[0].verb).toBe('write')
       })
+
+      it('reads and finds rows stored under an earlier status list', async () => {
+        const rows = mockSql._tables.get('actions')!
+        for (const status of ['pending', 'approved', 'running', 'in_progress', 'Refused']) {
+          await ns.perform('publish', 'u1', status)
+          rows.at(-1)!.status = status
+        }
+
+        const list = async (status: string) => {
+          const response = await ns.fetch(createRequest('GET', '/actions', undefined, { status }))
+          expect(response.status).toBe(200)
+          return (await response.json()) as Record<string, unknown>[]
+        }
+
+        const pending = await list('pending')
+        expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+          ['pending', 'pending', undefined],
+          ['approved', 'pending', 'approved'],
+        ])
+        expect((await list('active')).map((a) => a.object)).toEqual(['running', 'in_progress'])
+        expect(await list('running')).toEqual(await list('active'))
+        expect(await list('refused')).toMatchObject([{ status: 'refused' }])
+      })
+
+      it('GET /actions rejects a status it cannot filter by', async () => {
+        for (const status of ['bogus', 'approved']) {
+          const response = await ns.fetch(createRequest('GET', '/actions', undefined, { status }))
+          expect(response.status).toBe(400)
+        }
+      })
     })
 
     describe('Graph Routes', () => {
@@ -1287,13 +1341,11 @@ describe('NS Durable Object', () => {
 
       const searchCall = mockSql.exec.mock.calls.find((call) => {
         const sql = call[0] as string
-        return sql.includes('LIKE ?')
+        return sql.includes('instr(LOWER(data), ?)')
       })
 
       expect(searchCall).toBeDefined()
-      // The query should be passed as a parameter (wrapped with % for LIKE)
-      const queryParam = searchCall![1] as string
-      expect(queryParam.toLowerCase()).toContain("'; drop table things;--")
+      expect(searchCall![2]).toBe("'; drop table things;--")
     })
   })
 
@@ -1353,12 +1405,12 @@ describe('NS Durable Object', () => {
   })
 
   describe('Edge Cases', () => {
-    it('should handle empty string IDs', async () => {
-      const thing = await ns.create('Post', { title: 'Test' }, '')
-      expect(thing.id).toBe('')
-
-      const retrieved = await ns.get('')
-      expect(retrieved!.data.title).toBe('Test')
+    it('should refuse empty string IDs', async () => {
+      await expect(ns.create('Post', { title: 'Test' }, '')).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        errors: [{ field: 'id' }],
+      })
+      expect(await ns.get('')).toBeNull()
     })
 
     it('should handle special characters in noun names', async () => {

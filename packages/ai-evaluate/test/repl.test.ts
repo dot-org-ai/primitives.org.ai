@@ -8,6 +8,8 @@
  * The pure pieces (statement splitting, last-expression capture, declared
  * names, the script) are tested first, without a host.
  */
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { describe, it, expect, afterAll, vi } from 'vitest'
 import {
   createReplSession,
@@ -308,5 +310,50 @@ describe('quickEval', () => {
     const result = await quickEval('1 + 2 * 3', { local: true })
     expect(result.success, result.error).toBe(true)
     expect(result.value).toBe(7)
+  })
+})
+
+describe('allowNetwork', () => {
+  const reach = async (config: object) => {
+    let requests = 0
+    const server = createServer((_, response) => {
+      requests++
+      response.end('reached')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    try {
+      const session = await createReplSession({ local: true, ...config })
+      await session.eval(`(await fetch('http://127.0.0.1:${port}/')).text()`)
+      await session.close()
+    } finally {
+      server.close()
+    }
+    return requests
+  }
+
+  it('is open by default and with true, and closed with false', async () => {
+    expect(await reach({})).toBe(1)
+    expect(await reach({ allowNetwork: undefined })).toBe(1)
+    expect(await reach({ allowNetwork: true })).toBe(1)
+    expect(await reach({ allowNetwork: false })).toBe(0)
+  })
+
+  it.each([0, null, 'false', '', 1, [[]]])(
+    'refuses %j, which left it open',
+    async (allowNetwork) => {
+      const config = { local: true, allowNetwork: allowNetwork as unknown as boolean }
+      await expect(createReplSession(config)).rejects.toThrow('allowNetwork must be a boolean')
+      await expect(quickEval('1', config)).rejects.toThrow('allowNetwork must be a boolean')
+    }
+  )
+
+  it('counts as it was when the session was made', async () => {
+    const config = { local: true, allowNetwork: false }
+    const session = await createReplSession(config)
+    config.allowNetwork = true
+    const result = await session.eval("await fetch('http://127.0.0.1:1/')")
+    expect(result.error).toMatch(/not permitted/)
+    await session.close()
   })
 })

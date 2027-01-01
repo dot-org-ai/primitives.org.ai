@@ -67,18 +67,18 @@ describe('DBProvider port — backward compatibility', () => {
 
     // Tier 1: entity CRUD
     const created = await provider.create('Customer', 'c1', { name: 'Acme' })
-    expect(created.$id).toBe('c1')
-    expect(created.$type).toBe('Customer')
+    expect(created['$id']).toBe('c1')
+    expect(created['$type']).toBe('Customer')
 
     const fetched = await provider.get('Customer', 'c1')
     expect(fetched).not.toBeNull()
-    expect((fetched as Record<string, unknown>).name).toBe('Acme')
+    expect((fetched as Record<string, unknown>)['name']).toBe('Acme')
 
     const list = await provider.list('Customer')
     expect(list.length).toBe(1)
 
     const updated = await provider.update('Customer', 'c1', { name: 'Acme Inc.' })
-    expect(updated.name).toBe('Acme Inc.')
+    expect(updated['name']).toBe('Acme Inc.')
 
     // Tier 2: graph traversal
     await provider.create('Order', 'o1', { total: 100 })
@@ -172,14 +172,13 @@ describe('DBProvider port — static capability declaration', () => {
 
 describe('DBProvider port — getter capability declaration', () => {
   it('reads declared capabilities from a function', () => {
-    const adapter: DBProviderPort = {
-      ...new StaticCapabilityAdapter(),
+    const adapter: DBProviderPort = Object.assign(new StaticCapabilityAdapter(), {
       capabilities: () => ({
         adapter: 'test-getter',
         shardingModel: 'per-cascade',
         hasActionRecording: true,
       }),
-    }
+    })
 
     const caps = getProviderCapabilities(adapter)
     expect(caps.adapter).toBe('test-getter')
@@ -444,11 +443,13 @@ describe('DBProvider port — Tier 4 vector search', () => {
 
   it('rejects vector search if the adapter has the method but no capability declaration', () => {
     // Method-only without capability declaration should fail the guard.
-    const stub: DBProviderPort & { vectorSearch?: () => Promise<unknown> } = {
-      ...new StaticCapabilityAdapter(),
-      capabilities: { adapter: 'no-decl', shardingModel: 'unsharded' },
-      vectorSearch: async () => [],
-    }
+    const stub: DBProviderPort & { vectorSearch?: () => Promise<unknown> } = Object.assign(
+      new StaticCapabilityAdapter(),
+      {
+        capabilities: { adapter: 'no-decl', shardingModel: 'unsharded' },
+        vectorSearch: async () => [],
+      }
+    )
     expect(hasVectorSearch(stub)).toBe(false)
   })
 })
@@ -459,26 +460,23 @@ describe('DBProvider port — Tier 4 vector search', () => {
 
 describe('DBProvider port — sharding model', () => {
   it('declares per-cascade for a DO-style adapter', () => {
-    const doStyle: DBProviderPort = {
-      ...new StaticCapabilityAdapter(),
+    const doStyle: DBProviderPort = Object.assign(new StaticCapabilityAdapter(), {
       capabilities: { adapter: 'do-sqlite', shardingModel: 'per-cascade' },
-    }
+    })
     expect(getProviderCapabilities(doStyle).shardingModel).toBe('per-cascade')
   })
 
   it('declares partitioned-by-tenant for a multi-tenant PG adapter', () => {
-    const pg: DBProviderPort = {
-      ...new StaticCapabilityAdapter(),
+    const pg: DBProviderPort = Object.assign(new StaticCapabilityAdapter(), {
       capabilities: { adapter: 'pg+pgvector', shardingModel: 'partitioned-by-tenant' },
-    }
+    })
     expect(getProviderCapabilities(pg).shardingModel).toBe('partitioned-by-tenant')
   })
 
   it('accepts a custom sharding string for forward compatibility', () => {
-    const custom: DBProviderPort = {
-      ...new StaticCapabilityAdapter(),
+    const custom: DBProviderPort = Object.assign(new StaticCapabilityAdapter(), {
       capabilities: { adapter: 'experimental', shardingModel: 'per-tenant-do' },
-    }
+    })
     expect(getProviderCapabilities(custom).shardingModel).toBe('per-tenant-do')
   })
 })

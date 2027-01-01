@@ -77,7 +77,10 @@ export interface ReplSessionConfig {
   prelude?: string
   /** Timeout for each evaluation in milliseconds */
   timeout?: number
-  /** Allow network access */
+  /**
+   * Allow network access (default: true). In the local host, that includes `localhost` and the
+   * private network of your machine.
+   */
   allowNetwork?: boolean
   /**
    * Identity of the sandbox whose facet holds the session's variables. Two
@@ -185,6 +188,13 @@ export function splitStatements(code: string): Statement[] {
       }
     }
   }
+  // These only move forward, so that many blank lines are not read again for each of them
+  /** After the last character before `i` that is not blank */
+  let textEnd = 0
+  let looked = 0
+  /** The first character after `i` that is not blank */
+  let nextText = 0
+  const isBlank = (at: number) => /\s/.test(code[at]!)
   for (; i < code.length; i++) {
     const c = code[i]!
     if (c === "'" || c === '"') skipString(c)
@@ -199,19 +209,15 @@ export function splitStatements(code: string): Statement[] {
     else if (c === ')' || c === ']' || c === '}') depth = Math.max(0, depth - 1)
     else if (depth === 0 && c === ';') push(i)
     else if (depth === 0 && c === '\n') {
-      const before = code.slice(start, i).trimEnd()
-      const after = code.slice(i + 1).trimStart()
-      const last = before[before.length - 1]
-      const next = after[0]
+      for (; looked < i; looked++) if (!isBlank(looked)) textEnd = looked + 1
+      nextText = Math.max(nextText, i + 1)
+      while (nextText < code.length && isBlank(nextText)) nextText++
+      const before = code.slice(Math.max(start, textEnd - 2), Math.max(start, textEnd))
+      const after = code.slice(nextText, nextText + 2)
+      const isStep = (text: string) => text === '++' || text === '--'
       const continues =
-        (last !== undefined &&
-          CONTINUES_AFTER.has(last) &&
-          !before.endsWith('++') &&
-          !before.endsWith('--')) ||
-        (next !== undefined &&
-          CONTINUES_BEFORE.has(next) &&
-          !after.startsWith('++') &&
-          !after.startsWith('--'))
+        (CONTINUES_AFTER.has(before.slice(-1)) && !isStep(before)) ||
+        (CONTINUES_BEFORE.has(after.slice(0, 1)) && !isStep(after))
       if (!continues) push(i)
     }
   }
@@ -248,7 +254,9 @@ const IDENTIFIER = /[A-Za-z_$][\w$]*/g
 /** The identifiers a binding pattern declares: `a`, `{ a, b: c = 1, ...rest }`, `[x, , y]` */
 function patternNames(pattern: string): string[] {
   const withoutDefaults = pattern.replace(/=\s*[^,}\]]+/g, '')
-  const withoutKeys = withoutDefaults.replace(/[A-Za-z_$][\w$]*\s*:/g, '')
+  const withoutKeys = withoutDefaults.replace(/[A-Za-z_$][\w$]*(\s*:)?/g, (name, colon) =>
+    colon ? '' : name
+  )
   return [...withoutKeys.matchAll(IDENTIFIER)].map((match) => match[0])
 }
 
@@ -285,7 +293,7 @@ export function declaredNames(code: string): string[] {
       for (const name of patternNames(pattern)) names.add(name)
       continue
     }
-    const callable = statement.match(/^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/)
+    const callable = statement.match(/^(?:async\s+)?function\s*(?:\*\s*)?([A-Za-z_$][\w$]*)/)
     if (callable?.[1]) {
       names.add(callable[1])
       continue
@@ -390,6 +398,11 @@ export async function createReplSession(
   config?: ReplSessionConfig,
   env?: SandboxEnv
 ): Promise<ReplSession> {
+  // Read once. From plain JavaScript, 0, null or 'false' must not leave the network open.
+  const allowNetwork: unknown = config?.allowNetwork
+  if (allowNetwork !== undefined && typeof allowNetwork !== 'boolean') {
+    throw new ValidationError('allowNetwork must be a boolean')
+  }
   const ephemeral = config?.sandboxId === undefined
   const sandboxId = config?.sandboxId ?? `repl-${crypto.randomUUID()}`
   /** Names the facet may hold (declared by some chunk, or set through `setContext`) */
@@ -424,7 +437,7 @@ export async function createReplSession(
     sandboxId,
     ...(config?.sdk !== undefined && { sdk: config.sdk }),
     ...(config?.timeout !== undefined && { timeout: config.timeout }),
-    ...(config?.allowNetwork === false && { fetch: null }),
+    ...(allowNetwork === false && { fetch: null }),
   })
 
   async function runPrelude(): Promise<void> {

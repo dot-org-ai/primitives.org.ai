@@ -17,11 +17,18 @@
  * `Output.object` parsing succeeds end-to-end.
  */
 
-import { describe, it, expect } from 'vitest'
-import type { LanguageModelV3 } from 'ai-functions'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import type * as AiFunctions from 'ai-functions'
+import { generateObject, type LanguageModelV3 } from 'ai-functions'
 
 import { EvaluatorPanel, type AgenticPersona } from '../../src/v3/evaluator-panel.js'
 import { Personas } from '../../src/v3/personas.js'
+
+// Aliases resolve to real providers. Record the requested model without calling one.
+vi.mock('ai-functions', async (importOriginal) => {
+  const actual = await importOriginal<typeof AiFunctions>()
+  return { ...actual, generateObject: vi.fn(actual.generateObject) }
+})
 
 // ============================================================================
 // Stub LanguageModelV3 — records calls, returns a verdict-shaped JSON payload.
@@ -93,6 +100,66 @@ function makePersona(name: string, extraConfig: Record<string, unknown> = {}): A
 // Tests
 // ============================================================================
 
+describe('EvaluatorPanel — signOffPolicy', () => {
+  it("refuses 'weighted', because personas have no weights", () => {
+    const spec = {
+      $id: 'panel:weighted',
+      personas: [makePersona('p1')],
+      signOffPolicy: 'weighted' as 'majority',
+      iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'escalate' as const },
+    }
+    expect(() => EvaluatorPanel.define(spec)).toThrow(/"weighted" is not supported/)
+  })
+})
+
+describe('EvaluatorPanel — cost', () => {
+  it.each([
+    ['parallel-multi-call', 0.5],
+    ['aggregate-single-call', 0.25],
+  ] as const)(
+    'is what the provider charged for each call in the mode %s',
+    async (mode, costUsd) => {
+      const providerMetadata = { openrouter: { usage: { cost: 0.25, isByok: false } } }
+      const approve = { verdict: 'approve', rationale: 'Good' }
+      const object = mode === 'parallel-multi-call' ? approve : { p1: approve, p2: approve }
+      const usage = { inputTokens: 1_000_000, outputTokens: 1_000_000 }
+      const reply = async () => ({ object, usage, providerMetadata })
+      for (let calls = costUsd / 0.25; calls > 0; calls--) {
+        vi.mocked(generateObject).mockImplementationOnce(reply as never)
+      }
+      const panel = EvaluatorPanel.define({
+        $id: `panel:charged-${mode}`,
+        personas: [makePersona('p1'), makePersona('p2')],
+        signOffPolicy: 'all-approve',
+        iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'auto-fail' },
+        mode,
+        model: 'z-ai/glm-5.3',
+      })
+      const verdict = await panel.run({ artifact: 'hello' })
+      expect(verdict.costUsd).toBe(costUsd)
+      expect(verdict).not.toHaveProperty('estimated')
+    }
+  )
+
+  it.each(['parallel-multi-call', 'aggregate-single-call'] as const)(
+    'is marked as a guess when a call in the mode %s reports no tokens',
+    async (mode) => {
+      const approve = { verdict: 'approve', rationale: 'Good' }
+      const object = mode === 'parallel-multi-call' ? approve : { p1: approve }
+      vi.mocked(generateObject).mockImplementationOnce((async () => ({ object })) as never)
+      const panel = EvaluatorPanel.define({
+        $id: `panel:guessed-${mode}`,
+        personas: [makePersona('p1')],
+        signOffPolicy: 'all-approve',
+        iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'auto-fail' },
+        mode,
+        model: 'sonnet',
+      })
+      expect(await panel.run({ artifact: 'hello' })).toMatchObject({ estimated: true })
+    }
+  )
+})
+
 describe('EvaluatorPanel — panel-level model injection', () => {
   it('uses the panel-level model for all internal LLM calls when supplied', async () => {
     const stub = makeRecordingStub({ provider: 'test', modelId: 'panel-default' })
@@ -155,13 +222,6 @@ describe('EvaluatorPanel — panel-level model injection', () => {
 
   it('per-persona modelHint (when present) overrides the panel-level model for that persona', async () => {
     const panelDefault = makeRecordingStub({ provider: 'test', modelId: 'panel-default' })
-    // Persona p1 carries a `modelHint`; persona p2 does not. The modelHint
-    // is a string alias resolved via ai-providers, which would try to hit a
-    // real provider — we don't want that in unit tests. Instead, we run the
-    // panel and accept that p1's call may throw (no API key); we then assert
-    // that the panel-default stub was hit for p2 only (proving p1 did NOT
-    // route to it). This is the routing-decision assertion: per-persona
-    // modelHint trumps the panel-level injected model.
     const panel = EvaluatorPanel.define({
       $id: 'panel:model-injection-persona-hint',
       personas: [Personas.pedantic({ domain: 'p1', modelHint: 'opus' }), makePersona('p2')],
@@ -170,25 +230,79 @@ describe('EvaluatorPanel — panel-level model injection', () => {
       mode: 'parallel-multi-call',
       model: panelDefault,
     })
+    // 'opus' is a real model, so answer both calls here
+    const generate = vi.mocked(generateObject).mockClear()
+    const reply = async () => ({ object: { verdict: 'approve', rationale: 'Good' }, usage: {} })
+    for (const _ of panel.personas) generate.mockImplementationOnce(reply as never)
 
-    // Promise.all fail-fasts; p2's call may or may not have completed before
-    // p1's failure short-circuits the run. The routing assertion still holds:
-    // the injected stub was NOT routed to for p1 (it carries modelHint).
-    // Since Promise.all kicks off all promises synchronously, p2's
-    // doGenerate is invoked even if p1 throws first.
-    await panel.run({ artifact: 'hello' }).catch(() => {
-      // p1's modelHint=`'opus'` resolves to a real Anthropic model and the
-      // test environment has no ANTHROPIC_API_KEY; that throw is expected.
-    })
+    const verdict = await panel.run({ artifact: 'hello' })
 
-    // Strongest invariant: the panel-default stub was hit AT MOST ONCE
-    // (only for p2). It was NOT used for p1's call — proving the
-    // resolution order: modelHint > panel-level model.
-    expect(panelDefault.calls.length).toBeLessThanOrEqual(1)
-    // And the persona prompt that DID route through the stub belonged to
-    // p2 (the persona without a modelHint), confirming routing direction.
-    if (panelDefault.calls.length === 1) {
-      expect(panelDefault.calls[0]?.promptText).toContain('p2')
+    expect(verdict.verdict).toBe('all-approved')
+    expect(generate.mock.calls.map(([options]) => options.model)).toEqual(['opus', panelDefault])
+  })
+})
+
+describe('EvaluatorPanel — aggregate-single-call model', () => {
+  const generate = vi.mocked(generateObject)
+  const approve = { verdict: 'approve', rationale: 'OK' }
+  const spec = {
+    $id: 'panel:aggregate',
+    personas: [makePersona('p1', { modelHint: 'opus' }), makePersona('p2', { modelHint: 'haiku' })],
+    signOffPolicy: 'all-approve' as const,
+    iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'auto-fail' as const },
+    mode: 'aggregate-single-call' as const,
+  }
+
+  beforeEach(() => {
+    generate.mockClear()
+    generate.mockResolvedValue({
+      object: { p1: approve, p2: approve },
+      usage: { inputTokens: 1_000_000, outputTokens: 0 },
+    } as never)
+  })
+  afterEach(() => generate.mockReset())
+
+  it('requires a panel-level model, since persona hints cannot apply to one call', () => {
+    expect(() => EvaluatorPanel.define(spec)).toThrow(/modelHint.*aggregate-single-call/)
+    for (const modelHint of ['', ' ']) {
+      expect(() => EvaluatorPanel.define({ ...spec, modelHint })).toThrow(/modelHint/)
     }
+    expect(() => EvaluatorPanel.define({ ...spec, mode: 'parallel-multi-call' })).not.toThrow()
+  })
+
+  it('makes one call on the panel hint and prices it at that model', async () => {
+    const run = async (modelHint: string) => {
+      generate.mockClear()
+      const panel = EvaluatorPanel.define({ ...spec, modelHint })
+      expect(panel.modelHint).toBe(modelHint)
+      const verdict = await panel.run('artifact')
+      expect(generate).toHaveBeenCalledTimes(1)
+      expect(generate).toHaveBeenCalledWith(expect.objectContaining({ model: modelHint }))
+      expect(verdict.verdict).toBe('all-approved')
+      return verdict.costUsd
+    }
+    expect(await run('opus')).toBeGreaterThan(await run('haiku'))
+  })
+
+  it('prefers a per-call model, then the panel model, over the hint', async () => {
+    const model = makeRecordingStub({ provider: 'test', modelId: 'panel' })
+    const override = makeRecordingStub({ provider: 'test', modelId: 'call' })
+    const panel = EvaluatorPanel.define({ ...spec, model, modelHint: 'opus' })
+    await panel.run('artifact')
+    await panel.run('artifact', { model: override })
+    expect(generate.mock.calls.map(([options]) => options.model)).toEqual([model, override])
+    expect(() => EvaluatorPanel.define({ ...spec, model })).not.toThrow()
+  })
+
+  it('uses the panel hint for parallel personas without their own', async () => {
+    generate.mockResolvedValue({ object: approve, usage: {} } as never)
+    const panel = EvaluatorPanel.define({
+      ...spec,
+      mode: 'parallel-multi-call',
+      modelHint: 'haiku',
+      personas: [makePersona('p1', { modelHint: 'opus' }), makePersona('p2')],
+    })
+    await panel.run('artifact')
+    expect(generate.mock.calls.map(([options]) => options.model)).toEqual(['opus', 'haiku'])
   })
 })

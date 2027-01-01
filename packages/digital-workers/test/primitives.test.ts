@@ -19,9 +19,7 @@
 import { describe, it, expect } from 'vitest'
 import { do as doTask, is, ask, approve, decide, generate, notify } from '../src/index.js'
 import type { Worker, WorkerTeam } from '../src/types.js'
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+import { hasGateway } from './support/live.js'
 
 // Common test fixtures
 const testWorker: Worker = {
@@ -250,6 +248,7 @@ describe('Digital Workers - All 7 Primitives', () => {
       // Step 3: Notify about the decision
       const notification = await notify(testWorker, `Decision: ${decision.choice}`, {
         via: 'slack',
+        transports: new Map([['slack', async () => ({ success: true, transport: 'slack' })]]),
       })
       expect(notification.sent).toBe(true)
     })

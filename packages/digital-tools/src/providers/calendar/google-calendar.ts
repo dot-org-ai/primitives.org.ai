@@ -19,7 +19,9 @@ import type {
   AvailabilityData,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
+import { readJson } from '../read-json.js'
 
 const GOOGLE_CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -37,12 +39,30 @@ export const googleCalendarInfo: ProviderInfo = {
   optionalConfig: ['calendarId'],
 }
 
+/** Google creates only its own conferences. One of another service must exist there already. */
+function createConference(type: NonNullable<CreateEventOptions['conferenceData']>['type']) {
+  if (type !== 'hangoutsMeet') {
+    throw new Error(
+      `Google Calendar cannot create a "${type}" conference, only "hangoutsMeet". Create the ` +
+        'meeting with its own provider and put its link in the location or description.'
+    )
+  }
+  return {
+    createRequest: {
+      requestId: `${Date.now()}-${Math.random()}`,
+      conferenceSolutionKey: { type },
+    },
+  }
+}
+
 /**
  * Create Google Calendar provider
+ *
+ * An empty calendar ID means the `calendarId` of the config, or else the user's primary calendar.
  */
 export function createGoogleCalendarProvider(config: ProviderConfig): CalendarProvider {
   let accessToken: string
-  let defaultCalendarId: string | undefined
+  let defaultCalendarId = 'primary'
 
   /**
    * Helper to make authenticated API requests
@@ -62,7 +82,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       })
 
       if (response.ok) {
-        const data = (await response.json()) as T
+        const data = await readJson<T>(response)
         return { ok: true, status: response.status, data }
       }
 
@@ -81,16 +101,25 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
     }
   }
 
+  /** The data of an answer. Without it, a list would look as if it had no records. */
+  function dataOf<T>(result: { ok: boolean; data?: T; error?: string }): T {
+    if (!result.ok || !result.data) {
+      throw new Error(`Google Calendar API error: ${result.error || 'the answer is empty'}`)
+    }
+    return result.data
+  }
+
   return {
     info: googleCalendarInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg['accessToken'] as string
-      defaultCalendarId = cfg['calendarId'] as string | undefined
 
       if (!accessToken) {
         throw new Error('Google Calendar access token is required')
       }
+      defaultCalendarId = (cfg['calendarId'] as string) || 'primary'
     },
 
     async healthCheck(): Promise<ProviderHealth> {
@@ -110,6 +139,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
     },
 
     async listCalendars(options?: PaginationOptions): Promise<PaginatedResult<CalendarData>> {
+      refuseOptions('google-calendar.listCalendars', options, ['offset'])
       const params = new URLSearchParams()
       if (options?.limit) params.append('maxResults', String(options.limit))
       if (options?.cursor) params.append('pageToken', options.cursor)
@@ -119,11 +149,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         nextPageToken?: string
       }>(`/users/me/calendarList?${params}`)
 
-      if (!result.ok || !result.data) {
-        return { items: [], hasMore: false }
-      }
-
-      const items = result.data.items.map((cal: any) => ({
+      const data = dataOf(result)
+      const items = data.items.map((cal: any) => ({
         id: cal.id,
         name: cal.summary,
         description: cal.description,
@@ -134,19 +161,17 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
 
       return {
         items,
-        hasMore: !!result.data.nextPageToken,
-        ...(result.data.nextPageToken !== undefined && { nextCursor: result.data.nextPageToken }),
+        hasMore: !!data.nextPageToken,
+        ...(data.nextPageToken != null && { nextCursor: data.nextPageToken }),
       }
     },
 
     async getCalendar(calendarId: string): Promise<CalendarData | null> {
+      calendarId ||= defaultCalendarId
       const result = await apiRequest<any>(`/calendars/${encodeURIComponent(calendarId)}`)
 
-      if (!result.ok || !result.data) {
-        return null
-      }
-
-      const cal = result.data
+      if (result.status === 404) return null
+      const cal = dataOf(result)
       return {
         id: cal.id,
         name: cal.summary,
@@ -158,6 +183,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
     },
 
     async createEvent(calendarId: string, event: CreateEventOptions): Promise<EventData> {
+      calendarId ||= defaultCalendarId
       const body = {
         summary: event.summary,
         description: event.description,
@@ -178,17 +204,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
             }
           : { useDefault: true },
         recurrence: event.recurrence,
-        conferenceData: event.conferenceData
-          ? {
-              createRequest: {
-                requestId: `${Date.now()}-${Math.random()}`,
-                conferenceSolutionKey: {
-                  type:
-                    event.conferenceData.type === 'hangoutsMeet' ? 'hangoutsMeet' : 'hangoutsMeet',
-                },
-              },
-            }
-          : undefined,
+        conferenceData: event.conferenceData && createConference(event.conferenceData.type),
       }
 
       const params = event.conferenceData ? '?conferenceDataVersion=1' : ''
@@ -224,15 +240,13 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
     },
 
     async getEvent(calendarId: string, eventId: string): Promise<EventData | null> {
+      calendarId ||= defaultCalendarId
       const result = await apiRequest<any>(
         `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
       )
 
-      if (!result.ok || !result.data) {
-        return null
-      }
-
-      const evt = result.data
+      if (result.status === 404) return null
+      const evt = dataOf(result)
       return {
         id: evt.id,
         calendarId,
@@ -256,6 +270,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       eventId: string,
       updates: Partial<CreateEventOptions>
     ): Promise<EventData> {
+      calendarId ||= defaultCalendarId
       const body: any = {}
       if (updates.summary !== undefined) body.summary = updates.summary
       if (updates.description !== undefined) body.description = updates.description
@@ -284,9 +299,15 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       if (updates.recurrence) {
         body.recurrence = updates.recurrence
       }
+      if (updates.conferenceData) {
+        body.conferenceData = createConference(updates.conferenceData.type)
+      }
 
+      const params = updates.conferenceData ? '?conferenceDataVersion=1' : ''
       const result = await apiRequest<any>(
-        `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
+        `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(
+          eventId
+        )}${params}`,
         {
           method: 'PATCH',
           body: JSON.stringify(body),
@@ -317,6 +338,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
     },
 
     async deleteEvent(calendarId: string, eventId: string): Promise<boolean> {
+      calendarId ||= defaultCalendarId
       const result = await apiRequest(
         `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
         {
@@ -324,13 +346,18 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         }
       )
 
-      return result.ok
+      // 410 is for an event that is already deleted
+      if (result.status === 404 || result.status === 410) return false
+      if (!result.ok) throw new Error(`Google Calendar API error: ${result.error}`)
+      return true
     },
 
     async listEvents(
       calendarId: string,
       options?: EventListOptions
     ): Promise<PaginatedResult<EventData>> {
+      refuseOptions('google-calendar.listEvents', options, ['offset'])
+      calendarId ||= defaultCalendarId
       const params = new URLSearchParams()
       if (options?.limit) params.append('maxResults', String(options.limit))
       if (options?.cursor) params.append('pageToken', options.cursor)
@@ -345,11 +372,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         nextPageToken?: string
       }>(`/calendars/${encodeURIComponent(calendarId)}/events?${params}`)
 
-      if (!result.ok || !result.data) {
-        return { items: [], hasMore: false }
-      }
-
-      const items = result.data.items.map((evt: any) => ({
+      const data = dataOf(result)
+      const items = data.items.map((evt: any) => ({
         id: evt.id,
         calendarId,
         summary: evt.summary,
@@ -368,8 +392,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
 
       return {
         items,
-        hasMore: !!result.data.nextPageToken,
-        ...(result.data.nextPageToken !== undefined && { nextCursor: result.data.nextPageToken }),
+        hasMore: !!data.nextPageToken,
+        ...(data.nextPageToken != null && { nextCursor: data.nextPageToken }),
       }
     },
 
@@ -378,6 +402,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       timeMin: Date,
       timeMax: Date
     ): Promise<AvailabilityData[]> {
+      if (calendarIds.length === 0) calendarIds = ['']
+      calendarIds = calendarIds.map((id) => id || defaultCalendarId)
       const body = {
         timeMin: timeMin.toISOString(),
         timeMax: timeMax.toISOString(),
@@ -385,25 +411,30 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       }
 
       const result = await apiRequest<{
-        calendars: Record<string, { busy: Array<{ start: string; end: string }> }>
+        calendars: Record<
+          string,
+          { busy?: Array<{ start: string; end: string }>; errors?: Array<{ reason: string }> }
+        >
       }>('/freeBusy', {
         method: 'POST',
         body: JSON.stringify(body),
       })
 
-      if (!result.ok || !result.data) {
-        return []
-      }
-
+      const { calendars } = dataOf(result)
       return calendarIds.map((calendarId) => {
-        const calendar = result.data!.calendars[calendarId]
+        const calendar = calendars[calendarId]
+        if (!calendar || calendar.errors?.length) {
+          const reason = calendar?.errors?.map((error) => error.reason).join(', ')
+          throw new Error(
+            `Google Calendar does not say when ${calendarId} is free: ${reason ?? 'no answer'}`
+          )
+        }
         return {
           calendarId,
-          busy:
-            calendar?.busy?.map((slot) => ({
-              start: new Date(slot.start),
-              end: new Date(slot.end),
-            })) || [],
+          busy: (calendar.busy ?? []).map((slot) => ({
+            start: new Date(slot.start),
+            end: new Date(slot.end),
+          })),
         }
       })
     },

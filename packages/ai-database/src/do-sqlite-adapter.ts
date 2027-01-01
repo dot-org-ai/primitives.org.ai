@@ -52,6 +52,12 @@
  * @packageDocumentation
  */
 
+import {
+  actionStatusOf,
+  isTerminalActionStatus,
+  normalizeActionStatus,
+} from 'digital-objects/action-status'
+import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import type {
@@ -68,6 +74,8 @@ import type {
   VectorSimilarityMetric,
 } from './db-provider-port.js'
 import { VectorSearchUnavailableError } from './errors.js'
+import { rejectPrototypeKeys, validatePaging, vectorSearchLimit } from './validation.js'
+import { readOrder, readWhere } from './worker/filters.js'
 
 // =============================================================================
 // Cloudflare Workers shape (declared structurally so this module compiles in
@@ -130,7 +138,7 @@ export interface VectorizeMatchLike {
   id: string
   score: number
   metadata?: Record<string, unknown>
-  values?: number[]
+  values?: number[] | Float32Array | Float64Array
 }
 
 /**
@@ -154,7 +162,7 @@ export interface VectorizeIndexLike {
     vector: number[],
     options?: {
       topK?: number
-      returnMetadata?: boolean | 'all' | 'indexed'
+      returnMetadata?: boolean | 'all' | 'indexed' | 'none'
       returnValues?: boolean
       filter?: Record<string, unknown>
       namespace?: string
@@ -633,53 +641,67 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     return DOSqliteAdapter.normalizeEntity(row)
   }
 
+  /**
+   * List entities, oldest first unless `orderBy` is given. `where` also takes the operators and
+   * nested names of the object, such as `{ 'home.city': { $in: ['Rome'] } }`.
+   */
   async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-    const body: Record<string, unknown> = { type }
-    if (options?.where !== undefined) body['where'] = options.where
-    if (options?.orderBy !== undefined) body['orderBy'] = options.orderBy
-    if (options?.order !== undefined) body['order'] = options.order
-    if (options?.limit !== undefined) body['limit'] = options.limit
-    if (options?.offset !== undefined) body['offset'] = options.offset
-
     const rows = await this.doFetch<DOEntityRow[]>(
       { type },
       '/query/list',
-      DOSqliteAdapter.jsonInit('POST', body)
+      DOSqliteAdapter.jsonInit('POST', { type, ...DOSqliteAdapter.listBody(options) })
     )
     return rows.map(DOSqliteAdapter.normalizeEntity)
   }
 
+  /** Find entities that contain `query`, best match first, then `orderBy`, then oldest first */
   async search(
     type: string,
     query: string,
     options?: SearchOptions
   ): Promise<Record<string, unknown>[]> {
-    const body: Record<string, unknown> = { type, query }
-    if (options?.fields !== undefined) body['fields'] = options.fields
-    if (options?.limit !== undefined) body['limit'] = options.limit
-    if (options?.minScore !== undefined) body['minScore'] = options.minScore
-
-    const rows = await this.doFetch<Array<DOEntityRow & { score?: number }>>(
+    const { fields, minScore } = options ?? {}
+    const rows = await this.doFetch<DOEntityRow[]>(
       { type },
       '/query/search',
-      DOSqliteAdapter.jsonInit('POST', body)
-    )
-    let results = rows.map(DOSqliteAdapter.normalizeEntity)
-
-    // Apply where filter client-side (DO /query/search doesn't support where).
-    if (options?.where && Object.keys(options.where).length > 0) {
-      const where = options.where
-      results = results.filter((entity) => {
-        for (const [key, value] of Object.entries(where)) {
-          if (entity[key] !== value) return false
-        }
-        return true
+      DOSqliteAdapter.jsonInit('POST', {
+        type,
+        query,
+        fields,
+        minScore,
+        ...DOSqliteAdapter.listBody(options),
       })
-    }
+    )
+    return rows.map(DOSqliteAdapter.normalizeEntity)
+  }
 
-    if (options?.offset) results = results.slice(options.offset)
-    if (options?.limit !== undefined) results = results.slice(0, options.limit)
-    return results
+  /**
+   * The options as the object reads them.
+   *
+   * It checks them here too, because JSON drops `undefined` and turns `NaN` into `null`, and the
+   * object would then return more than was asked for.
+   */
+  private static listBody(options: ListOptions = {}): Record<string, unknown> {
+    const { where, orderBy, order, limit, offset } = options
+    readWhere(where)
+    // The object also takes a number as text, for URLs
+    validatePaging({ limit, offset })
+    return {
+      where:
+        where &&
+        Object.fromEntries(
+          Object.entries(where).map(([field, value]) => [DOSqliteAdapter.queryField(field), value])
+        ),
+      orderBy: orderBy && DOSqliteAdapter.queryField(orderBy),
+      order: readOrder(order),
+      limit: limit === Infinity ? undefined : limit,
+      offset,
+    }
+  }
+
+  /** normalizeEntity() takes these two from the columns, so filters must as well */
+  private static queryField(field: string): string {
+    return field === 'createdAt' || field === 'updatedAt' ? `$${field}` : field
   }
 
   async create(
@@ -687,6 +709,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     id: string | undefined,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    rejectPrototypeKeys(data)
     const body: Record<string, unknown> = { type, data }
     if (id !== undefined) body['id'] = id
 
@@ -703,10 +726,13 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     id: string,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    rejectPrototypeKeys(data)
+    // JSON has no undefined, so fields to remove are named
+    const remove = Object.keys(data).filter((field) => data[field] === undefined)
     const row = await this.doFetch<DOEntityRow>(
       { type },
       `/data/${encodeURIComponent(id)}`,
-      DOSqliteAdapter.jsonInit('PATCH', { data })
+      DOSqliteAdapter.jsonInit('PATCH', { data, ...(remove.length > 0 && { remove }) })
     )
     return DOSqliteAdapter.normalizeEntity(row)
   }
@@ -718,6 +744,14 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       { method: 'DELETE' }
     )
     return result.deleted === true
+  }
+
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.doFetch(
+      { type },
+      `/data/${encodeURIComponent(id)}/undo-create`,
+      DOSqliteAdapter.jsonInit('POST', { type, created_at: created['createdAt'] })
+    )
   }
 
   // ===========================================================================
@@ -738,6 +772,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     toId: string,
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
+    rejectPrototypeKeys(metadata, 'metadata')
     const body: Record<string, unknown> = { from_id: fromId, relation, to_id: toId }
     if (metadata !== undefined) body['metadata'] = { ...metadata, fromType, toType }
     await this.doFetch<DORelRow>(
@@ -747,6 +782,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     )
   }
 
+  /** An object holds no two records with the same id, so `toId` is enough and a union can be wrong */
   async unrelate(
     fromType: string,
     fromId: string,
@@ -785,11 +821,14 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   }
 
   async recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
-    input: Omit<SVOAction<T>, 'id' | 'createdAt' | 'status'> & {
+    input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
+      /** Fails if it is stored already */
+      id?: string
     }
   ): Promise<SVOAction<T>> {
-    const id = crypto.randomUUID()
+    rejectPrototypeKeys([input.roles, input.data], 'action')
+    const id = input.id ?? crypto.randomUUID()
     const createdAt = new Date()
     const status: SVOAction['status'] = input.status ?? 'completed'
 
@@ -801,7 +840,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     if (input.object !== undefined) data['object'] = input.object
     if (input.roles !== undefined) data['roles'] = input.roles
     if (input.data !== undefined) data['data'] = input.data
-    if (status === 'completed' || status === 'failed' || status === 'cancelled') {
+    if (isTerminalActionStatus(status)) {
       data['completedAt'] = createdAt.toISOString()
     }
 
@@ -819,7 +858,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     const action: SVOAction<T> = {
       id: row.id,
       verb: persistedData['verb'] as string,
-      status: (persistedData['status'] as SVOAction['status']) ?? 'completed',
+      ...normalizeActionStatus(persistedData['status'] ?? 'completed'),
       createdAt: new Date(row.created_at),
       ...(persistedData['subject'] !== undefined && {
         subject: persistedData['subject'] as string,
@@ -846,8 +885,9 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     // List all action records on the resolved shard. Filtering is applied
     // client-side for simplicity (per-DO SVO records remain small relative
     // to entity volume).
-    const where: Record<string, unknown> = {}
-    if (query?.verb !== undefined) where['data.verb'] = query.verb
+    validatePaging(query ?? {})
+    const statuses =
+      query?.status === undefined ? undefined : new Set([query.status].flat().map(actionStatusOf))
 
     const ctx = this.actionRouteContext({
       ...(query?.subject !== undefined && { subject: query.subject }),
@@ -864,7 +904,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       const action: SVOAction<T> = {
         id: row.id,
         verb: data['verb'] as string,
-        status: (data['status'] as SVOAction['status']) ?? 'completed',
+        ...normalizeActionStatus(data['status'] ?? 'completed'),
         createdAt: new Date(row.created_at),
         ...(data['subject'] !== undefined && { subject: data['subject'] as string }),
         ...(data['object'] !== undefined && { object: data['object'] as string }),
@@ -892,6 +932,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       const role = query.role
       actions = actions.filter((a) => {
         for (const [key, value] of Object.entries(role)) {
+          if (typeof value !== 'string') return false
           if (key === 'subject') {
             if (a.subject !== value) return false
           } else if (key === 'object') {
@@ -904,10 +945,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
         return true
       })
     }
-    if (query?.status !== undefined) {
-      const want = Array.isArray(query.status) ? new Set(query.status) : new Set([query.status])
-      actions = actions.filter((a) => want.has(a.status))
-    }
+    if (statuses) actions = actions.filter((a) => statuses.has(a.status))
     if (query?.since !== undefined) {
       actions = actions.filter((a) => a.createdAt >= query.since!)
     }
@@ -927,6 +965,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   // ===========================================================================
 
   async defineVerb(def: VerbDefinitionInput): Promise<VerbRecord> {
+    rejectPrototypeKeys(def, 'verb')
     const existing = await this.getVerb(def.name)
     if (existing) {
       // Idempotent re-registration is allowed when conjugations match;
@@ -1047,7 +1086,8 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     // forward it to the binding.
     void options?.metric
 
-    const limit = Math.max(1, options?.limit ?? 10)
+    const limit = vectorSearchLimit(options?.limit)
+    if (limit === 0) return []
     const queryOptions: {
       topK: number
       returnMetadata: boolean

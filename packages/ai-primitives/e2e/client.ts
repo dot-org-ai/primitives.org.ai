@@ -14,28 +14,13 @@ import type {
   ProvidersClient,
   WorkflowsClient,
   EnvironmentConfig,
-  EntityResult,
-  SearchResult,
-  SemanticSearchResult,
-  HybridSearchResult,
-  ListOptions,
-  SearchOptions,
-  SemanticSearchOptions,
-  HybridSearchOptions,
-  Thing,
-  Action,
-  ProviderInfo,
-  ModelInfo,
-  WorkflowDefinition,
-  WorkflowInstance,
-  WorkflowRun,
 } from './types.js'
 
 /**
  * Service binding types for worker environment
  */
 interface ServiceBinding {
-  connect(namespace?: string): unknown
+  open(namespace?: string): unknown
 }
 
 interface WorkerEnv {
@@ -146,7 +131,7 @@ export function createServiceBindingClient(env: WorkerEnv): RPCClient {
       throw new Error(`Service binding ${serviceName} not available`)
     }
 
-    const service = binding.connect('default')
+    const service = binding.open('default')
     return service as T
   }
 

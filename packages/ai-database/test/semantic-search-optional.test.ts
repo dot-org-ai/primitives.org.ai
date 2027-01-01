@@ -11,7 +11,7 @@
  * 4. Exact relationship operations (-> and <-) work without semantic search
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import {
   CapabilityNotSupportedError,
@@ -21,6 +21,9 @@ import {
 import { setLogger } from '../src/logger.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { dynamicDB } from './utils/dynamic-db.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 /**
  * Create a minimal provider without semantic search capability
@@ -275,7 +278,7 @@ describe('ai-database without semantic search', () => {
     } as const satisfies DatabaseSchema
 
     it('creates forward exact relationships (->)', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const author = await db.Author.create({
         name: 'Jane Austen',
@@ -307,15 +310,15 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
-      const category = await db.Category.create({
+      await db.Category.create({
         name: 'Electronics',
       })
 
       const product = await db.Product.create({
         name: 'Laptop',
-        categoryHint: 'Electronics', // Will use text search fallback
+        categoryHint: 'Electronics',
       })
 
       expect(product.$id).toBeDefined()
@@ -335,7 +338,7 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create existing customer
       await db.Customer.create({
@@ -357,7 +360,7 @@ describe('ai-database without semantic search', () => {
       // Without semantic search, it will generate new
     })
 
-    it('backward fuzzy (<~) uses text search fallback when semantic unavailable', async () => {
+    it('backward fuzzy (<~) matches an equal name when semantic unavailable', async () => {
       const schema = {
         ICP: {
           title: 'string',
@@ -369,7 +372,7 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create occupations
       await db.Occupation.create({
@@ -377,14 +380,15 @@ describe('ai-database without semantic search', () => {
         description: 'Develops software applications',
       })
 
-      // Without semantic search, backward fuzzy should attempt text search fallback
+      // Without semantic search, only a record with an equal name is linked
       const icp = await db.ICP.create({
         title: 'Developer ICP',
-        occupationHint: 'Software', // Will try text match
+        occupationHint: 'Software',
       })
 
       expect(icp.$id).toBeDefined()
       expect(icp.title).toBe('Developer ICP')
+      expect(await icp['occupation']).toBeNull()
     })
 
     it('array fuzzy fields degrade gracefully', async () => {
@@ -399,7 +403,7 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create people
       await db.Person.create({
@@ -545,11 +549,8 @@ describe('ai-database without semantic search', () => {
         },
       })
 
-      // Wait for the async warning to be logged
-      await new Promise((resolve) => setTimeout(resolve, 100))
-
-      // Should warn that embeddings won't work
-      expect(warnMock).toHaveBeenCalled()
+      // Should warn, asynchronously, that embeddings won't work
+      await vi.waitFor(() => expect(warnMock).toHaveBeenCalled(), { timeout: 10_000 })
       expect(
         warnMock.mock.calls.some(
           (call) =>
@@ -606,11 +607,11 @@ describe('ai-database without semantic search', () => {
       const { PROVIDER_CAPABILITY_MATRIX } = await import('../src/index.js')
 
       expect(PROVIDER_CAPABILITY_MATRIX).toBeDefined()
-      expect(PROVIDER_CAPABILITY_MATRIX.RDBProvider).toBeDefined()
-      expect(PROVIDER_CAPABILITY_MATRIX.RDBProvider.hasSemanticSearch).toBe(false)
+      expect(PROVIDER_CAPABILITY_MATRIX['RDBProvider']).toBeDefined()
+      expect(PROVIDER_CAPABILITY_MATRIX['RDBProvider']!.hasSemanticSearch).toBe(false)
 
-      expect(PROVIDER_CAPABILITY_MATRIX.MemoryProvider).toBeDefined()
-      expect(PROVIDER_CAPABILITY_MATRIX.MemoryProvider.hasSemanticSearch).toBe(true)
+      expect(PROVIDER_CAPABILITY_MATRIX['MemoryProvider']).toBeDefined()
+      expect(PROVIDER_CAPABILITY_MATRIX['MemoryProvider']!.hasSemanticSearch).toBe(true)
     })
   })
 })
@@ -623,7 +624,7 @@ describe('fuzzy operator text fallback', () => {
     setProvider(minimalProvider)
   })
 
-  it('~> uses basic text search when semantic unavailable', async () => {
+  it('~> matches an equal name when semantic unavailable', async () => {
     const schema = {
       Article: {
         title: 'string',
@@ -635,10 +636,10 @@ describe('fuzzy operator text fallback', () => {
       },
     } as const satisfies DatabaseSchema
 
-    const { db } = DB(schema)
+    const { db } = dynamicDB(schema)
 
     // Create categories
-    await db.Category.create({
+    const technology = await db.Category.create({
       name: 'Technology',
       description: 'Tech articles and tutorials',
     })
@@ -648,16 +649,17 @@ describe('fuzzy operator text fallback', () => {
       description: 'Food and recipes',
     })
 
-    // With text fallback, should find "Technology" via basic string matching
     const article = await db.Article.create({
       title: 'New JavaScript Framework',
-      categoryHint: 'Tech', // Basic text match should work
+      categoryHint: 'technology',
     })
 
-    expect(article.$id).toBeDefined()
+    expect(await minimalProvider.get('Article', article.$id)).toMatchObject({
+      category: technology.$id,
+    })
   })
 
-  it('<~ uses basic text search for backward fuzzy', async () => {
+  it('<~ matches an equal name when semantic unavailable', async () => {
     const schema = {
       UserProfile: {
         bio: 'string',
@@ -669,7 +671,7 @@ describe('fuzzy operator text fallback', () => {
       },
     } as const satisfies DatabaseSchema
 
-    const { db } = DB(schema)
+    const { db } = dynamicDB(schema)
 
     // Create topics
     await db.Topic.create({
@@ -682,7 +684,6 @@ describe('fuzzy operator text fallback', () => {
       description: 'Musical arts and instruments',
     })
 
-    // Basic text search should find matching topics
     const profile = await db.UserProfile.create({
       bio: 'I love coding',
       interestsHint: ['Programming', 'Music'],

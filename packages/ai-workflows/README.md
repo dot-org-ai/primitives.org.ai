@@ -10,7 +10,7 @@ You have business logic that needs to react to events, run on schedules, and coo
 import { Workflow } from 'ai-workflows'
 
 const workflow = Workflow($ => {
-  $.on.Customer.created(async (customer, $) => {
+  $.on.Customer.created(async (customer: any, $) => {
     await $.send('Email.welcome', { to: customer.email })
   })
 
@@ -34,21 +34,21 @@ npm install ai-workflows
 
 ### Event Handlers
 
-React to events with the `$.on` pattern. Events follow `Noun.verb` naming:
+React to events with the `$.on` pattern. Events follow `Noun.verb` naming. Their data has the type `unknown`. Give the parameter the type that you expect, such as `(order: Order, $)`. Nothing checks the data against that type, so check data that you do not trust:
 
 ```typescript
 Workflow($ => {
-  $.on.Order.placed(async (order, $) => {
+  $.on.Order.placed(async (order: any, $) => {
     $.log('Processing order', order.id)
     await $.send('Inventory.reserve', { items: order.items })
     await $.send('Payment.charge', { amount: order.total })
   })
 
-  $.on.Payment.completed(async (payment, $) => {
+  $.on.Payment.completed(async (payment: any, $) => {
     await $.send('Order.fulfill', { orderId: payment.orderId })
   })
 
-  $.on.Payment.failed(async (payment, $) => {
+  $.on.Payment.failed(async (payment: any, $) => {
     await $.send('Customer.notify', {
       message: 'Payment failed',
       orderId: payment.orderId
@@ -117,7 +117,7 @@ const processRefund = new CascadeExecutor({
     // Tier 1: Deterministic rules (fastest, cheapest)
     code: {
       name: 'rule-based-refund',
-      execute: async (request) => {
+      execute: async (request: any) => {
         if (request.amount < 50 && request.reason === 'defective') {
           return { approved: true, method: 'original-payment' }
         }
@@ -128,7 +128,7 @@ const processRefund = new CascadeExecutor({
     // Tier 2: AI analysis for complex cases
     generative: {
       name: 'ai-refund-analysis',
-      execute: async (request, ctx) => {
+      execute: async (request: any, ctx) => {
         const analysis = await analyzeRefundRequest(request)
         if (analysis.confidence > 0.9) {
           return { approved: analysis.shouldApprove, reason: analysis.explanation }
@@ -140,7 +140,7 @@ const processRefund = new CascadeExecutor({
     // Tier 3: Agent with tool access
     agentic: {
       name: 'refund-agent',
-      execute: async (request, ctx) => {
+      execute: async (request: any, ctx) => {
         return await refundAgent.process(request)
       }
     },
@@ -148,7 +148,7 @@ const processRefund = new CascadeExecutor({
     // Tier 4: Human review for edge cases
     human: {
       name: 'human-review',
-      execute: async (request) => {
+      execute: async (request: any) => {
         return await createHumanTask({
           type: 'refund-review',
           data: request,
@@ -179,7 +179,7 @@ console.log(`Resolved by ${result.tier} tier in ${result.metrics.totalDuration}m
 For complex workflows with interdependent steps, use the dependency graph to ensure correct execution order:
 
 ```typescript
-import { DependencyGraph, getExecutionLevels } from 'ai-workflows'
+import { CircularDependencyError, DependencyGraph } from 'ai-workflows'
 
 const graph = new DependencyGraph()
 
@@ -198,6 +198,7 @@ try {
   graph.addNode('bad-step', { dependsOn: 'process-payment' })
   graph.addEdge('bad-step', 'fetch-user')  // Would create a cycle!
 } catch (e) {
+  if (!(e instanceof CircularDependencyError)) throw e
   console.log('Caught circular dependency:', e.cyclePath)
 }
 ```
@@ -228,6 +229,49 @@ const levels = getExecutionLevels(steps)
 //   { level: 2, nodes: ['D'] }         // Run after B and C complete
 // ]
 ```
+
+### Graph Execution
+
+Run a `WorkflowBuilder` definition level by level, with independent steps in parallel:
+
+```typescript
+import { DurableGraph, TopologicalExecutor, WorkflowBuilder } from 'ai-workflows/worker'
+
+const graph = DurableGraph.fromBuilder(
+  WorkflowBuilder.create('order')
+    .step('validate', validateOrder)
+    .step('charge', chargePayment).dependsOn('validate')
+    .step('reserve', reserveStock).dependsOn('validate')
+    .step('ship', shipOrder).dependsOn('charge', 'reserve')
+)
+const executor = new TopologicalExecutor(graph, { continueOnError: true })
+
+// Inside a Cloudflare WorkflowEntrypoint. Each step is checkpointed.
+const result = await executor.run(step, event.payload)
+result.results.ship // Step output
+result.errors // Errors by step ID
+result.blocked // Steps skipped because a dependency failed
+
+// In a Worker outside a Workflow. Retries and timeouts apply, but nothing is persisted.
+await executor.run({ orderId: 'order-123' })
+```
+
+Inside a Cloudflare Workflow, a failing step without `retries` is called up to 6 times, because
+Workflows adds 5 retries by default. The same holds for `DurableStep`, and for `ctx.step()` of the
+Cloudflare adapter in `ai-workflows/durable-execution`. A step that must run once, such as a payment
+or a paid model call, needs `.retries({ limit: 0 })` here, `{ retries: { limit: 0 } }` in a
+`DurableStep`, and `{ retries: { attempts: 1 } }` in `ctx.step()`. Outside a Workflow there are no
+default retries, and `step()` of the Cloudflare adapter itself, outside a workflow body, ignores all
+settings. `ctx.step.metadata.retries` of a step in a `TopologicalExecutor`, and `ctx.metadata.retries`
+in a `DurableStep`, report the limit that applies.
+
+Set `maxConcurrency` to limit how many steps run at once. To limit how long a step waits for
+a dependency, use `.dependsOn('charge', { timeout: '30 seconds' })`. A hard dependent then
+fails with `DependencyTimeoutError`. A soft one runs without the result. The dependency itself
+keeps running.
+
+Outside Workflows, store `executor.getStateSnapshot()` and pass it to a new executor as
+`resumeFrom` to continue an interrupted run.
 
 ## Barriers and Joins
 
@@ -272,7 +316,7 @@ const allResults = await barrier.wait()
 Limit parallel executions to prevent overwhelming downstream services:
 
 ```typescript
-const urls = [/* 100 URLs */]
+const urls = ['https://example.com/1', 'https://example.com/2' /* … */]
 
 // Process 5 at a time
 const results = await withConcurrencyLimit(
@@ -290,7 +334,7 @@ Use `on`, `every`, and `send` for global registration outside of a workflow:
 import { on, every, send } from 'ai-workflows'
 
 // Register handlers
-on.Customer.created(async (customer, $) => {
+on.Customer.created(async (customer: any, $) => {
   await $.send('Email.welcome', { to: customer.email })
 })
 
@@ -309,18 +353,30 @@ await send('Customer.created', { name: 'Alice', email: 'alice@example.com' })
 Enable natural language scheduling with an AI-powered cron converter:
 
 ```typescript
-import { setCronConverter } from 'ai-workflows'
+import { write } from 'ai-functions'
+import { setCronConverter, Workflow } from 'ai-workflows'
 
 setCronConverter(async (description) => {
   // Use your AI service to convert natural language to cron
-  const response = await ai.complete(`Convert to cron: "${description}"`)
-  return response.cron
+  const cron = await write`a cron expression with five fields for "${description}", and nothing else`
+  return cron.trim()
 })
 
 // Now you can use natural language
-$.every('first Monday of the month at 9am', handler)
-$.every('every 15 minutes during business hours', handler)
+const workflow = Workflow($ => {
+  $.every('first Monday of the month at 9am', handler)
+  $.every('every 15 minutes during business hours', handler)
+})
 ```
+
+Without a converter, `start()` and `registerWorkflow()` throw for such a schedule. `start()` does not wait for the converter, so check the result:
+
+```typescript
+await workflow.start()
+await workflow.schedulesReady() // rejects if a schedule could not be converted
+```
+
+A workflow in `WorkflowServiceCore` reports a failed conversion through `getErrors()` and `setErrorHandler()`. `retry()` converts it again.
 
 ### Cascade Timeouts
 
@@ -361,6 +417,77 @@ const executor = new CascadeExecutor({
   }
 })
 ```
+
+## Workflow Service
+
+`ai-workflows/worker` hosts workflows for other Workers. Each tenant, environment,
+namespace, branch and variant has its own `WorkflowStateDO` Durable Object.
+
+`WorkflowService` serves one scope, read from the `WORKFLOW_SCOPE` variable. It refuses
+connections until both the scope and the binding are configured. Callers cannot choose a
+scope.
+
+```jsonc
+// wrangler.jsonc
+"durable_objects": {
+  "bindings": [{ "name": "WORKFLOW_STATE", "class_name": "WorkflowStateDO" }]
+},
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkflowStateDO"] }],
+"vars": {
+  "WORKFLOW_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+A host with several tenants authenticates each caller and constructs the connection with that
+caller's grant. The scope is fixed for the connection. `authorize` runs before every
+operation and before a listener receives an event.
+
+```typescript
+import { WorkflowServiceSession } from 'ai-workflows/worker'
+
+const session = await authenticate(request)
+const service = new WorkflowServiceSession(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
+Everyone with access to a scope can read and destroy all of its workflows, for example with
+`clear()`.
+
+**Hosted workflows are stored** in the SQLite storage of the object: definition, state, status,
+history, errors, metrics, delayed events and schedules. They survive idle time, restarts and
+deployments, until you destroy them.
+
+- A change is stored before the call returns. A call that is refused with an error changes
+  nothing. State and event data must be structured-cloneable, and at most about 2 MB for each
+  event and for the state, definition and errors of a workflow together. A delay must end
+  before the year 2189.
+- History keeps the latest 10,000 entries of each workflow, or about 10 MB if that is less.
+- `getAll()`, `find()` and `emitToAll()` read the history of every workflow. `find()` and
+  `emitToAll()` do so a part at a time, but a result must fit in the 128 MB of the object and in the
+  32 MB of an RPC message. Read a large scope with `getAll({ limit, offset })`, or with `list()` and
+  `get()`. `list()`, `listByName()`, `listByStatus()` and `getAggregateMetrics()` do not read
+  history.
+- Delayed events have no limit in number. All those of one workflow must fit in memory.
+- An alarm sends delayed events and runs schedules. If the object stops halfway, the alarm runs
+  again, but each event enters history **exactly once**.
+- Each workflow is stored separately when its events and schedules are due. If that fails, for
+  example because its state leaves no room, it tries again every minute until it succeeds.
+- If a schedule missed several runs, it runs once and continues from there.
+- Listeners are not stored. They are told of an event **at most once**, after it is stored, and
+  end with their connection or when the object restarts. Subscribe again after reconnecting, and
+  read `getEventHistory()` for what you missed.
+
+To run the object on your computer you need Wrangler 4.35 or later. Older versions can lack the
+storage interface that it uses, `ctx.storage.kv`.
+
+Hosted workflows record and announce events; they run no code. Use
+[`DurableGraph`](#graph-execution) with Cloudflare Workflows for steps that must finish.
+
+Handler functions cannot run in another Worker, so a client creates workflows with
+`createFromDefinition()` and listens with `subscribeToEvents()`. To run handlers, use
+`WorkflowServiceCore` in the process that defines them. Each instance has its own workflows.
 
 ## Testing
 

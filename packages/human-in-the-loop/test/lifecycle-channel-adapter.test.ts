@@ -74,12 +74,11 @@ describe('emailAdapter', () => {
     expect(emailAdapter.kind).toBe('email')
   })
 
-  it('deliver returns void (no-op)', async () => {
+  it('deliver says that nothing was delivered', async () => {
     const item = makeItem()
     await store.create(item)
-    // Should not throw; returns undefined
     const result = await emailAdapter.deliver(item, store)
-    expect(result).toBeUndefined()
+    expect(result).toEqual({ delivered: false, notes: expect.stringMatching(/stub/) })
   })
 
   it('deliver does not mutate the store', async () => {
@@ -130,11 +129,11 @@ describe('slackAdapter', () => {
     expect(slackAdapter.kind).toBe('slack')
   })
 
-  it('deliver returns void (no-op)', async () => {
+  it('deliver says that nothing was delivered', async () => {
     const item = makeItem()
     await store.create(item)
     const result = await slackAdapter.deliver(item, store)
-    expect(result).toBeUndefined()
+    expect(result).toEqual({ delivered: false, notes: expect.stringMatching(/stub/) })
   })
 
   it('deliver does not mutate the store', async () => {

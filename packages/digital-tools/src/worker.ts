@@ -7,6 +7,7 @@
  * Uses Cloudflare Workers RPC (WorkerEntrypoint, RpcTarget) for communication.
  */
 
+import { mcpInputSchema, inputRules, objectFields } from './json-schema.js'
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import type { AnyTool, ToolCategory, ToolQuery, MCPTool, ToolSubcategory } from './types.js'
 
@@ -271,18 +272,7 @@ export class ToolServiceCore extends RpcTarget {
     return {
       name: tool.id,
       description: tool.description,
-      inputSchema: {
-        type: 'object',
-        properties: Object.fromEntries(
-          tool.parameters.map((p) => [
-            p.name,
-            typeof p.schema === 'object' && 'type' in p.schema
-              ? { ...p.schema, description: p.description }
-              : { description: p.description },
-          ])
-        ),
-        required: tool.parameters.filter((p) => p.required).map((p) => p.name),
-      },
+      inputSchema: mcpInputSchema(tool),
     }
   }
 
@@ -306,6 +296,10 @@ export class ToolServiceCore extends RpcTarget {
     }
   ): AnyTool {
     const inputSchema = mcpTool.inputSchema
+    const whole = { properties: {}, ...inputSchema }
+    // The input of a tool of MCP is always an object, also if its schema does not say so
+    const fields = objectFields({ ...whole, type: 'object' })
+    const rules = inputRules(whole, mcpTool.name, fields)
     const properties = inputSchema.properties || {}
     const required = inputSchema.required || []
 
@@ -324,6 +318,7 @@ export class ToolServiceCore extends RpcTarget {
       ...(options?.subcategory !== undefined && { subcategory: options.subcategory }),
       ...(options?.tags !== undefined && { tags: options.tags }),
       parameters,
+      ...(rules && { inputRules: rules }),
       handler,
     }
 
@@ -349,7 +344,7 @@ export class ToolServiceCore extends RpcTarget {
  * Main tool service exposed via RPC as WorkerEntrypoint
  *
  * Usage:
- *   const tools = await env.TOOLS.connect()
+ *   const tools = await env.TOOLS.open()
  *   tools.register({ id: 'my.tool', ... })
  *   tools.list()
  *   const result = await tools.executeTool('data.json.parse', { text: '{}' })
@@ -358,8 +353,19 @@ export class ToolService extends WorkerEntrypoint {
   /**
    * Get a tool service instance - returns an RpcTarget that can be used directly
    */
-  connect(): ToolServiceCore {
+  open(): ToolServiceCore {
     return new ToolServiceCore()
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): ToolServiceCore {
+    return this.open()
   }
 }
 

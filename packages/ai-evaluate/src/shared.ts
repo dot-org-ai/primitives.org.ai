@@ -45,6 +45,17 @@ export function normalizeImports(imports: string[] | undefined): string[] | unde
  */
 const PACKAGE_NAME_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
 
+/**
+ * A version, range or tag: `4.17.21`, `^4`, `>=1.2||2.x`, `latest`. Only these characters, because
+ * the version goes into a URL, where `/`, `?` or `#` would select another file.
+ */
+const PACKAGE_VERSION_PATTERN = /^[\w.+^~<>=*|-]+$/
+
+/** Whether a string can be the version of a `dependencies` entry */
+export function isPackageVersion(version: string): boolean {
+  return PACKAGE_VERSION_PATTERN.test(version)
+}
+
 /** A bare import specifier split into its package name and version range */
 export interface ImportSpecifier {
   /** Package name, scope included: `lodash`, `@scope/pkg` */
@@ -66,9 +77,7 @@ export function parseImportSpecifier(specifier: string): ImportSpecifier | null 
   const at = specifier.lastIndexOf('@')
   const [name, version] =
     at > 0 ? [specifier.slice(0, at), specifier.slice(at + 1)] : [specifier, 'latest']
-  if (!PACKAGE_NAME_PATTERN.test(name) || version.length === 0 || /\s/.test(version)) {
-    return null
-  }
+  if (!isPackageName(name) || !isPackageVersion(version)) return null
   return { name, version }
 }
 
@@ -150,20 +159,171 @@ export const SANDBOX_URL = 'http://sandbox/execute'
 export const EVALUATE_PATH = '/evaluate'
 
 /**
- * cyrb53: fast, well-distributed ~53-bit string hash. A cache key, not a
- * security hash.
+ * Header of a request for `EVALUATE_PATH`: how many milliseconds the work before the script may
+ * take. A duration, because the clocks of two processes can differ. Without it there is no limit.
  */
-export const cyrb53 = (input: string): string => {
-  let h1 = 0xdeadbeef
-  let h2 = 0x41c6ce57
-  for (let i = 0; i < input.length; i++) {
-    const ch = input.charCodeAt(i)
-    h1 = Math.imul(h1 ^ ch, 2654435761)
-    h2 = Math.imul(h2 ^ ch, 1597334677)
+export const START_LIMIT_HEADER = 'x-ai-evaluate-start-limit-ms'
+
+/** Characters that break a line or change how a terminal shows a text */
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu
+
+/** The most characters of a text to show, because a package can choose the text */
+const MAX_PUBLIC_TEXT = 2000
+
+/**
+ * The start of an address: a scheme with a slash, a scheme of the network also without one, which
+ * `new URL()` accepts, or two slashes. All of it can be percent-encoded, more than once. The first
+ * part finds a local address, such as `file:///a.js:10:5`, which stays as it is. With a host, as in
+ * `file://me:password@host`, it is not local.
+ */
+const ADDRESS = (() => {
+  const colon = '(?::|%(?:25)*3a)'
+  const slash = '(?:[\\\\/]|%(?:25)*(?:2f|5c))'
+  const network = '[a-z\\d+.-]*(?:https?|ftp|ssh|(?<![a-z])(?:wss?|git))'
+  return new RegExp(
+    `(?<local>(?<![\\w+.-])(?:file|virtual):(?![\\\\/]{2}[^\\\\/])[\\\\/]*)|` +
+      `[a-z][a-z\\d+.-]+${colon}${slash}|${network}${colon}|${slash}{2}(?=\\S)`,
+    'gi'
+  )
+})()
+
+/** The text up to the last `@`, encoded or not, and the rest of its word */
+const UP_TO_LAST_AT = /^.*(?:@|%(?:25)*40)\S*/s
+
+/** A colon after the host without a port, so before it there can be a user and after it a password */
+const NO_PORT =
+  /(?:[\\/]{2}|^(?:[a-z][a-z\d+.-]*:)?[\\/]*)(?:\[[^\]]*\]|[^:\\/?#[]*):(?!\d*(?::\d+)*:?(?:[\\/?#()"'`,.;\]}<>]|$))/i
+
+/**
+ * An address of a service that this package calls, without another address in it. A line and column
+ * can follow, as in `:10:5:`.
+ */
+const OWN_ADDRESS =
+  /^https:\/\/(?:registry\.npmjs\.org|esm\.sh)\/(?!.*(?:[:\\]|\/\/)(?!(?:\d+(?::\d+)?)?[:),.'"]*$))/s
+
+/**
+ * A text that is safe to show: short, on one line, and without the secrets of the addresses in it.
+ * A registry can sign the address of a package archive, or have a password in it.
+ *
+ * An address comes without its query and fragment. If an `@` is in it or anywhere after it, there can
+ * be a password up to there, so `(address)` stands for all of that. This hides too much rather than
+ * too little. It also stands for an address with a colon after the host and no port. Only the services
+ * that this package calls can have an `@` in the path.
+ *
+ * It cannot recognise a secret in the path of an address without an `@`.
+ */
+export function publicText(text: string): string {
+  // Only what can be shown needs to be clean, and the rest can be long
+  let line = ''
+  let end = 0
+  for (const { index: start, 0: found } of text.matchAll(CONTROL)) {
+    line += text.slice(end, start) + ' '
+    end = start + found.length
+    if (line.length > MAX_PUBLIC_TEXT) break
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+  line += text.slice(end)
+  const lastAt = UP_TO_LAST_AT.exec(line)?.[0].length ?? 0
+  let shown = ''
+  let index = 0
+  for (const { index: start, 0: found, groups } of line
+    .slice(0, MAX_PUBLIC_TEXT)
+    .matchAll(ADDRESS)) {
+    if (start < index || groups?.['local']) continue
+    shown += line.slice(index, start)
+    const length = line.slice(start).search(/\s|$/)
+    index = start + Math.max(length, found.length)
+    const address = decoded(line.slice(start, Math.min(index, MAX_PUBLIC_TEXT)))
+    const isOwn = OWN_ADDRESS.test(address ?? '') && line.startsWith('https://', start)
+    if (!isOwn && start < lastAt) index = Math.max(index, lastAt)
+    const isHidden =
+      address === undefined ||
+      (!isOwn &&
+        (start < lastAt ||
+          address.includes('@') ||
+          NO_PORT.test(address) ||
+          index > MAX_PUBLIC_TEXT))
+    shown += isHidden ? '(address)' : address.replace(/[?#].*/s, '').replace(CONTROL, ' ')
+  }
+  shown += line.slice(index, Math.max(index, MAX_PUBLIC_TEXT))
+  const isCut = Math.max(line.length, shown.length) > MAX_PUBLIC_TEXT
+  return isCut ? shown.slice(0, MAX_PUBLIC_TEXT) + '…' : shown
+}
+
+/** Without percent-encoding, however often it was applied, or `undefined` if that is not possible */
+function decoded(text: string): string | undefined {
+  try {
+    for (;;) {
+      const once = decodeURIComponent(text)
+      if (once === text) return text
+      text = once
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/** The first 32 bits of the fractional parts of `root` of the first `count` primes */
+function primeConstants(count: number, root: (prime: number) => number): Uint32Array {
+  const primes: number[] = []
+  for (let n = 2; primes.length < count; n++) if (primes.every((p) => n % p !== 0)) primes.push(n)
+  return Uint32Array.from(primes, (prime) => (root(prime) % 1) * 2 ** 32)
+}
+
+const SHA256_START = primeConstants(8, Math.sqrt)
+const SHA256_ROUNDS = primeConstants(64, Math.cbrt)
+
+/**
+ * SHA-256 of bytes, or of text as UTF-8, in hexadecimal. Written out because the ids that use it are
+ * calculated synchronously: `crypto.subtle` is asynchronous, and `node:crypto` needs a compatibility
+ * flag on the host worker.
+ */
+export function sha256(input: string | Uint8Array): string {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input
+  // The message, a 1 bit, zeros, and the length in bits as 64 bits, in blocks of 64 bytes
+  const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64)
+  padded.set(bytes)
+  padded[bytes.length] = 0x80
+  const view = new DataView(padded.buffer)
+  view.setUint32(padded.length - 8, Math.floor(bytes.length / 2 ** 29))
+  view.setUint32(padded.length - 4, bytes.length * 8)
+
+  const rotate = (x: number, by: number) => (x >>> by) | (x << (32 - by))
+  const state = SHA256_START.slice()
+  const words = new Uint32Array(64)
+  for (let block = 0; block < padded.length; block += 64) {
+    for (let i = 0; i < 16; i++) words[i] = view.getUint32(block + i * 4)
+    for (let i = 16; i < 64; i++) {
+      const x = words[i - 15]!
+      const y = words[i - 2]!
+      words[i] =
+        words[i - 16]! +
+        (rotate(x, 7) ^ rotate(x, 18) ^ (x >>> 3)) +
+        words[i - 7]! +
+        (rotate(y, 17) ^ rotate(y, 19) ^ (y >>> 10))
+    }
+    let [a, b, c, d, e, f, g, h] = state as unknown as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number
+    ]
+    for (let i = 0; i < 64; i++) {
+      const t1 =
+        h +
+        (rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25)) +
+        ((e & f) ^ (~e & g)) +
+        SHA256_ROUNDS[i]! +
+        words[i]!
+      const t2 = (rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))
+      ;[h, g, f, e, d, c, b, a] = [g, f, e, (d + t1) | 0, c, b, a, (t1 + t2) | 0]
+    }
+    for (const [i, word] of [a, b, c, d, e, f, g, h].entries()) state[i]! += word
+  }
+  return Array.from(state, (word) => word.toString(16).padStart(8, '0')).join('')
 }
 
 /**
@@ -182,9 +342,10 @@ export function stableStringify(value: unknown): string {
         v instanceof ArrayBuffer
           ? new Uint8Array(v)
           : new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
-      return { $bytes: bytes.byteLength, $hash: cyrb53(String.fromCharCode(...bytes)) }
+      return { $bytes: bytes.byteLength, $hash: sha256(bytes) }
     }
-    const sorted: Record<string, unknown> = {}
+    // Without a prototype, so that a key named `__proto__` is a key like any other
+    const sorted: Record<string, unknown> = Object.create(null)
     for (const key of Object.keys(v as Record<string, unknown>).sort()) {
       sorted[key] = (v as Record<string, unknown>)[key]
     }
@@ -230,10 +391,10 @@ function workerIdentity(spec: WorkerCode) {
  * (`SANDBOX_JSON_MODULE`) - a `'cached'` isolate whose env holds sandbox A's
  * `SandboxHost` stub is never handed sandbox B's script.
  *
- * Uses a stable (sorted-key) JSON serialization hashed with cyrb53.
+ * Uses a stable (sorted-key) JSON serialization hashed with SHA-256.
  */
 export const workerCodeId = (spec: WorkerCode): string =>
-  `sandbox-${cyrb53(stableStringify(workerIdentity(spec)))}`
+  `sandbox-${sha256(stableStringify(workerIdentity(spec)))}`
 
 /**
  * Create an error result with consistent structure

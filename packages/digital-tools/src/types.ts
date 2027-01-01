@@ -312,8 +312,8 @@ export type IdentityRef = string
 /**
  * Payment rail used to satisfy a tool's `pricing` requirement.
  *
- * Minimal local definition — the canonical type will come from
- * `id.org.ai` (PaymentBroker) once that package is published.
+ * @deprecated Use {@link ToolHandlerContext.paymentReceipt}, whose `rail` is the `PaymentRail` of
+ * `id.org.ai` (`{ protocol, method, network?, asset? }`). This type keeps working.
  */
 export interface PaymentRail {
   /** Rail used to settle the payment */
@@ -341,7 +341,7 @@ export interface AuthRequirement {
  *
  * When present, callers must satisfy this before the handler runs;
  * the broker (id.org.ai) negotiates an acceptable rail and injects
- * a `PaymentRail` into the handler context.
+ * a `PaymentReceipt` into the handler context.
  */
 export interface PaymentRequired {
   /** MDXLD type discriminator */
@@ -388,10 +388,10 @@ export interface ToolHandlerContext {
    */
   identity: Identity | IdentityRef
   /**
-   * Backwards-compatible local `PaymentRail` shape. Older dispatchers
-   * may set this; new code should prefer {@link paymentReceipt} which
-   * carries the full id.org.ai receipt (txRef, settledAt, response
-   * header, …).
+   * Local `PaymentRail` shape, which older dispatchers may set. `wrapTool()` does not.
+   *
+   * @deprecated Use {@link paymentReceipt}, which carries the full id.org.ai receipt (txRef,
+   * settledAt, response header, …).
    */
   payment?: PaymentRail
   /**
@@ -523,6 +523,12 @@ export interface Tool<TInput = unknown, TOutput = unknown> {
   /** Input parameters */
   parameters: ToolParameter[]
 
+  /**
+   * What the JSON Schema of the input says beside `parameters`, such as `anyOf` or `$defs`. Its
+   * `required` has the names that are no parameter. `defineTool()` sets it.
+   */
+  inputRules?: JSONSchema
+
   /** Output definition */
   output?: ToolOutput
 
@@ -596,7 +602,10 @@ export interface DefineToolOptions<TInput, TOutput> {
   category: ToolCategory
   /** Subcategory */
   subcategory?: ToolSubcategory
-  /** Input schema (Zod or JSON Schema) */
+  /**
+   * Input schema (Zod or JSON Schema). The fields of an object become the parameters. Any other input,
+   * such as a list or a dictionary, becomes the parameter `input`, and the handler gets `{ input }`.
+   */
   input: Schema
   /** Output schema (optional) */
   output?: Schema
@@ -661,6 +670,7 @@ export interface ToolResult<TOutput = unknown> {
   error?: {
     code: string
     message: string
+    /** What the tool threw. JSON and copies of the error leave it out, because it can hold secrets. */
     details?: unknown
   }
   /** Execution metadata */

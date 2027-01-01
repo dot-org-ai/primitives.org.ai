@@ -28,6 +28,9 @@ _Avoid_: Entity, instance, record.
 **Action**: A `subject --verb--> object` triple with status, timestamp, and lifecycle. Unified record — graph edge, event, audit entry — all in one shape.
 _Avoid_: Event (Actions surface as events but the durable record is the Action), transaction.
 
+**Action status**: Where an Action stands: `pending`, `active`, `completed`, `failed`, `cancelled` or `refused`. The one list is in `digital-objects/action-status`. Approval is not a status: an approved Action is still `pending` until it starts. `refused` means it was not allowed to run, and `failed` means it ran and broke.
+_Avoid_: running, executing, in_progress, approved, done (`normalizeActionStatus` reads them).
+
 **Journal** — The ordered history of committed changes for one owner. Change data capture (CDC) carries these changes to readers.
 _Avoid_ — A snapshot, a list of deliveries.
 
@@ -91,6 +94,9 @@ _Avoid_: Function, capability.
 **Task**: An issue-shaped work item — title, body, comments, labels, dependencies, assignees. A specialization of Action with project-management metadata. Generates many child Actions over its lifecycle, including one terminal Action that records the actual work.
 _Avoid_: Job, ticket, work item.
 
+**AgentSession**: One run of an Agent, from start to end, with how it ended and what it used. Its transcript is Events, not part of the record.
+_Avoid_: Session alone (MCP's handshake and the web login), browser session, visit.
+
 **Channel Adapter**: A concrete way a Worker is reached — Vercel Chat SDK (default for humans), web, mobile (Expo), email, Slack, agent runtime. Satisfies the Worker `dispatch` port.
 _Avoid_: Transport, integration.
 
@@ -129,6 +135,15 @@ _Avoid_ — The operating model as a whole.
 
 **Business capability** — An ability the business can demonstrate under stated conditions. A customer offer depends on one or more capabilities and adds its own terms.
 _Avoid_ — A permission to invoke a tool, an advertised feature alone.
+
+**Change**: A proposed edit to Things, reviewed and merged, with the base Version of each. Its status is `open`, `reviewing`, `merged` or `closed`. A revert is a new Change.
+_Avoid_: Pull request (its git form), proposal, revision, branch.
+
+**Decision**: An immutable record of a choice and why it was made, such as merging or refusing a Change. Only a later Decision supersedes it.
+_Avoid_: Approval (allows one pending Action), verdict, resolution.
+
+**Setting**: A named value that a namespace sets. It is inherited from the parent in the operating tree, and can be overridden.
+_Avoid_: Policy (a rule), config, preference, option.
 
 ## Relationships
 

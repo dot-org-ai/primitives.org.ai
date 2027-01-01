@@ -9,7 +9,6 @@
 import type {
   PrimitiveType,
   FieldDefinition,
-  EntitySchema,
   DatabaseSchema,
   ParsedField,
   ParsedEntity,
@@ -77,6 +76,12 @@ const VALID_FIELD_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 // =============================================================================
 // Validation Functions
 // =============================================================================
+
+/** Whether a text has a `<` and later a `>` */
+function hasTag(text: string): boolean {
+  const start = text.indexOf('<')
+  return start >= 0 && text.includes('>', start)
+}
 
 /**
  * Validate an entity name
@@ -442,6 +447,17 @@ export function validateOperatorTarget(
 
   // Handle backref syntax
   if (baseType.includes('.')) {
+    if (baseType.includes('|', baseType.indexOf('.'))) {
+      const members = baseType.split('|').map((member) => member.trim().split('.'))
+      const name = members.find((member) => member[1])?.[1]
+      throw new SchemaValidationError(
+        `Invalid operator target '${targetType}' for field '${fieldName}': write the back reference once, after the last type. Every type gets it. Use '${members
+          .map(([type]) => type)
+          .join('|')}.${name ?? 'name'}'.`,
+        'INVALID_OPERATOR',
+        fieldName
+      )
+    }
     const parts = baseType.split('.')
     const [typePart, backrefPart] = parts
     baseType = typePart!
@@ -509,7 +525,7 @@ export function validateOperatorTarget(
     }
 
     // Check for XSS
-    if (/<[^>]*>|javascript:|onerror|onclick/i.test(baseType)) {
+    if (hasTag(baseType) || /javascript:|onerror|onclick/i.test(baseType)) {
       throw new SchemaValidationError(
         `Invalid operator target '${targetType}' for field '${fieldName}': contains potentially dangerous HTML or JavaScript.`,
         'INVALID_OPERATOR',
@@ -547,7 +563,8 @@ export function validateOperatorSyntax(definition: string, fieldName: string): v
 
   // Check for empty union members in operator-based definitions
   // Match operator followed by type(s), then check for empty union members
-  const operatorMatch = definition.match(/(->|~>|<-|<~)(.+)$/)
+  const lastLine = definition.split(/[\n\r\u2028\u2029]/).at(-1)!
+  const operatorMatch = lastLine.match(/(->|~>|<-|<~)(.+)$/)
   if (operatorMatch) {
     const targetPart = operatorMatch[2]!
     // Strip modifiers (?, []) from end for union validation
@@ -747,6 +764,8 @@ export function isPrimitiveType(type: string): boolean {
  * // => { name: 'author', type: 'Author', isRelation: true, relatedType: 'Author', backref: 'posts' }
  * ```
  *
+ * A union has one backref for all its types, after the last: `'->Person|Company.deals'`.
+ *
  * @example Forward fuzzy relation
  * ```ts
  * parseField('category', '~>Category')
@@ -819,11 +838,17 @@ export function parseField(name: string, definition: FieldDefinition): ParsedFie
     type = type.slice(0, -2)
   }
 
+  // `Person|Person` is no union, but one type. The last one can have a backref.
+  if (operator && !unionTypes && type.includes('|')) {
+    type = type.slice(type.lastIndexOf('|') + 1).trim()
+  }
+
   // Check for relation (contains a dot for backref)
   if (type.includes('.')) {
     isRelation = true
     const [entityName, backrefName] = type.split('.')
-    relatedType = entityName
+    // The backref of a union is that of every type
+    relatedType = unionTypes?.[0] ?? entityName
     backref = backrefName
     type = entityName!
   } else if (
@@ -891,7 +916,8 @@ export function parseField(name: string, definition: FieldDefinition): ParsedFie
  * ## Automatic Backref Creation
  *
  * When a field specifies a backref (e.g., `author: 'Author.posts'`), the inverse
- * relation is automatically created on the related entity if it doesn't exist.
+ * relation is automatically created on the related entity if it doesn't exist. For a union, such as
+ * `'->Person|Company.deals'`, that is on every type.
  *
  * @param schema - The raw database schema definition
  * @returns Parsed schema with resolved entities and bi-directional relationships
@@ -990,7 +1016,7 @@ export function parseSchema(schema: DatabaseSchema): ParsedSchema {
       if (field.isRelation && field.relatedType && field.operator) {
         // Only validate fields with explicit operators
         // Skip self-references (valid)
-        if (field.relatedType === entityName) continue
+        if (field.relatedType === entityName && !field.unionTypes) continue
 
         // For union types, validate each type in the union individually
         // But only if at least one union type exists in the schema
@@ -1032,19 +1058,21 @@ export function parseSchema(schema: DatabaseSchema): ParsedSchema {
   for (const [entityName, entity] of entities) {
     for (const [fieldName, field] of entity.fields) {
       if (field.isRelation && field.relatedType && field.backref) {
-        const relatedEntity = entities.get(field.relatedType)
-        if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
-          // Auto-create the inverse relation
-          // If Post.author -> Author.posts, then Author.posts -> Post[]
-          relatedEntity.fields.set(field.backref, {
-            name: field.backref,
-            type: entityName,
-            isArray: true, // Backref is always an array
-            isOptional: false,
-            isRelation: true,
-            relatedType: entityName,
-            backref: fieldName, // Points back to the original field
-          })
+        for (const type of field.unionTypes ?? [field.relatedType]) {
+          const relatedEntity = entities.get(type)
+          if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
+            // Auto-create the inverse relation
+            // If Post.author -> Author.posts, then Author.posts -> Post[]
+            relatedEntity.fields.set(field.backref, {
+              name: field.backref,
+              type: entityName,
+              isArray: true, // Backref is always an array
+              isOptional: false,
+              isRelation: true,
+              relatedType: entityName,
+              backref: fieldName, // Points back to the original field
+            })
+          }
         }
       }
     }

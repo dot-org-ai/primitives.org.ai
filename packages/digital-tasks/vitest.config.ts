@@ -1,4 +1,12 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { configDefaults } from 'vitest/config'
+import { nodeTests } from './vitest.node.config'
+import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
+
+endWorkerdOnExit()
 
 export default defineWorkersConfig({
   test: {
@@ -18,11 +26,23 @@ export default defineWorkersConfig({
           durableObjects: {
             TASK_STATE: 'TaskStateDO',
           },
+          // The one scope that open() serves
+          bindings: {
+            TASK_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
+          },
         },
       },
     },
 
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    setupFiles: ['./test/support/offline.ts'],
+    include: ['test/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, ...nodeTests],
     testTimeout: 60000,
     hookTimeout: 30000,
 

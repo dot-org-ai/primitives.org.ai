@@ -20,6 +20,28 @@
  * Integration tests against a real ClickHouse instance are out of scope.
  */
 
+import {
+  acceptsTheWrongType,
+  deletesActionsWithTheLastRecord,
+  deletesOnlyItsRelations,
+  findsRelationsWithTheWrongType,
+  followsAChangedMatch,
+  followsAChangedReference,
+  keepsOneEdgePerRelation,
+  keepsTheTypeOfAGivenId,
+  keepsTheTypesOfAResolvedList,
+  keepsTheTypesOnUpdate,
+  refusesAnObjectAsId,
+  storesTheTypeOfAGivenId,
+  searchesVectorsOfTheType,
+  tellsTypesApart,
+  unrelatesOnlyTheType,
+  unrelatesWithTheWrongType,
+  updatesFromACopy,
+  writesEdgesOfLongIds,
+} from './relations-of-two-types.js'
+import { storesCopiesOfRecords } from './record-copies.js'
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   ClickHouseProvider,
@@ -82,7 +104,7 @@ class FakeChStore {
   actions = new Map<string, ActionRow>()
   verbs = new Map<string, VerbRow>()
   embeddings = new Map<string, EmbeddingChRow>() // key = ns:type:thing_id
-  log: Array<{ sql: string; body?: string }> = []
+  log: Array<{ sql: string; body?: string; params?: Readonly<Record<string, string>> }> = []
 
   thingKey(ns: string, type: string, id: string): string {
     return `${ns}:${type}:${id}`
@@ -101,8 +123,8 @@ class FakeChStore {
 }
 
 function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
-  return async (sql: string, body?: string): Promise<string> => {
-    store.log.push(body !== undefined ? { sql, body } : { sql })
+  return async (sql, body, params = {}): Promise<string> => {
+    store.log.push(body !== undefined ? { sql, body } : { sql, params })
     const trimmed = sql.trim()
     const head = trimmed.split(/\s+/)[0]?.toUpperCase()
 
@@ -195,7 +217,7 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
     // SELECT statements ending in FORMAT JSON
     if (head === 'SELECT') {
       // embeddings JOIN things — vectorSearch
-      if (/FROM\s+\w+\.embeddings\s+FINAL\s+e/i.test(trimmed)) {
+      if (/FROM\s+\w+\.embeddings\s+AS\s+e\s+FINAL/i.test(trimmed)) {
         return jsonResp(vectorSearchFromChStore(store, trimmed))
       }
       // verbs reads
@@ -221,7 +243,7 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
         const ns = matchEq(trimmed, 'a.ns') ?? ''
         const subject = matchEq(trimmed, 'a.subject') ?? ''
         const verb = matchEq(trimmed, 'a.verb') ?? ''
-        const matches: Array<{ id: string; type: string; data: string }> = []
+        const matches: Array<Record<string, string>> = []
         for (const a of store.actions.values()) {
           if (a.ns !== ns) continue
           if (a.subject !== subject) continue
@@ -230,7 +252,10 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
           // Find any thing with id == a.object in this ns
           for (const t of store.things.values()) {
             if (t.ns === ns && t.id === a.object) {
-              matches.push({ id: t.id, type: t.type, data: JSON.stringify(t.data) })
+              matches.push({
+                ...{ id: t.id, type: t.type, data: JSON.stringify(t.data) },
+                ...{ relation_id: a.id, relation_data: JSON.stringify(a.data) },
+              })
             }
           }
         }
@@ -240,9 +265,16 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
         return jsonResp(queryActionsFromStore(store, trimmed))
       }
+      // The store keeps one row per id, so there is never a second creation to find
+      if (/^SELECT count\(\)/i.test(trimmed)) return jsonResp([{ count: '0' }])
+      if (/^SELECT DISTINCT type/i.test(trimmed)) {
+        const [ns, id] = [matchEq(trimmed, 'ns'), matchEq(trimmed, 'id')]
+        const found = [...store.things.values()].filter((t) => t.ns === ns && t.id === id)
+        return jsonResp(found.map(({ type }) => ({ record_type: type })))
+      }
       // things reads
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
-        return jsonResp(queryThingsFromStore(store, trimmed))
+        return jsonResp(queryThingsFromStore(store, trimmed, params))
       }
       // analyticsQuery pass-through
       return jsonResp([])
@@ -254,31 +286,31 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
         const ns = matchEq(trimmed, 'ns') ?? ''
         const type = matchEq(trimmed, 'type') ?? ''
         const id = matchEq(trimmed, 'id') ?? ''
-        store.things.delete(store.thingKey(ns, type, id))
+        const createdAt = trimmed.match(/'createdAt'\) = '([^']+)'/)?.[1]
+        const key = store.thingKey(ns, type, id)
+        if (createdAt && store.things.get(key)?.data['createdAt'] !== createdAt) return ''
+        store.things.delete(key)
         return ''
       }
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
-        // Two shapes: cascade-from-thing (subject = X OR object = X) and unrelate
+        // Two shapes: cascade-from-thing (subject = X OR object = X, with types or not) and unrelate
         const ns = matchEq(trimmed, 'ns') ?? ''
-        const verb = matchEq(trimmed, 'verb')
-        if (verb) {
+        const list = trimmed.match(/ id IN \((.*)\)/)?.[1]
+        if (list) {
           // unrelate
-          const subject = matchEq(trimmed, 'subject') ?? ''
-          const object = matchEq(trimmed, 'object') ?? ''
-          for (const [aid, a] of store.actions) {
-            if (a.ns === ns && a.verb === verb && a.subject === subject && a.object === object) {
-              store.actions.delete(aid)
-            }
+          for (const [, aid] of list.matchAll(/'([^']*)'/g)) {
+            if (store.actions.get(aid!)?.ns === ns) store.actions.delete(aid!)
           }
           return ''
         }
         // cascade
-        const idMatch = trimmed.match(/subject\s*=\s*'([^']+)'\s+OR\s+object\s*=\s*'\1'/)
-        const id = idMatch?.[1] ?? ''
+        const id = matchEq(trimmed, 'subject')
+        const fromType = trimmed.match(/'fromType'\) = '([^']+)'/)?.[1]
+        const toType = trimmed.match(/'toType'\) = '([^']+)'/)?.[1]
         for (const [aid, a] of store.actions) {
-          if (a.ns === ns && (a.subject === id || a.object === id)) {
-            store.actions.delete(aid)
-          }
+          const isFrom = a.subject === id && (!fromType || a.data['fromType'] === fromType)
+          const isTo = a.object === id && (!toType || a.data['toType'] === toType)
+          if (a.ns === ns && (isFrom || isTo)) store.actions.delete(aid)
         }
         return ''
       }
@@ -301,7 +333,11 @@ function jsonResp<T>(rows: T[]): string {
   return JSON.stringify({ data: rows, rows: rows.length })
 }
 
-function queryThingsFromStore(store: FakeChStore, sql: string): Array<Record<string, unknown>> {
+function queryThingsFromStore(
+  store: FakeChStore,
+  sql: string,
+  params: Readonly<Record<string, string>>
+): Array<Record<string, unknown>> {
   const ns = matchEq(sql, 'ns') ?? ''
   const type = matchEq(sql, 'type') ?? ''
 
@@ -313,33 +349,22 @@ function queryThingsFromStore(store: FakeChStore, sql: string): Array<Record<str
     return [{ data: JSON.stringify(row.data) }]
   }
 
-  // search(): data ILIKE '%query%'
-  if (/data\s+ILIKE\s+'/i.test(sql)) {
-    const pm = sql.match(/data\s+ILIKE\s+'%([^']*)%'/i)
-    const needle = (pm?.[1] ?? '').toLowerCase()
-    const limitMatch = sql.match(/LIMIT\s+(\d+)/i)
-    const limit = limitMatch ? Number(limitMatch[1]) : 100
-    const matches = [...store.things.values()].filter(
-      (t) => t.ns === ns && t.type === type && JSON.stringify(t.data).toLowerCase().includes(needle)
-    )
-    matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    return matches.slice(0, limit).map((t) => ({ id: t.id, data: JSON.stringify(t.data) }))
-  }
-
-  // list(): JSON field predicates are evaluated before LIMIT N OFFSET M.
-  const limitMatch = sql.match(/LIMIT\s+(\d+)/i)
-  const offsetMatch = sql.match(/OFFSET\s+(\d+)/i)
-  const limit = limitMatch ? Number(limitMatch[1]) : 1000
-  const offset = offsetMatch ? Number(offsetMatch[1]) : 0
+  // list() and search(): filters are parameters, whose names are in the SQL
   let matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
-  for (const [, key, value] of sql.matchAll(/JSONExtractString\(data, '([^']+)'\) = '([^']*)'/g)) {
-    const strict = sql.includes(`JSONType(data, '${key}') = 'String'`)
-    matches = matches.filter((t) => {
-      const field = t.data[key!]
-      return strict ? field === value : String(field ?? '') === value
-    })
+  const query = sql.match(/positionCaseInsensitiveUTF8\(data, \{(\w+):String\}\)/)?.[1]
+  if (query) {
+    const needle = params[query]!.toLowerCase()
+    matches = matches.filter((t) => JSON.stringify(t.data).toLowerCase().includes(needle))
+  }
+  for (const [, key, value] of sql.matchAll(
+    /JSONExtractString\(data, \{(\w+):String\}\) = \{(\w+):String\}/g
+  )) {
+    expect(sql).toContain(`JSONType(data, {${key}:String}) = 'String'`)
+    matches = matches.filter((t) => t.data[params[key!]!] === params[value!])
   }
   matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const limit = Number(sql.match(/LIMIT\s+(\d+)/i)?.[1] ?? Infinity)
+  const offset = Number(sql.match(/OFFSET\s+(\d+)/i)?.[1] ?? 0)
   return matches.slice(offset, offset + limit).map((t) => ({
     id: t.id,
     data: JSON.stringify(t.data),
@@ -396,7 +421,7 @@ function queryActionsFromStore(store: FakeChStore, sql: string): Array<Record<st
 
   const limitMatch = sql.match(/LIMIT\s+(\d+)/i)
   const offsetMatch = sql.match(/OFFSET\s+(\d+)/i)
-  const limit = limitMatch ? Number(limitMatch[1]) : 1000
+  const limit = limitMatch ? Number(limitMatch[1]) : Infinity
   const offset = offsetMatch ? Number(offsetMatch[1]) : 0
 
   return acts.slice(offset, offset + limit).map((a) => ({
@@ -440,7 +465,8 @@ function vectorSearchFromChStore(store: FakeChStore, sql: string): Array<Record<
   const hits: Row[] = []
   for (const e of store.embeddings.values()) {
     if (e.ns !== ns) continue
-    if (e.type !== type) continue
+    // The join is by id, unless the statement also compares the types
+    if (/t\.type = e\.type/.test(sql) && e.type !== type) continue
     const t = store.things.get(store.thingKey(ns, type, e.thing_id))
     if (!t) continue
     const score = computeChScore(e.embedding, queryVec, metric)
@@ -630,6 +656,60 @@ describe('ClickHouseProvider — Tier 1 CRUD', () => {
     expect(page.map((event) => event['$id'])).toEqual(['event-098', 'event-100'])
   })
 
+  it('list() returns every record unless limited', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({ id: `i${n}`, type: 'Item', data: {} }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.list('Item')).toHaveLength(1500)
+    expect(await adapter.list('Item', { offset: 1400 })).toHaveLength(100)
+    expect(await adapter.list('Item', { limit: Infinity })).toHaveLength(1500)
+    expect(await adapter.list('Item', { limit: 0 })).toEqual([])
+  })
+
+  it('list() sorts by a field that is a parameter', async () => {
+    await adapter.list('User', { orderBy: 'age', order: 'desc' })
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).toMatch(/ORDER BY .* DESC, id/)
+    expect(sql).not.toContain('age')
+    expect(Object.values(params!)).toContain('age')
+  })
+
+  it('search() applies where, limit and offset, and returns every match by default', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({
+      id: `i${String(n).padStart(4, '0')}`,
+      type: 'Item',
+      data: { label: 'match', team: n % 2 ? 'odd' : "e'ven" },
+    }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.search('Item', 'match')).toHaveLength(1500)
+
+    const where = { team: "e'ven" }
+    const page = await adapter.search('Item', 'match', { where, offset: 748, limit: 10 })
+    expect(page.map((r) => r['$id'])).toEqual(['i1496', 'i1498'])
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).not.toMatch(/ven|match/)
+    expect(Object.values(params!)).toEqual(expect.arrayContaining(['team', "e'ven", 'match']))
+  })
+
+  it('list() rejects a response that ClickHouse cut short', async () => {
+    for (const response of ['{"data":[{"id":"a","data":"{}"},', '{"data":[],"exception":"boom"}']) {
+      const provider = new ClickHouseProvider({ fetcher: async () => response })
+      await expect(provider.list('User')).rejects.toThrow('ClickHouse')
+    }
+  })
+
+  it('sends parameters escaped in the URL', async () => {
+    const urls: string[] = []
+    const fetcher = createClickHouseHttpFetcher({
+      url: 'http://ch',
+      fetchImpl: async (url) => {
+        urls.push(String(url))
+        return new Response('')
+      },
+    })
+    await fetcher('SELECT {p0:String}', undefined, { p0: 'a\\b\tc\nd&e' })
+    expect(new URL(urls[0]!).searchParams.get('param_p0')).toBe('a\\\\b\\tc\\nd&e')
+  })
+
   it('search() returns rows matching the query', async () => {
     await adapter.create('User', 'u1', { name: 'Alice', team: 'engineering' })
     await adapter.create('User', 'u2', { name: 'Bob', team: 'sales' })
@@ -647,6 +727,26 @@ describe('ClickHouseProvider — Tier 1 CRUD', () => {
     expect(updated['team']).toBe('eng')
   })
 
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    await new Promise((r) => setTimeout(r, 5))
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+    const [row] = store.things.values()
+    expect(String(row!.created_at)).toContain(String(created['createdAt']).slice(11, 23))
+  })
+
+  it('update() removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { team: undefined })
+    expect(updated).not.toHaveProperty('team')
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('team')
+  })
+
   it('update() throws EntityNotFoundError for missing rows', async () => {
     await expect(adapter.update('User', 'missing', { x: 1 })).rejects.toThrow()
   })
@@ -660,6 +760,42 @@ describe('ClickHouseProvider — Tier 1 CRUD', () => {
 
   it('delete() returns false for missing rows', async () => {
     expect(await adapter.delete('User', 'missing')).toBe(false)
+  })
+
+  const failing = (error: unknown) => {
+    const fetcher = makeFakeFetcher(store)
+    return new ClickHouseProvider({
+      namespace: 'tenant-1',
+      fetcher: async (sql, ...rest) => {
+        if (/^DELETE FROM \w+\.embeddings/.test(sql)) throw error
+        return fetcher(sql, ...rest)
+      },
+    })
+  }
+
+  it.each([
+    ['the HTTP interface', 'Code: 60. DB::Exception: Table t1.embeddings does not exist.', {}],
+    [
+      '@clickhouse/client',
+      'Table t1.embeddings does not exist. ',
+      { code: '60', type: 'UNKNOWN_TABLE' },
+    ],
+  ])(
+    'delete() works without the table of embeddings, by the error of %s',
+    async (_, text, more) => {
+      const provider = failing(Object.assign(new Error(text), more))
+      await provider.create('User', 'u1', {})
+      expect(await provider.delete('User', 'u1')).toBe(true)
+      expect(await provider.get('User', 'u1')).toBeNull()
+    }
+  )
+
+  it('delete() keeps the record if it may not delete the embedding', async () => {
+    const text = 'Not enough privileges. To execute this query, it is necessary to have the grant'
+    const provider = failing(Object.assign(new Error(text), { code: '497', type: 'ACCESS_DENIED' }))
+    await provider.create('User', 'u1', {})
+    await expect(provider.delete('User', 'u1')).rejects.toThrow('Not enough privileges')
+    expect(await provider.get('User', 'u1')).not.toBeNull()
   })
 
   it('namespace isolation', async () => {
@@ -792,6 +928,20 @@ describe('ClickHouseProvider — SVO recordAction / queryActions', () => {
     expect(filtered[0]?.object).toBe('r1')
   })
 
+  it('queryActions() reads and finds rows stored under an earlier status list', async () => {
+    for (const status of ['pending', 'approved', 'running', 'in_progress', 'refused']) {
+      await adapter.recordAction({ verb: 'publish', object: status, status: status as never })
+    }
+    const pending = await adapter.queryActions({ status: 'pending' })
+    expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+      ['pending', 'pending', undefined],
+      ['approved', 'pending', 'approved'],
+    ])
+    const moved = await adapter.queryActions({ status: ['active', 'refused'] })
+    expect(moved.map((a) => a.status)).toEqual(['active', 'active', 'refused'])
+    expect(moved[2]!.completedAt).toBeDefined()
+  })
+
   it('queryActions() filters by status', async () => {
     await adapter.recordAction({ verb: 'a', status: 'completed' })
     await adapter.recordAction({ verb: 'b', status: 'pending' })
@@ -906,6 +1056,24 @@ describe('ClickHouseProvider — commitBatch (JSONEachRow write path)', () => {
     expect(result.actionsInserted).toBe(1)
     expect(store.things.size).toBe(2)
     expect(store.actions.size).toBe(1)
+  })
+
+  it('looks for stored actions in queries that ClickHouse accepts', async () => {
+    // Quotes and é need two bytes each
+    const long = (n: number, text: string) => `${n}`.padEnd(1000, text)
+    const actions = Array.from({ length: 450 }, (_, n) => ({
+      id: long(n, "'"),
+      verb: 'sent',
+      subject: long(n, 'é'),
+    }))
+    const huge = { id: 'huge', verb: 'sent', subject: 'x'.repeat(300_000) }
+    const result = await adapter.commitBatch({ actions: [...actions, huge] })
+    expect(result.actionsInserted).toBe(451)
+    const reads = store.log.filter(({ sql }) => sql.startsWith('SELECT id FROM'))
+    const sizes = reads.map(({ sql }) => new TextEncoder().encode(sql).length)
+    // The default of max_query_size
+    expect(Math.max(...sizes)).toBeLessThan(262_144)
+    expect(reads.length).toBeLessThan(15)
   })
 
   it('handles empty batches', async () => {
@@ -1172,4 +1340,40 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['title']).toBe('Alpha')
     expect(hits[0]?.entity['words']).toBe(3)
   })
+})
+
+for (const check of [
+  tellsTypesApart,
+  unrelatesOnlyTheType,
+  unrelatesWithTheWrongType,
+  updatesFromACopy,
+  writesEdgesOfLongIds,
+  acceptsTheWrongType,
+  deletesOnlyItsRelations,
+  findsRelationsWithTheWrongType,
+  followsAChangedMatch,
+  followsAChangedReference,
+  keepsOneEdgePerRelation,
+  keepsTheTypeOfAGivenId,
+  keepsTheTypesOfAResolvedList,
+  keepsTheTypesOnUpdate,
+  refusesAnObjectAsId,
+  storesTheTypeOfAGivenId,
+  deletesActionsWithTheLastRecord,
+  searchesVectorsOfTheType,
+]) {
+  it(`${check.name}()`, () =>
+    check(
+      new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' })
+    ))
+}
+
+it('stores copies of records', () =>
+  storesCopiesOfRecords(
+    new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' })
+  ))
+
+createUndoSuite('ClickHouseProvider', {
+  factory: () =>
+    new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' }),
 })

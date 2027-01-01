@@ -9,6 +9,8 @@
     "dev": "turbo dev",
     "test": "turbo test",
     "verify:workerd": "node --import tsx verification/workerd/check.mjs",
+    "verify:entrypoints": "node verification/entrypoints/check.mjs",
+    "verify:installable": "node --import tsx verification/installable/check.mjs",
     "verify:franchise": "node verification/franchise/check.mjs && node verification/franchise/workerd.mjs",
     "verify:business": "node --import tsx verification/business/check.mjs",
     "verify:primitives": "node --import tsx verification/check.mjs",
@@ -18,7 +20,7 @@
     "prepare-publish": "tsx scripts/prepare-publish.ts",
     "version-packages": "changeset version && pnpm --filter ai-evaluate sync:version",
     "publish-packages": "tsx scripts/publish.ts",
-    "release": "pnpm version-packages && pnpm build && pnpm publish-packages"
+    "release": "pnpm version-packages && pnpm publish-packages"
   },
   "devDependencies": {
     "@org.ai/config": "workspace:*",
@@ -37,6 +39,9 @@
   "pnpm": {
     "overrides": {
       "@cloudflare/worker-bundler>typescript": "$typescript"
+    },
+    "patchedDependencies": {
+      "miniflare@4.20250906.0": "patches/miniflare@4.20250906.0.patch"
     }
   },
   "packageManager": "pnpm@9.0.0",

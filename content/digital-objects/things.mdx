@@ -156,6 +156,31 @@ const posts = await provider.find('Post', {
 })
 ```
 
+`find()` returns **every** match. `NS` refuses an answer of more than about 12 MB, because one RPC
+call carries at most 32 MiB; `NSClient` reads page by page and has no such limit. For one page, or
+an order, use `list()` with `where`:
+
+```typescript
+const page = await provider.list('Post', { where: { published: true }, limit: 50, offset: 100 })
+```
+
+`list()` and `search()` return 100 things without a `limit`, and never more than 1,000 in one call.
+
+To read a large number of matches in pages, without skipping any when others are deleted meanwhile,
+use `exportPage()` with a filter:
+
+```typescript
+let after: number | undefined
+do {
+  const page = await provider.exportPage('things', after, {
+    noun: 'Post',
+    where: { published: true },
+  })
+  // ... page.items
+  after = page.next
+} while (after !== undefined)
+```
+
 ### Search
 
 ```typescript

@@ -8,10 +8,8 @@ import {
   Experiment,
   cartesian,
   decide,
-  track,
   configureTracking,
   createMemoryBackend,
-  type ExperimentConfig,
 } from './src/index.js'
 
 // ============================================================================

@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, expectTypeOf } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import {
   isDraft,
@@ -120,7 +120,7 @@ describe('Schema Type Guards', () => {
   describe('hasFactoryFunction', () => {
     it('should return true for modules with the specified factory function', () => {
       const module = {
-        createProvider: (opts: unknown) => ({ get: () => null }),
+        createProvider: (_opts: unknown) => ({ get: () => null }),
       }
       expect(hasFactoryFunction(module, 'createProvider')).toBe(true)
     })

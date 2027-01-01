@@ -43,15 +43,8 @@ export function parseDelimitedData(content: string): Array<Record<string, string
     if (!line) continue // Skip empty lines
 
     const values = line.split(delimiter)
-    const row: Record<string, string> = {}
-
-    for (let j = 0; j < headers.length; j++) {
-      const header = headers[j]!
-      const value = values[j]?.trim() ?? ''
-      row[header] = value
-    }
-
-    rows.push(row)
+    // Assigning a column named __proto__ would lose it without an error
+    rows.push(Object.fromEntries(headers.map((header, j) => [header, values[j]?.trim() ?? ''])))
   }
 
   return rows
@@ -91,19 +84,11 @@ export function mapSeedDataToRecords(
     const id = row[config.idColumn]
     if (!id) continue // Skip rows without a valid ID
 
-    const record: { $id: string; [key: string]: unknown } = {
-      $id: id,
-    }
-
-    // Map each configured field
-    for (const [fieldName, sourceColumn] of config.fieldMappings) {
-      const value = row[sourceColumn]
-      if (value !== undefined) {
-        record[fieldName] = value
-      }
-    }
-
-    records.push(record)
+    // The provider rejects a field named __proto__, constructor or prototype, but not a column
+    const fields = [...config.fieldMappings]
+      .filter(([, sourceColumn]) => Object.hasOwn(row, sourceColumn))
+      .map(([fieldName, sourceColumn]) => [fieldName, row[sourceColumn]])
+    records.push({ $id: id, ...Object.fromEntries(fields) })
   }
 
   return records

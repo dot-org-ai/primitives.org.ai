@@ -10,12 +10,12 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/10-tool-orchestration.ts
+ * # Its models are mocks, so it needs no key
+ * npx tsx examples/10-tool-orchestration.ts
  * ```
  */
 
 import {
-  configure,
   AgenticLoop,
   ToolRouter,
   ToolValidator,
@@ -28,7 +28,6 @@ import {
   createAgenticLoop,
   type Tool,
   type ToolCall,
-  type LoopResult,
 } from '../src/index.js'
 import { z } from 'zod'
 
@@ -172,7 +171,7 @@ const databaseTool = createTool({
 /**
  * Wrap a tool with logging middleware
  */
-function withLogging<T extends Tool>(tool: T): Tool {
+export function withLogging<T extends Tool>(tool: T): Tool {
   return wrapTool(tool, {
     before: (params) => {
       console.log(`  [LOG] Calling ${tool.name} with:`, JSON.stringify(params).substring(0, 100))
@@ -192,7 +191,7 @@ function withLogging<T extends Tool>(tool: T): Tool {
 /**
  * Create a toolset with common wrappers
  */
-function createProductionToolset(...tools: Tool[]): Tool[] {
+export function createProductionToolset(...tools: Tool[]): Tool[] {
   return tools.map((tool) => {
     // Apply wrappers in order
     let wrapped: Tool = tool
@@ -506,12 +505,6 @@ async function demonstrateStreaming(): Promise<void> {
 
 async function main() {
   console.log('\n=== Tool Orchestration Example ===\n')
-
-  // Configure (not used for mocked examples, but shown for reference)
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Run demos
   await runCalculationAgent()

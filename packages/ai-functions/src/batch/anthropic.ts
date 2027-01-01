@@ -17,9 +17,15 @@
 
 import { schema as convertSchema } from '../schema.js'
 import {
+  DEFAULT_BATCH_MODELS,
   pollUntilComplete,
   registerBatchAdapter,
+  checkAnswer,
+  jsonLines,
+  joinedText,
+  textOf,
   tryParseJson,
+  usageWithCache,
   zodToJsonSchema,
   type BatchAdapter,
   type BatchItem,
@@ -29,6 +35,8 @@ import {
   type BatchStatus,
   type BatchSubmitResult,
 } from './provider.js'
+import { batchPricing } from '../model-pricing.js'
+import { claudeOutputTokens } from './output-tokens.js'
 
 // ============================================================================
 // Provider-specific types
@@ -63,14 +71,18 @@ interface AnthropicBatchResult {
         name?: string
         input?: unknown
       }>
+      stop_reason?: string | null
       usage: {
         input_tokens: number
         output_tokens: number
       }
     }
     error?: {
-      type: string
-      message: string
+      type: 'error'
+      error: {
+        type: string
+        message: string
+      }
     }
   }
 }
@@ -98,7 +110,8 @@ interface AnthropicBatch {
 // ============================================================================
 
 let anthropicApiKey: string | undefined
-let anthropicBaseUrl = 'https://api.anthropic.com/v1'
+const ANTHROPIC_ORIGIN = 'https://api.anthropic.com'
+let anthropicBaseUrl = `${ANTHROPIC_ORIGIN}/v1`
 const ANTHROPIC_VERSION = '2023-06-01'
 const ANTHROPIC_BETA = 'message-batches-2024-09-24'
 
@@ -134,6 +147,8 @@ async function anthropicRequest<T>(
 ): Promise<T> {
   const response = await fetch(`${anthropicBaseUrl}${path}`, {
     method,
+    // On a redirect to another host fetch() would send the key along
+    redirect: 'manual',
     headers: anthropicHeaders(),
     ...(body !== undefined && { body: JSON.stringify(body) }),
   })
@@ -144,6 +159,21 @@ async function anthropicRequest<T>(
   }
 
   return response.json()
+}
+
+/** Get the results of a batch. Only the host of the base URL gets the key. */
+async function fetchResults(batchId: string, resultsUrl: string): Promise<Response> {
+  const { origin } = new URL(resultsUrl)
+  let url = resultsUrl
+  if (origin !== new URL(anthropicBaseUrl).origin) {
+    if (origin !== ANTHROPIC_ORIGIN) return fetch(resultsUrl)
+    // Through a proxy the answer can still have Anthropic's own address
+    url = `${anthropicBaseUrl}/messages/batches/${batchId}/results`
+  }
+  const response = await fetch(url, { headers: anthropicHeaders(), redirect: 'manual' })
+  const location =
+    response.status >= 300 && response.status < 400 && response.headers.get('location')
+  return location ? fetch(new URL(location, url).href) : response
 }
 
 function mapStatus(batch: AnthropicBatch): BatchStatus {
@@ -183,9 +213,17 @@ function toBatchJob(batch: AnthropicBatch, totalItemsHint?: number): BatchJob {
 // ============================================================================
 
 const anthropicAdapter: BatchAdapter = {
+  acceptedId: /^[a-zA-Z0-9_-]{1,64}$/,
+
+  // Another address can be another host, whose prices are not known
+  pricing: (model) =>
+    new URL(anthropicBaseUrl).origin === ANTHROPIC_ORIGIN
+      ? batchPricing('anthropic', model)
+      : undefined,
+
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'claude-sonnet-4-20250514'
-    const maxTokens = 4096
+    const model = options.model || DEFAULT_BATCH_MODELS.anthropic
+    const maxTokens = claudeOutputTokens(model)
 
     const requests: AnthropicBatchRequest[] = items.map((item) => {
       const request: AnthropicBatchRequest = {
@@ -245,19 +283,17 @@ const anthropicAdapter: BatchAdapter = {
       throw new Error(`Batch not complete. Status: ${status.status}`)
     }
 
-    // Anthropic returns results via a signed URL on the batch object.
     const batch = await anthropicRequest<AnthropicBatch>('GET', `/messages/batches/${batchId}`)
     if (!batch.results_url) {
       throw new Error('No results URL available')
     }
 
-    const response = await fetch(batch.results_url, { headers: anthropicHeaders() })
+    const response = await fetchResults(batchId, batch.results_url)
     if (!response.ok) {
       throw new Error(`Failed to fetch results: ${response.status}`)
     }
 
-    const lines = (await response.text()).trim().split('\n')
-    return lines.map(parseAnthropicResult)
+    return jsonLines(await response.text()).map(parseAnthropicResult)
   },
 
   async waitForCompletion(batchId: string, pollInterval = 5000): Promise<BatchResult[]> {
@@ -271,33 +307,31 @@ function parseAnthropicResult(line: string): BatchResult {
   if (result.result.type === 'succeeded' && result.result.message) {
     const message = result.result.message
     const toolUse = message.content.find((c) => c.type === 'tool_use')
-    const textContent = message.content.find((c) => c.type === 'text')
 
     let extractedResult: unknown
     if (toolUse?.input) {
       extractedResult = toolUse.input
-    } else if (textContent?.text) {
-      extractedResult = tryParseJson(textContent.text)
+    } else {
+      extractedResult = tryParseJson(textOf(joinedText(message.content), true, message.stop_reason))
     }
 
-    return {
-      id: result.custom_id,
-      customId: result.custom_id,
-      status: 'completed',
-      result: extractedResult,
-      usage: {
-        promptTokens: message.usage.input_tokens,
-        completionTokens: message.usage.output_tokens,
-        totalTokens: message.usage.input_tokens + message.usage.output_tokens,
+    return checkAnswer(
+      {
+        id: result.custom_id,
+        customId: result.custom_id,
+        status: 'completed',
+        result: extractedResult,
+        ...usageWithCache(message.usage, message.usage?.output_tokens),
       },
-    }
+      message.stop_reason
+    )
   }
 
   return {
     id: result.custom_id,
     customId: result.custom_id,
     status: 'failed',
-    error: result.result.error?.message || `Request ${result.result.type}`,
+    error: result.result.error?.error?.message || `Request ${result.result.type}`,
   }
 }
 

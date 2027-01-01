@@ -1,11 +1,8 @@
 /**
- * RPC Surface Tests (RED Phase)
+ * RPC Surface Tests
  *
- * Failing tests that define the expected interface for the full RPC surface
- * of WorkflowService and WorkflowServiceCore.
- *
- * These tests are written in the RED phase of TDD - they define the expected
- * behavior before implementation. They should fail initially.
+ * Define the interface for the full RPC surface of WorkflowService and
+ * WorkflowServiceCore.
  *
  * ## RPC Surface Categories
  * 1. Workflow Creation and Registration
@@ -22,7 +19,6 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { WorkflowService, WorkflowServiceCore } from '../src/worker.js'
-import type { WorkflowInstanceInfo } from '../src/worker.js'
 
 describe('RPC Surface: WorkflowServiceCore', () => {
   let service: WorkflowServiceCore
@@ -33,8 +29,6 @@ describe('RPC Surface: WorkflowServiceCore', () => {
 
   afterEach(() => {
     service.clear()
-    service.clearGlobalEventHandlers()
-    service.clearGlobalScheduleHandlers()
   })
 
   // ===========================================================================
@@ -235,7 +229,7 @@ describe('RPC Surface: WorkflowServiceCore', () => {
       })
 
       it('is atomic - all events succeed or none', () => {
-        const info = service.create('batch-atomic-test')
+        service.create('batch-atomic-test')
 
         // Emitting to a workflow without handlers should still return event IDs
         // But attempting to batch emit to non-existent workflow should fail all
@@ -451,7 +445,7 @@ describe('RPC Surface: WorkflowServiceCore', () => {
       it('lists workflows by running status', async () => {
         const wf1 = service.create('running-1')
         const wf2 = service.create('running-2')
-        const wf3 = service.create('stopped-1')
+        service.create('stopped-1')
 
         await service.start(wf1.id)
         await service.start(wf2.id)
@@ -625,7 +619,10 @@ describe('RPC Surface: WorkflowServiceCore', () => {
         const schedules = service.getRegisteredSchedules(info.id)
 
         expect(schedules).toHaveLength(2)
-        expect(schedules).toContainEqual(expect.objectContaining({ type: 'hour' }))
+        // $.every.hour registers a clock-aligned cron schedule (see every.test.ts)
+        expect(schedules).toContainEqual(
+          expect.objectContaining({ type: 'cron', expression: '0 * * * *', natural: 'hour' })
+        )
         expect(schedules).toContainEqual(expect.objectContaining({ type: 'minute', value: 30 }))
       })
     })
@@ -859,7 +856,6 @@ describe('RPC Surface: WorkflowService (WorkerEntrypoint)', () => {
         'getPendingEvents',
         'subscribeToEvents',
         'getEventHistory',
-        'sendGlobal',
         // State
         'getState',
         'setState',
@@ -907,13 +903,6 @@ describe('RPC Surface: WorkflowService (WorkerEntrypoint)', () => {
         'clear',
         'toJSON',
         'describe',
-        // Global handlers
-        'registerGlobalEvent',
-        'registerGlobalSchedule',
-        'getGlobalEventHandlers',
-        'getGlobalScheduleHandlers',
-        'clearGlobalEventHandlers',
-        'clearGlobalScheduleHandlers',
         // State persistence
         'hasStatePersistence',
         'getStateAdapter',

@@ -8,8 +8,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('ai-functions', async () => {
-  const actual = await vi.importActual<typeof import('ai-functions')>('ai-functions')
+vi.mock('ai-functions/generate', async () => {
+  const actual = await vi.importActual<typeof aiFunctionsModule>('ai-functions/generate')
   return {
     ...actual,
     generateObject: vi.fn().mockResolvedValue({
@@ -18,11 +18,12 @@ vi.mock('ai-functions', async () => {
   }
 })
 
-import { generateObject } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
 import { is as standaloneIs, __resetDeprecationNotices } from '../src/actions.js'
 import { agentAsWorker } from '../src/worker.js'
 import { Agent, Role } from '../src/index.js'
 import { is as workerIs } from 'digital-workers'
+import type * as aiFunctionsModule from 'ai-functions/generate'
 
 const mockGenerateObject = vi.mocked(generateObject)
 

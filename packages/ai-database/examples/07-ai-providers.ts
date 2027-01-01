@@ -147,7 +147,7 @@ async function main() {
   } as const satisfies DatabaseSchema
 
   // Configure embeddings per entity type
-  const { db } = DB(schema, {
+  DB(schema, {
     embeddings: {
       // Documents: embed title and content
       Document: {
@@ -185,7 +185,7 @@ async function main() {
     },
   } as const satisfies DatabaseSchema
 
-  const { db: blogDb } = DB(genSchema)
+  DB(genSchema)
 
   console.log('Schema with generation fields:')
   console.log('  - $instructions: Sets context for all generations')

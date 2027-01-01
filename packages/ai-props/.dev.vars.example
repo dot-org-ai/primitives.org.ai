@@ -1,0 +1,3 @@
+# Copy to .dev.vars, which git ignores. Used only when you run the Worker or live tests yourself.
+AI_GATEWAY_URL=
+AI_GATEWAY_TOKEN=

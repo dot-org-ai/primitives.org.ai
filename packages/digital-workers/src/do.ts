@@ -24,6 +24,7 @@
  * @module
  */
 
+import { checkDelay, withinTime } from './delay.js'
 import type { TaskResult, DoOptions, Worker, ActionTarget, RoleTarget } from './types.js'
 
 /**
@@ -50,7 +51,7 @@ export type DoTarget = ActionTarget | RoleTarget
  * This is a **worker coordination primitive**, not a direct LLM primitive.
  *
  * @param task - Description of the task to execute
- * @param options - Execution options (retries, timeout, background, etc.)
+ * @param options - Execution options (retries, timeout, context)
  * @returns Promise resolving to task result with execution details
  *
  * @example
@@ -84,9 +85,8 @@ export type DoTarget = ActionTarget | RoleTarget
  *
  * @example
  * ```ts
- * // Execute in background (worker handles async)
+ * // Give the worker context
  * const result = await do('Process large dataset', {
- *   background: true,
  *   context: {
  *     dataset: 'customer_transactions.csv',
  *     outputFormat: 'parquet',
@@ -122,6 +122,7 @@ export async function doTask<T = unknown>(
     task = taskOrOptions as string
     options = maybeOptions ?? {}
   }
+  checkDelay('timeout', options.timeout)
 
   // If a target is supplied, resolve a Role + try the Worker dispatcher first.
   if (target !== undefined) {
@@ -130,11 +131,13 @@ export async function doTask<T = unknown>(
     if (dispatcher && dispatcher.do) {
       const startTime = Date.now()
       try {
-        const out = await dispatcher.do<T>({
+        const doing = dispatcher.do<T>({
           task,
           ...(options.context !== undefined && { context: options.context }),
           ...(options.timeout !== undefined && { timeout: options.timeout }),
         })
+        const late = `No result within ${options.timeout} ms. The worker may still do the task.`
+        const out = await withinTime(doing, options.timeout, late)
         return {
           result: out.result,
           success: true,
@@ -154,7 +157,7 @@ export async function doTask<T = unknown>(
     // No dispatcher available — fall through to the legacy LLM path.
   }
 
-  const { maxRetries = 0, timeout, background = false, context } = options
+  const { maxRetries = 0, timeout, context } = options
 
   const startTime = Date.now()
   const steps: TaskResult<T>['steps'] = []
@@ -165,7 +168,7 @@ export async function doTask<T = unknown>(
   while (retries <= maxRetries) {
     try {
       // Use generateObject directly for more reliable execution
-      const { generateObject } = await import('ai-functions')
+      const { generateObject } = await import('ai-functions/generate')
 
       const executeTask = async (): Promise<{
         result: T
@@ -214,14 +217,7 @@ Return a detailed result that fulfills the task requirements.`,
         return { result: obj.result, steps: obj.steps }
       }
 
-      const response = await Promise.race([
-        executeTask(),
-        timeout
-          ? new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error('Task timeout')), timeout)
-            )
-          : new Promise<never>(() => {}), // Never resolves if no timeout
-      ])
+      const response = await withinTime(executeTask(), timeout, 'Task timeout')
 
       // Track steps if provided
       if (response.steps) {
@@ -244,6 +240,8 @@ Return a detailed result that fulfills the task requirements.`,
       }
     } catch (error) {
       lastError = error as Error
+      // Such as a BlockedAnswerError: a new try would cost again and most likely fail again
+      if ((error as { retryable?: unknown } | undefined)?.retryable === false) break
       retries++
 
       if (retries <= maxRetries) {

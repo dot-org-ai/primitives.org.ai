@@ -20,6 +20,8 @@
  * dependency so the adapter remains testable in plain Node.
  */
 
+import { CreationTimes } from 'digital-objects/creation-times'
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   DOSqliteAdapter,
@@ -64,6 +66,7 @@ class MockDO {
   readonly entities = new Map<string, MockEntity>()
   readonly rels: MockRel[] = []
   readonly id: string
+  private readonly creationTimes = new CreationTimes()
 
   constructor(id: string) {
     this.id = id
@@ -87,7 +90,7 @@ class MockDO {
         if (this.entities.has(id)) {
           return jsonResponse({ error: 'Record with this id already exists' }, 409)
         }
-        const now = new Date().toISOString()
+        const now = new Date(this.creationTimes.next(id)).toISOString()
         const entity: MockEntity = {
           id,
           type: body.type,
@@ -97,6 +100,15 @@ class MockDO {
         }
         this.entities.set(id, entity)
         return jsonResponse(entity)
+      }
+
+      const undoMatch = path.match(/^\/data\/([^/]+)\/undo-create$/)
+      if (undoMatch && method === 'POST') {
+        const id = decodeURIComponent(undoMatch[1]!)
+        const body = (await req.json()) as { type: string; created_at: string }
+        const entity = this.entities.get(id)
+        const ours = entity?.type === body.type && entity.created_at === body.created_at
+        return jsonResponse({ deleted: ours && this.entities.delete(id) })
       }
 
       // /data/:id
@@ -110,8 +122,9 @@ class MockDO {
         }
         if (method === 'PATCH') {
           if (!entity) return jsonResponse({ error: 'Not found' }, 404)
-          const body = (await req.json()) as { data?: Record<string, unknown> }
+          const body = (await req.json()) as { data?: Record<string, unknown>; remove?: string[] }
           const merged = { ...entity.data, ...(body.data ?? {}) }
+          for (const field of body.remove ?? []) delete merged[field]
           const now = new Date().toISOString()
           const updated: MockEntity = { ...entity, data: merged, updated_at: now }
           this.entities.set(id, updated)
@@ -119,6 +132,7 @@ class MockDO {
         }
         if (method === 'DELETE') {
           if (!entity) return jsonResponse({ deleted: false })
+          this.creationTimes.deleted(id, entity.created_at)
           this.entities.delete(id)
           return jsonResponse({ deleted: true })
         }
@@ -519,26 +533,26 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
 
   it('create returns an entity with $id and $type', async () => {
     const result = await adapter.create('User', 'u1', { name: 'Alice', age: 30 })
-    expect(result.$id).toBe('u1')
-    expect(result.$type).toBe('User')
-    expect(result.name).toBe('Alice')
-    expect(result.age).toBe(30)
-    expect(result.createdAt).toBeDefined()
-    expect(result.updatedAt).toBeDefined()
+    expect(result['$id']).toBe('u1')
+    expect(result['$type']).toBe('User')
+    expect(result['name']).toBe('Alice')
+    expect(result['age']).toBe(30)
+    expect(result['createdAt']).toBeDefined()
+    expect(result['updatedAt']).toBeDefined()
   })
 
   it('create generates an id when none is provided', async () => {
     const result = await adapter.create('User', undefined, { name: 'Anon' })
-    expect(typeof result.$id).toBe('string')
-    expect((result.$id as string).length).toBeGreaterThan(0)
+    expect(typeof result['$id']).toBe('string')
+    expect((result['$id'] as string).length).toBeGreaterThan(0)
   })
 
   it('get round-trips a created entity', async () => {
     await adapter.create('User', 'u1', { name: 'Alice' })
     const fetched = await adapter.get('User', 'u1')
     expect(fetched).not.toBeNull()
-    expect(fetched!.$id).toBe('u1')
-    expect(fetched!.name).toBe('Alice')
+    expect(fetched!['$id']).toBe('u1')
+    expect(fetched!['name']).toBe('Alice')
   })
 
   it('get returns null for missing entities', async () => {
@@ -548,8 +562,26 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
   it('update merges fields and updates updatedAt', async () => {
     await adapter.create('User', 'u1', { name: 'Alice', age: 30 })
     const updated = await adapter.update('User', 'u1', { age: 31 })
-    expect(updated.name).toBe('Alice')
-    expect(updated.age).toBe(31)
+    expect(updated['name']).toBe('Alice')
+    expect(updated['age']).toBe(31)
+  })
+
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+  })
+
+  it('update removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', age: 30, team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { age: undefined, team: null })
+    expect(updated).not.toHaveProperty('age')
+    expect(updated['team']).toBeNull()
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('age')
   })
 
   it('delete returns true on success and false when missing', async () => {
@@ -565,8 +597,8 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     await adapter.create('Post', 'p1', { title: 'Hello' })
     const users = await adapter.list('User')
     expect(users).toHaveLength(2)
-    expect(users.map((u) => u.$id).sort()).toEqual(['u1', 'u2'])
-    expect(users.every((u) => u.$type === 'User')).toBe(true)
+    expect(users.map((u) => u['$id']).sort()).toEqual(['u1', 'u2'])
+    expect(users.every((u) => u['$type'] === 'User')).toBe(true)
   })
 
   it('list applies where, limit, offset', async () => {
@@ -586,7 +618,7 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     await adapter.create('Post', 'p3', { title: 'Python is fine' })
     const results = await adapter.search('Post', 'TypeScript')
     expect(results).toHaveLength(1)
-    expect(results[0]!.$id).toBe('p1')
+    expect(results[0]!['$id']).toBe('p1')
   })
 })
 
@@ -611,7 +643,7 @@ describe('DOSqliteAdapter — Tier 2 graph', () => {
     await adapter.relate('User', 'u1', 'authored', 'Post', 'p2')
     const posts = await adapter.related('User', 'u1', 'authored')
     expect(posts).toHaveLength(2)
-    expect(posts.map((p) => p.$id).sort()).toEqual(['p1', 'p2'])
+    expect(posts.map((p) => p['$id']).sort()).toEqual(['p1', 'p2'])
   })
 
   it('unrelate removes the relationship', async () => {
@@ -681,6 +713,20 @@ describe('DOSqliteAdapter — SVO Action recording', () => {
     const toJamal = await adapter.queryActions({ role: { recipient: 'jamal' } })
     expect(toJamal).toHaveLength(1)
     expect(toJamal[0]!.object).toBe('msg-1')
+  })
+
+  it('queryActions reads and finds rows stored under an earlier status list', async () => {
+    for (const status of ['pending', 'approved', 'running', 'in_progress', 'refused']) {
+      await adapter.recordAction({ verb: 'publish', object: status, status: status as never })
+    }
+    const pending = await adapter.queryActions({ status: 'pending' })
+    expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+      ['pending', 'pending', undefined],
+      ['approved', 'pending', 'approved'],
+    ])
+    const moved = await adapter.queryActions({ status: ['active', 'refused'] })
+    expect(moved.map((a) => a.status)).toEqual(['active', 'active', 'refused'])
+    expect(moved[2]!.completedAt).toBeDefined()
   })
 
   it('queryActions filters by status', async () => {
@@ -985,4 +1031,9 @@ describe('DOSqliteAdapter — Tier 4 vector search (Vectorize sidecar)', () => {
       expect(bound.capabilities.vectorSearch).toBeDefined()
     })
   })
+})
+
+createUndoSuite('DOSqliteAdapter', {
+  factory: () => new DOSqliteAdapter({ namespace: new MockNamespace(), defaultCascadeId: 'c-1' }),
+  relatesMissingRecords: false,
 })

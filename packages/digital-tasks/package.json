@@ -1,6 +1,6 @@
 {
   "name": "digital-tasks",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Task management primitives for digital workers (agents and humans)",
   "type": "module",
   "main": "dist/index.js",
@@ -18,15 +18,32 @@
       "import": "./dist/worker.js",
       "types": "./dist/worker.d.ts"
     },
+    "./client/core": {
+      "types": "./dist/client-core.d.ts",
+      "import": "./dist/client-core.js"
+    },
+    "./transports/rpc": {
+      "types": "./dist/transports/rpc.d.ts",
+      "import": "./dist/transports/rpc.js"
+    },
     "./client": {
       "import": "./dist/client.js",
       "types": "./dist/client.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.node.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"

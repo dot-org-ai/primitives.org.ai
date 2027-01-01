@@ -22,7 +22,8 @@ import type {
   PRListOptions,
   DevCommentData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const GITHUB_API_URL = 'https://api.github.com'
 
@@ -134,6 +135,9 @@ interface GitHubComment {
   user: GitHubUser
 }
 
+/** Required by GitHub, and not sent by `fetch` in Cloudflare Workers */
+const USER_AGENT = 'digital-tools'
+
 /**
  * GitHub provider info
  */
@@ -159,6 +163,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
     info: githubInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       baseUrl = (cfg.baseUrl as string) || GITHUB_API_URL
 
@@ -173,6 +178,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         const response = await fetch(`${baseUrl}/user`, {
           headers: {
             Authorization: `Bearer ${accessToken}`,
+            'User-Agent': USER_AGENT,
             Accept: 'application/vnd.github.v3+json',
           },
         })
@@ -198,6 +204,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
     },
 
     async listRepos(options?: RepoListOptions): Promise<PaginatedResult<RepoData>> {
+      refuseOptions('github.listRepos', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.visibility) {
@@ -216,6 +223,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/user/repos?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -230,7 +238,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         owner: repo.owner.login,
         name: repo.name,
         fullName: repo.full_name,
-        ...(repo.description !== null && { description: repo.description }),
+        ...(repo.description != null && { description: repo.description }),
         private: repo.private,
         defaultBranch: repo.default_branch,
         url: repo.html_url,
@@ -249,7 +257,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       return {
         items: repos,
         hasMore,
-        ...(nextCursor !== undefined && { nextCursor }),
+        ...(nextCursor != null && { nextCursor }),
       }
     },
 
@@ -257,6 +265,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -275,7 +284,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         owner: data.owner.login,
         name: data.name,
         fullName: data.full_name,
-        ...(data.description !== null && { description: data.description }),
+        ...(data.description != null && { description: data.description }),
         private: data.private,
         defaultBranch: data.default_branch,
         url: data.html_url,
@@ -305,6 +314,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
@@ -320,7 +330,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         id: String(data.id),
         number: data.number,
         title: data.title,
-        ...(data.body !== null && { body: data.body }),
+        ...(data.body != null && { body: data.body }),
         state: data.state,
         labels: data.labels.map((l) => l.name),
         assignees: data.assignees.map((a) => a.login),
@@ -328,7 +338,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -336,6 +346,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}/issues/${issueNumber}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -353,7 +364,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         id: String(data.id),
         number: data.number,
         title: data.title,
-        ...(data.body !== null && { body: data.body }),
+        ...(data.body != null && { body: data.body }),
         state: data.state,
         labels: data.labels.map((l) => l.name),
         assignees: data.assignees.map((a) => a.login),
@@ -361,7 +372,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -383,6 +394,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
@@ -398,7 +410,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         id: String(data.id),
         number: data.number,
         title: data.title,
-        ...(data.body !== null && { body: data.body }),
+        ...(data.body != null && { body: data.body }),
         state: data.state,
         labels: data.labels.map((l) => l.name),
         assignees: data.assignees.map((a) => a.login),
@@ -406,7 +418,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -415,6 +427,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       repo: string,
       options?: DevIssueListOptions
     ): Promise<PaginatedResult<DevIssueData>> {
+      refuseOptions('github.listIssues', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.state) {
@@ -441,6 +454,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,
+            'User-Agent': USER_AGENT,
             Accept: 'application/vnd.github.v3+json',
           },
         }
@@ -457,7 +471,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
           id: String(issue.id),
           number: issue.number,
           title: issue.title,
-          ...(issue.body !== null && { body: issue.body }),
+          ...(issue.body != null && { body: issue.body }),
           state: issue.state,
           labels: issue.labels.map((l) => l.name),
           assignees: issue.assignees.map((a) => a.login),
@@ -465,7 +479,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
           url: issue.html_url,
           createdAt: new Date(issue.created_at),
           updatedAt: new Date(issue.updated_at),
-          ...(issue.closed_at !== null && { closedAt: new Date(issue.closed_at) }),
+          ...(issue.closed_at && { closedAt: new Date(issue.closed_at) }),
         }))
 
       const linkHeader = response.headers.get('Link')
@@ -475,7 +489,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       return {
         items: issues,
         hasMore,
-        ...(nextCursor !== undefined && { nextCursor }),
+        ...(nextCursor != null && { nextCursor }),
       }
     },
 
@@ -492,6 +506,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
@@ -507,18 +522,18 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         id: String(data.id),
         number: data.number,
         title: data.title,
-        ...(data.body !== null && { body: data.body }),
+        ...(data.body != null && { body: data.body }),
         state: data.merged_at ? 'merged' : data.state,
         head: data.head.ref,
         base: data.base.ref,
         authorId: data.user.login,
         draft: data.draft,
-        ...(data.mergeable !== null && { mergeable: data.mergeable }),
+        ...(data.mergeable != null && { mergeable: data.mergeable }),
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.merged_at !== null && { mergedAt: new Date(data.merged_at) }),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.merged_at && { mergedAt: new Date(data.merged_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -526,6 +541,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}/pulls/${prNumber}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -543,18 +559,18 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         id: String(data.id),
         number: data.number,
         title: data.title,
-        ...(data.body !== null && { body: data.body }),
+        ...(data.body != null && { body: data.body }),
         state: data.merged_at ? 'merged' : data.state,
         head: data.head.ref,
         base: data.base.ref,
         authorId: data.user.login,
         draft: data.draft,
-        ...(data.mergeable !== null && { mergeable: data.mergeable }),
+        ...(data.mergeable != null && { mergeable: data.mergeable }),
         url: data.html_url,
         createdAt: new Date(data.created_at),
         updatedAt: new Date(data.updated_at),
-        ...(data.merged_at !== null && { mergedAt: new Date(data.merged_at) }),
-        ...(data.closed_at !== null && { closedAt: new Date(data.closed_at) }),
+        ...(data.merged_at && { mergedAt: new Date(data.merged_at) }),
+        ...(data.closed_at && { closedAt: new Date(data.closed_at) }),
       }
     },
 
@@ -563,6 +579,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       repo: string,
       options?: PRListOptions
     ): Promise<PaginatedResult<PRData>> {
+      refuseOptions('github.listPullRequests', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.state) {
@@ -584,6 +601,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}/pulls?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -597,18 +615,18 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         id: String(pr.id),
         number: pr.number,
         title: pr.title,
-        ...(pr.body !== null && { body: pr.body }),
+        ...(pr.body != null && { body: pr.body }),
         state: pr.merged_at ? 'merged' : pr.state,
         head: pr.head.ref,
         base: pr.base.ref,
         authorId: pr.user.login,
         draft: pr.draft,
-        ...(pr.mergeable !== null && { mergeable: pr.mergeable }),
+        ...(pr.mergeable != null && { mergeable: pr.mergeable }),
         url: pr.html_url,
         createdAt: new Date(pr.created_at),
         updatedAt: new Date(pr.updated_at),
-        ...(pr.merged_at !== null && { mergedAt: new Date(pr.merged_at) }),
-        ...(pr.closed_at !== null && { closedAt: new Date(pr.closed_at) }),
+        ...(pr.merged_at && { mergedAt: new Date(pr.merged_at) }),
+        ...(pr.closed_at && { closedAt: new Date(pr.closed_at) }),
       }))
 
       const linkHeader = response.headers.get('Link')
@@ -618,7 +636,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       return {
         items: prs,
         hasMore,
-        ...(nextCursor !== undefined && { nextCursor }),
+        ...(nextCursor != null && { nextCursor }),
       }
     },
 
@@ -627,13 +645,20 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'PUT',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({}),
       })
 
-      return response.ok
+      if (response.status === 404) return false
+      if (!response.ok) {
+        // Such as a conflict, which GitHub explains
+        const { message } = (await response.json().catch(() => ({}))) as { message?: string }
+        throw new Error(`GitHub API error: ${response.status} ${message || response.statusText}`)
+      }
+      return true
     },
 
     async addComment(
@@ -648,6 +673,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,
+            'User-Agent': USER_AGENT,
             Accept: 'application/vnd.github.v3+json',
             'Content-Type': 'application/json',
           },

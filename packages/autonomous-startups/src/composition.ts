@@ -11,7 +11,7 @@
 //   offers       — paid delivery / the offer     (services-as-software)
 //   products     — what the startup sells         (digital-products)
 //   tools        — what the startup wields         (digital-tools)
-//   workforce    — who performs the work           (digital-workers; type 'agent' | 'human')
+//   workforce    — who performs the work           (digital-workers; code, generative, agent or human)
 // =====================================================================================
 
 import type { BusinessDefinition } from 'business-as-code'
@@ -38,7 +38,7 @@ export type Product = DigitalProduct
  *
  * The five SUPPLY registers are always shaped: exactly one business model; zero-or-more
  * offers, products, tools, and workers. The workforce is the digital-workers interface over
- * both autonomous agents and humans, so a startup composes its labor uniformly regardless of
+ * code, generative models, autonomous agents and humans, so a startup composes its labor uniformly regardless of
  * who performs each unit of work.
  *
  * `demand` is the composable sixth register (problems / markets) — a type-level placeholder
@@ -54,7 +54,7 @@ export interface StartupComposition {
   readonly products: readonly Product[]
   /** Tools the startup wields to do its work (digital-tools). */
   readonly tools: readonly Tool[]
-  /** The workforce that performs the work — agents and humans (digital-workers). */
+  /** The workforce that performs the work — code, models, agents and humans (digital-workers). */
   readonly workforce: readonly Worker[]
   /** The demand register (problems / markets) — composable placeholder, bound by profile. */
   readonly demand?: DemandRegister

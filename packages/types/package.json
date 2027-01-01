@@ -1,6 +1,6 @@
 {
   "name": "@org.ai/types",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Shared type definitions for AI primitives packages",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,12 +9,26 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./workers-ai": {
+      "types": "./dist/workers-ai.d.ts",
+      "default": "./dist/workers-ai.js"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "test": "vitest run"
   },
   "dependencies": {

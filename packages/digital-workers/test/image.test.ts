@@ -11,10 +11,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { image } from '../src/index.js'
-
-// Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.IMAGE_GATEWAY_URL
-const hasOpenAI = !!process.env.OPENAI_API_KEY
+import { hasImageGateway as hasGateway, hasOpenAI } from './support/live.js'
 
 describe('image() - Image Generation Primitive', () => {
   describe('Unit Tests (no AI)', () => {

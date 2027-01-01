@@ -175,6 +175,11 @@ export type ClarificationTrigger =
  * which mid-cascade signals are allowed to start a clarification — schema
  * validation failures and evaluator uncertainty are the two common ones, plus
  * an explicit programmatic request from the binding (`binding-explicit`).
+ *
+ * **`invoke()` does not read this policy.** Only a human step, and a step that needs an approval, asks
+ * the caller, once, also with `enabled: false`. Nothing counts round-trips, starts a clarification
+ * for a trigger or asks `escalateTo`: an invocation without an answer fails. With `enabled: true`,
+ * the derived delivery shape shows a `NEEDS_CLARIFICATION` touchpoint.
  */
 export type ClarificationPolicy =
   | {

@@ -63,7 +63,7 @@ describe('Query Operations - list', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(5)
-    expect(items.every((item) => item.type === 'Product')).toBe(true)
+    expect(items.every((item) => item['type'] === 'Product')).toBe(true)
   })
 
   it('should support limit option', async () => {
@@ -85,8 +85,8 @@ describe('Query Operations - list', () => {
     expect(page2).toHaveLength(2)
 
     // Pages should have different items
-    const page1Ids = page1.map((item) => item.id)
-    const page2Ids = page2.map((item) => item.id)
+    const page1Ids = page1.map((item) => item['id'])
+    const page2Ids = page2.map((item) => item['id'])
     expect(page1Ids).not.toEqual(page2Ids)
   })
 
@@ -94,7 +94,7 @@ describe('Query Operations - list', () => {
     const res = await doRequest(stub, '/query/list?type=Product&orderBy=price&order=asc')
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
-    const prices = items.map((item) => (item.data as Record<string, unknown>).price as number)
+    const prices = items.map((item) => (item['data'] as Record<string, unknown>)['price'] as number)
     expect(prices).toEqual([29, 79, 299, 499, 999])
   })
 
@@ -102,7 +102,7 @@ describe('Query Operations - list', () => {
     const res = await doRequest(stub, '/query/list?type=Product&orderBy=price&order=desc')
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
-    const prices = items.map((item) => (item.data as Record<string, unknown>).price as number)
+    const prices = items.map((item) => (item['data'] as Record<string, unknown>)['price'] as number)
     expect(prices).toEqual([999, 499, 299, 79, 29])
   })
 
@@ -114,7 +114,7 @@ describe('Query Operations - list', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(1)
-    expect((items[0].data as Record<string, unknown>).category).toBe('furniture')
+    expect((items[0]!['data'] as Record<string, unknown>)['category']).toBe('furniture')
   })
 
   it('should support where clause with $gt', async () => {
@@ -126,7 +126,7 @@ describe('Query Operations - list', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(3) // 999, 299, 499
     items.forEach((item) => {
-      const price = (item.data as Record<string, unknown>).price as number
+      const price = (item['data'] as Record<string, unknown>)['price'] as number
       expect(price).toBeGreaterThan(100)
     })
   })
@@ -140,7 +140,7 @@ describe('Query Operations - list', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(2) // 29, 79
     items.forEach((item) => {
-      const price = (item.data as Record<string, unknown>).price as number
+      const price = (item['data'] as Record<string, unknown>)['price'] as number
       expect(price).toBeLessThan(100)
     })
   })
@@ -154,7 +154,7 @@ describe('Query Operations - list', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(3) // 999, 299, 499
     items.forEach((item) => {
-      const price = (item.data as Record<string, unknown>).price as number
+      const price = (item['data'] as Record<string, unknown>)['price'] as number
       expect(price).toBeGreaterThanOrEqual(299)
     })
   })
@@ -168,7 +168,7 @@ describe('Query Operations - list', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(2) // 29, 79
     items.forEach((item) => {
-      const price = (item.data as Record<string, unknown>).price as number
+      const price = (item['data'] as Record<string, unknown>)['price'] as number
       expect(price).toBeLessThanOrEqual(79)
     })
   })
@@ -182,7 +182,7 @@ describe('Query Operations - list', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(5)
     items.forEach((item) => {
-      const category = (item.data as Record<string, unknown>).category as string
+      const category = (item['data'] as Record<string, unknown>)['category'] as string
       expect(['electronics', 'furniture']).toContain(category)
     })
   })
@@ -195,7 +195,7 @@ describe('Query Operations - list', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(1) // Only the furniture item
-    expect((items[0].data as Record<string, unknown>).category).toBe('furniture')
+    expect((items[0]!['data'] as Record<string, unknown>)['category']).toBe('furniture')
   })
 
   it('should support multiple where conditions (AND)', async () => {
@@ -210,9 +210,9 @@ describe('Query Operations - list', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(3) // Laptop, Mouse, Monitor
     items.forEach((item) => {
-      const data = item.data as Record<string, unknown>
-      expect(data.category).toBe('electronics')
-      expect(data.inStock).toBe(true)
+      const data = item['data'] as Record<string, unknown>
+      expect(data['category']).toBe('electronics')
+      expect(data['inStock']).toBe(true)
     })
   })
 
@@ -280,7 +280,7 @@ describe('Query Operations - find', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
     expect(result).not.toBeNull()
-    expect((result.data as Record<string, unknown>).role).toBe('admin')
+    expect((result['data'] as Record<string, unknown>)['role']).toBe('admin')
   })
 
   it('should return first match only', async () => {
@@ -292,7 +292,7 @@ describe('Query Operations - find', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
     // It should return exactly one record, not an array
-    expect(result.id).toBeDefined()
+    expect(result['id']).toBeDefined()
     expect(Array.isArray(result)).toBe(false)
   })
 
@@ -314,9 +314,9 @@ describe('Query Operations - find', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
     expect(result).not.toBeNull()
-    expect(result.id).toBe('user-4')
-    const data = result.data as Record<string, unknown>
-    expect((data.profile as Record<string, unknown>).location).toBe('NYC')
+    expect(result['id']).toBe('user-4')
+    const data = result['data'] as Record<string, unknown>
+    expect((data['profile'] as Record<string, unknown>)['location']).toBe('NYC')
   })
 
   it('should support nested field queries with comparison operators', async () => {
@@ -337,7 +337,7 @@ describe('Query Operations - find', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
     expect(result).not.toBeNull()
-    expect(result.id).toBe('user-5')
+    expect(result['id']).toBe('user-5')
   })
 
   it('should find by multiple criteria', async () => {
@@ -351,9 +351,9 @@ describe('Query Operations - find', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
     expect(result).not.toBeNull()
-    const data = result.data as Record<string, unknown>
-    expect(data.role).toBe('user')
-    expect(data.age as number).toBeGreaterThanOrEqual(30)
+    const data = result['data'] as Record<string, unknown>
+    expect(data['role']).toBe('user')
+    expect(data['age'] as number).toBeGreaterThanOrEqual(30)
   })
 
   it('should find with orderBy to control which match is returned', async () => {
@@ -366,7 +366,7 @@ describe('Query Operations - find', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
     // Should return the older admin (Alice at 30 vs Diana at 28)
-    expect(result.id).toBe('user-1')
+    expect(result['id']).toBe('user-1')
   })
 })
 
@@ -437,9 +437,9 @@ describe('Query Operations - search', () => {
     // Should find articles about TypeScript, React, and Node.js (all mention JavaScript)
     expect(items.length).toBeGreaterThanOrEqual(3)
     items.forEach((item) => {
-      const data = item.data as Record<string, unknown>
-      const title = data.title as string
-      const body = data.body as string
+      const data = item['data'] as Record<string, unknown>
+      const title = data['title'] as string
+      const body = data['body'] as string
       const containsJS =
         title.toLowerCase().includes('javascript') || body.toLowerCase().includes('javascript')
       expect(containsJS).toBe(true)
@@ -456,8 +456,8 @@ describe('Query Operations - search', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items.length).toBeGreaterThanOrEqual(1)
     const hasReact = items.some((item) => {
-      const data = item.data as Record<string, unknown>
-      return (data.title as string).includes('React')
+      const data = item['data'] as Record<string, unknown>
+      return (data['title'] as string).includes('React')
     })
     expect(hasReact).toBe(true)
   })
@@ -471,7 +471,9 @@ describe('Query Operations - search', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(1)
-    expect((items[0].data as Record<string, unknown>).title).toBe('Introduction to TypeScript')
+    expect((items[0]!['data'] as Record<string, unknown>)['title']).toBe(
+      'Introduction to TypeScript'
+    )
   })
 
   it('should escape SQL wildcards in search query', async () => {
@@ -493,7 +495,7 @@ describe('Query Operations - search', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     // Should find exactly the article with "100%" in title
-    const hasMatch = items.some((item) => item.id === 'article-special')
+    const hasMatch = items.some((item) => item['id'] === 'article-special')
     expect(hasMatch).toBe(true)
   })
 
@@ -507,7 +509,7 @@ describe('Query Operations - search', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     // All returned items should have score >= minScore
     items.forEach((item) => {
-      const score = item.$score as number | undefined
+      const score = item['$score'] as number | undefined
       if (score !== undefined) {
         expect(score).toBeGreaterThanOrEqual(0.5)
       }
@@ -523,7 +525,7 @@ describe('Query Operations - search', () => {
     const items = (await res.json()) as Array<Record<string, unknown>>
     // The TypeScript article should be first (most relevant)
     expect(items.length).toBeGreaterThan(0)
-    expect(items[0].id).toBe('article-1')
+    expect(items[0]!['id']).toBe('article-1')
   })
 
   it('should return empty array when no matches found', async () => {
@@ -576,7 +578,7 @@ describe('Query Operations - SQL safety', () => {
 
   it('should reject SQL injection in where field names', async () => {
     // Attempt to inject SQL via field name
-    const res = await doJSON(stub, '/query/list', {
+    await doJSON(stub, '/query/list', {
       type: 'SafeTest',
       where: { "name'; DROP TABLE _data; --": 'malicious' },
     })
@@ -587,10 +589,7 @@ describe('Query Operations - SQL safety', () => {
   })
 
   it('should reject SQL injection in orderBy field', async () => {
-    const res = await doRequest(
-      stub,
-      '/query/list?type=SafeTest&orderBy=name;DROP%20TABLE%20_data;--'
-    )
+    await doRequest(stub, '/query/list?type=SafeTest&orderBy=name;DROP%20TABLE%20_data;--')
     // Should either reject with error or safely ignore malicious orderBy
     const checkRes = await doRequest(stub, '/data/safe-1')
     expect(checkRes.status).toBe(200) // Data should still exist
@@ -623,7 +622,7 @@ describe('Query Operations - SQL safety', () => {
 
   it('should sanitize type parameter', async () => {
     // Attempt injection via type parameter
-    const res = await doRequest(stub, "/query/list?type=SafeTest';DELETE FROM _data;--")
+    await doRequest(stub, "/query/list?type=SafeTest';DELETE FROM _data;--")
     // Should either reject or safely handle
     const checkRes = await doRequest(stub, '/data/safe-1')
     expect(checkRes.status).toBe(200) // Data should still exist
@@ -722,7 +721,7 @@ describe('Query Operations - Edge Cases', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(1)
-    expect((items[0].data as Record<string, unknown>).active).toBe(true)
+    expect((items[0]!['data'] as Record<string, unknown>)['active']).toBe(true)
   })
 
   it('should handle null values in where clause', async () => {
@@ -736,7 +735,7 @@ describe('Query Operations - Edge Cases', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(1)
-    expect((items[0].data as Record<string, unknown>).value).toBeNull()
+    expect((items[0]!['data'] as Record<string, unknown>)['value']).toBeNull()
   })
 
   it('should handle array values in data (not in where)', async () => {
@@ -750,7 +749,7 @@ describe('Query Operations - Edge Cases', () => {
     expect(res.status).toBe(200)
     const items = (await res.json()) as Array<Record<string, unknown>>
     expect(items).toHaveLength(1)
-    expect((items[0].data as Record<string, unknown>).tags).toEqual(['a', 'b', 'c'])
+    expect((items[0]!['data'] as Record<string, unknown>)['tags']).toEqual(['a', 'b', 'c'])
   })
 
   it('should handle unicode in search queries', async () => {
@@ -810,7 +809,7 @@ describe('Query Operations - Combined Operations', () => {
     // Sorted: 100(10), 80(8), 60(6), 40(4), 20(2)
     // After offset 1: 80(8), 60(6), 40(4)
     expect(items).toHaveLength(3)
-    const prices = items.map((item) => (item.data as Record<string, unknown>).price as number)
+    const prices = items.map((item) => (item['data'] as Record<string, unknown>)['price'] as number)
     expect(prices).toEqual([80, 60, 40])
   })
 
@@ -828,11 +827,11 @@ describe('Query Operations - Combined Operations', () => {
     // Odd items with price between 50 and 150
     // Items 5,7,9,11,13,15 have prices 50,70,90,110,130,150
     items.forEach((item) => {
-      const data = item.data as Record<string, unknown>
-      const price = data.price as number
+      const data = item['data'] as Record<string, unknown>
+      const price = data['price'] as number
       expect(price).toBeGreaterThanOrEqual(50)
       expect(price).toBeLessThanOrEqual(150)
-      expect(data.category).toBe('odd')
+      expect(data['category']).toBe('odd')
     })
   })
 })

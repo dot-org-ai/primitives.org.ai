@@ -329,6 +329,54 @@ describe('Roles', () => {
     })
   })
 
+  describe('findRoleForTask() requirements', () => {
+    const rules: TaskRoutingRule[] = [
+      {
+        taskType: 'review',
+        requiredRole: 'lead',
+        requiredLevel: 5,
+        requiredSkills: ['TypeScript', 'Security'],
+        requiredPermissions: ['repository:merge'],
+      },
+      { taskType: 'review', requiredRole: 'engineer', requiredSkills: ['TypeScript'] },
+    ]
+    const lead = {
+      level: 5,
+      skills: ['Security', 'TypeScript', 'SQL'],
+      permissions: ['repository:merge'],
+    }
+
+    it.each([
+      ['meets every requirement', lead, 'lead'],
+      ['has too low a level', { ...lead, level: 4 }, 'engineer'],
+      ['has level 0', { ...lead, level: 0 }, 'engineer'],
+      ['lacks one skill', { ...lead, skills: ['TypeScript'] }, 'engineer'],
+      ['lacks the permission', { ...lead, permissions: [] }, 'engineer'],
+      ['has no matching skill', { skills: [] }, undefined],
+    ])('when the candidate %s', (_, context, expected) => {
+      expect(findRoleForTask('review', rules, context)?.requiredRole).toBe(expected)
+    })
+
+    it('checks only what the context states', () => {
+      expect(findRoleForTask('review', rules, { level: 9 })?.requiredRole).toBe('lead')
+      expect(findRoleForTask('review', rules)?.requiredRole).toBe('lead')
+    })
+
+    it('never returns the lower rule when the escalated rule is out of reach', () => {
+      const spend: TaskRoutingRule[] = [
+        { taskType: 'spend', requiredRole: 'manager', escalateAbove: 100, escalateTo: 'director' },
+        { taskType: 'spend', requiredRole: 'director', requiredLevel: 7 },
+      ]
+      expect(findRoleForTask('spend', spend, { amount: 101, level: 7 })?.requiredRole).toBe(
+        'director'
+      )
+      expect(findRoleForTask('spend', spend, { amount: 101, level: 6 })).toBeUndefined()
+      expect(findRoleForTask('spend', spend, { amount: 100, level: 6 })?.requiredRole).toBe(
+        'manager'
+      )
+    })
+  })
+
   describe('createTaskAssignment()', () => {
     const assignee: AssigneeRef = {
       type: 'worker',

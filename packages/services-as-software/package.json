@@ -1,6 +1,6 @@
 {
   "name": "services-as-software",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Primitives for building AI-powered services that operate as software",
   "type": "module",
   "main": "dist/index.js",
@@ -15,6 +15,15 @@
       "types": "./dist/v3/index.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
@@ -24,6 +33,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "@standard-schema/spec": "^1.0.0",
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",
@@ -31,11 +41,12 @@
     "digital-objects": "workspace:*",
     "digital-tools": "workspace:*",
     "digital-workers": "workspace:*",
-    "language-models": "workspace:*",
     "zod": "^3.23.0"
   },
   "devDependencies": {
-    "human-in-the-loop": "workspace:*"
+    "digital-products": "workspace:*",
+    "human-in-the-loop": "workspace:*",
+    "language-models": "workspace:*"
   },
   "keywords": [
     "services",

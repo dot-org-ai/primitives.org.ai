@@ -15,11 +15,11 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
-import { prefetchContext, prefetchContextPaths } from '../src/schema/resolve.js'
+import { describe, it, expect, beforeEach } from 'vitest'
+import { setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+import { prefetchContextPaths } from '../src/schema/resolve.js'
 import { parseSchema } from '../src/schema/parse.js'
-import type { DBProvider } from '../src/schema/provider.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe('$context Dependency Pre-fetching', () => {
   beforeEach(() => {
@@ -34,7 +34,7 @@ describe('$context Dependency Pre-fetching', () => {
   // The prefetchContextPaths unit tests below verify the core pre-fetching logic works.
   describe('Basic $context array declarations', () => {
     it('should pre-fetch declared context dependencies', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Ad: {
           $context: ['Startup', 'ICP'],
           $instructions: 'Generate ad for {startup.name} targeting {icp.as}',
@@ -55,7 +55,7 @@ describe('$context Dependency Pre-fetching', () => {
     })
 
     it('should traverse multiple levels of context', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         LandingPage: {
           $context: ['Startup', 'Startup.icp', 'Startup.icp.industry'],
           $instructions: 'Create landing page for {startup.name} in {startup.icp.industry.name}',
@@ -78,7 +78,7 @@ describe('$context Dependency Pre-fetching', () => {
     })
 
     it('should pre-fetch deeply nested context paths', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         MarketingCopy: {
           $context: ['Campaign.product.category.industry'],
           $instructions: 'Write copy for industry: {campaign.product.category.industry.name}',
@@ -120,7 +120,7 @@ describe('$context Dependency Pre-fetching', () => {
       }
       setProvider(baseProvider)
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         BlogPost: {
           $context: ['Author', 'Author.organization'],
           $instructions: 'Write blog post by {author.name} at {author.organization.name}',
@@ -164,7 +164,7 @@ describe('$context Dependency Pre-fetching', () => {
       }
       setProvider(baseProvider)
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Report: {
           $context: ['Project', 'Project.lead', 'Project.lead'], // Duplicate declaration
           $instructions: 'Report for {project.name} led by {project.lead.name}',
@@ -193,7 +193,7 @@ describe('$context Dependency Pre-fetching', () => {
 
   describe('Context availability for template resolution', () => {
     it('should make context available for $instructions template variables', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Email: {
           $context: ['Customer', 'Product'],
           $instructions: `
@@ -231,7 +231,7 @@ describe('$context Dependency Pre-fetching', () => {
     })
 
     it('should resolve context through forward relationships', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           $context: ['Project', 'Project.client'],
           $instructions: 'Task for {project.name} client {project.client.name}',
@@ -253,7 +253,7 @@ describe('$context Dependency Pre-fetching', () => {
 
   describe('Error handling and edge cases', () => {
     it('should handle missing context dependencies gracefully', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Note: {
           $context: ['Author'],
           $instructions: 'Note by {author.name}',
@@ -270,7 +270,7 @@ describe('$context Dependency Pre-fetching', () => {
     })
 
     it('should handle partial context path resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Analysis: {
           $context: ['Company.ceo.spouse'], // CEO exists but spouse doesn't
           $instructions: 'Analysis for {company.name}',
@@ -290,7 +290,7 @@ describe('$context Dependency Pre-fetching', () => {
     })
 
     it('should handle circular context references without infinite loop', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Node: {
           $context: ['Node.parent', 'Node.parent.parent'],
           $instructions: 'Node with name {name}, parent: {parent.name}',
@@ -309,7 +309,7 @@ describe('$context Dependency Pre-fetching', () => {
     })
 
     it('should handle empty $context array', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Simple: {
           $context: [],
           $instructions: 'Simple entity with name {name}',
@@ -334,7 +334,7 @@ describe('$context Dependency Pre-fetching', () => {
       })
 
       const related = await provider.create('Related', undefined, { name: 'Test' })
-      const entity = { ref: related.$id }
+      const entity = { ref: related['$id'] }
 
       const contextData = await prefetchContextPaths(
         ['Related'],
@@ -359,8 +359,8 @@ describe('$context Dependency Pre-fetching', () => {
       })
 
       const icp = await provider.create('ICP', undefined, { as: 'Engineers' })
-      const startup = await provider.create('Startup', undefined, { name: 'Acme', icp: icp.$id })
-      const ad = { startup: startup.$id }
+      const startup = await provider.create('Startup', undefined, { name: 'Acme', icp: icp['$id'] })
+      const ad = { startup: startup['$id'] }
 
       const contextData = await prefetchContextPaths(
         ['Startup', 'Startup.icp'],
@@ -389,10 +389,10 @@ describe('$context Dependency Pre-fetching', () => {
       })
 
       const industry = await provider.create('Industry', undefined, { name: 'Tech' })
-      const category = await provider.create('Category', undefined, { industry: industry.$id })
-      const product = await provider.create('Product', undefined, { category: category.$id })
-      const campaign = await provider.create('Campaign', undefined, { product: product.$id })
-      const copy = { campaign: campaign.$id }
+      const category = await provider.create('Category', undefined, { industry: industry['$id'] })
+      const product = await provider.create('Product', undefined, { category: category['$id'] })
+      const campaign = await provider.create('Campaign', undefined, { product: product['$id'] })
+      const copy = { campaign: campaign['$id'] }
 
       const contextData = await prefetchContextPaths(
         ['Campaign.product.category.industry'],
@@ -417,7 +417,7 @@ describe('$context Dependency Pre-fetching', () => {
       })
 
       const project = await provider.create('Project', undefined, {})
-      const report = { project: project.$id }
+      const report = { project: project['$id'] }
 
       const contextData = await prefetchContextPaths(
         ['Project.lead'],
@@ -435,7 +435,7 @@ describe('$context Dependency Pre-fetching', () => {
 
   describe('Integration with generation pipeline', () => {
     it('should use pre-fetched context during entity generation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Proposal: {
           $context: ['Client', 'Client.industry', 'Project'],
           $instructions: `
@@ -472,7 +472,7 @@ describe('$context Dependency Pre-fetching', () => {
     })
 
     it('should support multiple entities of same type in context', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Comparison: {
           $context: ['ProductA', 'ProductB'],
           $instructions: 'Compare {productA.name} with {productB.name}',

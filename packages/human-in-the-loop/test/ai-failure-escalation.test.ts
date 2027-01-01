@@ -9,17 +9,12 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { AIFailure, EscalationConfig } from '../src/ai-failure-escalation.js'
 import {
   AIFailureClassifier,
-  FailureCategory,
-  FailureSeverity,
-  AIFailure,
   ContextSanitizer,
-  SanitizedContext,
   AutoEscalationTrigger,
-  EscalationConfig,
   EscalationRouter,
-  EscalationRoute,
 } from '../src/ai-failure-escalation.js'
 
 describe('AIFailureClassifier', () => {

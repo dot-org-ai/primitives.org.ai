@@ -10,31 +10,58 @@ npm install business-as-code
 Define organizations, teams, processes, and policies as code.
 
 ```typescript
-import { business, team, process, policy } from 'business-as-code'
+import {
+  Business,
+  defineOperations,
+  getApprovalChainForRequest,
+  type Organization,
+} from 'business-as-code'
 
-const acme = business({
+const acme = Business({
   name: 'Acme Corp',
-  teams: [
-    team({ name: 'Engineering', members: [...] }),
-    team({ name: 'Sales', members: [...] }),
-  ],
-  processes: [
-    process({ name: 'hiring', steps: [...] }),
-    process({ name: 'expense-approval', steps: [...] }),
-  ],
-  policies: [
-    policy({ name: 'expense-limit', rule: amount => amount < 5000 }),
-  ],
+  structure: {
+    departments: [
+      { name: 'Engineering', members: ['Alice', 'Bob'] },
+      { name: 'Sales', members: ['Carol'] },
+    ],
+  },
 })
+
+const operations = defineOperations({
+  id: 'acme',
+  version: '1',
+  parts: {
+    hiring: { kind: 'process', checks: ['offer-approved'] },
+  },
+})
+
+const organization: Organization = {
+  id: 'acme',
+  name: acme.name,
+  approvalChains: [
+    {
+      id: 'expenses',
+      name: 'Expense approval',
+      type: 'expense',
+      levels: [
+        { threshold: 5000, approvers: [{ type: 'direct-manager' }] },
+        { threshold: Infinity, approvers: [{ type: 'role', roleId: 'cfo' }] },
+      ],
+    },
+  ],
+}
+
+getApprovalChainForRequest(organization, 'expense', 7500)
+// [{ type: 'role', roleId: 'cfo' }]
 ```
 
 ## Features
 
 - Organizational structure as code
-- Process definitions with versioning
-- Policy enforcement
-- Audit and compliance
-- AI and human collaboration
+- Process definitions with versions and required checks
+- Approval limits and permission checks
+- Goals measured against evidence
+- Roles for people and AI agents
 
 ## Related
 

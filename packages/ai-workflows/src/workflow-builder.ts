@@ -82,7 +82,11 @@ export interface StepContext {
   result: Record<string, unknown>
   /** Current step name (available in error handlers) */
   currentStep?: string
-  /** Retry the current step */
+  /**
+   * Run the failed step once more, within its time limit. After `parallel()`, `loop()`, `forEach()`
+   * and a condition, all of it runs again, also what succeeded. If it fails, this throws. If the
+   * handler lets that error through, it is called again with it, up to 100 times.
+   */
   retry: () => Promise<unknown>
   /** Skip to the next step with a result */
   skip: (result: unknown) => { __skip: true; result: unknown }
@@ -277,52 +281,108 @@ function calculateBackoff(attempt: number, config: RetryConfig): number {
   return delay
 }
 
+const RETRY_REFUSED = { loop: 'loop()', forEach: 'forEach()', conditional: 'a condition' }
+
+/**
+ * A part of an execution that can end while something in it still runs: at its time limit, or when
+ * another branch has failed. What runs cannot be stopped, but nothing more must start.
+ */
+interface Scope {
+  parent: Scope | undefined
+  /** Why it has ended */
+  end?: Error
+  deadline?: { time: number; error: Error }
+}
+
+/** Throw if nothing more must start here */
+function assertRunning(scope: Scope): void {
+  for (let part: Scope | undefined = scope; part; part = part.parent) {
+    // The timer cannot fire while nothing waits, so look at the clock too
+    if (part.deadline && Date.now() >= part.deadline.time) part.end ??= part.deadline.error
+    if (part.end) throw part.end
+  }
+}
+
+function hasEnded(scope: Scope): boolean {
+  try {
+    assertRunning(scope)
+    return false
+  } catch {
+    return true
+  }
+}
+
+/** Whether a time limit holds here */
+function hasLimit(scope: Scope | undefined): boolean {
+  return !!scope && (!!scope.deadline || hasLimit(scope.parent))
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 /**
  * Execute with timeout
  */
-async function withTimeout<T>(promise: Promise<T>, ms: number, stepName?: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`Timeout: step "${stepName || 'unknown'}" exceeded ${ms}ms`))
+async function withTimeout<T>(
+  fn: (scope: Scope) => Promise<T>,
+  ms: number,
+  stepName: string | undefined,
+  parent: Scope
+): Promise<T> {
+  const error = new Error(`Timeout: step "${stepName || 'unknown'}" exceeded ${ms}ms`)
+  const scope: Scope = { parent, deadline: { time: Date.now() + ms, error } }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      scope.end = error
+      reject(error)
     }, ms)
-
-    promise
-      .then((result) => {
-        clearTimeout(timer)
-        resolve(result)
-      })
-      .catch((error) => {
-        clearTimeout(timer)
-        reject(error)
-      })
   })
+  try {
+    return await Promise.race([fn(scope), limit])
+  } catch (failure) {
+    // The timer cannot fire while a step blocks, so its error can come first
+    if (failure === error || Date.now() < scope.deadline!.time) throw failure
+    error.cause = failure
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Run branches at the same time. When one fails, the others start nothing more. */
+async function allBranches<Item, T>(
+  items: Item[],
+  parent: Scope,
+  run: (item: Item, scope: Scope) => Promise<T>
+): Promise<T[]> {
+  const scope: Scope = { parent }
+  try {
+    return await Promise.all(items.map((item) => run(item, scope)))
+  } catch (error) {
+    scope.end = error instanceof Error ? error : new Error(String(error))
+    throw error
+  }
 }
 
 /**
  * Execute with retry
  */
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  config: RetryConfig,
-  stepName?: string
-): Promise<T> {
+async function withRetry<T>(fn: () => Promise<T>, config: RetryConfig, scope: Scope): Promise<T> {
   let lastError: Error | undefined
   for (let attempt = 1; attempt <= config.attempts; attempt++) {
+    assertRunning(scope)
     try {
       return await fn()
     } catch (error) {
       lastError = error as Error
 
       // Check if we should retry
-      if (config.retryIf && !config.retryIf(lastError, attempt)) {
+      if (hasEnded(scope) || (config.retryIf && !config.retryIf(lastError, attempt))) {
         throw lastError
       }
 
       // Don't wait after last attempt
-      if (attempt < config.attempts) {
-        const delay = calculateBackoff(attempt, config)
-        await new Promise((r) => setTimeout(r, delay))
-      }
+      if (attempt < config.attempts) await sleep(calculateBackoff(attempt, config))
     }
   }
   throw lastError
@@ -395,7 +455,12 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
    * Add conditional branching
    */
   when(condition: ConditionFunction): ConditionalChain<TInput, TOutput> {
-    const self = this
+    const append = (stepDef: StepDefinition): WorkflowBuilder<TInput, TOutput> => {
+      this._steps.push(stepDef)
+      this._lastOpWasConfig = false
+      this._lastConfigStepIndex = -1
+      return this
+    }
     return {
       then(
         branch: WorkflowBuilder<unknown, unknown> | StepFunction<unknown, unknown>
@@ -429,57 +494,47 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
               unknown,
               unknown
             >
-            self._steps.push(stepDef)
-            return self
+            return append(stepDef)
           },
           step<TO = unknown>(
             name: string,
             fn: StepFunction<unknown, TO>
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.step(name, fn)
+            return append(stepDef).step(name, fn)
           },
           parallel(
             steps: Array<{ name: string; fn: StepFunction<unknown, unknown> }>
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.parallel(steps)
+            return append(stepDef).parallel(steps)
           },
           when(cond: ConditionFunction): ConditionalChain<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.when(cond)
+            return append(stepDef).when(cond)
           },
           loop(
             cond: ConditionFunction,
             body: WorkflowBuilder<unknown, unknown>,
             options?: LoopOptions
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.loop(cond, body, options)
+            return append(stepDef).loop(cond, body, options)
           },
           forEach(
             itemsSelector: (ctx: StepContext) => unknown[],
             body: WorkflowBuilder<unknown, unknown>,
             options?: ForEachOptions
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.forEach(itemsSelector, body, options)
+            return append(stepDef).forEach(itemsSelector, body, options)
           },
           onError(handler: ErrorHandler): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.onError(handler)
+            return append(stepDef).onError(handler)
           },
           timeout(ms: number | string): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.timeout(ms)
+            return append(stepDef).timeout(ms)
           },
           retry(config: RetryConfig): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.retry(config)
+            return append(stepDef).retry(config)
           },
           build(): BuiltWorkflow<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.build()
+            return append(stepDef).build()
           },
         }
       },
@@ -660,16 +715,26 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
   /**
    * Set retry configuration for the most recent step or workflow
    *
-   * When called immediately after a step, applies to that step.
-   * When no steps exist, applies as default for all steps.
+   * When called immediately after a step, applies to that step. After `parallel()`, it applies to
+   * each of its steps alone. Throws after `loop()`, `forEach()` and a condition, because that would
+   * repeat the steps inside which succeeded.
+   * When no steps exist, applies as default for all steps, but not for those of another workflow
+   * that is a part of this one.
    */
   retry(config: RetryConfig): WorkflowBuilder<TInput, TOutput> {
-    if (this._steps.length > 0 && !this._lastOpWasConfig) {
+    const lastStep = this._steps[this._steps.length - 1]
+    const isForLastStep =
+      !this._lastOpWasConfig || this._lastConfigStepIndex === this._steps.length - 1
+    if (lastStep && isForLastStep && lastStep.type !== 'step' && lastStep.type !== 'parallel') {
+      throw new Error(
+        `retry() is not supported for ${
+          RETRY_REFUSED[lastStep.type]
+        }. Set it for the steps inside, in the workflow that you give to it. The default of the outer workflow does not reach them.`
+      )
+    }
+    if (lastStep && !this._lastOpWasConfig) {
       // Apply to last step
-      const lastStep = this._steps[this._steps.length - 1]
-      if (lastStep) {
-        lastStep.retry = config
-      }
+      lastStep.retry = config
       this._lastConfigStepIndex = this._steps.length - 1
     } else {
       // Apply as workflow default
@@ -710,26 +775,63 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
     const workflowTimeout = this._workflowTimeout
     const workflowName = this.name
 
-    return {
+    const execute = async (input: unknown, scope?: Scope) =>
+      executeWorkflow(
+        steps,
+        input,
+        defaultRetryConfig,
+        workflowErrorHandler,
+        workflowTimeout,
+        scope
+      )
+    const built: BuiltWorkflow<TInput, TOutput> = {
       name: workflowName,
       steps: Object.freeze(steps),
       ...(defaultRetryConfig !== undefined && { defaultRetryConfig }),
-      execute: async (input?: TInput): Promise<TOutput> => {
-        return executeWorkflow(
-          steps,
-          input,
-          defaultRetryConfig,
-          workflowErrorHandler,
-          workflowTimeout
-        ) as Promise<TOutput>
-      },
+      execute: async (input?: TInput): Promise<TOutput> => execute(input) as Promise<TOutput>,
     }
+    executors.set(built, execute)
+    return built
   }
 }
 
 // ============================================================================
 // Workflow Execution
 // ============================================================================
+
+/** How to execute a built workflow as a part of another one */
+const executors = new WeakMap<object, (input: unknown, scope: Scope) => Promise<unknown>>()
+
+const executeInside = (
+  body: WorkflowBuilder<unknown, unknown>,
+  input: unknown,
+  scope: Scope
+): Promise<unknown> => {
+  const built = body.build()
+  // A workflow of another copy of this package is not in there, and takes no scope
+  return executors.get(built)?.(input, scope) ?? built.execute(input)
+}
+
+/**
+ * Whether a value has its content in fields, so that a copy of them is enough. A list, a `Map`, a `Date` or
+ * an `Error` has another tag, and would lose its content.
+ */
+function hasOnlyFields(value: unknown): value is object {
+  if (Object.prototype.toString.call(value) !== '[object Object]') return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  // That of a plain object has no prototype itself, also if it is from another realm
+  const isPlain = prototype === null || Object.getPrototypeOf(prototype) === null
+  return isPlain || Object.keys(value as object).length > 0
+}
+
+/**
+ * The result of a workflow whose error handler returned this value. The fields of an object are added to
+ * the results of the earlier steps. Any other value cannot be, so it is the result itself.
+ */
+function endWith(value: unknown, before: Record<string, unknown>): unknown {
+  if (value == null) return before
+  return hasOnlyFields(value) ? { ...before, ...value } : value
+}
 
 /**
  * Execute a workflow
@@ -739,10 +841,10 @@ async function executeWorkflow(
   input: unknown,
   defaultRetryConfig?: RetryConfig,
   workflowErrorHandler?: ErrorHandler,
-  workflowTimeout?: number
+  workflowTimeout?: number,
+  outer: Scope = { parent: undefined }
 ): Promise<unknown> {
   let result: Record<string, unknown> = {}
-  const startTime = Date.now()
 
   const createContext = (currentStep?: string): StepContext => ({
     input,
@@ -757,108 +859,36 @@ async function executeWorkflow(
     },
   })
 
-  // Helper to check workflow timeout
-  const checkWorkflowTimeout = () => {
-    if (workflowTimeout && Date.now() - startTime > workflowTimeout) {
-      throw new Error('Timeout: workflow exceeded timeout')
-    }
-  }
+  let handlerFailure: { error: unknown } | undefined
+  let current: string | undefined
 
-  const executeWithWorkflowTimeout = async (): Promise<unknown> => {
+  const executeSteps = async (scope: Scope): Promise<unknown> => {
     for (const step of steps) {
-      // Check workflow timeout before each step
-      checkWorkflowTimeout()
+      assertRunning(scope)
+      current = step.name
 
       try {
-        result = await executeStep(
-          step,
-          input,
-          result,
-          createContext,
-          defaultRetryConfig,
-          workflowTimeout ? workflowTimeout - (Date.now() - startTime) : undefined
-        )
+        result = await executeStep(step, input, result, createContext, scope, defaultRetryConfig)
       } catch (error) {
+        // Nobody waits for the result any more
+        if (hasEnded(scope)) throw error
         // Try step-level error handler first
         if (step.errorHandler) {
-          let currentError = error as Error
-          let retryRequested = false
-          let retrySucceeded = false
-          let retryResult: Record<string, unknown> | null = null
-          const maxRetryAttempts = 100 // Safety limit
-
-          for (let retryAttempt = 0; retryAttempt < maxRetryAttempts; retryAttempt++) {
-            retryRequested = false
-
-            // Create context with retry support
-            const errorCtx: StepContext = {
-              input,
-              result: { ...result },
-              ...(step.name !== undefined && { currentStep: step.name }),
-              retry: async () => {
-                retryRequested = true
-                // Re-execute just the step function directly
-                const stepInput = Object.keys(result).length > 0 ? result : input
-                const stepResult = await step.fn!(stepInput, createContext(step.name))
-                retryResult = { ...result, ...(stepResult as Record<string, unknown>) }
-                retrySucceeded = true
-                return retryResult
-              },
-              skip: (skipResult: unknown) => ({ __skip: true as const, result: skipResult }),
-              abort: (reason?: string) => {
-                throw new Error(reason || 'Workflow aborted')
-              },
-            }
-
-            try {
-              const handlerResult = await step.errorHandler(currentError, errorCtx)
-
-              // If retry succeeded, use that result and exit loop
-              if (retrySucceeded && retryResult) {
-                result = retryResult
-                break
-              }
-
-              // If no retry was requested, process the handler result and exit
-              if (!retryRequested) {
-                if (
-                  handlerResult &&
-                  typeof handlerResult === 'object' &&
-                  '__skip' in handlerResult
-                ) {
-                  result = {
-                    ...result,
-                    ...((handlerResult as { __skip: boolean; result: unknown }).result as Record<
-                      string,
-                      unknown
-                    >),
-                  }
-                } else if (handlerResult !== undefined) {
-                  result = { ...result, ...(handlerResult as Record<string, unknown>) }
-                }
-                break
-              }
-
-              // Retry was requested but succeeded, so we're done
-              if (retrySucceeded) {
-                result = retryResult!
-                break
-              }
-            } catch (retryError) {
-              // Retry was attempted but failed
-              // Continue the loop to call the error handler again with the new error
-              currentError = retryError as Error
-              retrySucceeded = false
-              retryResult = null
-            }
-          }
+          result = await handleStepError(step, input, result, createContext, scope, error as Error)
         } else if (workflowErrorHandler) {
           // Try workflow-level error handler
           const ctx = createContext(step.name)
-          const handlerResult = await workflowErrorHandler(error as Error, ctx)
-          result = { ...result, ...(handlerResult as Record<string, unknown>) }
-          // Stop execution after workflow error handler (don't continue to next step)
-          return result
+          let handlerResult
+          try {
+            handlerResult = await workflowErrorHandler(error as Error, ctx)
+          } catch (failure) {
+            handlerFailure = { error: failure }
+            throw failure
+          }
+          // Stop execution after workflow error handler (don't continue to next step).
+          // A number here is most often that of `errors.push()`, and was never the result.
+          const isResult = typeof handlerResult === 'string' || typeof handlerResult === 'object'
+          return isResult ? endWith(handlerResult, result) : result
         } else {
           throw error
         }
@@ -871,16 +901,72 @@ async function executeWorkflow(
   try {
     // If there's a workflow timeout, wrap the entire execution
     if (workflowTimeout) {
-      return await withTimeout(executeWithWorkflowTimeout(), workflowTimeout, 'workflow')
+      return await withTimeout(executeSteps, workflowTimeout, 'workflow', outer)
     }
-    return await executeWithWorkflowTimeout()
+    return await executeSteps(outer)
   } catch (error) {
-    if (workflowErrorHandler) {
-      const ctx = createContext()
-      return await workflowErrorHandler(error as Error, ctx)
+    // The handler does not get its own error
+    const isOwn = handlerFailure !== undefined && handlerFailure.error === error
+    if (workflowErrorHandler && !isOwn && !hasEnded(outer)) {
+      // A step that ran out of time can still end while the handler runs
+      const before = result
+      const handlerResult = await workflowErrorHandler(error as Error, createContext(current))
+      return endWith(handlerResult, before)
     }
     throw error
   }
+}
+
+/** How often the error handler of a step is asked before its error ends the workflow */
+const MAX_HANDLER_CALLS = 100
+
+/**
+ * Ask the error handler of a step what to do, and again for each retry() that fails. Any other error
+ * of the handler, such as that of abort(), ends the workflow.
+ */
+async function handleStepError(
+  step: StepDefinition,
+  input: unknown,
+  result: Record<string, unknown>,
+  createContext: (stepName?: string) => StepContext,
+  scope: Scope,
+  error: Error
+): Promise<Record<string, unknown>> {
+  // The handler decides on every attempt itself
+  const { retry: _retry, ...once } = step
+  let currentError = error
+
+  for (let call = 0; call < MAX_HANDLER_CALLS; call++) {
+    assertRunning(scope)
+    let retried: Record<string, unknown> | undefined
+    const failures = new Set<unknown>()
+
+    const ctx: StepContext = {
+      ...createContext(step.name),
+      retry: async () => {
+        assertRunning(scope)
+        try {
+          return (retried = await executeStep(once, input, result, createContext, scope))
+        } catch (failure) {
+          failures.add(failure)
+          throw failure
+        }
+      },
+    }
+
+    try {
+      const handled = await step.errorHandler!(currentError, ctx)
+      if (retried) return retried
+      if (handled && typeof handled === 'object' && '__skip' in handled) {
+        return { ...result, ...(handled as unknown as { result: object }).result }
+      }
+      return { ...result, ...(handled as Record<string, unknown> | undefined) }
+    } catch (failure) {
+      if (!failures.has(failure)) throw failure
+      currentError = failure as Error
+    }
+  }
+  throw currentError
 }
 
 /**
@@ -891,8 +977,23 @@ async function executeStep(
   input: unknown,
   currentResult: Record<string, unknown>,
   createContext: (stepName?: string) => StepContext,
-  defaultRetryConfig?: RetryConfig,
-  _remainingTimeout?: number
+  scope: Scope,
+  defaultRetryConfig?: RetryConfig
+): Promise<Record<string, unknown>> {
+  const run = (inner: Scope) =>
+    runStep(step, input, currentResult, createContext, inner, defaultRetryConfig)
+  // A step limits the time itself, for each attempt
+  const isGroup = step.type !== 'step'
+  return isGroup && step.timeout ? withTimeout(run, step.timeout, step.type, scope) : run(scope)
+}
+
+async function runStep(
+  step: StepDefinition,
+  input: unknown,
+  currentResult: Record<string, unknown>,
+  createContext: (stepName?: string) => StepContext,
+  scope: Scope,
+  defaultRetryConfig?: RetryConfig
 ): Promise<Record<string, unknown>> {
   let result = { ...currentResult }
   const retryConfig = step.retry || defaultRetryConfig
@@ -908,11 +1009,11 @@ async function executeStep(
 
       let executeWithTimeout = execute
       if (step.timeout) {
-        executeWithTimeout = () => withTimeout(execute(), step.timeout!, step.name)
+        executeWithTimeout = () => withTimeout(execute, step.timeout!, step.name, scope)
       }
 
       if (retryConfig) {
-        result = await withRetry(executeWithTimeout, retryConfig, step.name)
+        result = await withRetry(executeWithTimeout, retryConfig, scope)
       } else {
         result = await executeWithTimeout()
       }
@@ -920,27 +1021,13 @@ async function executeStep(
     }
 
     case 'parallel': {
-      const execute = async () => {
-        const promises = step.parallelSteps!.map(async (ps) => {
-          const ctx = createContext(ps.name)
-          const stepInput = Object.keys(result).length > 0 ? result : input
-          const stepResult = await ps.fn(stepInput, ctx)
-          return { name: ps.name, result: stepResult }
-        })
-
-        const results = await Promise.all(promises)
-        const merged: Record<string, unknown> = { ...result }
-        for (const { name, result: r } of results) {
-          merged[name] = r
-        }
-        return merged
-      }
-
-      if (step.timeout) {
-        result = await withTimeout(execute(), step.timeout)
-      } else {
-        result = await execute()
-      }
+      const stepInput = Object.keys(result).length > 0 ? result : input
+      const results = await allBranches(step.parallelSteps!, scope, async (ps, branch) => {
+        const ctx = createContext(ps.name)
+        const run = async () => ps.fn(stepInput, ctx)
+        return retryConfig ? withRetry(run, retryConfig, branch) : run()
+      })
+      step.parallelSteps!.forEach(({ name }, i) => (result[name] = results[i]))
       break
     }
 
@@ -949,12 +1036,12 @@ async function executeStep(
       const conditionResult = await step.conditional!.condition(ctx)
 
       if (conditionResult) {
-        const thenResult = await step.conditional!.thenBranch.build().execute(result)
+        const thenResult = await executeInside(step.conditional!.thenBranch, result, scope)
         result = { ...result, ...(thenResult as Record<string, unknown>) }
       } else if (step.conditional!.elseBranch) {
         const elseBranch = step.conditional!.elseBranch
         if (elseBranch instanceof WorkflowBuilder) {
-          const elseResult = await elseBranch.build().execute(result)
+          const elseResult = await executeInside(elseBranch, result, scope)
           result = { ...result, ...(elseResult as Record<string, unknown>) }
         } else {
           const elseResult = await (elseBranch as StepFunction<unknown, unknown>)(result, ctx)
@@ -970,6 +1057,9 @@ async function executeStep(
       let iterations = 0
 
       while (true) {
+        assertRunning(scope)
+        // Let the timer of the limit run if the steps never wait for anything
+        if (iterations % 100 === 99 && hasLimit(scope)) await sleep(0)
         const ctx = createContext()
         ctx.result = result
         const shouldContinue = await condition(ctx)
@@ -984,7 +1074,7 @@ async function executeStep(
           break
         }
 
-        const loopResult = await body.build().execute(result)
+        const loopResult = await executeInside(body, result, scope)
         result = { ...result, ...(loopResult as Record<string, unknown>) }
       }
       break
@@ -1006,9 +1096,10 @@ async function executeStep(
       if (concurrency === 1) {
         // Sequential execution
         for (let i = 0; i < items.length; i++) {
+          assertRunning(scope)
           const item = items[i]
           const itemInput = { item, index: i }
-          const itemResult = await body.build().execute(itemInput)
+          const itemResult = await executeInside(body, itemInput, scope)
           forEachResults.push(itemResult)
         }
       } else {
@@ -1020,12 +1111,10 @@ async function executeStep(
 
         let index = 0
         for (const chunk of chunks) {
-          const chunkPromises = chunk.map(async (item) => {
-            const currentIndex = index++
-            const itemInput = { item, index: currentIndex }
-            return body.build().execute(itemInput)
-          })
-          const chunkResults = await Promise.all(chunkPromises)
+          assertRunning(scope)
+          const chunkResults = await allBranches(chunk, scope, (item, branch) =>
+            executeInside(body, { item, index: index++ }, branch)
+          )
           forEachResults.push(...chunkResults)
         }
       }

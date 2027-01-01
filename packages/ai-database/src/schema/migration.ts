@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+import { clearKeptFields } from './remove-fields.js'
 import type { DBProvider } from './provider.js'
 import { getSchemaVersion, setSchemaVersion } from './version.js'
 
@@ -204,6 +205,63 @@ export function defineMigration(migration: Migration): Migration {
 // =============================================================================
 
 /**
+ * Update a record, where `undefined` removes a field. A provider that ignores that gets `null`, and
+ * one that keeps the value even then fails the migration.
+ */
+async function updateRecord(
+  provider: DBProvider,
+  type: string,
+  id: string,
+  changes: Record<string, unknown>
+): Promise<void> {
+  await provider.update(type, id, changes)
+  const removed = Object.keys(changes).filter((field) => changes[field] === undefined)
+  const { uncleared } = await clearKeptFields(provider, type, id, removed)
+  if (uncleared.length > 0) {
+    throw new Error(`${type}/${id} still has a value in ${uncleared.join(', ')} after its removal`)
+  }
+}
+
+/**
+ * Refuse a step that would lose data or do nothing on every record. This runs for all steps of a
+ * migration before the first of them changes anything.
+ */
+function checkOperation(provider: DBProvider, operation: MigrationOperation): void {
+  const refuse = (reason: string) => {
+    throw new Error(`Invalid ${operation.type} for ${operation.entityName}: ${reason}`)
+  }
+  const isIdentity = (field: string) => field === '$id' || field === '$type'
+  const isManaged = (field: string) =>
+    isIdentity(field) || field === 'createdAt' || field === 'updatedAt'
+
+  if (operation.type === 'renameField') {
+    const { oldFieldName, newFieldName } = operation
+    if (oldFieldName === newFieldName) refuse(`the old and the new name are both ${oldFieldName}`)
+    if (isManaged(oldFieldName)) refuse(`${oldFieldName} cannot be renamed`)
+    // The value would be gone with the old field
+    if (isManaged(newFieldName) || provider.reservedFields?.includes(newFieldName)) {
+      refuse(`the provider sets ${newFieldName} itself`)
+    }
+  }
+  if (operation.type === 'removeField' && isManaged(operation.fieldName)) {
+    refuse(`${operation.fieldName} cannot be removed`)
+  }
+  if (operation.type === 'changeType' && isIdentity(operation.fieldName)) {
+    refuse(`${operation.fieldName} cannot be changed`)
+  }
+}
+
+/** What a transform returned. A promise would be stored as {}, or ignored. */
+function transformed<T>(operation: MigrationOperation, value: T): T {
+  if (typeof (value as { then?: unknown } | null | undefined)?.then !== 'function') return value
+  // Its failure would otherwise be reported as an unhandled rejection
+  Promise.resolve(value).catch(() => {})
+  throw new Error(
+    `Invalid ${operation.type} for ${operation.entityName}: transform must not return a promise`
+  )
+}
+
+/**
  * Execute a single migration operation
  *
  * @param provider - The database provider
@@ -241,7 +299,7 @@ async function executeOperation(
         for (const entity of entities) {
           const id = (entity['$id'] as string) || (entity['id'] as string)
           if (id && entity[operation.fieldName] === undefined) {
-            await provider.update(operation.entityName, id, {
+            await updateRecord(provider, operation.entityName, id, {
               [operation.fieldName]: operation.defaultValue,
             })
           }
@@ -256,10 +314,8 @@ async function executeOperation(
       for (const entity of entities) {
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.fieldName] !== undefined) {
-          // Create update object without the removed field
-          const { [operation.fieldName]: _, ...rest } = entity
-          await provider.update(operation.entityName, id, {
-            [operation.fieldName]: null, // Set to null to "remove"
+          await updateRecord(provider, operation.entityName, id, {
+            [operation.fieldName]: undefined, // Removes the field
           })
         }
       }
@@ -271,9 +327,12 @@ async function executeOperation(
       for (const entity of entities) {
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.oldFieldName] !== undefined) {
-          await provider.update(operation.entityName, id, {
-            [operation.newFieldName]: entity[operation.oldFieldName],
-            [operation.oldFieldName]: null, // Remove old field
+          const value = entity[operation.oldFieldName]
+          // A run that failed later can have moved the value already and left null in its place
+          const moved = value === null && entity[operation.newFieldName] != null
+          await updateRecord(provider, operation.entityName, id, {
+            ...(!moved && { [operation.newFieldName]: value }),
+            [operation.oldFieldName]: undefined, // Removes the field
           })
         }
       }
@@ -286,8 +345,10 @@ async function executeOperation(
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.fieldName] !== undefined) {
           const oldValue = entity[operation.fieldName]
-          const newValue = operation.transform ? operation.transform(oldValue) : oldValue
-          await provider.update(operation.entityName, id, {
+          const newValue = operation.transform
+            ? transformed(operation, operation.transform(oldValue))
+            : oldValue
+          await updateRecord(provider, operation.entityName, id, {
             [operation.fieldName]: newValue,
           })
         }
@@ -305,16 +366,15 @@ async function executeOperation(
 
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id) {
-          const transformed = operation.transform(entity)
+          const changed = transformed(operation, operation.transform(entity))
           // Extract only the changed fields for update
-          const updates: Record<string, unknown> = {}
-          for (const [key, value] of Object.entries(transformed)) {
-            if (key !== '$id' && key !== '$type' && value !== entity[key]) {
-              updates[key] = value
-            }
-          }
+          const updates = Object.fromEntries(
+            Object.entries(changed).filter(
+              ([key, value]) => key !== '$id' && key !== '$type' && value !== entity[key]
+            )
+          )
           if (Object.keys(updates).length > 0) {
-            await provider.update(operation.entityName, id, updates)
+            await updateRecord(provider, operation.entityName, id, updates)
           }
         }
       }
@@ -413,6 +473,7 @@ export async function runMigrations(
 
       try {
         // Execute all up operations
+        for (const operation of migration.up) checkOperation(provider, operation)
         for (const operation of migration.up) {
           await executeOperation(provider, operation)
         }
@@ -447,6 +508,7 @@ export async function runMigrations(
 
       try {
         // Execute all down operations
+        for (const operation of migration.down) checkOperation(provider, operation)
         for (const operation of migration.down) {
           await executeOperation(provider, operation)
         }

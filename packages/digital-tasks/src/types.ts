@@ -27,7 +27,7 @@ import type {
   AgenticFunctionDefinition,
   HumanFunctionDefinition,
 } from 'ai-functions'
-import type { FunctionKind } from '@org.ai/types'
+import type { FunctionKind, WorkerKind } from '@org.ai/types'
 import type { Action } from 'digital-objects'
 
 // Re-export function types for convenience.
@@ -73,9 +73,9 @@ export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
 // ============================================================================
 
 /**
- * Who can work on this task
+ * Who can work on this task: a kind of worker, a team, or anyone
  */
-export type WorkerType = 'agent' | 'human' | 'team' | 'any'
+export type WorkerType = WorkerKind | 'team' | 'any'
 
 /**
  * Worker reference

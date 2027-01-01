@@ -177,7 +177,7 @@ function isValidActionTypeFormat(name: string): boolean {
  * but the underlying type names are validated with allowlist
  */
 const EVENT_PATTERN_REGEX =
-  /^(\*|\*\.[A-Za-z_]+|[A-Za-z_]+\.\*|[A-Za-z_]+\.[A-Za-z_:]+|[A-Za-z_]+:[A-Za-z_]+)$/
+  /^(\*|\*\.[A-Za-z_]\w*|[A-Za-z_]\w*\.\*|[A-Za-z_]\w*\.[A-Za-z_:][\w:]*|[A-Za-z_]\w*:[A-Za-z_]\w*)$/
 
 // =============================================================================
 // SQL Injection Patterns
@@ -188,10 +188,9 @@ const EVENT_PATTERN_REGEX =
  */
 const SQL_INJECTION_PATTERNS = [
   /;\s*(DROP|DELETE|UPDATE|INSERT|ALTER|CREATE|TRUNCATE)/i,
-  /'\s*OR\s*'?\d*'?\s*=\s*'?\d*/i,
-  /"\s*OR\s*"?\d*"?\s*=\s*"?\d*/i,
+  /'\s*OR\s*(?:(?:'\d*'?|\d+'?)\s*)?=/i,
+  /"\s*OR\s*(?:(?:"\d*"?|\d+"?)\s*)?=/i,
   /UNION\s+(ALL\s+)?SELECT/i,
-  /\/\*.*\*\//,
   /--/,
   /EXEC\s+/i,
   /EXECUTE\s+/i,
@@ -229,6 +228,7 @@ const PROTOCOL_INJECTION_PATTERNS = [
 /**
  * Dangerous control characters that should be rejected
  */
+// eslint-disable-next-line no-control-regex -- matching control characters is this pattern's purpose
 const CONTROL_CHARACTERS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
 
 /**
@@ -246,11 +246,19 @@ export { ValidationError }
 // Validation Functions
 // =============================================================================
 
+/** Whether a line has a comment between a slash with a star and a star with a slash */
+function hasComment(value: string): boolean {
+  return value.split(/[\n\r\u2028\u2029]/).some((line) => {
+    const start = line.indexOf('/*')
+    return start >= 0 && line.includes('*/', start + 2)
+  })
+}
+
 /**
  * Check if a string contains SQL injection patterns
  */
 function containsSqlInjection(value: string): boolean {
-  return SQL_INJECTION_PATTERNS.some((pattern) => pattern.test(value))
+  return hasComment(value) || SQL_INJECTION_PATTERNS.some((pattern) => pattern.test(value))
 }
 
 /**
@@ -457,57 +465,97 @@ export function validateSearchQuery(query: unknown): asserts query is string {
   }
 }
 
-/**
- * Calculate the depth of a nested object
- */
-function calculateObjectDepth(obj: unknown, currentDepth: number = 0): number {
-  if (currentDepth > MAX_OBJECT_DEPTH) {
-    return currentDepth // Stop early if we've exceeded max
-  }
-
-  if (obj === null || typeof obj !== 'object') {
-    return currentDepth
-  }
-
-  if (Array.isArray(obj)) {
-    let maxDepth = currentDepth
-    for (const item of obj) {
-      const depth = calculateObjectDepth(item, currentDepth + 1)
-      if (depth > maxDepth) maxDepth = depth
-    }
-    return maxDepth
-  }
-
-  let maxDepth = currentDepth
-  for (const value of Object.values(obj)) {
-    const depth = calculateObjectDepth(value, currentDepth + 1)
-    if (depth > maxDepth) maxDepth = depth
-  }
-  return maxDepth
+/** The values that an object, array, Map or Set holds. Binary data and functions hold none. */
+function nestedValues(value: object): Iterable<unknown> {
+  if (ArrayBuffer.isView(value)) return []
+  if (Array.isArray(value) || value instanceof Set) return value
+  if (value instanceof Map) return [...value.keys(), ...value.values()]
+  return Object.values(value)
 }
 
 /**
- * Check for prototype pollution in object data
+ * Whether objects nest more than MAX_OBJECT_DEPTH levels deep, as cyclic ones do.
+ *
+ * It stops at the first path that is too long and measures each object once, so neither a cycle nor
+ * an object that is referred to many times makes it slow.
  */
-function containsPrototypePollution(obj: unknown): boolean {
-  if (obj === null || typeof obj !== 'object') {
-    return false
-  }
-
-  if (Array.isArray(obj)) {
-    return obj.some(containsPrototypePollution)
-  }
-
-  for (const key of Object.keys(obj)) {
-    if (DANGEROUS_PROPERTIES.has(key)) {
-      return true
+function isTooDeep(data: object): boolean {
+  const heights = new Map<object, number>()
+  const heightOf = (value: unknown, depth: number): number => {
+    if (value === null || typeof value !== 'object') return 0
+    const known = heights.get(value)
+    if (known !== undefined) return depth + known > MAX_OBJECT_DEPTH ? Infinity : known
+    if (depth > MAX_OBJECT_DEPTH) return Infinity
+    let height = 0
+    for (const nested of nestedValues(value)) {
+      height = Math.max(height, 1 + heightOf(nested, depth + 1))
+      if (height === Infinity) return Infinity
     }
-    if (containsPrototypePollution((obj as Record<string, unknown>)[key])) {
-      return true
+    heights.set(value, height)
+    return height
+  }
+  return heightOf(data, 0) === Infinity
+}
+
+/** Objects that hold values read from the store */
+const stored = new WeakSet<object>()
+
+/**
+ * Let `data`, which must be a new object of values read from the store, be written back whatever it
+ * holds. Undoing a write, or reporting one, must not fail because of a value stored before
+ * rejectPrototypeKeys() existed.
+ */
+export function acceptStored<T extends object>(data: T): T {
+  stored.add(data)
+  return data
+}
+
+/**
+ * Reject the key `__proto__`, and `constructor` or `prototype` when it holds an object, at any level
+ * of a value to be stored.
+ *
+ * Code that later copies or merges the stored value could change the prototype of its objects. A
+ * field such as `constructor: 'Ferrari'` cannot do that. The same words are fine as values, and so
+ * are members that an object inherits. A key set to `undefined` stores nothing, so update() can use
+ * it to remove one that was stored earlier.
+ *
+ * An object with a toJSON() method must pass as it is and as that method returns it, because the
+ * databases store the second.
+ *
+ * Every method that stores data from a caller must call this, or validateEntityData(). It accepts
+ * cyclic values and any depth.
+ *
+ * @throws ValidationError if validation fails
+ */
+export function rejectPrototypeKeys(value: unknown, name = 'data'): void {
+  const seen = new Set<object>()
+  const pending: unknown[] = [value]
+  // JSON.stringify() does not call toJSON() on what toJSON() returned
+  const converted = new Set<unknown>()
+  while (pending.length > 0) {
+    const next = pending.pop()
+    if (next === null || typeof next !== 'object' || seen.has(next) || stored.has(next)) continue
+    seen.add(next)
+    for (const key of DANGEROUS_PROPERTIES) {
+      const property = Object.getOwnPropertyDescriptor(next, key)
+      if (!property?.enumerable || (!property.get && property.value === undefined)) continue
+      const isProto = key === '__proto__'
+      // Object() returns the same value only for objects and functions
+      if (!isProto && !property.get && Object(property.value) !== property.value) continue
+      const reason = isProto ? 'is not allowed' : 'cannot hold an object'
+      throw new ValidationError(
+        `Invalid ${name}: the key "${key}" ${reason} at any level. Rename it`,
+        'Input',
+        name
+      )
+    }
+    for (const nested of nestedValues(next)) pending.push(nested)
+    if (!converted.has(next) && 'toJSON' in next && typeof next.toJSON === 'function') {
+      const json: unknown = next.toJSON('')
+      converted.add(json)
+      pending.push(json)
     }
   }
-
-  return false
 }
 
 /**
@@ -516,7 +564,7 @@ function containsPrototypePollution(obj: unknown): boolean {
  * Requirements:
  * - Must be an object
  * - Must not exceed max nesting depth
- * - Must not contain prototype pollution attempts
+ * - Must pass {@link rejectPrototypeKeys}
  *
  * @throws ValidationError if validation fails
  */
@@ -524,23 +572,23 @@ export function validateEntityData(data: unknown): asserts data is Record<string
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
     throw new ValidationError('Invalid data: must be an object', 'Input', 'data', data)
   }
-
-  // Check depth
-  const depth = calculateObjectDepth(data)
-  if (depth > MAX_OBJECT_DEPTH) {
+  if (isTooDeep(data)) {
     throw new ValidationError(
       `Invalid data: nested too deep, maximum depth is ${MAX_OBJECT_DEPTH}`,
       'Input',
       'data'
     )
   }
+  rejectPrototypeKeys(data)
+}
 
-  // Check for prototype pollution - but only reject 'constructor' at top level
-  // __proto__ is harmless in JSON.parse'd objects
-  const record = data as Record<string, unknown>
-  if ('constructor' in record && typeof record['constructor'] === 'object') {
-    throw new ValidationError('Invalid data: constructor property not allowed', 'Input', 'data')
-  }
+/** Validate all entities and actions of a batch, before any is written */
+export function validateBatch(batch: {
+  things?: ReadonlyArray<{ data: unknown }> | undefined
+  actions?: ReadonlyArray<{ roles?: unknown; data?: unknown }> | undefined
+}): void {
+  for (const { data } of batch.things ?? []) validateEntityData(data)
+  for (const { roles, data } of batch.actions ?? []) rejectPrototypeKeys([roles, data], 'action')
 }
 
 /**
@@ -769,12 +817,53 @@ export function isDangerousField(field: string): boolean {
 }
 
 /**
+ * Validate `limit` and `offset`. A `limit` of 0 asks for nothing, and Infinity for everything.
+ *
+ * @throws ValidationError if one is not a whole number, zero or more
+ */
+export function validatePaging({ limit, offset }: { limit?: unknown; offset?: unknown }): void {
+  for (const [name, value] of Object.entries({ limit, offset })) {
+    if (value === undefined || (name === 'limit' && value === Infinity)) continue
+    if (typeof value !== 'number') {
+      throw new ValidationError(
+        `Invalid ${name}: must be a number, got ${typeof value}`,
+        'Input',
+        name,
+        value
+      )
+    }
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new ValidationError(
+        `Invalid ${name}: must be positive or zero, and a whole number`,
+        'Input',
+        name,
+        value
+      )
+    }
+  }
+}
+
+/** Validate a direction to sort in. Any other word would sort ascending without saying so. */
+export function validateOrder(order: unknown): void {
+  if (order === undefined || order === 'asc' || order === 'desc') return
+  throw new ValidationError('Invalid order: must be asc or desc', 'Input', 'order', order)
+}
+
+/** Validate the `limit` of a vector search, which always has one */
+export function vectorSearchLimit(limit: unknown = 10): number {
+  validatePaging({ limit })
+  if (limit !== Infinity) return limit as number
+  throw new ValidationError('Invalid limit: must be finite', 'Input', 'limit', limit)
+}
+
+/**
  * Validate list options
  *
  * Requirements:
- * - limit must be a non-negative number if provided
- * - offset must be a non-negative number if provided
+ * - limit must be a whole number, zero or more, if provided
+ * - offset must be a whole number, zero or more, if provided
  * - orderBy must be a valid field name if provided
+ * - order must be `asc` or `desc` if provided
  *
  * @throws ValidationError if validation fails
  */
@@ -789,45 +878,8 @@ export function validateListOptions(options: unknown): void {
 
   const opts = options as Record<string, unknown>
 
-  // Validate limit
-  if (opts['limit'] !== undefined) {
-    if (typeof opts['limit'] !== 'number') {
-      throw new ValidationError(
-        `Invalid limit: must be a number, got ${typeof opts['limit']}`,
-        'Input',
-        'limit',
-        opts['limit']
-      )
-    }
-    if (opts['limit'] < 0) {
-      throw new ValidationError(
-        'Invalid limit: must be positive or zero',
-        'Input',
-        'limit',
-        opts['limit']
-      )
-    }
-  }
-
-  // Validate offset
-  if (opts['offset'] !== undefined) {
-    if (typeof opts['offset'] !== 'number') {
-      throw new ValidationError(
-        `Invalid offset: must be a number, got ${typeof opts['offset']}`,
-        'Input',
-        'offset',
-        opts['offset']
-      )
-    }
-    if (opts['offset'] < 0) {
-      throw new ValidationError(
-        'Invalid offset: must be positive or zero',
-        'Input',
-        'offset',
-        opts['offset']
-      )
-    }
-  }
+  validatePaging(opts)
+  validateOrder(opts['order'])
 
   // Validate orderBy
   if (opts['orderBy'] !== undefined) {
@@ -895,6 +947,60 @@ export function validateSearchOptions(options: unknown): void {
       }
       validateFieldName(field)
     }
+  }
+}
+
+/** One plain identifier, or one in double quotes. Postgres and ClickHouse read both alike. */
+const SQL_IDENTIFIER = /^(?:[\p{L}_][\p{L}\p{N}_$]*|"[^"\\\0]+")$/u
+
+/** ClickHouse also quotes with backticks */
+const BACKTICK_IDENTIFIER = /^`[^`\\\0]+`$/
+
+/**
+ * Validate the name of a schema or database that becomes part of the SQL, because no parameter can
+ * stand for it.
+ *
+ * @throws ValidationError if it is not exactly one identifier
+ */
+export function validateSqlIdentifier(
+  name: unknown,
+  label: string,
+  { backticks = false }: { backticks?: boolean } = {}
+): asserts name is string {
+  const valid =
+    typeof name === 'string' &&
+    (SQL_IDENTIFIER.test(name) || (backticks && BACKTICK_IDENTIFIER.test(name)))
+  if (!valid) {
+    throw new ValidationError(
+      `Invalid ${label}: must be one SQL identifier. Put it in double quotes if it has characters other than letters, digits, _ and $`,
+      'Input',
+      label,
+      name
+    )
+  }
+}
+
+/** Validate a name that the caller of this function puts in double quotes */
+export function validateQuotableIdentifier(name: unknown, label: string): asserts name is string {
+  if (typeof name !== 'string' || !/^[^"\0]+$/.test(name)) {
+    throw new ValidationError(
+      `Invalid ${label}: must be text without double quotes`,
+      'Input',
+      label,
+      name
+    )
+  }
+}
+
+/** Validate the size of a vector column, which is part of its type in SQL */
+export function validateVectorDimensions(size: unknown): asserts size is number {
+  if (!Number.isSafeInteger(size) || (size as number) < 1) {
+    throw new ValidationError(
+      'Invalid vector dimensions: must be a positive whole number',
+      'Input',
+      'dimensions',
+      size
+    )
   }
 }
 

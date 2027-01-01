@@ -412,6 +412,21 @@ describe('TaskQueue', () => {
       expect(humanNext!.id).toBe('worker_type_test')
     })
 
+    it.each(['code', 'generative'] as const)('offers %s work only to that type', async (type) => {
+      const task: AnyTask = {
+        id: `${type}_only`,
+        tool: createTestFunc('typed'),
+        status: 'queued',
+        priority: 'high',
+        allowedWorkers: [type],
+        createdAt: new Date(),
+        events: [],
+      }
+      await queue.add(task)
+      expect(await queue.getNextForWorker({ type: 'agent', id: 'a' })).toBeUndefined()
+      expect((await queue.getNextForWorker({ type, id: 'w' }))?.id).toBe(task.id)
+    })
+
     it('should skip scheduled tasks not yet due', async () => {
       const futureDate = new Date(Date.now() + 60000) // 1 minute in future
       const task: AnyTask = {

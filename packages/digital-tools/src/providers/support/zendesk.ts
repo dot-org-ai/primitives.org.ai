@@ -18,7 +18,9 @@ import type {
   TicketCommentData,
   SupportUserData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
+import { urlAt } from '../key-hosts.js'
 
 // =============================================================================
 // Zendesk API Response Types
@@ -138,6 +140,22 @@ interface ZendeskUsersSearchResponse {
   users: ZendeskUser[]
 }
 
+interface ZendeskCustomField {
+  id: number
+  value: unknown
+}
+
+/** Zendesk takes a list. The keys of `customFields` are the IDs of the fields. */
+function toCustomFields(customFields: Record<string, unknown>): ZendeskCustomField[] {
+  if (Array.isArray(customFields)) return customFields as ZendeskCustomField[]
+  return Object.entries(customFields).map(([id, value]) => {
+    if (!/^\d+$/.test(id)) {
+      throw new Error(`Zendesk identifies a custom field by its numeric ID, not "${id}"`)
+    }
+    return { id: Number(id), value }
+  })
+}
+
 /**
  * Zendesk ticket update request body
  */
@@ -145,10 +163,10 @@ interface ZendeskTicketUpdateBody {
   subject?: string
   priority?: string
   type?: string
+  requester_id?: string
   assignee_id?: string
   tags?: string[]
-  custom_fields?: Record<string, unknown>
-  comment?: { body: string }
+  custom_fields?: ZendeskCustomField[]
 }
 
 /**
@@ -161,32 +179,41 @@ export const zendeskInfo: ProviderInfo = {
   category: 'support',
   website: 'https://www.zendesk.com',
   docsUrl: 'https://developer.zendesk.com/api-reference/',
-  requiredConfig: ['subdomain', 'apiKey', 'email'],
-  optionalConfig: ['apiVersion'],
+  requiredConfig: ['subdomain'],
+  // Either `accessToken`, or `email` and `apiKey`
+  optionalConfig: ['accessToken', 'apiKey', 'email', 'apiVersion'],
 }
 
 /**
  * Create Zendesk support provider
  */
 export function createZendeskProvider(config: ProviderConfig): SupportProvider {
-  let subdomain: string
-  let apiKey: string
-  let email: string
+  let authorization: string
   let baseUrl: string
 
   return {
     info: zendeskInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      subdomain = cfg['subdomain'] as string
-      apiKey = cfg['apiKey'] as string
-      email = cfg['email'] as string
+      cfg = withDefaults(cfg, config)
+      const { subdomain, accessToken, apiKey, email } = cfg as Record<string, string | undefined>
 
-      if (!subdomain || !apiKey || !email) {
-        throw new Error('Zendesk subdomain, API key, and email are required')
+      if (!subdomain || !(accessToken || (apiKey && email))) {
+        throw new Error(
+          'Zendesk needs a subdomain, and either an accessToken or an API key (apiKey) with its email'
+        )
       }
 
-      baseUrl = `https://${subdomain}.zendesk.com/api/v2`
+      // Zendesk ends all API tokens on April 30, 2027. An access token of OAuth stays.
+      authorization = accessToken
+        ? `Bearer ${accessToken}`
+        : `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`
+
+      baseUrl = urlAt(
+        '.zendesk.com',
+        `https://${subdomain}.zendesk.com/api/v2`,
+        'Zendesk subdomain'
+      )
     },
 
     async healthCheck(): Promise<ProviderHealth> {
@@ -194,7 +221,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/users/me.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -229,7 +256,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           ...(ticket.requesterId && { requester_id: ticket.requesterId }),
           ...(ticket.assigneeId && { assignee_id: ticket.assigneeId }),
           ...(ticket.tags && { tags: ticket.tags }),
-          ...(ticket.customFields && { custom_fields: ticket.customFields }),
+          ...(ticket.customFields && { custom_fields: toCustomFields(ticket.customFields) }),
         },
       }
 
@@ -237,7 +264,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets.json`, {
           method: 'POST',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -258,42 +285,41 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async getTicket(ticketId: string): Promise<TicketData | null> {
-      try {
-        const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
-            'Content-Type': 'application/json',
-          },
-        })
+      const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const data = (await response.json()) as ZendeskTicketResponse
-        return mapZendeskTicket(data.ticket)
-      } catch {
-        return null
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
       }
+
+      const data = (await response.json()) as ZendeskTicketResponse
+      return mapZendeskTicket(data.ticket)
     },
 
     async updateTicket(
       ticketId: string,
       updates: Partial<CreateTicketOptions>
     ): Promise<TicketData> {
+      if (updates.description) {
+        throw new Error(
+          'Failed to update ticket: Zendesk cannot change the description of a ticket. ' +
+            'Use addTicketComment() to add a comment.'
+        )
+      }
+
       const ticketBody: ZendeskTicketUpdateBody = {
         ...(updates.subject && { subject: updates.subject }),
         ...(updates.priority && { priority: updates.priority }),
         ...(updates.type && { type: updates.type }),
+        ...(updates.requesterId && { requester_id: updates.requesterId }),
         ...(updates.assigneeId && { assignee_id: updates.assigneeId }),
         ...(updates.tags && { tags: updates.tags }),
-        ...(updates.customFields && { custom_fields: updates.customFields }),
-      }
-
-      // Add comment if description is provided
-      if (updates.description) {
-        ticketBody.comment = { body: updates.description }
+        ...(updates.customFields && { custom_fields: toCustomFields(updates.customFields) }),
       }
 
       const body = { ticket: ticketBody }
@@ -302,7 +328,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -323,6 +349,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async listTickets(options?: TicketListOptions): Promise<PaginatedResult<TicketData>> {
+      refuseOptions('zendesk.listTickets', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.limit) params.append('per_page', options.limit.toString())
@@ -337,7 +364,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(url, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -351,9 +378,9 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
 
         return {
           items: tickets,
-          ...(data.count !== undefined && { total: data.count }),
+          ...(data.count != null && { total: data.count }),
           hasMore: data.next_page !== null,
-          ...(data.after_cursor !== undefined && { nextCursor: data.after_cursor }),
+          ...(data.after_cursor != null && { nextCursor: data.after_cursor }),
         }
       } catch (error) {
         throw new Error(
@@ -363,24 +390,26 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async closeTicket(ticketId: string): Promise<boolean> {
-      try {
-        const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
-          method: 'PUT',
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
-            'Content-Type': 'application/json',
+      const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
+        method: 'PUT',
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ticket: {
+            status: 'closed',
           },
-          body: JSON.stringify({
-            ticket: {
-              status: 'closed',
-            },
-          }),
-        })
+        }),
+      })
 
-        return response.ok
-      } catch {
-        return false
+      if (response.status === 404) return false
+      if (!response.ok) {
+        const error = (await response.json().catch(() => ({}))) as { error?: unknown }
+        const reason = typeof error.error === 'string' ? error.error : `HTTP ${response.status}`
+        throw new Error(`Failed to close ticket: ${reason}`)
       }
+      return true
     },
 
     async addTicketComment(
@@ -392,7 +421,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}.json`, {
           method: 'PUT',
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -412,7 +441,6 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
 
         const data = (await response.json()) as ZendeskTicketUpdateResponse
         const audit: ZendeskAudit = data.audit || {}
-        const comment = audit.events?.find((e: ZendeskAuditEvent) => e.type === 'Comment')
 
         return {
           id: audit.id?.toString() || '',
@@ -420,7 +448,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           body,
           authorId: audit.author_id?.toString() || '',
           isPublic,
-          createdAt: new Date(audit.created_at || Date.now()),
+          ...(audit.created_at && { createdAt: new Date(audit.created_at) }),
         }
       } catch (error) {
         throw new Error(
@@ -433,7 +461,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
       try {
         const response = await fetch(`${baseUrl}/tickets/${ticketId}/comments.json`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -459,24 +487,20 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async getUser(userId: string): Promise<SupportUserData | null> {
-      try {
-        const response = await fetch(`${baseUrl}/users/${userId}.json`, {
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
-            'Content-Type': 'application/json',
-          },
-        })
+      const response = await fetch(`${baseUrl}/users/${userId}.json`, {
+        headers: {
+          Authorization: authorization,
+          'Content-Type': 'application/json',
+        },
+      })
 
-        if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const data = (await response.json()) as ZendeskUserResponse
-        return mapZendeskUser(data.user)
-      } catch {
-        return null
+      if (!response.ok) {
+        if (response.status === 404) return null
+        throw new Error(`HTTP ${response.status}`)
       }
+
+      const data = (await response.json()) as ZendeskUserResponse
+      return mapZendeskUser(data.user)
     },
 
     async searchUsers(query: string): Promise<SupportUserData[]> {
@@ -484,7 +508,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         const params = new URLSearchParams({ query })
         const response = await fetch(`${baseUrl}/users/search.json?${params.toString()}`, {
           headers: {
-            Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
+            Authorization: authorization,
             'Content-Type': 'application/json',
           },
         })
@@ -514,13 +538,13 @@ function mapZendeskTicket(ticket: ZendeskTicket): TicketData {
     description: ticket.description || '',
     status: mapZendeskStatus(ticket.status),
     priority: ticket.priority || 'normal',
-    ...(ticket.type !== null && { type: ticket.type }),
-    ...(ticket.requester_id !== null && { requesterId: ticket.requester_id.toString() }),
-    ...(ticket.assignee_id !== null && { assigneeId: ticket.assignee_id.toString() }),
+    ...(ticket.type != null && { type: ticket.type }),
+    ...(ticket.requester_id != null && { requesterId: ticket.requester_id.toString() }),
+    ...(ticket.assignee_id != null && { assigneeId: ticket.assignee_id.toString() }),
     tags: ticket.tags || [],
     createdAt: new Date(ticket.created_at),
     updatedAt: new Date(ticket.updated_at),
-    ...(ticket.solved_at !== null && { solvedAt: new Date(ticket.solved_at) }),
+    ...(ticket.solved_at && { solvedAt: new Date(ticket.solved_at) }),
   }
 }
 

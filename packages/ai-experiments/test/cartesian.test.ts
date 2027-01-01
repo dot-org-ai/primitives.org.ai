@@ -184,6 +184,53 @@ describe('cartesianSample', () => {
     const result = cartesianSample({}, 10)
     expect(result).toEqual([])
   })
+
+  describe('options', () => {
+    const range = Array.from({ length: 10 }, (_, i) => i)
+    const sample = (size: number, options?: Parameters<typeof cartesianSample>[2]) =>
+      cartesianSample({ a: range, b: range }, size, options)
+
+    it('gives the same sample for the same seed', () => {
+      for (const unique of [true, false]) {
+        for (const seed of [0, 1, -5, 0.5, 2 ** 40]) {
+          expect(sample(20, { seed, unique })).toEqual(sample(20, { seed, unique }))
+        }
+      }
+    })
+
+    it('gives other samples for other seeds', () => {
+      const samples = [0, 1, 2, 0.5, 2 ** 32, 2 ** 40].map((seed) =>
+        JSON.stringify(sample(20, { seed }))
+      )
+      expect(new Set(samples).size).toBe(samples.length)
+    })
+
+    it('gives other samples without a seed', () => {
+      expect(sample(20)).not.toEqual(sample(20))
+    })
+
+    it('draws every combination about equally often', () => {
+      const counts = new Map<number, number>()
+      for (let seed = 0; seed < 4000; seed++) {
+        const [combo] = cartesianSample({ x: [0, 1, 2, 3] }, 1, { seed })
+        counts.set(combo!.x, (counts.get(combo!.x) ?? 0) + 1)
+      }
+      for (const x of [0, 1, 2, 3]) expect(Math.abs(counts.get(x)! - 1000)).toBeLessThan(150)
+    })
+
+    it('can draw a combination again if unique is false', () => {
+      const drawn = cartesianSample({ x: [1, 2] }, 50, { unique: false, seed: 1 })
+      expect(drawn).toHaveLength(50)
+      expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([1, 2]))
+      drawn[0]!.x = 9
+      expect(drawn.filter(({ x }) => x === 9)).toHaveLength(1)
+    })
+
+    it('draws nothing from nothing if unique is false', () => {
+      expect(cartesianSample({}, 5, { unique: false })).toEqual([])
+      expect(cartesianSample({ x: [] }, 5, { unique: false })).toEqual([])
+    })
+  })
 })
 
 describe('cartesianCount', () => {

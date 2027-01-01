@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const db = env.AI_DATABASE.connect('my-namespace')
+ *     const db = env.AI_DATABASE.open()
  *     const post = await db.create('Post', { title: 'Hello' })
  *     return Response.json(post)
  *   }
@@ -57,6 +57,7 @@ export interface SqlStorageResult {
  */
 export interface MockDurableObjectStorage {
   sql: SqlStorage
+  transactionSync?<T>(run: () => T): T
 }
 
 /**
@@ -116,6 +117,12 @@ export interface EmbeddingRow {
   content_hash: string | null
   created_at: string
   updated_at: string
+  /**
+   * `ai@<updated_at>` for a vector of the `AI` binding, `mock@<updated_at>` for one of the word
+   * table, which stands in when there is no binding. Read it with sourceOf(). Older versions leave it
+   * out, or change `updated_at` without it.
+   */
+  source?: string | null
 }
 
 export interface SubscriptionRow {
@@ -133,6 +140,47 @@ export interface MetaRow {
 export interface CountRow {
   count: number
 }
+
+type EmbeddingSource = 'ai' | 'mock'
+
+/** The vector of a query and where it is from */
+interface QueryEmbedding {
+  vector: number[]
+  source: EmbeddingSource
+  model: string
+}
+
+const sourceMark = (source: EmbeddingSource, updatedAt: string) => `${source}@${updatedAt}`
+
+/**
+ * Where a vector is from, or null if an older version wrote the row last, such as after a rollback.
+ * No two versions of an object run at once, so they never write in the same millisecond.
+ */
+function sourceOf({ source, updated_at }: EmbeddingRow): EmbeddingSource | null {
+  if (source === sourceMark('ai', updated_at)) return 'ai'
+  return source === sourceMark('mock', updated_at) ? 'mock' : null
+}
+
+/**
+ * How many texts one request to the model has at most. For the default model, bge-base-en-v1.5,
+ * Cloudflare documents a limit of 100, and other models can have another. If a model refuses a
+ * request, each of its texts is sent alone.
+ */
+const EMBEDDINGS_PER_REQUEST = 50
+/** After so many records in a row that the model cannot embed, the others wait for the next call */
+const FAILURES_IN_A_ROW = 3
+/** How long a text that the model could not embed is left out, unless it changes */
+const RETRY_REFUSED_MS = 5 * 60_000
+
+/**
+ * Tells the caller of a search or list that it is incomplete: how many records it left out because
+ * they have no embedding of the model. Not there if it left out none. The list needs an
+ * `entity_type` for it: without one, it does not look for records that have no embedding.
+ */
+const LEFT_OUT_HEADER = 'X-Records-Left-Out'
+
+const withLeftOut = (results: unknown, leftOut: number) =>
+  Response.json(results, leftOut > 0 ? { headers: { [LEFT_OUT_HEADER]: String(leftOut) } } : {})
 
 /**
  * Environment with AI binding for Cloudflare AI
@@ -179,9 +227,9 @@ export interface DeserializedEventRow {
 export type DatabaseEventHandler = (event: DeserializedEventRow) => void | Promise<void>
 
 /**
- * Action status type
+ * Action status type. The list lives in digital-objects.
  */
-export type ActionStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
+export type ActionStatus = ActionStatusType
 
 /**
  * Action interface
@@ -192,6 +240,8 @@ export interface Action {
   actor: string
   object?: string
   status: ActionStatus
+  reason?: string
+  approval?: 'approved'
   progress?: number
   total?: number
   data?: unknown
@@ -225,6 +275,8 @@ export interface CreateDataBody {
 
 export interface UpdateDataBody {
   data: Record<string, unknown>
+  /** Names of fields to remove */
+  remove?: string[]
 }
 
 export interface CreateRelBody {
@@ -244,7 +296,11 @@ export interface CreateEventBody {
 export interface SearchBody {
   type?: string
   query: string
+  where?: Record<string, unknown>
+  orderBy?: string
+  order?: 'asc' | 'desc'
   limit?: number
+  offset?: number
   fields?: string[]
   minScore?: number
 }
@@ -252,28 +308,37 @@ export interface SearchBody {
 export interface SemanticSearchBody {
   type: string
   query: string
+  where?: Record<string, unknown>
   limit?: number
+  minScore?: number
+  /** Another name of `minScore` */
   threshold?: number
+  since?: string
+  until?: string
 }
 
 export interface HybridSearchBody {
   type: string
   query: string
+  where?: Record<string, unknown>
   limit?: number
   ftsWeight?: number
   semanticWeight?: number
+  rrfK?: number
 }
 
 export interface TraverseFilterBody {
   from_id: string
   relation: string
-  direction?: 'outgoing' | 'incoming'
-  maxDepth?: number
   filter?: Record<string, unknown>
 }
 
 export interface ReplayEventsBody {
-  object: string
+  source?: string
+  object?: string
+  actor?: string
+  event?: string
+  since?: string
   until?: string
 }
 
@@ -329,12 +394,18 @@ export interface PipelineTestErrorBody {
 // Mock classes for non-Cloudflare environments
 // ===========================================================================
 
-class MockRpcTarget {}
+// The `__…_BRAND` fields are types only. With them, the types of Cloudflare accept our classes in
+// `Service<…>` and `DurableObjectNamespace<…>`, and a consumer needs no types of Cloudflare.
+class MockRpcTarget {
+  declare readonly __RPC_TARGET_BRAND: never
+}
 class MockWorkerEntrypoint<T = unknown> {
+  declare readonly __WORKER_ENTRYPOINT_BRAND: never
   protected env!: T
   protected ctx!: MockExecutionContext
 }
 class MockDurableObject {
+  declare readonly __DURABLE_OBJECT_BRAND: never
   protected ctx!: MockDurableObjectState
   protected env!: unknown
   constructor(_state: MockDurableObjectState, _env: unknown) {}
@@ -356,7 +427,43 @@ try {
   RpcTarget = MockRpcTarget
   DurableObjectBase = MockDurableObject
 }
+import {
+  actionStatusOf,
+  normalizeActionStatus,
+  type ActionStatusType,
+} from 'digital-objects/action-status'
+import { CreationTimes } from 'digital-objects/creation-times'
+import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-objects/scope'
 import { MemoryProvider } from './memory-provider.js'
+import { rejectPrototypeKeys, validateEventPattern, ValidationError } from './validation.js'
+import {
+  amongSql,
+  checkParameters,
+  eventSql,
+  fieldReader,
+  isTooDeep,
+  metadataFilter,
+  orderSql,
+  pageSql,
+  readBody,
+  readCount,
+  readDirection,
+  readFields,
+  readMinScore,
+  readOrder,
+  readParams,
+  readTime,
+  readWeight,
+  whereSql,
+  whereTest,
+  type Bind,
+} from './worker/filters.js'
+import { withoutLogins } from './schema/context-text.js'
+import { thrownError } from '@org.ai/types'
+import { logWarn } from './logger.js'
+import { mergeEntity } from './merge-entity.js'
+import { sortByField, sortKey } from './sort-order.js'
+import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
   ListOptions,
@@ -366,16 +473,19 @@ import type {
   EmbeddingsConfig,
 } from './schema.js'
 
+export type { NamespaceGrant } from 'digital-objects/scope'
+
 /**
  * Environment bindings for the worker
  */
 export interface Env {
-  // Add any required bindings here
+  /** The namespace that DatabaseService serves. It refuses connections when this is absent. */
+  DATABASE_NAMESPACE?: string
 }
 
 /**
  * Global namespace registry for in-memory providers (used when no DO binding is available)
- * This enables namespace isolation and persistence across connect() calls in tests
+ * This enables namespace isolation and persistence across open() calls in tests
  */
 const namespaceProviders = new Map<string, MemoryProvider>()
 
@@ -424,17 +534,172 @@ export interface HybridSearchResult extends SemanticSearchResult {
 }
 
 /**
+ * The same as `unknown`. But the types of Cloudflare turn a result with a field of the type `unknown`
+ * into `never`, in `Service<DatabaseService>`, and accept this.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+type Unknown = {} | null | undefined
+
+/** A result of the type `T` that can be sent */
+type Sent<T> = {
+  [K in keyof T]: unknown extends T[K]
+    ? Unknown
+    : T[K] extends Record<string, unknown> | undefined
+    ? Record<string, Unknown>
+    : T[K]
+}
+
+/** A function passed over Workers RPC, which adds these methods. */
+interface RemoteHandler extends DatabaseEventHandler {
+  /** The property of the function itself, which the client answers */
+  readonly length: number & PromiseLike<number>
+  dup(): RemoteHandler
+  [Symbol.dispose](): void
+}
+
+/** How long emitters wait for one subscriber's access check before that subscriber misses the event. */
+const DELIVERY_CHECK_MS = 5_000
+
+/**
+ * How long emitters wait for a handler passed over RPC, with its access check, before its
+ * subscription ends. All such handlers run at once, so this is also the limit for one event.
+ */
+const REMOTE_HANDLER_MS = 10_000
+
+/** A session that has not marked itself alive for this long has ended. */
+const SESSION_GONE_MS = 10_000
+
+/** The value of a promise, or undefined if it rejects or takes longer than `ms`. */
+async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  try {
+    return await Promise.race([promise.catch(() => undefined), expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const HANDLER_TIMED_OUT = Symbol('handler timed out')
+
+/**
+ * A handler passed over RPC, which works only in the request that passed it.
+ *
+ * Within a Durable Object all callers count as one request. In a plain Worker each session is a
+ * request of its own, and the runtime runs nothing when it ends. A timer that belongs to the
+ * session therefore marks it as alive, so that others can tell that it has ended.
+ */
+class RemoteSubscriber {
+  static readonly #all = new Set<RemoteSubscriber>()
+
+  /** End the subscriptions of sessions that are over */
+  static sweep(): void {
+    for (const subscriber of RemoteSubscriber.#all) {
+      if (!subscriber.#isReachable()) subscriber.#dropIfGone()
+    }
+  }
+
+  readonly #stub: RemoteHandler
+  readonly #drop: () => void
+  #lastAlive = Date.now()
+  readonly #alive = setInterval(() => (this.#lastAlive = Date.now()), 1_000)
+
+  /** `drop` ends the subscription, and calls close() */
+  constructor(handler: RemoteHandler, drop: () => void) {
+    // RPC disposes a handler it passed when that call returns, so keep a duplicate
+    this.#stub = handler.dup()
+    this.#drop = drop
+    RemoteSubscriber.#all.add(this)
+  }
+
+  #isReachable(): boolean {
+    try {
+      this.#stub.dup()[Symbol.dispose]()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  #dropIfGone(): void {
+    if (Date.now() - this.#lastAlive > SESSION_GONE_MS) this.#drop()
+  }
+
+  /**
+   * Whether the client still answers. The error of a call does not tell: if the client disconnects
+   * during the call, it looks like an error of the handler.
+   */
+  async #isConnected(): Promise<boolean> {
+    try {
+      await this.#stub.length
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Whether the subscription goes on. Rejects only if the handler itself fails. */
+  async #call(event: DeserializedEventRow, isAllowed: () => Promise<boolean>): Promise<boolean> {
+    if (!(await isAllowed())) return true
+    try {
+      await this.#stub(event)
+      return true
+    } catch (error) {
+      if (await this.#isConnected()) throw error
+      return false
+    }
+  }
+
+  /** Rejects only if the handler itself fails. */
+  async deliver(event: DeserializedEventRow, isAllowed: () => Promise<boolean>): Promise<void> {
+    if (!this.#isReachable()) return this.#dropIfGone()
+
+    // The timer belongs to the request that emits, and so does everything that waits here
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<typeof HANDLER_TIMED_OUT>((resolve) => {
+      timer = setTimeout(() => resolve(HANDLER_TIMED_OUT), REMOTE_HANDLER_MS)
+    })
+    try {
+      const goesOn = await Promise.race([this.#call(event, isAllowed), timeout])
+      if (goesOn === true) return
+      if (goesOn === HANDLER_TIMED_OUT)
+        logWarn(`Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
+    } finally {
+      clearTimeout(timer)
+    }
+    this.#drop()
+  }
+
+  close(): void {
+    RemoteSubscriber.#all.delete(this)
+    // The timer of another request is not ours to clear. It ends with that request.
+    if (this.#isReachable()) clearInterval(this.#alive)
+    this.#stub[Symbol.dispose]()
+  }
+}
+
+/**
  * DatabaseServiceCore - RpcTarget wrapper around MemoryProvider
  *
  * Exposes all required methods as RPC-callable methods.
- * This is the core service class that can be instantiated directly.
+ * A host instantiates it with a grant, from configuration or an authenticated session.
+ * The namespace stays fixed and access is checked on every call.
+ * Return a new instance to each caller, because the subscriptions end when a caller releases it.
  */
 export class DatabaseServiceCore extends RpcTarget {
-  private provider: MemoryProvider
+  readonly #authorize: () => Promise<string>
+  readonly #options: MemoryProviderOptions | undefined
 
-  constructor(namespace: string = 'default', options?: MemoryProviderOptions) {
+  constructor(grant: NamespaceGrant, options?: MemoryProviderOptions) {
     super()
-    this.provider = getOrCreateProvider(namespace, options)
+    this.#authorize = bindNamespace(grant, 'DATABASE_NAMESPACE')
+    this.#options = options
+  }
+
+  async #provider(): Promise<MemoryProvider> {
+    return getOrCreateProvider(await this.#authorize(), this.#options)
   }
 
   // ===========================================================================
@@ -444,22 +709,22 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Set embeddings configuration for auto-generation
    */
-  setEmbeddingsConfig(config: EmbeddingsConfig): void {
-    this.provider.setEmbeddingsConfig(config)
+  async setEmbeddingsConfig(config: EmbeddingsConfig): Promise<void> {
+    ;(await this.#provider()).setEmbeddingsConfig(config)
   }
 
   /**
    * Enable or disable ai-functions for embeddings
    */
-  setUseAiFunctions(enabled: boolean): void {
-    this.provider.setUseAiFunctions(enabled)
+  async setUseAiFunctions(enabled: boolean): Promise<void> {
+    ;(await this.#provider()).setUseAiFunctions(enabled)
   }
 
   /**
    * Set a custom embedding provider
    */
-  setEmbeddingProvider(provider: EmbeddingProvider | undefined): void {
-    this.provider.setEmbeddingProvider(provider)
+  async setEmbeddingProvider(provider: EmbeddingProvider | undefined): Promise<void> {
+    ;(await this.#provider()).setEmbeddingProvider(provider)
   }
 
   // ===========================================================================
@@ -469,8 +734,8 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get an entity by type and ID
    */
-  async get(type: string, id: string): Promise<EntityResult | null> {
-    const result = await this.provider.get(type, id)
+  async get(type: string, id: string): Promise<Sent<EntityResult> | null> {
+    const result = await (await this.#provider()).get(type, id)
     if (!result) return null
     return { $id: id, $type: type, ...result } as EntityResult
   }
@@ -478,24 +743,32 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * List entities by type
    */
-  async list(type: string, options?: ListOptions): Promise<EntityResult[]> {
-    const results = await this.provider.list(type, options)
+  async list(type: string, options?: ListOptions): Promise<Sent<EntityResult>[]> {
+    const results = await (await this.#provider()).list(type, options)
     return results.map((r) => ({ $type: type, ...r })) as EntityResult[]
   }
 
   /**
    * Create an entity
    */
-  async create(type: string, data: Record<string, unknown>, id?: string): Promise<EntityResult> {
-    const result = await this.provider.create(type, id, data)
+  async create(
+    type: string,
+    data: Record<string, unknown>,
+    id?: string
+  ): Promise<Sent<EntityResult>> {
+    const result = await (await this.#provider()).create(type, id, data)
     return { $type: type, ...result } as EntityResult
   }
 
   /**
    * Update an entity
    */
-  async update(type: string, id: string, data: Record<string, unknown>): Promise<EntityResult> {
-    const result = await this.provider.update(type, id, data)
+  async update(
+    type: string,
+    id: string,
+    data: Record<string, unknown>
+  ): Promise<Sent<EntityResult>> {
+    const result = await (await this.#provider()).update(type, id, data)
     return { $id: id, $type: type, ...result } as EntityResult
   }
 
@@ -503,7 +776,12 @@ export class DatabaseServiceCore extends RpcTarget {
    * Delete an entity
    */
   async delete(type: string, id: string): Promise<boolean> {
-    return this.provider.delete(type, id)
+    return (await this.#provider()).delete(type, id)
+  }
+
+  /** Take back a create(). See DBProvider.undoCreate(). */
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    return (await this.#provider()).undoCreate(type, id, created)
   }
 
   // ===========================================================================
@@ -513,9 +791,24 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Full-text search
    */
-  async search(type: string, query: string, options?: SearchOptions): Promise<SearchResult[]> {
-    const results = await this.provider.search(type, query, options)
+  async search(
+    type: string,
+    query: string,
+    options?: SearchOptions
+  ): Promise<Sent<SearchResult>[]> {
+    const results = await (await this.#provider()).search(type, query, options)
     return results.map((r) => ({ $type: type, ...r })) as SearchResult[]
+  }
+
+  /** These searches take no `where`. Ignoring one would return too much to a caller over RPC. */
+  #refuseWhere(options: object | undefined): void {
+    if (options && 'where' in options && options.where !== undefined) {
+      throw new ValidationError(
+        'Invalid where: semantic and hybrid search do not support it. Use search() or list()',
+        'Input',
+        'where'
+      )
+    }
   }
 
   /**
@@ -525,7 +818,7 @@ export class DatabaseServiceCore extends RpcTarget {
     type: string,
     query: string,
     options?: SemanticSearchOptions
-  ): Promise<SemanticSearchResult[]> {
+  ): Promise<Sent<SemanticSearchResult>[]> {
     type ProviderWithSemantic = MemoryProvider & {
       semanticSearch?: (
         type: string,
@@ -533,7 +826,8 @@ export class DatabaseServiceCore extends RpcTarget {
         options?: SearchOptions
       ) => Promise<Record<string, unknown>[]>
     }
-    const provider = this.provider as ProviderWithSemantic
+    const provider = (await this.#provider()) as ProviderWithSemantic
+    this.#refuseWhere(options)
     // Check if provider supports semantic search
     if (provider.semanticSearch) {
       const results = await provider.semanticSearch(type, query, options)
@@ -555,7 +849,7 @@ export class DatabaseServiceCore extends RpcTarget {
     type: string,
     query: string,
     options?: HybridSearchOptions
-  ): Promise<HybridSearchResult[]> {
+  ): Promise<Sent<HybridSearchResult>[]> {
     type ProviderWithHybrid = MemoryProvider & {
       hybridSearch?: (
         type: string,
@@ -563,7 +857,8 @@ export class DatabaseServiceCore extends RpcTarget {
         options?: SearchOptions
       ) => Promise<Record<string, unknown>[]>
     }
-    const provider = this.provider as ProviderWithHybrid
+    const provider = (await this.#provider()) as ProviderWithHybrid
+    this.#refuseWhere(options)
     // Check if provider supports hybrid search
     if (provider.hybridSearch) {
       const results = await provider.hybridSearch(type, query, options)
@@ -586,8 +881,8 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get related entities
    */
-  async related(type: string, id: string, relation: string): Promise<EntityResult[]> {
-    const results = await this.provider.related(type, id, relation)
+  async related(type: string, id: string, relation: string): Promise<Sent<EntityResult>[]> {
+    const results = await (await this.#provider()).related(type, id, relation)
     return results.map((r) => r as EntityResult)
   }
 
@@ -602,7 +897,7 @@ export class DatabaseServiceCore extends RpcTarget {
     toId: string,
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
-    return this.provider.relate(fromType, fromId, relation, toType, toId, metadata)
+    return (await this.#provider()).relate(fromType, fromId, relation, toType, toId, metadata)
   }
 
   /**
@@ -615,7 +910,7 @@ export class DatabaseServiceCore extends RpcTarget {
     toType: string,
     toId: string
   ): Promise<void> {
-    return this.provider.unrelate(fromType, fromId, relation, toType, toId)
+    return (await this.#provider()).unrelate(fromType, fromId, relation, toType, toId)
   }
 
   // ===========================================================================
@@ -623,36 +918,62 @@ export class DatabaseServiceCore extends RpcTarget {
   // ===========================================================================
 
   /**
-   * Subscribe to events matching a pattern
+   * Subscribe to events matching a pattern.
+   *
+   * A handler passed over RPC hears the events caused by calls on this same object, until its
+   * caller releases it or disconnects. Events of other callers reach it only if a Durable Object
+   * hosts this class, not a plain Worker. A handler that fails rejects the emit() or write that
+   * called it, but a lost connection does not, nor does a handler over RPC that takes longer than
+   * 10 seconds. Both end the subscription.
+   *
    * @returns Unsubscribe function ID (use unsubscribe() to remove)
    */
-  on(pattern: string, handler: DatabaseEventHandler): string {
-    // Store handler and return ID for later unsubscription
-    type ProviderWithOn = MemoryProvider & {
-      on(pattern: string, handler: DatabaseEventHandler): () => void
-    }
-    if ('on' in this.provider) {
-      const providerWithOn = this.provider as ProviderWithOn
-      const unsubscribe = providerWithOn.on(pattern, handler)
-      // Store unsubscribe function with unique ID
-      const handlerId = crypto.randomUUID()
-      this._eventHandlers.set(handlerId, unsubscribe)
-      return handlerId
-    }
-    return ''
+  async on(pattern: string, handler: DatabaseEventHandler): Promise<string> {
+    const provider = await this.#provider()
+    // Before anything is kept
+    validateEventPattern(pattern)
+    RemoteSubscriber.sweep()
+
+    const handlerId = crypto.randomUUID()
+    // Access can be revoked, and the handler removed, while an event is on its way
+    const isAllowed = async () =>
+      (await settleWithin(this.#authorize(), DELIVERY_CHECK_MS)) !== undefined &&
+      this._eventHandlers.has(handlerId)
+
+    const remote =
+      'dup' in handler
+        ? new RemoteSubscriber(handler as RemoteHandler, () => this.unsubscribe(handlerId))
+        : undefined
+    const stop = provider.on(
+      pattern,
+      async (row) => {
+        const event = row as unknown as DeserializedEventRow
+        if (remote) return remote.deliver(event, isAllowed)
+        if (await isAllowed()) await handler(event)
+      },
+      { selfLimiting: remote !== undefined }
+    )
+    this._eventHandlers.set(handlerId, () => {
+      stop()
+      remote?.close()
+    })
+    return handlerId
   }
 
   private _eventHandlers = new Map<string, () => void>()
 
   /**
-   * Unsubscribe from events
+   * Unsubscribe from events. This only drops a handler of this connection, so it needs no access.
    */
   unsubscribe(handlerId: string): void {
     const unsubscribe = this._eventHandlers.get(handlerId)
-    if (unsubscribe) {
-      unsubscribe()
-      this._eventHandlers.delete(handlerId)
-    }
+    this._eventHandlers.delete(handlerId)
+    unsubscribe?.()
+  }
+
+  /** Workers RPC calls this when the caller releases the service or disconnects. */
+  [Symbol.dispose](): void {
+    for (const handlerId of [...this._eventHandlers.keys()]) this.unsubscribe(handlerId)
   }
 
   /**
@@ -661,15 +982,16 @@ export class DatabaseServiceCore extends RpcTarget {
   async emit(
     eventOrOptions: string | { event: string; actor: string; object?: string; data?: unknown },
     data?: unknown
-  ): Promise<DeserializedEventRow | null> {
+  ): Promise<Sent<DeserializedEventRow> | null> {
     type ProviderWithEmit = MemoryProvider & {
       emit(
         eventOrOptions: string | { event: string; actor: string; object?: string; data?: unknown },
         data?: unknown
       ): Promise<DeserializedEventRow>
     }
-    if ('emit' in this.provider) {
-      const providerWithEmit = this.provider as ProviderWithEmit
+    const provider = await this.#provider()
+    if ('emit' in provider) {
+      const providerWithEmit = provider as ProviderWithEmit
       if (typeof eventOrOptions === 'string') {
         return providerWithEmit.emit(eventOrOptions, data) as unknown as DeserializedEventRow
       }
@@ -688,7 +1010,7 @@ export class DatabaseServiceCore extends RpcTarget {
     since?: Date
     until?: Date
     limit?: number
-  }): Promise<DeserializedEventRow[]> {
+  }): Promise<Sent<DeserializedEventRow>[]> {
     type ProviderWithListEvents = MemoryProvider & {
       listEvents(options?: {
         event?: string
@@ -699,8 +1021,9 @@ export class DatabaseServiceCore extends RpcTarget {
         limit?: number
       }): Promise<DeserializedEventRow[]>
     }
-    if ('listEvents' in this.provider) {
-      const providerWithListEvents = this.provider as ProviderWithListEvents
+    const provider = await this.#provider()
+    if ('listEvents' in provider) {
+      const providerWithListEvents = provider as ProviderWithListEvents
       return providerWithListEvents.listEvents(options)
     }
     return []
@@ -719,7 +1042,7 @@ export class DatabaseServiceCore extends RpcTarget {
     object?: string
     data?: unknown
     total?: number
-  }): Promise<Action | null> {
+  }): Promise<Sent<Action> | null> {
     type ProviderWithCreateAction = MemoryProvider & {
       createAction(options: {
         action: string
@@ -729,8 +1052,9 @@ export class DatabaseServiceCore extends RpcTarget {
         total?: number
       }): Promise<Action>
     }
-    if ('createAction' in this.provider) {
-      const providerWithCreateAction = this.provider as ProviderWithCreateAction
+    const provider = await this.#provider()
+    if ('createAction' in provider) {
+      const providerWithCreateAction = provider as ProviderWithCreateAction
       return providerWithCreateAction.createAction(options)
     }
     return null
@@ -739,39 +1063,44 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get an action by ID
    */
-  async getAction(id: string): Promise<Action | null> {
+  async getAction(id: string): Promise<Sent<Action> | null> {
     type ProviderWithGetAction = MemoryProvider & {
       getAction(id: string): Promise<Action | null>
     }
-    if ('getAction' in this.provider) {
-      const providerWithGetAction = this.provider as ProviderWithGetAction
+    const provider = await this.#provider()
+    if ('getAction' in provider) {
+      const providerWithGetAction = provider as ProviderWithGetAction
       return providerWithGetAction.getAction(id) as unknown as Action | null
     }
     return null
   }
 
   /**
-   * Update an action
+   * Update an action. A status from an earlier list, such as `in_progress`, is still accepted.
    */
   async updateAction(
     id: string,
     updates: { status?: string; progress?: number; result?: unknown; error?: string }
-  ): Promise<Action | null> {
+  ): Promise<Sent<Action> | null> {
     type ProviderWithUpdateAction = MemoryProvider & {
       updateAction(
         id: string,
         updates: { status?: string; progress?: number; result?: unknown; error?: string }
       ): Promise<Action>
     }
-    if ('updateAction' in this.provider) {
-      const providerWithUpdateAction = this.provider as ProviderWithUpdateAction
-      return providerWithUpdateAction.updateAction(id, updates)
+    const provider = await this.#provider()
+    if ('updateAction' in provider) {
+      const providerWithUpdateAction = provider as ProviderWithUpdateAction
+      return providerWithUpdateAction.updateAction(id, {
+        ...updates,
+        ...(updates.status !== undefined && normalizeActionStatus(updates.status)),
+      })
     }
     return null
   }
 
   /**
-   * List actions
+   * List actions. A status from an earlier list, such as `in_progress`, is still accepted.
    */
   async listActions(options?: {
     status?: string
@@ -781,7 +1110,7 @@ export class DatabaseServiceCore extends RpcTarget {
     since?: Date
     until?: Date
     limit?: number
-  }): Promise<Action[]> {
+  }): Promise<Sent<Action>[]> {
     type ProviderWithListActions = MemoryProvider & {
       listActions(options?: {
         status?: string
@@ -793,9 +1122,14 @@ export class DatabaseServiceCore extends RpcTarget {
         limit?: number
       }): Promise<Action[]>
     }
-    if ('listActions' in this.provider) {
-      const providerWithListActions = this.provider as ProviderWithListActions
-      return providerWithListActions.listActions(options)
+    const provider = await this.#provider()
+    if ('listActions' in provider) {
+      const providerWithListActions = provider as ProviderWithListActions
+      return providerWithListActions.listActions(
+        options?.status !== undefined
+          ? { ...options, status: actionStatusOf(options.status) }
+          : options
+      )
     }
     return []
   }
@@ -807,12 +1141,13 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Get an artifact
    */
-  async getArtifact(url: string, type: string): Promise<Artifact | null> {
+  async getArtifact(url: string, type: string): Promise<Sent<Artifact> | null> {
     type ProviderWithGetArtifact = MemoryProvider & {
       getArtifact(url: string, type: string): Promise<Artifact | null>
     }
-    if ('getArtifact' in this.provider) {
-      const providerWithGetArtifact = this.provider as ProviderWithGetArtifact
+    const provider = await this.#provider()
+    if ('getArtifact' in provider) {
+      const providerWithGetArtifact = provider as ProviderWithGetArtifact
       return providerWithGetArtifact.getArtifact(url, type) as unknown as Artifact | null
     }
     return null
@@ -833,8 +1168,9 @@ export class DatabaseServiceCore extends RpcTarget {
         data: { content: unknown; sourceHash: string; metadata?: Record<string, unknown> }
       ): Promise<void>
     }
-    if ('setArtifact' in this.provider) {
-      const providerWithSetArtifact = this.provider as ProviderWithSetArtifact
+    const provider = await this.#provider()
+    if ('setArtifact' in provider) {
+      const providerWithSetArtifact = provider as ProviderWithSetArtifact
       return providerWithSetArtifact.setArtifact(url, type, data)
     }
   }
@@ -846,8 +1182,9 @@ export class DatabaseServiceCore extends RpcTarget {
     type ProviderWithDeleteArtifact = MemoryProvider & {
       deleteArtifact(url: string, type?: string): Promise<void>
     }
-    if ('deleteArtifact' in this.provider) {
-      const providerWithDeleteArtifact = this.provider as ProviderWithDeleteArtifact
+    const provider = await this.#provider()
+    if ('deleteArtifact' in provider) {
+      const providerWithDeleteArtifact = provider as ProviderWithDeleteArtifact
       return providerWithDeleteArtifact.deleteArtifact(url, type)
     }
   }
@@ -855,12 +1192,13 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * List artifacts for a URL
    */
-  async listArtifacts(url: string): Promise<Artifact[]> {
+  async listArtifacts(url: string): Promise<Sent<Artifact>[]> {
     type ProviderWithListArtifacts = MemoryProvider & {
       listArtifacts(url: string): Promise<Artifact[]>
     }
-    if ('listArtifacts' in this.provider) {
-      const providerWithListArtifacts = this.provider as ProviderWithListArtifacts
+    const provider = await this.#provider()
+    if ('listArtifacts' in provider) {
+      const providerWithListArtifacts = provider as ProviderWithListArtifacts
       return providerWithListArtifacts.listArtifacts(url) as unknown as Artifact[]
     }
     return []
@@ -873,12 +1211,13 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Clear all data in the provider (useful for testing)
    */
-  clear(): void {
+  async clear(): Promise<void> {
     type ProviderWithClear = MemoryProvider & {
       clear(): void
     }
-    if ('clear' in this.provider) {
-      const providerWithClear = this.provider as ProviderWithClear
+    const provider = await this.#provider()
+    if ('clear' in provider) {
+      const providerWithClear = provider as ProviderWithClear
       providerWithClear.clear()
     }
   }
@@ -887,6 +1226,17 @@ export class DatabaseServiceCore extends RpcTarget {
 // =============================================================================
 // DatabaseDO - Durable Object with SQLite storage for core _data and _rels tables
 // =============================================================================
+
+/** The length and two 32-bit hashes of a text: enough to tell whether it was changed */
+function digest(text: string): string {
+  let [a, b] = [5381, 0x811c9dc5]
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    a = (Math.imul(a, 31) + code) | 0
+    b = Math.imul(b ^ code, 0x01000193)
+  }
+  return `${text.length} ${a} ${b}`
+}
 
 /**
  * DatabaseDO - Durable Object using SQLite for the core schema layer.
@@ -901,7 +1251,9 @@ export class DatabaseServiceCore extends RpcTarget {
  */
 export class DatabaseDO extends DurableObjectBase {
   private sql!: SqlStorage
+  private schemas: SchemaRegistry
   private initialized = false
+  private creationTimes = new CreationTimes()
 
   // Pipeline state for R2 streaming
   private pipelineBuffer: Array<Record<string, unknown>> = []
@@ -911,6 +1263,14 @@ export class DatabaseDO extends DurableObjectBase {
   // Embeddings configuration
   private embeddingsConfig: { model: string } = { model: '@cf/baai/bge-base-en-v1.5' }
   private embeddingsCacheStats = { cacheHits: 0, cacheMisses: 0 }
+  /** The types that checkSources() went through, each with whether there was an `AI` binding */
+  private typesWithKnownSources = new Set<string>()
+  /** The types for which a search warned that it leaves out vectors of an earlier model */
+  private typesWithOutdatedWarning = new Set<string>()
+  /** The texts that the model could not embed, by `type/id` of their record */
+  private refusedTexts = new Map<string, { hash: string; retryAt: number }>()
+  /** The calls of embedMissing() that run, by type */
+  private embeddingRuns = new Map<string, Promise<unknown>>()
   private batchJobs = new Map<
     string,
     { status: string; total: number; processed: number; errors: number }
@@ -919,6 +1279,16 @@ export class DatabaseDO extends DurableObjectBase {
   constructor(state: MockDurableObjectState, env: unknown) {
     super(state, env)
     this.sql = state.storage.sql
+    this.schemas = new SchemaRegistry(
+      state.storage,
+      (type, id, before, after) => {
+        // There can be many, so the next search embeds them
+        if (this.extractEmbeddableText(before) !== this.extractEmbeddableText(after)) {
+          this.deleteEmbedding(type, id)
+        }
+      },
+      () => this.watchTexts()
+    )
   }
 
   private ensureSchema(): void {
@@ -1008,15 +1378,27 @@ export class DatabaseDO extends DurableObjectBase {
         content_hash TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        source TEXT,
         UNIQUE(entity_type, entity_id)
       )
     `)
+    const hasSource = this.sql
+      .exec(`SELECT name FROM pragma_table_info('_embeddings') WHERE name = 'source'`)
+      .toArray()
+    if (hasSource.length === 0) this.sql.exec('ALTER TABLE _embeddings ADD COLUMN source TEXT')
 
     // Create index for _embeddings table
     this.sql.exec(
       `CREATE INDEX IF NOT EXISTS idx_embeddings_entity ON _embeddings(entity_type, entity_id)`
     )
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_embeddings_type ON _embeddings(entity_type)`)
+
+    this.schemas.createTables()
+
+    const [model] = this.sql
+      .exec(`SELECT value FROM _meta WHERE key = 'embeddings_model'`)
+      .toArray() as { value: string }[]
+    if (model) this.embeddingsConfig.model = model.value
 
     this.initialized = true
   }
@@ -1034,7 +1416,13 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleListData(url)
       }
       if (path === '/data' && method === 'POST') {
-        return this.handleInsertData(request)
+        return await this.handleInsertData(request)
+      }
+
+      // Route: /data/:id/undo-create
+      const undoMatch = path.match(/^\/data\/([^/]+)\/undo-create$/)
+      if (undoMatch && method === 'POST') {
+        return await this.handleUndoCreate(decodeURIComponent(undoMatch[1]!), request)
       }
 
       // Route: /data/:id (get, update, delete)
@@ -1042,7 +1430,7 @@ export class DatabaseDO extends DurableObjectBase {
       if (dataMatch) {
         const id = decodeURIComponent(dataMatch[1]!)
         if (method === 'GET') return this.handleGetData(id)
-        if (method === 'PATCH') return this.handleUpdateData(id, request)
+        if (method === 'PATCH') return await this.handleUpdateData(id, request)
         if (method === 'DELETE') return this.handleDeleteData(id, url, request)
       }
 
@@ -1051,12 +1439,12 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleQueryRels(url)
       }
       if (path === '/rels' && method === 'POST') {
-        return this.handleCreateRel(request)
+        return await this.handleCreateRel(request)
       }
 
       // Route: /rels/delete (delete relationship)
       if (path === '/rels/delete' && method === 'DELETE') {
-        return this.handleDeleteRel(request)
+        return await this.handleDeleteRel(request)
       }
 
       // Route: /traverse (graph traversal)
@@ -1064,12 +1452,12 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleTraverse(url)
       }
       if (path === '/traverse/filter' && method === 'POST') {
-        return this.handleTraverseFilter(request)
+        return await this.handleTraverseFilter(request)
       }
 
       // Route: /rels with PATCH for updating metadata
       if (path === '/rels' && method === 'PATCH') {
-        return this.handleUpdateRel(request)
+        return await this.handleUpdateRel(request)
       }
 
       // Route: /meta/indexes (list indexes)
@@ -1082,22 +1470,28 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleGetVersion()
       }
 
+      // Route: /schema and /schema/* (stored schemas and migrations)
+      if (path === '/schema' || path.startsWith('/schema/')) {
+        const response = await this.handleSchema(path, url, request)
+        if (response) return response
+      }
+
       // Route: /query/list (GET for simple, POST for complex)
       if (path === '/query/list' && method === 'GET') {
         return this.handleQueryList(url)
       }
       if (path === '/query/list' && method === 'POST') {
-        return this.handleQueryListPost(request)
+        return await this.handleQueryListPost(request)
       }
 
       // Route: /query/find (POST)
       if (path === '/query/find' && method === 'POST') {
-        return this.handleQueryFind(request)
+        return await this.handleQueryFind(request)
       }
 
       // Route: /query/search (POST)
       if (path === '/query/search' && method === 'POST') {
-        return this.handleQuerySearch(request)
+        return await this.handleQuerySearch(request)
       }
 
       // Route: /events (list or create custom events)
@@ -1105,22 +1499,22 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleListEvents(url)
       }
       if (path === '/events' && method === 'POST') {
-        return this.handleCreateEvent(request)
+        return await this.handleCreateEvent(request)
       }
 
       // Route: /events/replay (replay events)
       if (path === '/events/replay' && method === 'POST') {
-        return this.handleReplayEvents(request)
+        return await this.handleReplayEvents(request)
       }
 
       // Route: /events/rebuild (rebuild entity from events)
       if (path === '/events/rebuild' && method === 'POST') {
-        return this.handleRebuildEntity(request)
+        return await this.handleRebuildEntity(request)
       }
 
       // Route: /events/subscribe (create subscription)
       if (path === '/events/subscribe' && method === 'POST') {
-        return this.handleSubscribe(request)
+        return await this.handleSubscribe(request)
       }
 
       // Route: /events/subscriptions (list subscriptions)
@@ -1132,7 +1526,10 @@ export class DatabaseDO extends DurableObjectBase {
       const subMatch = path.match(/^\/events\/subscriptions\/([^/]+)$/)
       if (subMatch) {
         const subId = decodeURIComponent(subMatch[1]!)
-        if (method === 'DELETE') return this.handleUnsubscribe(subId)
+        if (method === 'DELETE') {
+          readParams(url, [])
+          return this.handleUnsubscribe(subId)
+        }
       }
 
       // Route: /events/subscriptions/:id/deliveries (list deliveries)
@@ -1159,12 +1556,12 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /pipeline/config (configure pipeline)
       if (path === '/pipeline/config' && method === 'POST') {
-        return this.handlePipelineConfig(request)
+        return await this.handlePipelineConfig(request)
       }
 
       // Route: /pipeline/test-error (test error handling)
       if (path === '/pipeline/test-error' && method === 'POST') {
-        return this.handlePipelineTestError(request)
+        return await this.handlePipelineTestError(request)
       }
 
       // ===========================================================================
@@ -1173,12 +1570,12 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /config/embeddings (configure embedding model)
       if (path === '/config/embeddings' && method === 'POST') {
-        return this.handleConfigureEmbeddings(request)
+        return await this.handleConfigureEmbeddings(request)
       }
 
       // Route: /embeddings (list all embeddings)
       if (path === '/embeddings' && method === 'GET') {
-        return this.handleListEmbeddings(url)
+        return await this.handleListEmbeddings(url)
       }
 
       // Route: /embeddings/stats (get cache stats)
@@ -1188,22 +1585,22 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /embeddings/warmup (warm up embedding cache)
       if (path === '/embeddings/warmup' && method === 'POST') {
-        return this.handleEmbeddingsWarmup(request)
+        return await this.handleEmbeddingsWarmup(request)
       }
 
       // Route: /embeddings/generate (generate embeddings for all entities of a type)
       if (path === '/embeddings/generate' && method === 'POST') {
-        return this.handleEmbeddingsGenerate(request)
+        return await this.handleEmbeddingsGenerate(request)
       }
 
       // Route: /embeddings/batch (batch process embeddings)
       if (path === '/embeddings/batch' && method === 'POST') {
-        return this.handleEmbeddingsBatch(request)
+        return await this.handleEmbeddingsBatch(request)
       }
 
       // Route: /embeddings/batch/start (start batch job)
       if (path === '/embeddings/batch/start' && method === 'POST') {
-        return this.handleEmbeddingsBatchStart(request)
+        return await this.handleEmbeddingsBatchStart(request)
       }
 
       // Route: /embeddings/batch/:jobId/status (batch job status)
@@ -1218,21 +1615,27 @@ export class DatabaseDO extends DurableObjectBase {
       if (embeddingMatch && method === 'GET') {
         const entityType = decodeURIComponent(embeddingMatch[1]!)
         const entityId = decodeURIComponent(embeddingMatch[2]!)
-        return this.handleGetEmbedding(entityType, entityId)
+        return await this.handleGetEmbedding(entityType, entityId)
       }
 
       // Route: /search/semantic (semantic search)
       if (path === '/search/semantic' && method === 'POST') {
-        return this.handleSemanticSearch(request)
+        return await this.handleSemanticSearch(request)
       }
 
       // Route: /search/hybrid (hybrid FTS + semantic search)
       if (path === '/search/hybrid' && method === 'POST') {
-        return this.handleHybridSearch(request)
+        return await this.handleHybridSearch(request)
       }
 
       return Response.json({ error: 'Not found' }, { status: 404 })
     } catch (err: unknown) {
+      if (err instanceof SchemaRegistryError) {
+        return Response.json({ error: err.message }, { status: err.status })
+      }
+      if (err instanceof ValidationError) {
+        return Response.json({ error: err.message }, { status: 400 })
+      }
       const message = err instanceof Error ? err.message : 'Internal error'
       return Response.json({ error: message }, { status: 500 })
     }
@@ -1243,32 +1646,10 @@ export class DatabaseDO extends DurableObjectBase {
   // ===========================================================================
 
   private handleListData(url: URL): Response {
-    const type = url.searchParams.get('type')
-    const limit = url.searchParams.get('limit')
-    const offset = url.searchParams.get('offset')
-
-    let query = 'SELECT * FROM _data'
-    const params: unknown[] = []
-
-    if (type) {
-      query += ' WHERE type = ?'
-      params.push(type)
-    }
-
-    query += ' ORDER BY rowid ASC'
-
-    if (limit) {
-      query += ' LIMIT ?'
-      params.push(parseInt(limit, 10))
-    }
-    if (offset) {
-      query += ' OFFSET ?'
-      params.push(parseInt(offset, 10))
-    }
-
-    const rows = this.sql.exec(query, ...params).toArray()
-    const results = rows.map((row) => this.deserializeDataRow(row))
-    return Response.json(results)
+    this.refuseWhereParam(url)
+    const params = readParams(url, ['type', 'orderBy', 'order', 'limit', 'offset'])
+    const type = params.get('type')
+    return Response.json(this.selectData(type === null ? {} : { type }, params))
   }
 
   private async handleInsertData(request: Request): Promise<Response> {
@@ -1285,6 +1666,7 @@ export class DatabaseDO extends DurableObjectBase {
     if (!type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
     }
+    rejectPrototypeKeys(data)
 
     if (!id) {
       id = crypto.randomUUID()
@@ -1296,8 +1678,9 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Record with this id already exists' }, { status: 409 })
     }
 
-    const now = new Date().toISOString()
-    const dataJson = JSON.stringify(data ?? {})
+    const record = this.schemas.prepareInsert(type, data ?? {})
+    const now = new Date(this.creationTimes.next(id)).toISOString()
+    const dataJson = JSON.stringify(record)
 
     this.sql.exec(
       'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
@@ -1308,13 +1691,16 @@ export class DatabaseDO extends DurableObjectBase {
       now
     )
 
+    // Older versions left some behind when they deleted a record
+    this.deleteEmbedding(type, id)
+
     // Emit Type.created event
     const actor = request.headers.get('X-Actor') ?? 'system'
     this.emitEvent({
       event: `${type}.created`,
       actor,
       object: `${type}/${id}`,
-      data: data ?? {},
+      data: record,
     })
 
     // Note: Embedding generation happens lazily when first queried or via batch/warmup/search
@@ -1323,7 +1709,7 @@ export class DatabaseDO extends DurableObjectBase {
     const result = {
       id,
       type,
-      data: data ?? {},
+      data: record,
       created_at: now,
       updated_at: now,
     }
@@ -1338,6 +1724,30 @@ export class DatabaseDO extends DurableObjectBase {
     return Response.json(this.deserializeDataRow(rows[0]))
   }
 
+  /**
+   * As rejectPrototypeKeys(), but a field may go back to a value that it had before. A caller that
+   * undoes an update needs that for values stored before the check existed.
+   */
+  private rejectNewPrototypeKeys(object: string, data: unknown): void {
+    try {
+      rejectPrototypeKeys(data)
+    } catch {
+      const held = this.sql.exec('SELECT previous_data FROM _events WHERE object = ?', object)
+      const past = held.toArray().map((row) => {
+        const { previous_data } = row as Pick<EventRow, 'previous_data'>
+        return JSON.parse(previous_data ?? 'null') as Record<string, unknown> | null
+      })
+      for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
+        const json = JSON.stringify(value)
+        const isPast = past.some(
+          (record) =>
+            record && Object.hasOwn(record, field) && JSON.stringify(record[field]) === json
+        )
+        if (!isPast) rejectPrototypeKeys(Object.fromEntries([[field, value]]))
+      }
+    }
+  }
+
   private async handleUpdateData(id: string, request: Request): Promise<Response> {
     const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
     if (rows.length === 0) {
@@ -1347,8 +1757,20 @@ export class DatabaseDO extends DurableObjectBase {
     const existing = this.deserializeDataRow(rows[0])
     const body = (await request.json()) as UpdateDataBody
 
+    this.rejectNewPrototypeKeys(`${existing.type}/${id}`, body.data)
+
+    const { remove = [] } = body
+    if (!Array.isArray(remove) || remove.some((field) => typeof field !== 'string')) {
+      return Response.json({ error: 'remove must be an array of field names' }, { status: 400 })
+    }
+
     // Merge data fields (shallow merge)
-    const mergedData = { ...existing.data, ...(body.data ?? {}) }
+    const changes = {
+      ...(body.data ?? {}),
+      ...Object.fromEntries(remove.map((field) => [field, undefined])),
+    }
+    const mergedData = mergeEntity(existing.data, changes)
+    this.schemas.checkUpdate(existing.type, id, mergedData, Object.keys(changes))
     const now = new Date().toISOString()
     const dataJson = JSON.stringify(mergedData)
 
@@ -1364,15 +1786,7 @@ export class DatabaseDO extends DurableObjectBase {
       previousData: existing.data,
     })
 
-    // If embedding exists, update it with new content
-    const existingEmbedding = this.sql
-      .exec('SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?', existing.type, id)
-      .toArray()
-    if (existingEmbedding.length > 0) {
-      await this.generateEmbeddingForEntity(existing.type, id, mergedData).catch(() => {
-        // Silently ignore embedding generation errors on update
-      })
-    }
+    await this.updateEmbedding(existing.type, id, existing.data, mergedData)
 
     const result = {
       id: existing.id,
@@ -1384,17 +1798,75 @@ export class DatabaseDO extends DurableObjectBase {
     return Response.json(result)
   }
 
-  private handleDeleteData(id: string, url?: URL, request?: Request): Response {
+  /** Embed a record again that has an embedding. If that fails, only one of the same text stays. */
+  private async updateEmbedding(
+    type: string,
+    id: string,
+    before: Record<string, unknown> | undefined,
+    after: Record<string, unknown>
+  ): Promise<void> {
+    const embedding = this.embeddingRow(type, id)
+    if (!embedding) return
+    const isOfOldText =
+      !before || this.extractEmbeddableText(before) !== this.extractEmbeddableText(after)
+    await this.tryToEmbed(type, id, after, isOfOldText ? embedding.updated_at : undefined)
+  }
+
+  /**
+   * Take back an insert: delete the record only if it is still the one created at `created_at`,
+   * and leave relationships alone.
+   */
+  private async handleUndoCreate(id: string, request: Request): Promise<Response> {
+    const { type, created_at } = await readBody<{ type?: unknown; created_at?: unknown }>(request, [
+      'type',
+      'created_at',
+    ])
+    if (typeof type !== 'string' || typeof created_at !== 'string') {
+      return Response.json({ error: 'type and created_at are required' }, { status: 400 })
+    }
+    const [row] = this.sql
+      .exec(
+        'SELECT * FROM _data WHERE id = ? AND type = ? AND created_at = ?',
+        id,
+        type,
+        created_at
+      )
+      .toArray()
+    if (!row) return Response.json({ deleted: false })
+
+    this.removeRecord(this.deserializeDataRow(row), request)
+    return Response.json({ deleted: true })
+  }
+
+  /** Delete a record and its embedding, and emit the event */
+  private removeRecord(entity: ReturnType<DatabaseDO['deserializeDataRow']>, request?: Request) {
+    const { id, type, data } = entity
+    this.creationTimes.deleted(id, entity.created_at)
+    this.sql.exec('DELETE FROM _data WHERE id = ?', id)
+    this.deleteEmbedding(type, id)
+    this.emitEvent({
+      event: `${type}.deleted`,
+      actor: request?.headers.get('X-Actor') ?? 'system',
+      object: `${type}/${id}`,
+      data,
+    })
+  }
+
+  private handleDeleteData(id: string, url: URL, request: Request): Response {
+    // Before anything is deleted. A name or value that is ignored could delete too much.
+    const options = readParams(url, ['cascade', 'cascadeDepth'])
+    const cascade = options.get('cascade') === 'true'
+    if (!cascade && ![null, 'false'].includes(options.get('cascade'))) {
+      throw new ValidationError('Invalid cascade: must be true or false', 'Input', 'cascade')
+    }
+    const cascadeDepth = readCount(options.get('cascadeDepth'), 'cascadeDepth') ?? 999
+
     const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
     if (rows.length === 0) {
       return Response.json({ deleted: false })
     }
 
     const entity = this.deserializeDataRow(rows[0])
-
-    // Check for cascade option
-    const cascade = url?.searchParams.get('cascade') === 'true'
-    const cascadeDepth = parseInt(url?.searchParams.get('cascadeDepth') ?? '999', 10)
 
     let cascadeDeleted: string[] | undefined
 
@@ -1403,27 +1875,10 @@ export class DatabaseDO extends DurableObjectBase {
       cascadeDeleted = this.cascadeDelete(id, cascadeDepth, new Set([id]))
     }
 
-    // Delete the record
-    this.sql.exec('DELETE FROM _data WHERE id = ?', id)
-
     // Cascade: remove relationships involving this id
     this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', id, id)
 
-    // Delete embedding for this entity
-    this.sql.exec(
-      'DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-      entity['type'],
-      id
-    )
-
-    // Emit Type.deleted event
-    const actor = request?.headers.get('X-Actor') ?? 'system'
-    this.emitEvent({
-      event: `${entity['type']}.deleted`,
-      actor,
-      object: `${entity['type']}/${id}`,
-      data: entity['data'],
-    })
+    this.removeRecord(entity, request)
 
     const result: Record<string, unknown> = { deleted: true }
     if (cascadeDeleted !== undefined) {
@@ -1454,9 +1909,12 @@ export class DatabaseDO extends DurableObjectBase {
       deleted.push(...nested)
 
       // Delete the entity
-      const exists = this.sql.exec('SELECT id FROM _data WHERE id = ?', toId).toArray()
-      if (exists.length > 0) {
+      const [row] = this.sql.exec('SELECT type, created_at FROM _data WHERE id = ?', toId).toArray()
+      if (row) {
+        const { type, created_at } = row as DataRow
+        this.creationTimes.deleted(toId, String(created_at))
         this.sql.exec('DELETE FROM _data WHERE id = ?', toId)
+        this.deleteEmbedding(type, toId)
         this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', toId, toId)
         deleted.push(toId)
       }
@@ -1470,6 +1928,7 @@ export class DatabaseDO extends DurableObjectBase {
   // ===========================================================================
 
   private handleQueryRels(url: URL): Response {
+    readParams(url, ['from_id', 'to_id', 'relation'])
     const from_id = url.searchParams.get('from_id')
     const to_id = url.searchParams.get('to_id')
     const relation = url.searchParams.get('relation')
@@ -1477,15 +1936,15 @@ export class DatabaseDO extends DurableObjectBase {
     let query = 'SELECT * FROM _rels WHERE 1=1'
     const params: unknown[] = []
 
-    if (from_id) {
+    if (from_id !== null) {
       query += ' AND from_id = ?'
       params.push(from_id)
     }
-    if (to_id) {
+    if (to_id !== null) {
       query += ' AND to_id = ?'
       params.push(to_id)
     }
-    if (relation) {
+    if (relation !== null) {
       query += ' AND relation = ?'
       params.push(relation)
     }
@@ -1498,6 +1957,7 @@ export class DatabaseDO extends DurableObjectBase {
   private async handleCreateRel(request: Request): Promise<Response> {
     const body = (await request.json()) as CreateRelBody
     const { from_id, relation, to_id, metadata } = body
+    rejectPrototypeKeys(metadata, 'metadata')
 
     // Validate required fields
     if (!from_id || !to_id) {
@@ -1586,8 +2046,14 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   private async handleDeleteRel(request: Request): Promise<Response> {
-    const body = (await request.json()) as CreateRelBody
-    const { from_id, relation, to_id } = body
+    const { from_id, relation, to_id } = await readBody<CreateRelBody>(request, [
+      'from_id',
+      'relation',
+      'to_id',
+    ])
+    if (![from_id, relation, to_id].every((value) => typeof value === 'string')) {
+      return Response.json({ error: 'from_id, relation and to_id are required' }, { status: 400 })
+    }
 
     const existing = this.sql
       .exec(
@@ -1628,46 +2094,51 @@ export class DatabaseDO extends DurableObjectBase {
   // ===========================================================================
 
   private handleTraverse(url: URL): Response {
+    readParams(url, [
+      'from_id',
+      'to_id',
+      'id',
+      'relation',
+      'type',
+      'direction',
+      'maxDepth',
+      'includeMetadata',
+    ])
     const from_id = url.searchParams.get('from_id')
     const to_id = url.searchParams.get('to_id')
     const id = url.searchParams.get('id') // for bidirectional traversal
     const relationParam = url.searchParams.get('relation')
     const typeFilter = url.searchParams.get('type')
-    const direction = url.searchParams.get('direction') // 'in', 'out', 'both'
+    const direction = readDirection(url.searchParams.get('direction'))
     const maxDepthParam = url.searchParams.get('maxDepth')
     const includeMetadata = url.searchParams.get('includeMetadata') === 'true'
 
     // Support multi-hop traversal via comma-separated relations
     const relations = relationParam ? relationParam.split(',') : []
-    const maxDepth = maxDepthParam ? parseInt(maxDepthParam, 10) : relations.length
+    const maxDepth = readCount(maxDepthParam, 'maxDepth') ?? relations.length
 
-    // Bidirectional traversal: id + relation + direction=both
-    if (id && relations.length > 0 && direction === 'both') {
-      return this.handleBidirectionalTraverse(id, relations[0]!, typeFilter, includeMetadata)
+    // `relation=` names no relation, so it matches nothing. Without it, every relation counts.
+    if (relationParam === '') return Response.json([])
+    const relation = relations[0]
+
+    const start = from_id || to_id || id
+    if (!start) return Response.json([])
+    const wanted = direction ?? (from_id ? 'out' : to_id ? 'in' : null)
+
+    if (wanted === 'both') {
+      return this.handleBidirectionalTraverse(id || start, relation, typeFilter, includeMetadata)
     }
-
-    // Forward traversal with from_id and direction=out or no direction
-    if (from_id && relations.length > 0 && direction !== 'in') {
-      return this.handleForwardTraverse(from_id, relations, typeFilter, maxDepth, includeMetadata)
+    if (wanted === 'in') {
+      return this.handleReverseTraverse(to_id || start, relation, typeFilter, includeMetadata)
     }
-
-    // Reverse traversal: to_id + relation (with direction=in)
-    if (to_id && relations.length > 0) {
-      return this.handleReverseTraverse(to_id, relations[0]!, typeFilter, includeMetadata)
+    if (wanted === 'out' && relation !== undefined) {
+      return this.handleForwardTraverse(start, relations, typeFilter, maxDepth, includeMetadata)
     }
-
-    // Forward traversal with from_id (no relation means all outgoing)
-    if (from_id && !relationParam) {
-      const rows = this.sql.exec('SELECT to_id FROM _rels WHERE from_id = ?', from_id).toArray()
+    if (wanted === 'out') {
+      const rows = this.sql.exec('SELECT to_id FROM _rels WHERE from_id = ?', start).toArray()
       const toIds: string[] = [...new Set(rows.map((r) => (r as RelRow).to_id))]
-
-      if (toIds.length === 0) {
-        return Response.json([])
-      }
-
-      return this.fetchEntitiesByIds(toIds, typeFilter, includeMetadata ? from_id : undefined)
+      return this.fetchEntitiesByIds(toIds, typeFilter)
     }
-
     return Response.json([])
   }
 
@@ -1676,26 +2147,21 @@ export class DatabaseDO extends DurableObjectBase {
    */
   private handleBidirectionalTraverse(
     entityId: string,
-    relation: string,
+    relation: string | undefined,
     typeFilter: string | null,
     includeMetadata: boolean
   ): Response {
+    const [andRelation, names] =
+      relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
+
     // Get outgoing relationships (entity -> X)
     const outgoing = this.sql
-      .exec(
-        'SELECT to_id, metadata FROM _rels WHERE from_id = ? AND relation = ?',
-        entityId,
-        relation
-      )
+      .exec(`SELECT to_id, metadata FROM _rels WHERE from_id = ?${andRelation}`, entityId, ...names)
       .toArray()
 
     // Get incoming relationships (X -> entity)
     const incoming = this.sql
-      .exec(
-        'SELECT from_id, metadata FROM _rels WHERE to_id = ? AND relation = ?',
-        entityId,
-        relation
-      )
+      .exec(`SELECT from_id, metadata FROM _rels WHERE to_id = ?${andRelation}`, entityId, ...names)
       .toArray()
 
     const resultIds = new Set<string>()
@@ -1759,11 +2225,11 @@ export class DatabaseDO extends DurableObjectBase {
     for (let i = 0; i < effectiveRelations.length; i++) {
       const rel = effectiveRelations[i]!
       if (currentIds.length === 0) break
-      const placeholders = currentIds.map(() => '?').join(',')
+      const from = amongSql('from_id', currentIds)
       const rows = this.sql
         .exec(
-          `SELECT to_id, metadata FROM _rels WHERE from_id IN (${placeholders}) AND relation = ?`,
-          ...currentIds,
+          `SELECT to_id, metadata FROM _rels WHERE ${from.sql} AND relation = ?`,
+          ...from.params,
           rel
         )
         .toArray()
@@ -1807,12 +2273,14 @@ export class DatabaseDO extends DurableObjectBase {
    */
   private handleReverseTraverse(
     toId: string,
-    relation: string,
+    relation: string | undefined,
     typeFilter: string | null,
     includeMetadata: boolean
   ): Response {
+    const [andRelation, names] =
+      relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
     const rows = this.sql
-      .exec('SELECT from_id, metadata FROM _rels WHERE to_id = ? AND relation = ?', toId, relation)
+      .exec(`SELECT from_id, metadata FROM _rels WHERE to_id = ?${andRelation}`, toId, ...names)
       .toArray()
 
     const fromIds: string[] = []
@@ -1850,11 +2318,11 @@ export class DatabaseDO extends DurableObjectBase {
     _sourceId?: string,
     metadataMap?: Map<string, Record<string, unknown>>
   ): Response {
-    const placeholders = ids.map(() => '?').join(',')
-    let query = `SELECT * FROM _data WHERE id IN (${placeholders})`
-    const params: unknown[] = [...ids]
+    const among = amongSql('id', ids)
+    let query = `SELECT * FROM _data WHERE ${among.sql}`
+    const params = [...among.params]
 
-    if (typeFilter) {
+    if (typeFilter !== null) {
       query += ' AND type = ?'
       params.push(typeFilter)
     }
@@ -1880,14 +2348,10 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle POST /traverse/filter - filter traversal by metadata
    */
   private async handleTraverseFilter(request: Request): Promise<Response> {
-    let body: TraverseFilterBody
-    try {
-      body = (await request.json()) as TraverseFilterBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<TraverseFilterBody>(request, ['from_id', 'relation', 'filter'])
 
-    const { from_id, relation, filter: metadataFilter } = body
+    const { from_id, relation, filter } = body
+    const matches = metadataFilter(filter)
 
     if (!from_id || !relation) {
       return Response.json({ error: 'from_id and relation are required' }, { status: 400 })
@@ -1909,11 +2373,6 @@ export class DatabaseDO extends DurableObjectBase {
       const toId = relRow.to_id
       const rawMetadata = relRow.metadata
 
-      if (!metadataFilter) {
-        matchingIds.push(toId)
-        continue
-      }
-
       // Parse metadata
       const metadata = rawMetadata
         ? typeof rawMetadata === 'string'
@@ -1922,7 +2381,7 @@ export class DatabaseDO extends DurableObjectBase {
         : {}
 
       // Apply metadata filter
-      if (this.matchesMetadataFilter(metadata as Record<string, unknown>, metadataFilter)) {
+      if (matches(metadata as Record<string, unknown>)) {
         matchingIds.push(toId)
       }
     }
@@ -1932,55 +2391,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Fetch the entities
-    const placeholders = matchingIds.map(() => '?').join(',')
-    const entities = this.sql
-      .exec(`SELECT * FROM _data WHERE id IN (${placeholders})`, ...matchingIds)
-      .toArray()
-
-    return Response.json(entities.map((r) => this.deserializeDataRow(r)))
-  }
-
-  /**
-   * Check if metadata matches a filter with operator support
-   */
-  private matchesMetadataFilter(
-    metadata: Record<string, unknown>,
-    filter: Record<string, unknown>
-  ): boolean {
-    for (const [field, value] of Object.entries(filter)) {
-      const actual = metadata[field]
-
-      if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-        // Handle operators
-        const ops = value as Record<string, unknown>
-        for (const [op, opValue] of Object.entries(ops)) {
-          switch (op) {
-            case '$gt':
-              if (!(typeof actual === 'number' && actual > (opValue as number))) return false
-              break
-            case '$gte':
-              if (!(typeof actual === 'number' && actual >= (opValue as number))) return false
-              break
-            case '$lt':
-              if (!(typeof actual === 'number' && actual < (opValue as number))) return false
-              break
-            case '$lte':
-              if (!(typeof actual === 'number' && actual <= (opValue as number))) return false
-              break
-            case '$ne':
-              if (actual === opValue) return false
-              break
-            case '$in':
-              if (!Array.isArray(opValue) || !opValue.includes(actual)) return false
-              break
-          }
-        }
-      } else {
-        // Simple equality
-        if (actual !== value) return false
-      }
-    }
-    return true
+    return this.fetchEntitiesByIds(matchingIds, null)
   }
 
   /**
@@ -1995,6 +2406,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     const { from_id, relation, to_id, metadata } = body
+    rejectPrototypeKeys(metadata, 'metadata')
 
     if (!from_id || !relation || !to_id) {
       return Response.json({ error: 'from_id, relation, and to_id are required' }, { status: 400 })
@@ -2066,236 +2478,188 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   // ===========================================================================
+  // _schema handlers
+  // ===========================================================================
+
+  private async handleSchema(
+    path: string,
+    url: URL,
+    request: Request
+  ): Promise<Response | undefined> {
+    if (request.method === 'GET') {
+      switch (path) {
+        case '/schema': {
+          const version = url.searchParams.get('version')
+          if (version !== null && !/^\d+$/.test(version)) {
+            return Response.json({ error: 'version must be an integer' }, { status: 400 })
+          }
+          return Response.json(this.schemas.get(version === null ? undefined : Number(version)))
+        }
+        case '/schema/version':
+          return Response.json({ version: this.schemas.version() })
+        case '/schema/history':
+          return Response.json(this.schemas.history())
+        case '/schema/migrations':
+          return Response.json(this.schemas.migrations())
+      }
+      return undefined
+    }
+    if (request.method !== 'POST') return undefined
+
+    const routes = ['/schema', '/schema/migrate', '/schema/diff', '/schema/validate']
+    if (!routes.includes(path)) return undefined
+
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+
+    if (path === '/schema') {
+      return Response.json({ success: true, version: this.schemas.set(body) })
+    }
+    if (path === '/schema/migrate') {
+      return Response.json({ success: true, version: this.schemas.migrate(body) })
+    }
+    if (path === '/schema/diff') {
+      const changes = this.schemas.diff(body)
+      return Response.json({ hasChanges: changes.length > 0, changes })
+    }
+    const { type, data } = (body ?? {}) as Partial<CreateDataBody>
+    if (!type) return Response.json({ error: 'type field is required' }, { status: 400 })
+    const errors = this.schemas.validate(type, data ?? {})
+    return Response.json({ valid: errors.length === 0, errors })
+  }
+
+  // ===========================================================================
   // Query handlers
   // ===========================================================================
 
-  /**
-   * Validate a field name to prevent SQL injection.
-   * Only allows alphanumeric characters, underscores, and dots for nested fields.
-   */
-  private isValidFieldName(fieldName: string): boolean {
-    return /^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(fieldName)
-  }
-
-  /**
-   * Build SQL WHERE clause from a where object.
-   * Returns [clause, params] tuple where clause includes the WHERE keyword.
-   */
-  /**
-   * Convert a value for SQLite JSON comparison.
-   * Booleans need to be converted to 1/0 because SQLite stores JSON booleans as integers.
-   */
-  private toSqliteValue(value: unknown): unknown {
-    if (typeof value === 'boolean') {
-      return value ? 1 : 0
-    }
-    return value
-  }
-
-  private buildWhereClause(
-    type: string,
-    where?: Record<string, unknown>
-  ): { clause: string; params: unknown[] } {
-    const conditions: string[] = ['type = ?']
-    const params: unknown[] = [type]
-
-    if (where) {
-      for (const [field, value] of Object.entries(where)) {
-        // Validate field name to prevent injection
-        if (!this.isValidFieldName(field)) {
-          continue // Skip invalid field names silently
-        }
-
-        // Handle nested field paths like "profile.location"
-        const jsonPath = field.includes('.') ? `$.${field}` : `$.${field}`
-
-        if (value === null) {
-          conditions.push(`json_extract(data, ?) IS NULL`)
-          params.push(jsonPath)
-        } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-          // Handle operators: $gt, $lt, $gte, $lte, $in, $ne
-          const ops = value as Record<string, unknown>
-          for (const [op, opValue] of Object.entries(ops)) {
-            const sqliteValue = this.toSqliteValue(opValue)
-            switch (op) {
-              case '$gt':
-                conditions.push(`json_extract(data, ?) > ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$lt':
-                conditions.push(`json_extract(data, ?) < ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$gte':
-                conditions.push(`json_extract(data, ?) >= ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$lte':
-                conditions.push(`json_extract(data, ?) <= ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$ne':
-                conditions.push(`json_extract(data, ?) != ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$in':
-                if (Array.isArray(opValue) && opValue.length > 0) {
-                  const placeholders = opValue.map(() => '?').join(',')
-                  conditions.push(`json_extract(data, ?) IN (${placeholders})`)
-                  params.push(jsonPath, ...opValue.map((v) => this.toSqliteValue(v)))
-                }
-                break
-            }
-          }
-        } else {
-          // Simple equality - convert booleans to 1/0 for SQLite JSON comparison
-          conditions.push(`json_extract(data, ?) = ?`)
-          params.push(jsonPath, this.toSqliteValue(value))
-        }
-      }
-    }
-
-    return {
-      clause: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '',
-      params,
+  /** Read records of `_data`. Everything in `options` comes from the caller. */
+  private selectData(
+    { type, where }: { type?: string; where?: unknown },
+    options:
+      | URLSearchParams
+      | { [option in 'orderBy' | 'order' | 'limit' | 'offset']?: unknown } = {}
+  ): DeserializedDataRow[] {
+    const option = (name: 'orderBy' | 'order' | 'limit' | 'offset') =>
+      options instanceof URLSearchParams ? options.get(name) : options[name]
+    const params: unknown[] = []
+    const bind: Bind = (value) => `?${params.push(value)}`
+    const conditions = [
+      ...(type === undefined ? [] : [`type = ${bind(type)}`]),
+      ...whereSql(where, bind),
+    ]
+    const filter = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+    const sort = orderSql(option('orderBy'), option('order'), bind)
+    const page = pageSql(option('limit'), option('offset'))
+    params.push(...page.params)
+    checkParameters(params)
+    try {
+      return this.sql
+        .exec(`SELECT * FROM _data ${filter} ${sort} ${page.sql}`, ...params)
+        .toArray()
+        .map((row) => this.deserializeDataRow(row))
+    } catch (error) {
+      if (!isTooDeep(error)) throw error
+      const [limit, offset] = page.params as [number, number]
+      return this.selectDeepData(type, where, option('orderBy'), option('order'), limit, offset)
     }
   }
 
-  /**
-   * Build ORDER BY clause from orderBy and order parameters.
-   */
-  private buildOrderByClause(orderBy?: string | null, order?: string | null): string {
-    if (!orderBy || !this.isValidFieldName(orderBy)) {
-      return ' ORDER BY rowid ASC'
-    }
+  /** As selectData(), for a type with a record that SQLite cannot look into */
+  private selectDeepData(
+    type: string | undefined,
+    where: unknown,
+    orderBy: unknown,
+    order: unknown,
+    limit: number,
+    offset: number
+  ): DeserializedDataRow[] {
+    const matches = whereTest(where)
+    const read = orderBy == null ? () => null : fieldReader(orderBy, 'orderBy')
+    const readRow = (id: string) =>
+      this.sql
+        .exec('SELECT * FROM _data WHERE id = ?', id)
+        .toArray()
+        .map((row) => this.deserializeDataRow(row))
+    const ids = this.sql
+      .exec(
+        `SELECT id FROM _data ${type === undefined ? '' : 'WHERE type = ?'} ORDER BY rowid`,
+        ...(type === undefined ? [] : [type])
+      )
+      .toArray() as Array<{ id: string }>
+    // Reads one record at a time, and keeps only its id and what it is sorted by
+    let found = ids.flatMap(({ id }) =>
+      readRow(id)
+        .filter(matches)
+        .map((row) => ({ id, key: sortKey(read(row)) }))
+    )
+    if (orderBy != null) found = sortByField(found, 'key', readOrder(order))
+    return found
+      .slice(offset, limit < 0 ? undefined : offset + limit)
+      .flatMap(({ id }) => readRow(id))
+  }
 
-    const direction = order?.toLowerCase() === 'desc' ? 'DESC' : 'ASC'
-    const jsonPath = `$.${orderBy}`
-    return ` ORDER BY json_extract(data, '${jsonPath}') ${direction}`
+  private refuseWhereParam(url: URL): void {
+    if (!url.searchParams.has('where')) return
+    throw new ValidationError(
+      'Invalid where: send it in the body of POST /query/list',
+      'Input',
+      'where'
+    )
   }
 
   /**
    * Handle GET /query/list - simple query via URL params
    */
   private handleQueryList(url: URL): Response {
-    const type = url.searchParams.get('type')
+    this.refuseWhereParam(url)
+    const params = readParams(url, ['type', 'orderBy', 'order', 'limit', 'offset'])
+    const type = params.get('type')
 
     if (!type) {
       return Response.json({ error: 'type parameter is required' }, { status: 400 })
     }
 
-    const limit = url.searchParams.get('limit')
-    const offset = url.searchParams.get('offset')
-    const orderBy = url.searchParams.get('orderBy')
-    const order = url.searchParams.get('order')
-
-    const { clause, params } = this.buildWhereClause(type)
-    let query = `SELECT * FROM _data${clause}`
-    query += this.buildOrderByClause(orderBy, order)
-
-    const limitNum = limit ? parseInt(limit, 10) : null
-    const offsetNum = offset ? parseInt(offset, 10) : null
-
-    // OFFSET requires LIMIT in SQLite, so add a very large default LIMIT if offset is specified without limit
-    if (offsetNum !== null && offsetNum >= 0) {
-      if (limitNum !== null && limitNum >= 0) {
-        query += ' LIMIT ?'
-        params.push(limitNum)
-      } else {
-        // Use a very large limit when only offset is specified
-        query += ' LIMIT -1'
-      }
-      query += ' OFFSET ?'
-      params.push(offsetNum)
-    } else if (limitNum !== null && limitNum >= 0) {
-      query += ' LIMIT ?'
-      params.push(limitNum)
-    }
-
-    const rows = this.sql.exec(query, ...params).toArray()
-    const results = rows.map((row) => this.deserializeDataRow(row))
-    return Response.json(results)
+    return Response.json(this.selectData({ type }, params))
   }
 
   /**
    * Handle POST /query/list - complex query via JSON body
    */
   private async handleQueryListPost(request: Request): Promise<Response> {
-    let body: QueryListBody
-    try {
-      body = (await request.json()) as QueryListBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<QueryListBody>(request, [
+      'type',
+      'where',
+      'orderBy',
+      'order',
+      'limit',
+      'offset',
+    ])
 
-    const { type, where, orderBy, order, limit, offset } = body
-
-    if (!type) {
+    if (!body.type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
     }
 
-    const { clause, params } = this.buildWhereClause(type, where)
-    let query = `SELECT * FROM _data${clause}`
-    query += this.buildOrderByClause(orderBy, order)
-
-    // OFFSET requires LIMIT in SQLite, so add a very large default LIMIT if offset is specified without limit
-    if (typeof offset === 'number' && offset >= 0) {
-      if (typeof limit === 'number' && limit >= 0) {
-        query += ' LIMIT ?'
-        params.push(limit)
-      } else {
-        // Use a very large limit when only offset is specified
-        query += ' LIMIT -1'
-      }
-      query += ' OFFSET ?'
-      params.push(offset)
-    } else if (typeof limit === 'number' && limit >= 0) {
-      query += ' LIMIT ?'
-      params.push(limit)
-    }
-
-    const rows = this.sql.exec(query, ...params).toArray()
-    const results = rows.map((row) => this.deserializeDataRow(row))
-    return Response.json(results)
+    return Response.json(this.selectData(body, body))
   }
 
   /**
    * Handle POST /query/find - find first matching record
    */
   private async handleQueryFind(request: Request): Promise<Response> {
-    let body: QueryListBody
-    try {
-      body = (await request.json()) as QueryListBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<QueryListBody>(request, ['type', 'where', 'orderBy', 'order'])
 
-    const { type, where, orderBy, order } = body
+    const { type, orderBy, order } = body
 
     if (!type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
     }
 
-    const { clause, params } = this.buildWhereClause(type, where)
-    let query = `SELECT * FROM _data${clause}`
-    query += this.buildOrderByClause(orderBy, order)
-    query += ' LIMIT 1'
-
-    const rows = this.sql.exec(query, ...params).toArray()
-
-    if (rows.length === 0) {
-      return Response.json(null)
-    }
-
-    return Response.json(this.deserializeDataRow(rows[0]))
-  }
-
-  /**
-   * Escape special characters in LIKE patterns
-   */
-  private escapeLikePattern(pattern: string): string {
-    // Escape %, _, and \ for LIKE
-    return pattern.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
+    const [found] = this.selectData(body, { orderBy, order, limit: 1 })
+    return Response.json(found ?? null)
   }
 
   /**
@@ -2309,7 +2673,7 @@ export class DatabaseDO extends DurableObjectBase {
     if (terms.length === 0) return 0
 
     let matchCount = 0
-    let exactMatch = lowerText.includes(lowerQuery)
+    const exactMatch = lowerText.includes(lowerQuery)
 
     for (const term of terms) {
       if (lowerText.includes(term)) {
@@ -2326,14 +2690,19 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle POST /query/search - full-text search
    */
   private async handleQuerySearch(request: Request): Promise<Response> {
-    let body: SearchBody
-    try {
-      body = (await request.json()) as SearchBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<SearchBody>(request, [
+      'type',
+      'query',
+      'where',
+      'orderBy',
+      'order',
+      'limit',
+      'offset',
+      'fields',
+      'minScore',
+    ])
 
-    const { type, query: searchQuery, fields, limit, minScore } = body
+    const { type, query: searchQuery, where, orderBy, order } = body
 
     if (!type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -2343,27 +2712,21 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'query field is required' }, { status: 400 })
     }
 
-    // Escape the search query for LIKE
-    const escapedQuery = this.escapeLikePattern(searchQuery)
-    const likePattern = `%${escapedQuery}%`
-
-    // Get all records of this type
-    const rows = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
+    const fields = readFields(body.fields)
+    const minScore = readMinScore(body.minScore)
+    const offset = readCount(body.offset, 'offset') ?? 0
+    const limit = readCount(body.limit, 'limit') ?? Infinity
 
     // Filter and score results
     const results: Array<{ row: DeserializedDataRow; score: number }> = []
 
-    for (const row of rows) {
-      const record = this.deserializeDataRow(row)
+    for (const record of this.selectData({ type, where }, { orderBy, order })) {
       const data = record.data
 
       // Determine which fields to search
       const searchFields =
-        Array.isArray(fields) && fields.length > 0
-          ? fields
-          : Object.keys(data).filter(
-              (k) => typeof data[k] === 'string' || typeof data[k] === 'number'
-            )
+        fields ??
+        Object.keys(data).filter((k) => typeof data[k] === 'string' || typeof data[k] === 'number')
 
       // Search across fields
       let maxScore = 0
@@ -2384,19 +2747,17 @@ export class DatabaseDO extends DurableObjectBase {
 
       if (hasMatch) {
         // Apply minScore filter
-        if (typeof minScore === 'number' && maxScore < minScore) {
+        if (minScore !== undefined && maxScore < minScore) {
           continue
         }
         results.push({ row: record, score: maxScore })
       }
     }
 
-    // Sort by score descending
+    // Sort by score descending. Equal scores keep the order of the query.
     results.sort((a, b) => b.score - a.score)
 
-    // Apply limit
-    const limitNum = typeof limit === 'number' && limit > 0 ? limit : results.length
-    const limited = results.slice(0, limitNum)
+    const limited = results.slice(offset, offset + limit)
 
     // Add score to results
     const finalResults = limited.map(({ row, score }) => ({
@@ -2466,40 +2827,42 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle GET /events - list events with filtering
    */
   private handleListEvents(url: URL): Response {
+    readParams(url, [
+      'event',
+      'object',
+      'actor',
+      'since',
+      'until',
+      'cursor',
+      'limit',
+      'offset',
+      'order',
+    ])
     const event = url.searchParams.get('event')
     const object = url.searchParams.get('object')
-    const since = url.searchParams.get('since')
-    const until = url.searchParams.get('until')
-    const limit = url.searchParams.get('limit')
-    const offset = url.searchParams.get('offset')
+    const actor = url.searchParams.get('actor')
+    const since = readTime(url.searchParams.get('since'), 'since')
+    const until = readTime(url.searchParams.get('until'), 'until')
     const cursor = url.searchParams.get('cursor')
-    const order = url.searchParams.get('order') ?? 'desc'
+    const order = readOrder(url.searchParams.get('order')) ?? 'desc'
 
     let query = 'SELECT * FROM _events WHERE 1=1'
     const params: unknown[] = []
 
     // Filter by event type (with wildcard support)
-    if (event) {
-      if (event.startsWith('*.')) {
-        // Wildcard at start: *.created matches Post.created, User.created, etc.
-        const suffix = event.slice(2) // Remove '*.'
-        query += ' AND event LIKE ?'
-        params.push(`%.${suffix}`)
-      } else if (event.endsWith('.*')) {
-        // Wildcard at end: Post.* matches Post.created, Post.updated, etc.
-        const prefix = event.slice(0, -2) // Remove '.*'
-        query += ' AND event LIKE ?'
-        params.push(`${prefix}.%`)
-      } else {
-        query += ' AND event = ?'
-        params.push(event)
-      }
+    if (event !== null) {
+      const condition = eventSql(event)
+      query += ` AND ${condition.sql}`
+      params.push(...condition.params)
     }
 
-    // Filter by object
-    if (object) {
+    if (object !== null) {
       query += ' AND object = ?'
       params.push(object)
+    }
+    if (actor !== null) {
+      query += ' AND actor = ?'
+      params.push(actor)
     }
 
     // Filter by time range
@@ -2513,39 +2876,33 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Cursor-based pagination (events after the cursor ID)
-    if (cursor) {
+    if (cursor !== null) {
       // Get the timestamp of the cursor event
       const cursorRows = this.sql
         .exec('SELECT timestamp FROM _events WHERE id = ?', cursor)
         .toArray()
-      if (cursorRows.length > 0) {
-        const cursorEvent = cursorRows[0] as EventRow
-        const cursorTs = cursorEvent.timestamp
-        if (order === 'asc') {
-          query += ' AND (timestamp > ? OR (timestamp = ? AND id > ?))'
-          params.push(cursorTs, cursorTs, cursor)
-        } else {
-          query += ' AND (timestamp < ? OR (timestamp = ? AND id < ?))'
-          params.push(cursorTs, cursorTs, cursor)
-        }
+      if (cursorRows.length === 0) {
+        return Response.json({ error: 'Invalid cursor: no such event' }, { status: 400 })
       }
+      const cursorTs = (cursorRows[0] as EventRow).timestamp
+      if (order === 'asc') {
+        query += ' AND (timestamp > ? OR (timestamp = ? AND id > ?))'
+      } else {
+        query += ' AND (timestamp < ? OR (timestamp = ? AND id < ?))'
+      }
+      params.push(cursorTs, cursorTs, cursor)
     }
 
     // Order by timestamp
     query +=
       order === 'asc' ? ' ORDER BY timestamp ASC, id ASC' : ' ORDER BY timestamp DESC, id DESC'
 
-    // Apply limit
-    if (limit) {
-      query += ' LIMIT ?'
-      params.push(parseInt(limit, 10))
-    }
-
-    // Apply offset
-    if (offset && !cursor) {
-      query += ' OFFSET ?'
-      params.push(parseInt(offset, 10))
-    }
+    const page = pageSql(
+      url.searchParams.get('limit'),
+      cursor === null ? url.searchParams.get('offset') : undefined
+    )
+    query += ` ${page.sql}`
+    params.push(...page.params)
 
     const rows = this.sql.exec(query, ...params).toArray()
     const results = rows.map((row) => this.deserializeEventRow(row))
@@ -2564,6 +2921,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     const { event, actor, object, data, result } = body
+    rejectPrototypeKeys(data)
 
     if (!event || typeof event !== 'string') {
       return Response.json({ error: 'event field is required' }, { status: 400 })
@@ -2584,31 +2942,45 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle POST /events/replay - replay events
    */
   private async handleReplayEvents(request: Request): Promise<Response> {
-    let body: Record<string, unknown>
-    try {
-      body = (await request.json()) as Record<string, unknown>
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<ReplayEventsBody>(request, [
+      'source',
+      'object',
+      'actor',
+      'event',
+      'since',
+      'until',
+    ])
 
-    const { source, object, event: eventFilter, since } = body
+    const { source, object, actor, event } = body
+    const since = readTime(body.since, 'since')
+    const until = readTime(body.until, 'until')
 
     let query = 'SELECT * FROM _events WHERE 1=1'
     const params: unknown[] = []
 
-    if (object) {
+    if (object !== undefined && object !== null) {
       query += ' AND object = ?'
       params.push(object)
     }
 
-    if (eventFilter) {
-      query += ' AND event = ?'
-      params.push(eventFilter)
+    if (actor !== undefined && actor !== null) {
+      query += ' AND actor = ?'
+      params.push(actor)
+    }
+
+    if (event !== undefined && event !== null) {
+      const condition = eventSql(String(event))
+      query += ` AND ${condition.sql}`
+      params.push(...condition.params)
     }
 
     if (since) {
       query += ' AND timestamp > ?'
       params.push(since)
+    }
+    if (until) {
+      query += ' AND timestamp <= ?'
+      params.push(until)
     }
 
     query += ' ORDER BY timestamp ASC'
@@ -2625,6 +2997,11 @@ export class DatabaseDO extends DurableObjectBase {
 
   /**
    * Handle POST /events/rebuild - rebuild entity from events
+   *
+   * The stored schema is reported on, not enforced. The history was valid under the schema of its
+   * day, and refusing it or filling in defaults would lose or change it. `schemaErrors` in the
+   * response lists where the record breaks the current schema. A later PATCH checks the fields it
+   * changes, as for any record older than the schema. Unique fields are not compared with others.
    */
   private async handleRebuildEntity(request: Request): Promise<Response> {
     let body: Record<string, unknown>
@@ -2648,7 +3025,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Get all events for this object in chronological order
     const rows = this.sql
-      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp ASC', object as string)
+      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp, rowid', object as string)
       .toArray()
 
     if (rows.length === 0) {
@@ -2668,7 +3045,10 @@ export class DatabaseDO extends DurableObjectBase {
         entityData = (event['data'] as Record<string, unknown>) ?? {}
         hasData = true
       } else if (eventType.endsWith('.updated')) {
-        entityData = { ...entityData, ...((event['data'] as Record<string, unknown>) ?? {}) }
+        const data = (event['data'] as Record<string, unknown>) ?? {}
+        // PATCH records the whole record, without the fields it removed, and what was there before.
+        // An event posted to /events can hold only the changes.
+        entityData = event['previousData'] ? data : { ...entityData, ...data }
         hasData = true
       }
       // Skip .deleted events - we want to restore to the state before deletion
@@ -2683,8 +3063,9 @@ export class DatabaseDO extends DurableObjectBase {
     const dataJson = JSON.stringify(entityData)
 
     // Check if entity already exists
-    const existing = this.sql.exec('SELECT id FROM _data WHERE id = ?', id).toArray()
-    if (existing.length > 0) {
+    const [row] = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
+    const existing = row ? this.deserializeDataRow(row) : undefined
+    if (existing) {
       // Update existing
       this.sql.exec('UPDATE _data SET data = ?, updated_at = ? WHERE id = ?', dataJson, now, id)
     } else {
@@ -2698,6 +3079,7 @@ export class DatabaseDO extends DurableObjectBase {
         now
       )
     }
+    await this.updateEmbedding(existing?.type ?? type, id, existing?.data, entityData)
 
     return Response.json({
       id,
@@ -2705,6 +3087,7 @@ export class DatabaseDO extends DurableObjectBase {
       data: entityData,
       rebuilt: true,
       eventsApplied: rows.length,
+      schemaErrors: this.schemas.validate(type, entityData),
     })
   }
 
@@ -2964,8 +3347,20 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    if (body['model']) {
-      this.embeddingsConfig.model = body['model'] as string
+    const { model } = body
+    if (model) {
+      if (typeof model !== 'string') {
+        return Response.json({ error: 'model must be a string' }, { status: 400 })
+      }
+      this.sql.exec(
+        `INSERT OR REPLACE INTO _meta (key, value) VALUES ('embeddings_model', ?)`,
+        model
+      )
+      if (model !== this.embeddingsConfig.model) {
+        this.embeddingsConfig.model = model
+        this.typesWithOutdatedWarning.clear()
+        this.refusedTexts.clear()
+      }
     }
 
     return Response.json(this.embeddingsConfig)
@@ -2976,34 +3371,28 @@ export class DatabaseDO extends DurableObjectBase {
    * Generates embeddings lazily for entities that don't have them yet
    */
   private async handleListEmbeddings(url: URL): Promise<Response> {
+    readParams(url, ['entity_type'])
     const entityType = url.searchParams.get('entity_type')
 
-    // If type is specified, generate embeddings for entities without them (lazy generation)
-    if (entityType) {
-      const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', entityType).toArray()
-      for (const row of entities) {
-        const entity = this.deserializeDataRow(row)
-        const existing = this.sql
-          .exec(
-            'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-            entityType,
-            entity['id']
-          )
+    const types = entityType
+      ? [entityType]
+      : this.sql
+          .exec('SELECT DISTINCT entity_type FROM _embeddings')
           .toArray()
-        if (existing.length === 0) {
-          await this.generateEmbeddingForEntity(
-            entityType,
-            entity['id'] as string,
-            entity['data'] as Record<string, unknown>
-          )
-        }
-      }
+          .map((row) => (row as EmbeddingRow).entity_type)
+    for (const type of types) this.checkSources(type)
+
+    // If type is specified, generate embeddings for entities without them (lazy generation)
+    let leftOut = 0
+    if (entityType) {
+      const { errors } = await this.embedMissing(entityType, this.idsOf(entityType))
+      leftOut = errors
     }
 
     let query = 'SELECT * FROM _embeddings'
     const params: unknown[] = []
 
-    if (entityType) {
+    if (entityType !== null) {
       query += ' WHERE entity_type = ?'
       params.push(entityType)
     }
@@ -3021,10 +3410,11 @@ export class DatabaseDO extends DurableObjectBase {
         content_hash: embRow.content_hash,
         created_at: embRow.created_at,
         updated_at: embRow.updated_at,
+        source: sourceOf(embRow),
       }
     })
 
-    return Response.json(results)
+    return withLeftOut(results, leftOut)
   }
 
   /**
@@ -3035,7 +3425,9 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   /**
-   * Warm up embedding cache for a type
+   * Generate the embeddings of a type that are missing or of an earlier model. `errors` is how many
+   * records still have none that a search can use. Without an `AI` binding those are also the records
+   * with a vector of a model, because searches fail while there is one.
    */
   private async handleEmbeddingsWarmup(request: Request): Promise<Response> {
     let body: Record<string, unknown>
@@ -3052,32 +3444,24 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const type = rawType as string
 
-    // Get all entities of this type
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
-    let warmed = 0
+    this.checkSources(type)
+    const { made: warmed, errors } = await this.embedMissing(type, this.idsOf(type), true)
 
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
-      // Check if embedding already exists
-      const existing = this.sql
+    let unusable = 0
+    if (!this.ai) {
+      const [row] = this.sql
         .exec(
-          'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
+          `SELECT COUNT(*) AS count FROM _embeddings
+           WHERE entity_type = ? AND source = 'ai@' || updated_at
+             AND entity_id IN (SELECT id FROM _data WHERE type = ?)`,
           type,
-          entity['id']
+          type
         )
-        .toArray()
-
-      if (existing.length === 0) {
-        await this.generateEmbeddingForEntity(
-          type,
-          entity['id'] as string,
-          entity['data'] as Record<string, unknown>
-        )
-        warmed++
-      }
+        .toArray() as CountRow[]
+      unusable = row?.count ?? 0
     }
 
-    return Response.json({ warmed })
+    return Response.json({ warmed, errors: errors + unusable })
   }
 
   /**
@@ -3098,21 +3482,9 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const type = rawType as string
 
-    // Get all entities of this type
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
-    let generated = 0
+    const { made: generated, errors } = await this.embedAll(type, this.idsOf(type))
 
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
-      await this.generateEmbeddingForEntity(
-        type,
-        entity['id'] as string,
-        entity['data'] as Record<string, unknown>
-      )
-      generated++
-    }
-
-    return Response.json({ generated })
+    return Response.json({ generated, errors })
   }
 
   /**
@@ -3133,9 +3505,10 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const type = rawType as string
 
-    let processed = 0
+    const wanted: string[] = []
     let skipped = 0
-    let errors = 0
+    let missing = 0
+    this.checkSources(type)
 
     for (const id of ids) {
       // Check if entity exists
@@ -3143,31 +3516,26 @@ export class DatabaseDO extends DurableObjectBase {
         .exec('SELECT * FROM _data WHERE id = ? AND type = ?', id, type)
         .toArray()
       if (entityRows.length === 0) {
-        errors++
+        missing++
         continue
       }
 
       // Check if should skip existing
       if (skipExisting) {
         const existing = this.sql
-          .exec('SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
-          .toArray()
-        if (existing.length > 0) {
+          .exec('SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
+          .toArray() as EmbeddingRow[]
+        if (existing[0] && !this.isOutdated(existing[0])) {
           skipped++
           continue
         }
       }
 
-      const entity = this.deserializeDataRow(entityRows[0])
-      await this.generateEmbeddingForEntity(
-        type,
-        id as string,
-        entity['data'] as Record<string, unknown>
-      )
-      processed++
+      wanted.push(id as string)
     }
 
-    return Response.json({ processed, skipped, errors, success: true })
+    const { made: processed, errors } = await this.embedAll(type, wanted)
+    return Response.json({ processed, skipped, errors: errors + missing, success: true })
   }
 
   /**
@@ -3226,23 +3594,12 @@ export class DatabaseDO extends DurableObjectBase {
     job.status = 'processing'
 
     // Get all entities of this type
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
+    const ids = this.idsOf(type)
 
-    for (let i = 0; i < entities.length; i += batchSize) {
-      const batch = entities.slice(i, i + batchSize)
-      for (const row of batch) {
-        try {
-          const entity = this.deserializeDataRow(row)
-          await this.generateEmbeddingForEntity(
-            type,
-            entity['id'] as string,
-            entity['data'] as Record<string, unknown>
-          )
-          job.processed++
-        } catch {
-          job.errors++
-        }
-      }
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const { made, errors } = await this.embedAll(type, ids.slice(i, i + batchSize))
+      job.processed += made
+      job.errors += errors
     }
 
     job.status = 'completed'
@@ -3273,18 +3630,19 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Check if embedding exists
+    this.checkSources(entityType)
     const embeddingRows = this.sql
       .exec(
         'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
         entityType,
         entityId
       )
-      .toArray()
+      .toArray() as EmbeddingRow[]
 
-    if (embeddingRows.length > 0) {
+    const embRow = embeddingRows[0]
+    if (embRow && !this.isOutdated(embRow)) {
       // Cache hit
       this.embeddingsCacheStats.cacheHits++
-      const embRow = embeddingRows[0] as EmbeddingRow
       return Response.json({
         entity_type: embRow.entity_type,
         entity_id: embRow.entity_id,
@@ -3293,6 +3651,7 @@ export class DatabaseDO extends DurableObjectBase {
         content_hash: embRow.content_hash,
         created_at: embRow.created_at,
         updated_at: embRow.updated_at,
+        source: sourceOf(embRow),
       })
     }
 
@@ -3313,22 +3672,22 @@ export class DatabaseDO extends DurableObjectBase {
    * Semantic search using vector similarity
    */
   private async handleSemanticSearch(request: Request): Promise<Response> {
-    let body: Record<string, unknown>
-    try {
-      body = (await request.json()) as Record<string, unknown>
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<SemanticSearchBody>(request, [
+      'type',
+      'query',
+      'where',
+      'minScore',
+      'threshold',
+      'limit',
+      'since',
+      'until',
+    ])
 
-    const {
-      type: rawType,
-      query: rawQuery,
-      minScore: rawMinScore = 0,
-      limit: rawLimit = 10,
-      where,
-      since,
-      until,
-    } = body
+    const { type: rawType, query: rawQuery, where } = body
+    const minScore = readMinScore(body.minScore ?? body.threshold) ?? 0
+    const limit = readCount(body.limit, 'limit') ?? 10
+    const since = readTime(body.since, 'since')
+    const until = readTime(body.until, 'until')
 
     if (!rawType || typeof rawType !== 'string') {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -3340,50 +3699,34 @@ export class DatabaseDO extends DurableObjectBase {
 
     const type = rawType as string
     const query = rawQuery as string
-    const minScore = rawMinScore as number
-    const limit = rawLimit as number
+
+    // Filters come before the limit
+    const entities = this.selectData({ type, where }).filter(
+      ({ created_at }) => (!since || created_at >= since) && (!until || created_at <= until)
+    )
+    const wanted = new Set(entities.map(({ id }) => id))
 
     // Generate embedding for query
-    const queryEmbedding = await this.generateEmbedding(query)
+    const queryEmbedding = await this.embedQuery(query)
 
-    // Get all entities of this type and ensure they have embeddings
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
-
-    // Generate embeddings for entities that don't have them yet (lazy generation)
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
-      const existingEmbedding = this.sql
-        .exec(
-          'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-          type,
-          entity['id']
-        )
-        .toArray()
-      if (existingEmbedding.length === 0) {
-        await this.generateEmbeddingForEntity(
-          type,
-          entity['id'] as string,
-          entity['data'] as Record<string, unknown>
-        )
-      }
-    }
+    // Generate embeddings for entities that don't have them yet (lazy generation). One that the
+    // model cannot embed is not found.
+    this.checkSources(type)
+    const { errors } = await this.embedMissing(type, [...wanted])
 
     // Get all embeddings for this type
-    const embeddingRows = this.sql
-      .exec('SELECT * FROM _embeddings WHERE entity_type = ?', type)
-      .toArray()
+    const { rows: embeddingRows, outdated } = this.searchableRows(type, wanted, queryEmbedding)
 
     // Calculate similarity scores
     const results: Array<{ entityId: string; score: number }> = []
 
-    for (const row of embeddingRows) {
-      const embeddingRow = row as EmbeddingRow
+    for (const embeddingRow of embeddingRows) {
       const vector =
         typeof embeddingRow.vector === 'string'
           ? JSON.parse(embeddingRow.vector)
           : embeddingRow.vector
 
-      const score = this.cosineSimilarity(queryEmbedding, vector)
+      const score = this.cosineSimilarity(queryEmbedding.vector, vector)
 
       if (score >= minScore) {
         results.push({ entityId: embeddingRow.entity_id, score })
@@ -3404,23 +3747,6 @@ export class DatabaseDO extends DurableObjectBase {
 
       const entity = this.deserializeDataRow(entityRows[0])
 
-      // Apply where filters if specified
-      if (where) {
-        const data = entity['data'] as Record<string, unknown>
-        let matches = true
-        for (const [field, value] of Object.entries(where)) {
-          if (data[field] !== value) {
-            matches = false
-            break
-          }
-        }
-        if (!matches) continue
-      }
-
-      // Apply time filters
-      if (since && entity['created_at'] < since) continue
-      if (until && entity['created_at'] > until) continue
-
       finalResults.push({
         id: entity['id'],
         type: entity['type'],
@@ -3431,28 +3757,24 @@ export class DatabaseDO extends DurableObjectBase {
       })
     }
 
-    return Response.json(finalResults)
+    return withLeftOut(finalResults, errors + outdated)
   }
 
   /**
    * Hybrid search combining FTS and semantic
    */
   private async handleHybridSearch(request: Request): Promise<Response> {
-    let body: Record<string, unknown>
-    try {
-      body = (await request.json()) as Record<string, unknown>
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<HybridSearchBody>(request, [
+      'type',
+      'query',
+      'where',
+      'limit',
+      'ftsWeight',
+      'semanticWeight',
+      'rrfK',
+    ])
 
-    const {
-      type: rawType,
-      query: rawQuery,
-      limit: rawLimit = 10,
-      ftsWeight: rawFtsWeight = 0.5,
-      semanticWeight: rawSemanticWeight = 0.5,
-      rrfK: rawRrfK = 60,
-    } = body
+    const { type: rawType, query: rawQuery, where } = body
 
     if (!rawType) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -3464,21 +3786,21 @@ export class DatabaseDO extends DurableObjectBase {
 
     const type = rawType as string
     const query = rawQuery as string
-    const limit = rawLimit as number
-    const ftsWeight = rawFtsWeight as number
-    const semanticWeight = rawSemanticWeight as number
-    const rrfK = rawRrfK as number
+    const limit = readCount(body.limit, 'limit') ?? 10
+    const ftsWeight = readWeight(body.ftsWeight, 'ftsWeight') ?? 0.5
+    const semanticWeight = readWeight(body.semanticWeight, 'semanticWeight') ?? 0.5
+    const rrfK = readWeight(body.rrfK, 'rrfK') ?? 60
 
     // Get FTS results
     const ftsRanks = new Map<string, number>()
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
+    const entities = this.selectData({ type, where })
+    const wanted = new Set(entities.map(({ id }) => id))
 
     let ftsRank = 1
     const queryLower = query.toLowerCase()
     const queryTerms = queryLower.split(/\s+/)
 
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
+    for (const entity of entities) {
       const data = entity['data'] as Record<string, unknown>
 
       // Simple FTS: check if any text field contains query terms
@@ -3502,40 +3824,24 @@ export class DatabaseDO extends DurableObjectBase {
     const semanticRanks = new Map<string, number>()
     const semanticScores = new Map<string, number>()
 
-    // Ensure embeddings exist for all entities (lazy generation)
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
-      const existingEmbedding = this.sql
-        .exec(
-          'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-          type,
-          entity['id']
-        )
-        .toArray()
-      if (existingEmbedding.length === 0) {
-        await this.generateEmbeddingForEntity(
-          type,
-          entity['id'] as string,
-          entity['data'] as Record<string, unknown>
-        )
-      }
-    }
+    // Before the records, which would each fail too
+    const queryEmbedding = await this.embedQuery(query)
 
-    const queryEmbedding = await this.generateEmbedding(query)
-    const embeddingRows = this.sql
-      .exec('SELECT * FROM _embeddings WHERE entity_type = ?', type)
-      .toArray()
+    // Ensure embeddings exist for all entities (lazy generation)
+    this.checkSources(type)
+    const { errors } = await this.embedMissing(type, [...wanted])
+
+    const { rows: embeddingRows, outdated } = this.searchableRows(type, wanted, queryEmbedding)
 
     const semanticResults: Array<{ entityId: string; score: number }> = []
 
-    for (const row of embeddingRows) {
-      const embeddingRow = row as EmbeddingRow
+    for (const embeddingRow of embeddingRows) {
       const vector =
         typeof embeddingRow.vector === 'string'
           ? JSON.parse(embeddingRow.vector)
           : embeddingRow.vector
 
-      const score = this.cosineSimilarity(queryEmbedding, vector)
+      const score = this.cosineSimilarity(queryEmbedding.vector, vector)
       semanticResults.push({ entityId: embeddingRow.entity_id, score })
       semanticScores.set(embeddingRow.entity_id, score)
     }
@@ -3602,7 +3908,7 @@ export class DatabaseDO extends DurableObjectBase {
       })
     }
 
-    return Response.json(finalResults)
+    return withLeftOut(finalResults, errors + outdated)
   }
 
   // ===========================================================================
@@ -3610,103 +3916,469 @@ export class DatabaseDO extends DurableObjectBase {
   // ===========================================================================
 
   /**
-   * Generate embedding for an entity and store it
+   * Generate the embedding of a record and store it. Returns null if the record has no text, or if it
+   * changed or was deleted meanwhile: then its new text counts.
+   *
+   * Throws if the `AI` binding fails. The record has no embedding then, unless it has one of this
+   * same text.
    */
   private async generateEmbeddingForEntity(
     entityType: string,
     entityId: string,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown> | null> {
-    // Extract text content from data
     const text = this.extractEmbeddableText(data)
 
     if (!text || text.trim() === '') {
-      // No text content to embed
+      this.deleteEmbedding(entityType, entityId)
       return null
     }
 
-    const contentHash = this.hashContent(text)
-    const now = new Date().toISOString()
-
-    // Generate embedding using AI binding
-    const vector = await this.generateEmbedding(text)
-
-    // Upsert into _embeddings table
-    const existing = this.sql
-      .exec(
-        'SELECT id, created_at FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-        entityType,
-        entityId
-      )
-      .toArray()
-
-    const existingEmb = existing.length > 0 ? (existing[0] as EmbeddingRow) : null
-    const id = existingEmb?.id ?? crypto.randomUUID()
-    const createdAt = existingEmb?.created_at ?? now
-    const vectorJson = JSON.stringify(vector)
-
-    if (existing.length > 0) {
-      this.sql.exec(
-        `UPDATE _embeddings SET model = ?, vector = ?, content_hash = ?, updated_at = ?
-         WHERE entity_type = ? AND entity_id = ?`,
-        this.embeddingsConfig.model,
-        vectorJson,
-        contentHash,
-        now,
-        entityType,
-        entityId
-      )
-    } else {
-      this.sql.exec(
-        `INSERT INTO _embeddings (id, entity_type, entity_id, model, vector, content_hash, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        entityType,
-        entityId,
-        this.embeddingsConfig.model,
-        vectorJson,
-        contentHash,
-        now,
-        now
-      )
-    }
-
-    return {
-      entity_type: entityType,
-      entity_id: entityId,
-      model: this.embeddingsConfig.model,
-      vector,
-      content_hash: contentHash,
-      created_at: createdAt,
-      updated_at: now,
+    try {
+      const [embedding] = await this.embedRecords(entityType, [{ id: entityId, text }])
+      return embedding ?? null
+    } catch (error) {
+      this.deleteOldEmbedding(entityType, entityId, text)
+      throw error
     }
   }
 
   /**
-   * Generate embedding vector for text using AI binding or fallback
+   * As generateEmbeddingForEntity(), but a failure is only a warning.
+   *
+   * `outdated` is the time of the stored embedding if it is of an older text. Its hash can be the same
+   * as that of the new text, so the hash alone does not tell.
    */
-  private async generateEmbedding(text: string): Promise<number[]> {
-    // Try to use AI binding if available
-    const envWithAI = this.env as EnvWithAI
-    const ai = envWithAI?.AI
-    if (ai && typeof ai.run === 'function') {
-      try {
-        const result = await ai.run(this.embeddingsConfig.model, { text: [text] })
-        if (result?.data?.[0]) {
-          return result.data[0]
+  private async tryToEmbed(
+    entityType: string,
+    entityId: string,
+    data: Record<string, unknown>,
+    outdated: string | undefined
+  ): Promise<void> {
+    try {
+      await this.generateEmbeddingForEntity(entityType, entityId, data)
+    } catch (error) {
+      if (outdated && this.embeddingRow(entityType, entityId)?.updated_at === outdated) {
+        this.deleteEmbedding(entityType, entityId)
+      }
+      // Without the ID, because warnings go to the console, and an ID can be personal data
+      logWarn(
+        `No embedding stored for a record of ${entityType}:`,
+        thrownError(error, 'The AI binding')
+      )
+    }
+  }
+
+  /**
+   * Generate the embeddings of those records that have none, before a search or list. `errors` is how
+   * many still have none. With `alsoOutdated`, one of an earlier model counts as none.
+   *
+   * A model that is down, or refuses many texts, must not make every search ask for all of them again.
+   * So this stops after some failures in a row, and leaves out a refused text for some minutes. The
+   * next call goes on with other records, so that a refused text does not keep them back.
+   */
+  private async embedMissing(
+    entityType: string,
+    ids: string[],
+    alsoOutdated = false
+  ): Promise<{ made: number; errors: number }> {
+    const isMissing = (id: string) => {
+      const [row] = this.sql
+        .exec(
+          'SELECT model, source, updated_at FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
+          entityType,
+          id
+        )
+        .toArray() as EmbeddingRow[]
+      return !row || (alsoOutdated && this.isOutdated(row))
+    }
+    if (!ids.some(isMissing)) return { made: 0, errors: 0 }
+
+    // Of two requests at once, the second uses the embeddings of the first
+    while (this.embeddingRuns.has(entityType)) await this.embeddingRuns.get(entityType)
+    const run = this.embedInTurn(entityType, ids.filter(isMissing))
+    this.embeddingRuns.set(
+      entityType,
+      run.catch(() => {})
+    )
+    try {
+      return await run
+    } finally {
+      this.embeddingRuns.delete(entityType)
+    }
+  }
+
+  private async embedInTurn(
+    entityType: string,
+    ids: string[]
+  ): Promise<{ made: number; errors: number }> {
+    const now = Date.now()
+    const fresh: string[] = []
+    const refused: { id: string; retryAt: number }[] = []
+    for (const id of ids) {
+      const refusal = this.refusedTexts.get(`${entityType}/${id}`)
+      const isSameText =
+        refusal?.hash === this.hashContent(this.textOf(entityType, id) ?? '') && refusal
+      if (isSameText) refused.push({ id, retryAt: isSameText.retryAt })
+      else fresh.push(id)
+    }
+    // After a restart nobody knows which texts were refused. From a random start, also the records
+    // behind them get their turn.
+    const start = Math.floor(Math.random() * fresh.length)
+    const due = refused
+      .filter(({ retryAt }) => retryAt <= now)
+      .sort((a, b) => a.retryAt - b.retryAt)
+      .map(({ id }) => id)
+    const next = [...fresh.slice(start), ...fresh.slice(0, start), ...due]
+    return this.embedAll(entityType, next, {
+      failuresInARow: FAILURES_IN_A_ROW,
+      leftOut: refused.length - due.length,
+    })
+  }
+
+  /**
+   * Generate the embeddings of these records again, several with each request to the model, and warn
+   * once if some could not be embedded. `leftOut` is how many are not tried after earlier failures.
+   */
+  private async embedAll(
+    entityType: string,
+    ids: string[],
+    { failuresInARow = Infinity, leftOut = 0 } = {}
+  ): Promise<{ made: number; errors: number }> {
+    let made = 0
+    let failures = 0
+    let firstFailure: { error: unknown } | undefined
+
+    for (let i = 0; i < ids.length && failures < failuresInARow; i += EMBEDDINGS_PER_REQUEST) {
+      const records: { id: string; text: string }[] = []
+      for (const id of ids.slice(i, i + EMBEDDINGS_PER_REQUEST)) {
+        const text = this.textOf(entityType, id)
+        if (text?.trim()) {
+          records.push({ id, text })
+        } else {
+          this.deleteEmbedding(entityType, id)
+          made++
         }
-      } catch {
-        // Fall back to deterministic embedding
+      }
+
+      if (records.length > 1) {
+        try {
+          await this.embedRecords(entityType, records)
+          made += records.length
+          failures = 0
+          continue
+        } catch {
+          // One text can be the reason. Below, each is sent alone.
+        }
+      }
+      for (const { id, text } of records) {
+        if (failures >= failuresInARow) break
+        try {
+          await this.embedRecords(entityType, [{ id, text }])
+          made++
+          failures = 0
+        } catch (error) {
+          failures++
+          firstFailure ??= { error }
+          this.deleteOldEmbedding(entityType, id, text)
+          this.refusedTexts.set(`${entityType}/${id}`, {
+            hash: this.hashContent(text),
+            retryAt: Date.now() + RETRY_REFUSED_MS,
+          })
+        }
       }
     }
 
-    // Fallback: generate deterministic embedding based on text content
-    return this.generateDeterministicEmbedding(text)
+    const errors = ids.length - made + leftOut
+    if (firstFailure) {
+      // A record that is embedded again on request keeps the good embedding that it has
+      const problem =
+        failuresInARow === Infinity
+          ? 'could not be embedded'
+          : 'have no embedding of the model, so a search by meaning does not find them'
+      logWarn(
+        `Records of ${entityType} that ${problem}: ${errors}. The first error:`,
+        thrownError(firstFailure.error, 'The AI binding')
+      )
+    }
+    return { made, errors }
+  }
+
+  /**
+   * Embed the texts of these records with one request, and store the vector of each record that still
+   * has that text. Returns null for the others.
+   */
+  private async embedRecords(
+    entityType: string,
+    records: { id: string; text: string }[]
+  ): Promise<(Record<string, unknown> | null)[]> {
+    const { vectors, source, model } = await this.generateEmbeddings(
+      records.map(({ text }) => text)
+    )
+    return records.map(({ id, text }, index) => {
+      if (this.textOf(entityType, id) !== text) return null
+      this.refusedTexts.delete(`${entityType}/${id}`)
+
+      const vector = vectors[index]!
+      const contentHash = this.hashContent(text)
+      const now = new Date().toISOString()
+      const existing = this.embeddingRow(entityType, id)
+      // The model was changed meanwhile, and the record already has a vector of the new one
+      const configured = this.embeddingsConfig.model
+      if (
+        model !== configured &&
+        existing?.model === configured &&
+        existing.content_hash === contentHash
+      ) {
+        return null
+      }
+      const createdAt = existing?.created_at ?? now
+      this.sql.exec(
+        `INSERT INTO _embeddings (id, entity_type, entity_id, model, vector, content_hash, created_at, updated_at, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (entity_type, entity_id) DO UPDATE SET model = excluded.model, vector = excluded.vector,
+           content_hash = excluded.content_hash, updated_at = excluded.updated_at, source = excluded.source`,
+        crypto.randomUUID(),
+        entityType,
+        id,
+        model,
+        JSON.stringify(vector),
+        contentHash,
+        createdAt,
+        now,
+        sourceMark(source, now)
+      )
+      return {
+        entity_type: entityType,
+        entity_id: id,
+        model,
+        vector,
+        content_hash: contentHash,
+        created_at: createdAt,
+        updated_at: now,
+        source,
+      }
+    })
+  }
+
+  private idsOf(entityType: string): string[] {
+    return this.sql
+      .exec('SELECT id FROM _data WHERE type = ?', entityType)
+      .toArray()
+      .map((row) => (row as { id: string }).id)
+  }
+
+  private embeddingRow(entityType: string, entityId: string): EmbeddingRow | undefined {
+    return this.sql
+      .exec(
+        'SELECT * FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
+        entityType,
+        entityId
+      )
+      .toArray()[0] as EmbeddingRow | undefined
+  }
+
+  /** After the model failed for this text, delete the embedding if it is of an older text */
+  private deleteOldEmbedding(entityType: string, entityId: string, text: string): void {
+    if (this.textOf(entityType, entityId) !== text) return
+    const row = this.embeddingRow(entityType, entityId)
+    const isOfThisText =
+      row?.content_hash === this.hashContent(text) && !this.isWordVector(row, text)
+    if (!isOfThisText) this.deleteEmbedding(entityType, entityId)
+  }
+
+  private deleteEmbedding(entityType: string, entityId: string): void {
+    this.sql.exec(
+      'DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
+      entityType,
+      entityId
+    )
+  }
+
+  /**
+   * Remember the texts that have an embedding. The returned function deletes the embeddings of those
+   * that are gone or changed since, except where the embedding was changed too.
+   */
+  private watchTexts(): () => void {
+    const read = () => {
+      const tables = this.sql
+        .exec(`SELECT name FROM sqlite_master WHERE name IN ('_data', '_embeddings')`)
+        .toArray()
+      if (tables.length < 2) return []
+      const rows = this.sql
+        .exec('SELECT id, entity_type, entity_id, updated_at FROM _embeddings')
+        .toArray() as Pick<EmbeddingRow, 'id' | 'entity_type' | 'entity_id' | 'updated_at'>[]
+      return rows.map(({ id, entity_type, entity_id, updated_at }) => {
+        let text: string | undefined
+        try {
+          text = this.textOf(entity_type, entity_id)
+        } catch {
+          // Data that is not JSON has no text
+        }
+        // Not the text itself, because all of them can be too much for the memory
+        return {
+          id,
+          type: entity_type,
+          entityId: entity_id,
+          updated_at,
+          text: text && digest(text),
+        }
+      })
+    }
+    const before = new Map(read().map((row) => [row.id, row]))
+    return () => {
+      for (const { id, type, entityId, updated_at, text } of read()) {
+        const old = before.get(id)
+        const isOutdated = old?.updated_at === updated_at && old.text !== text
+        if (text === undefined || isOutdated) this.deleteEmbedding(type, entityId)
+      }
+    }
+  }
+
+  /** The text to embed of a record as it is stored now, or undefined without the record */
+  private textOf(entityType: string, entityId: string): string | undefined {
+    const [row] = this.sql
+      .exec('SELECT * FROM _data WHERE id = ? AND type = ?', entityId, entityType)
+      .toArray()
+    return row ? this.extractEmbeddableText(this.deserializeDataRow(row).data) : undefined
+  }
+
+  private get ai(): EnvWithAI['AI'] {
+    const ai = (this.env as EnvWithAI)?.AI
+    return ai && typeof ai.run === 'function' ? ai : undefined
+  }
+
+  /**
+   * Whether a stored vector is one of the word table for this text. Versions that did not store the
+   * source also used the table when the model failed, under the name of the model.
+   */
+  private isWordVector(row: EmbeddingRow, text: string): boolean {
+    const source = sourceOf(row)
+    if (source) return source === 'mock'
+    const stored = JSON.parse(row.vector) as number[]
+    const words = this.generateDeterministicEmbedding(text)
+    // Math.sin() can differ in the last digits between versions of the runtime
+    return (
+      stored.length === words.length &&
+      stored.every((value, index) => Math.abs(value - words[index]!) < 1e-6)
+    )
+  }
+
+  /** Whether a vector is of another model than the configured one. The word table has no model. */
+  private isOutdated(row: EmbeddingRow): boolean {
+    return sourceOf(row) === 'ai' && row.model !== this.embeddingsConfig.model
+  }
+
+  /**
+   * The stored vectors of these records that can be compared with that of the query. Leaves out those
+   * of an earlier model, with a warning: making them all again is for the caller to decide.
+   *
+   * Throws if there are vectors of a model, but no `AI` binding any more to embed the query.
+   */
+  private searchableRows(
+    entityType: string,
+    ids: Set<string>,
+    query: QueryEmbedding
+  ): { rows: EmbeddingRow[]; outdated: number } {
+    const stored = this.sql
+      .exec('SELECT * FROM _embeddings WHERE entity_type = ?', entityType)
+      .toArray() as EmbeddingRow[]
+    const byId = new Map(stored.map((row) => [row.entity_id, row]))
+    // In the order of the records, so that those with the same score do not change places
+    const rows = [...ids].flatMap((id) => byId.get(id) ?? [])
+
+    if (query.source === 'mock') {
+      const real = rows.find((row) => sourceOf(row) === 'ai')
+      if (!real) return { rows, outdated: 0 }
+      throw new Error(
+        `Cannot search ${entityType}: its embeddings are of the model ${real.model}, and there is no AI binding to embed the query. Add the binding again, or replace the embeddings with POST /embeddings/generate.`
+      )
+    }
+
+    const searchable = rows.filter((row) => sourceOf(row) === 'ai' && row.model === query.model)
+    const outdated = rows.length - searchable.length
+    if (outdated > 0 && !this.typesWithOutdatedWarning.has(entityType)) {
+      this.typesWithOutdatedWarning.add(entityType)
+      logWarn(
+        `${outdated} embeddings of ${entityType} are left out of searches, because they are not of the model ${query.model}. POST /embeddings/warmup makes them again.`
+      )
+    }
+    return { rows: searchable, outdated }
+  }
+
+  /**
+   * Find out where each vector of a type is from that an older version stored.
+   *
+   * With an `AI` binding, also delete the vectors of the word table, which are no measure of
+   * similarity with those of the model. Whatever needs an embedding then makes it again. Once for
+   * each type, as no new ones come. A vector of unknown source whose record has another text now goes
+   * too, because nothing tells where it is from.
+   *
+   * This runs after every start of the object, so it must not write a row that is as it should be.
+   */
+  private checkSources(entityType: string): void {
+    const hasAI = this.ai !== undefined
+    const key = `${hasAI}:${entityType}`
+    if (this.typesWithKnownSources.has(key)) return
+    const ids = this.sql
+      .exec(
+        `SELECT entity_id FROM _embeddings
+         WHERE entity_type = ? AND source IS NOT 'ai@' || updated_at
+           AND (? OR source IS NOT 'mock@' || updated_at)`,
+        entityType,
+        hasAI ? 1 : 0
+      )
+      .toArray() as Pick<EmbeddingRow, 'entity_id'>[]
+    for (const { entity_id: id } of ids) {
+      const row = this.embeddingRow(entityType, id)
+      const text = this.textOf(entityType, id)
+      const isKnown =
+        row && text !== undefined && (sourceOf(row) || row.content_hash === this.hashContent(text))
+      const source = isKnown && (this.isWordVector(row, text) ? 'mock' : 'ai')
+      if (!source || (hasAI && source === 'mock')) {
+        this.deleteEmbedding(entityType, id)
+      } else {
+        this.sql.exec(
+          `UPDATE _embeddings SET source = ? || '@' || updated_at WHERE id = ?`,
+          source,
+          row!.id
+        )
+      }
+    }
+    this.typesWithKnownSources.add(key)
+  }
+
+  /**
+   * Generate the embeddings of texts with the `AI` binding, or with the word table if there is none.
+   *
+   * Throws if the binding fails. The word table never stands in for it, because its vectors are no
+   * measure of similarity with those of the model.
+   */
+  private async generateEmbeddings(
+    texts: string[]
+  ): Promise<{ vectors: number[][]; source: EmbeddingSource; model: string }> {
+    const { ai } = this
+    const { model } = this.embeddingsConfig
+    if (!ai) {
+      const vectors = texts.map((text) => this.generateDeterministicEmbedding(text))
+      return { vectors, source: 'mock', model }
+    }
+
+    const vectors = (await ai.run(model, { text: texts.map(withoutLogins) }))?.data ?? []
+    if (vectors.length !== texts.length || !vectors.every((vector) => vector?.length)) {
+      throw new Error(`The embedding model ${model} returned no embedding`)
+    }
+    return { vectors, source: 'ai', model }
+  }
+
+  private async embedQuery(query: string): Promise<QueryEmbedding> {
+    const { vectors, ...rest } = await this.generateEmbeddings([query])
+    return { ...rest, vector: vectors[0]! }
   }
 
   /**
    * Generate a deterministic embedding based on text content
-   * This is used as a fallback when no AI binding is available
+   * This is used only when there is no AI binding
    */
   private generateDeterministicEmbedding(text: string): number[] {
     // Use semantic word vectors for meaningful similarity
@@ -3901,21 +4573,35 @@ export class DatabaseDO extends DurableObjectBase {
 /**
  * DatabaseService - WorkerEntrypoint for RPC access
  *
- * Provides `connect(namespace)` method that returns an RpcTarget service
- * with all database operations.
- *
- * When used standalone (in tests), uses an in-memory provider with namespace isolation.
+ * Provides `open()`, which returns an RpcTarget service with all database operations.
+ * It serves the single namespace in the DATABASE_NAMESPACE variable, from memory.
+ * A host with several tenants authenticates each caller and constructs
+ * DatabaseServiceCore with that caller's grant.
  */
 export class DatabaseService extends WorkerEntrypoint<Env> {
   /**
-   * Connect to a namespace and get an RPC-enabled service
+   * Open the configured namespace and get an RPC-enabled service
    *
-   * @param namespace - The namespace to connect to (defaults to 'default')
+   * @param namespace - The namespace the caller expects. Any but the configured one is refused.
    * @param options - Optional provider configuration
    * @returns DatabaseServiceCore instance for RPC calls
    */
+  open(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
+    const granted = this.env?.DATABASE_NAMESPACE as string
+    const service = new DatabaseServiceCore({ namespace: granted }, options)
+    if (namespace != null) checkNamespace(granted, namespace)
+    return service
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
   connect(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
-    return new DatabaseServiceCore(namespace ?? 'default', options)
+    return this.open(namespace, options)
   }
 
   /**

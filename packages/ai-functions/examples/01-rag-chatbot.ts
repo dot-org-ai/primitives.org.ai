@@ -9,19 +9,11 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/01-rag-chatbot.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/01-rag-chatbot.ts
  * ```
  */
 
-import {
-  write,
-  list,
-  configure,
-  EmbeddingCache,
-  MemoryCache,
-  GenerationCache,
-  withRetry,
-} from '../src/index.js'
+import { write, list, hashKey, MemoryCache } from '../src/index.js'
 
 // ============================================================================
 // Document Store (In-memory for this example)
@@ -42,7 +34,7 @@ const documents: Document[] = [
   {
     id: 'doc-2',
     content:
-      'The library supports batch processing with 50% cost savings through provider batch APIs. Use createBatch() to process large workloads efficiently.',
+      'The library supports batch processing with 50% cost savings through the batch APIs of OpenAI and Anthropic. Use createBatch() to process large workloads efficiently.',
   },
   {
     id: 'doc-3',
@@ -84,7 +76,7 @@ function simulateEmbedding(text: string): number[] {
 function cosineSimilarity(a: number[], b: number[]): number {
   let dotProduct = 0
   for (let i = 0; i < a.length; i++) {
-    dotProduct += a[i] * b[i]
+    dotProduct += a[i]! * b[i]!
   }
   return dotProduct
 }
@@ -95,11 +87,11 @@ function cosineSimilarity(a: number[], b: number[]): number {
 
 class RAGChatbot {
   private documents: Document[]
-  private responseCache: GenerationCache
+  private responseCache: MemoryCache<string>
 
   constructor(documents: Document[]) {
     this.documents = documents
-    this.responseCache = new GenerationCache({
+    this.responseCache = new MemoryCache({
       defaultTTL: 3600000, // 1 hour cache
     })
 
@@ -140,7 +132,11 @@ class RAGChatbot {
     // Step 2: Build context from retrieved documents
     const context = relevantDocs.map((doc, i) => `[Source ${i + 1}]: ${doc.content}`).join('\n\n')
 
-    // Step 3: Generate response with context
+    // Step 3: Generate response with context, unless this question was asked before
+    const key = hashKey({ context, userMessage })
+    const known = await this.responseCache.get(key)
+    if (known) return known
+
     const response =
       await write`You are a helpful assistant that answers questions about ai-functions library.
 
@@ -151,6 +147,7 @@ User Question: ${userMessage}
 
 Please provide a helpful, accurate response based on the context above. If the context doesn't contain enough information, say so.`
 
+    await this.responseCache.set(key, response)
     console.log(`Assistant: ${response}`)
     return response
   }
@@ -171,12 +168,6 @@ Please provide a helpful, accurate response based on the context above. If the c
 
 async function main() {
   console.log('\n=== RAG Chatbot Example ===\n')
-
-  // Configure the AI provider
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Initialize the chatbot with our documents
   const chatbot = new RAGChatbot(documents)

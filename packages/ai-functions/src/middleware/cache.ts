@@ -5,17 +5,22 @@
  * (https://ai-sdk.dev/cookbook/node/local-caching-middleware) on top of the
  * AI SDK 6 `LanguageModelV3Middleware` shape:
  *
- * - **Hit derivation:** content-hash of `{ prompt, modelId, responseFormat }`
- *   so a schema change (responseFormat.type === 'json' carries a `schema`
- *   JSONSchema7) invalidates the entry. Generation parameters (temperature,
- *   topP, etc.) are deliberately *not* part of the key for the eval-fixture
- *   use case — flipping temperature shouldn't blow up a 5x verify-time win.
- *   Callers who want strict keying should pass a custom `keyHash`.
+ * - **Hit derivation:** content-hash of all that can change the answer: the model with its provider, and
+ *   the whole call with its prompt, response format, tools, provider options and settings such as the
+ *   temperature. Of the headers only those that end with `-beta` count. To share answers between calls that
+ *   differ in a setting, pass a custom `keyHash`.
+ *
+ * - **Accounts and hosts:** the key has the name of the provider, but not its base URL or its account. So
+ *   two of them share answers if they use the same middleware or store. To keep them apart, give each
+ *   provider its own `name`, or set `keyHash`.
  *
  * - **Stream support:** cached entries store the `LanguageModelV3StreamPart[]`
  *   array; `wrapStream` replays them via `simulateReadableStream` so consumers
  *   see the same chunked event sequence on a hit. (`wrapGenerate` is the
- *   common path; both share the same cache map.)
+ *   common path; both share the same cache map, but a stream has its own key.)
+ *
+ * - **Complete answers only:** an answer that was cut off, failed or was stopped is not kept, so a
+ *   new try asks the model again.
  *
  * - **TTL:** 24h default, configurable via `ttlMs`. Entries past TTL are
  *   evicted on access (lazy expiry — no background timer).
@@ -34,6 +39,7 @@
  */
 
 import { simulateReadableStream } from 'ai'
+import { currentCall } from '../budget-context.js'
 import type {
   LanguageModelV3CallOptions,
   LanguageModelV3GenerateResult,
@@ -41,7 +47,10 @@ import type {
   LanguageModelV3StreamPart,
   LanguageModelV3StreamResult,
 } from '@ai-sdk/provider'
-import { hashKey } from '../cache.js'
+import { callKey } from './call-key.js'
+import { MemoryStore } from './memory-store.js'
+import { sentEnd, type SentEnd } from '../blocked-answer.js'
+import { blockedErrorOf, cutOffReason } from '../output-limit.js'
 
 // ============================================================================
 // Types
@@ -81,10 +90,18 @@ export interface CacheMiddlewareOptions {
    */
   ttlMs?: number
   /**
-   * Custom hash function for cache keys. Defaults to a stable hash of
-   * `{ prompt, modelId, responseFormat }`.
+   * How many entries the store in memory keeps. A new one removes the oldest, and those that expired. No
+   * other store has this limit.
+   *
+   * @default 1000
    */
-  keyHash?: (params: LanguageModelV3CallOptions, modelId: string) => string
+  maxEntries?: number
+  /**
+   * Custom hash function for cache keys. Defaults to a stable hash of the model, its provider and the whole
+   * call, without what does not change the answer, such as `abortSignal`. The key of a stream gets `:stream`
+   * at its end.
+   */
+  keyHash?: (params: LanguageModelV3CallOptions, modelId: string, provider: string) => string
   /**
    * Optional override for the env gate. When `false`, the middleware acts
    * as a passthrough regardless of `V3_EVAL_CACHE`. When `true`, always
@@ -99,17 +116,44 @@ export interface CacheMiddlewareOptions {
 // Stores
 // ============================================================================
 
-class MemoryStore implements CacheMiddlewareStore {
-  private readonly map: Map<string, CacheEntry> = new Map()
-  get(key: string): CacheEntry | undefined {
-    return this.map.get(key)
+/** The bytes of a `Uint8Array` (`{"0":1}`) or a `Buffer` (`{"type":"Buffer","data":[1]}`) in JSON */
+function reviveBytes(json: object): Uint8Array {
+  const bytes = 'data' in json && Array.isArray(json.data) ? json.data : Object.values(json)
+  return Uint8Array.from(bytes)
+}
+
+/**
+ * Restores the dates and bytes of an entry, which JSON turned into strings and plain objects.
+ * Throws if it is not an entry.
+ */
+function revive(entry: CacheEntry): CacheEntry {
+  const { generateResult, streamChunks, createdAt } = entry
+  const parts: unknown = generateResult ? generateResult.content : streamChunks
+  const end = generateResult ?? streamChunks?.find((chunk) => chunk.type === 'finish')
+  if (
+    typeof createdAt !== 'number' ||
+    !Array.isArray(parts) ||
+    !parts.every((part) => typeof part?.type === 'string') ||
+    generateResult?.content.some((part) => part.type === 'text' && typeof part.text !== 'string') ||
+    typeof end?.usage !== 'object' ||
+    !end.usage ||
+    !end.finishReason
+  ) {
+    throw new Error('Malformed cache entry')
   }
-  set(key: string, value: CacheEntry): void {
-    this.map.set(key, value)
+  const metadata = [
+    generateResult?.response,
+    ...(streamChunks?.filter((chunk) => chunk.type === 'response-metadata') ?? []),
+  ]
+  for (const item of metadata) {
+    if (item?.timestamp !== undefined) item.timestamp = new Date(item.timestamp)
   }
-  delete(key: string): void {
-    this.map.delete(key)
+  for (const part of [...(generateResult?.content ?? []), ...(streamChunks ?? [])]) {
+    if (part.type === 'file' && typeof part.data !== 'string') {
+      part.data = reviveBytes(part.data)
+    }
   }
+  return entry
 }
 
 /**
@@ -130,13 +174,16 @@ class DiskStore implements CacheMiddlewareStore {
     if (this.cache !== null) return this.cache
     this.cache = new Map()
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fs = require('fs') as typeof import('fs')
+      const fs = process.getBuiltinModule('node:fs')
       if (fs.existsSync(this.path)) {
         const raw = fs.readFileSync(this.path, 'utf-8')
         const parsed = JSON.parse(raw) as Record<string, CacheEntry>
         for (const [k, v] of Object.entries(parsed)) {
-          this.cache.set(k, v)
+          try {
+            this.cache.set(k, revive(v))
+          } catch {
+            // Only this entry is lost
+          }
         }
       }
     } catch {
@@ -148,10 +195,8 @@ class DiskStore implements CacheMiddlewareStore {
   private flush(): void {
     if (this.cache === null) return
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fs = require('fs') as typeof import('fs')
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const path = require('path') as typeof import('path')
+      const fs = process.getBuiltinModule('node:fs')
+      const path = process.getBuiltinModule('node:path')
       const dir = path.dirname(this.path)
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true })
@@ -184,15 +229,19 @@ class DiskStore implements CacheMiddlewareStore {
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000
 
-function defaultKeyHash(params: LanguageModelV3CallOptions, modelId: string): string {
-  // Stable hash of prompt + model + responseFormat (which carries the
-  // schema for object generation). Generation knobs are deliberately
-  // excluded so the eval-fixture cache survives temperature tweaks.
-  return hashKey({
-    prompt: params.prompt,
-    modelId,
-    responseFormat: params.responseFormat,
-  })
+/** All that can change the answer, so also a setting that a later version of the AI SDK adds */
+function defaultKeyHash(
+  { abortSignal: _, includeRawChunks: __, headers, ...answer }: LanguageModelV3CallOptions,
+  modelId: string,
+  provider?: string
+): string {
+  return callKey(answer, headers, modelId, provider)
+}
+
+/** Tells the budget of `withBudget()` that this answer costs nothing */
+function markCached(): void {
+  const call = currentCall()
+  if (call?.isRequest) call.isCached = true
 }
 
 function envGateEnabled(): boolean {
@@ -202,6 +251,34 @@ function envGateEnabled(): boolean {
 
 function isExpired(entry: CacheEntry, ttlMs: number): boolean {
   return Date.now() - entry.createdAt > ttlMs
+}
+
+/**
+ * Whether the model got to the end of its answer. The key of a caller may leave out the limit of
+ * output tokens, and a cut-off answer would come back also with a higher one. A blocked answer is none.
+ *
+ * @param sent - What the provider sent in a stream, which the entry does not have
+ */
+function isComplete({ generateResult, streamChunks }: CacheEntry, sent?: SentEnd): boolean {
+  if (streamChunks?.some((chunk) => chunk.type === 'error')) return false
+  const end = generateResult ?? streamChunks?.find((chunk) => chunk.type === 'finish')
+  if (!end) return false
+  // A model of an older version gives only a text
+  const reason = end.finishReason as string | Partial<typeof end.finishReason> | undefined
+  const { unified, raw } = typeof reason === 'object' ? reason : { unified: reason, raw: undefined }
+  if (unified === 'error') return false
+  // What a stream can end with when its connection closed too early
+  const isUnknown =
+    reason === 'unknown' || (typeof reason === 'object' && unified === 'other' && !raw)
+  if (streamChunks && isUnknown) return false
+  const response = generateResult?.response
+  const known = {
+    finishReason: unified,
+    rawFinishReason: raw,
+    sent,
+    ...(response && { response }),
+  }
+  return !cutOffReason(known) && !blockedErrorOf(known)
 }
 
 // ============================================================================
@@ -233,7 +310,7 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
   const keyHash = options.keyHash ?? defaultKeyHash
   const store: CacheMiddlewareStore =
     options.store === undefined || options.store === 'memory'
-      ? new MemoryStore()
+      ? new MemoryStore(ttlMs, options.maxEntries)
       : options.store === 'disk'
       ? new DiskStore(options.diskPath ?? '.cache/v3-eval-cache.json')
       : options.store
@@ -243,27 +320,31 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
     specificationVersion: 'v3',
     async wrapGenerate({ doGenerate, params, model }) {
       if (!enabled) return doGenerate()
-      const key = keyHash(params, model.modelId)
+      const key = keyHash(params, model.modelId, model.provider)
       const cached = store.get(key)
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {
           store.delete(key)
-        } else if (cached.generateResult !== undefined) {
+        } else if (cached.generateResult !== undefined && isComplete(cached)) {
+          markCached()
           return cached.generateResult
         }
       }
       const result = await doGenerate()
-      store.set(key, { generateResult: result, createdAt: Date.now() })
+      const entry = { generateResult: result, createdAt: Date.now() }
+      if (isComplete(entry)) store.set(key, entry)
       return result
     },
     async wrapStream({ doStream, params, model }) {
       if (!enabled) return doStream()
-      const key = keyHash(params, model.modelId)
+      // Not the key of a generated answer, which would overwrite this one
+      const key = `${keyHash(params, model.modelId, model.provider)}:stream`
       const cached = store.get(key)
       if (cached !== undefined) {
         if (isExpired(cached, ttlMs)) {
           store.delete(key)
-        } else if (cached.streamChunks !== undefined) {
+        } else if (cached.streamChunks !== undefined && isComplete(cached)) {
+          markCached()
           // Replay cached chunks via simulateReadableStream so consumers
           // see the same async iteration shape as a fresh call.
           const replay: LanguageModelV3StreamResult = {
@@ -279,14 +360,18 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       const result = await doStream()
       // Tee the stream: forward to caller, accumulate for cache.
       const chunks: LanguageModelV3StreamPart[] = []
+      let sent: SentEnd | undefined
       const transformedStream = result.stream.pipeThrough(
         new TransformStream<LanguageModelV3StreamPart, LanguageModelV3StreamPart>({
           transform(chunk, controller) {
-            chunks.push(chunk)
+            // streamText() always asks for what the provider sent, which would double the entry
+            if (chunk.type === 'raw') sent = sentEnd(chunk.rawValue, sent)
+            else chunks.push(chunk)
             controller.enqueue(chunk)
           },
           flush() {
-            store.set(key, { streamChunks: chunks, createdAt: Date.now() })
+            const entry = { streamChunks: chunks, createdAt: Date.now() }
+            if (isComplete(entry, sent)) store.set(key, entry)
           },
         })
       )

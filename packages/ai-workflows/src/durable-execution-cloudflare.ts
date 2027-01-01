@@ -26,7 +26,7 @@
  *   2. **`createWorkflowEntrypoint(adapter)`.** Returns a
  *      {@link WorkflowEntrypointLike} subclass whose `run(event, step)`
  *      reads the workflow name from `event.payload.__wfName`, looks the body
- *      up in the registry, and invokes it with a {@link WorkflowContext} that
+ *      up in the registry, and invokes it with a {@link DurableRunContext} that
  *      delegates each port primitive to the CF `step` argument. Users export
  *      this class from their worker module and wire it through `wrangler.jsonc`:
  *
@@ -121,12 +121,13 @@
  * import {
  *   createCloudflareWorkflowsDurableExecution,
  *   createWorkflowEntrypoint,
- *   type WorkflowContext,
+ *   type DurableRunContext,
  * } from 'ai-workflows/durable-execution'
  *
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
- * async function cascade(ctx: WorkflowContext<{ customerId: string }>) {
- *   const plan = await ctx.step('plan', () => generatePlan(ctx.input))
+ * async function cascade(ctx: DurableRunContext<{ customerId: string }>) {
+ *   // A model call. Without `retries`, Workflows would make up to 6 of them.
+ *   const plan = await ctx.step('plan', { retries: { attempts: 1 } }, () => generatePlan(ctx.input))
  *   await ctx.sleep('1 minute')
  *   return ctx.step('write', () => writeAll(plan))
  * }
@@ -147,14 +148,16 @@
  */
 
 import { parseDuration } from './durable-duration.js'
+import { nativeConfig, nativeDuration, nativeTimeout } from './worker/run-step.js'
 import { localDelay } from './local-timer.js'
 import {
   DurableStepError,
   WaitForEventTimeoutError,
+  attemptsOf,
   type DurableExecutionAdapter,
   type StepConfig,
   type Subscription,
-  type WorkflowContext,
+  type DurableRunContext,
   type WorkflowFn,
 } from './durable-execution.js'
 
@@ -337,6 +340,14 @@ export interface WorkflowEnvelope<TInput = unknown> {
   readonly __wfInput: TInput
 }
 
+/** The settings with the `limit` of Workflows, which counts the calls after the first one */
+function withLimit({ retries, ...config }: StepConfig) {
+  if (!retries) return config
+  const { attempts: _, limit, ...rest } = retries
+  const attempts = attemptsOf(retries)
+  return { ...config, retries: { ...rest, limit: attempts === undefined ? limit! : attempts - 1 } }
+}
+
 function isEnvelope(payload: unknown): payload is WorkflowEnvelope {
   return (
     typeof payload === 'object' &&
@@ -486,7 +497,7 @@ export function createCloudflareWorkflowsDurableExecution(
     instanceId: string,
     input: TInput,
     step: WorkflowStepLike
-  ): WorkflowContext<TInput> {
+  ): DurableRunContext<TInput> {
     // Auto-naming counter for sleep/waitForEvent (CF requires every primitive
     // to receive a stable, deterministic name). The body's control flow is
     // deterministic, so a strictly increasing counter yields stable names
@@ -495,19 +506,18 @@ export function createCloudflareWorkflowsDurableExecution(
     let sleepUntilCounter = 0
     const waitCounters = new Map<string, number>()
 
-    const ctx: WorkflowContext<TInput> = {
+    const ctx: DurableRunContext<TInput> = {
       input,
       instanceId,
       name,
-      step<T>(name: string, ...args: [() => Promise<T>] | [StepConfig, () => Promise<T>]) {
+      async step<T>(name: string, ...args: [() => Promise<T>] | [StepConfig, () => Promise<T>]) {
         if (args.length === 1) return step.do(name, args[0])
-        const [{ retries, ...config }, run] = args
-        if (!retries) return step.do(name, config, run)
-        return step.do(name, { ...config, retries: { ...retries, delay: retries.delay ?? 0 } }, run)
+        const [config, run] = args
+        return step.do(name, nativeConfig(withLimit(config), 0), run)
       },
       async sleep(duration) {
         const stepName = `__sleep__${++sleepCounter}`
-        await step.sleep(stepName, duration)
+        await step.sleep(stepName, nativeDuration(duration))
       },
       async sleepUntil(date) {
         const stepName = `__sleepUntil__${++sleepUntilCounter}`
@@ -519,7 +529,7 @@ export function createCloudflareWorkflowsDurableExecution(
         const stepName = `__waitForEvent__${eventName}__${seq}`
         try {
           const opts: { type: string; timeout?: string | number } = { type: eventName }
-          if (timeout !== undefined) opts.timeout = timeout
+          if (timeout !== undefined) opts.timeout = nativeTimeout(timeout)
           const result = await step.waitForEvent<T>(stepName, opts)
           // CF returns { payload, type, timestamp } — unwrap to the user-shaped
           // value when the envelope is present; otherwise pass through.
@@ -648,8 +658,8 @@ export function createCloudflareWorkflowsDurableExecution(
     // Outside a workflow body CF Workflows have no step concept — the binding
     // can't run a single step in isolation. We mirror the in-memory stub's
     // behaviour for callers using `dx.step()` outside a `run`: execute the
-    // function directly without memoization. Inside a body, the
-    // {@link WorkflowContext.step} delegate is used (which translates to
+    // function directly without memoization, and ignore the settings. Inside a body, the
+    // {@link DurableRunContext.step} delegate is used (which translates to
     // `step.do`).
     void name
     const fn = typeof configOrFn === 'function' ? configOrFn : maybeFn!

@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
-import type { DatabaseSchema } from '../src/index.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe('edge cases', () => {
   beforeEach(() => {
@@ -15,7 +15,7 @@ describe('edge cases', () => {
 
   describe('empty and minimal schemas', () => {
     it('handles empty schema', () => {
-      const schema: DatabaseSchema = {}
+      const schema = {}
 
       const { db } = DB(schema)
 
@@ -27,7 +27,7 @@ describe('edge cases', () => {
     })
 
     it('handles entity with no fields', () => {
-      const schema: DatabaseSchema = {
+      const schema = {
         Empty: {},
       }
 
@@ -38,7 +38,7 @@ describe('edge cases', () => {
     })
 
     it('creates entity with no data fields', async () => {
-      const schema: DatabaseSchema = {
+      const schema = {
         Marker: {},
       }
 
@@ -158,7 +158,7 @@ describe('edge cases', () => {
         content: largeContent,
       })
 
-      expect(doc.content.length).toBe(100000)
+      expect((doc.content as string).length).toBe(100000)
     })
 
     it('handles many entities', async () => {
@@ -265,7 +265,7 @@ describe('edge cases', () => {
     } as const
 
     it('creates entity with missing optional fields', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const user = await db.User.create('user1', {
         name: 'John',
@@ -277,7 +277,7 @@ describe('edge cases', () => {
     })
 
     it('creates entity with some optional fields', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const user = await db.User.create('user1', {
         name: 'John',
@@ -289,7 +289,7 @@ describe('edge cases', () => {
     })
 
     it('updates to set optional field', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.User.create('user1', { name: 'John' })
 
@@ -301,7 +301,7 @@ describe('edge cases', () => {
     })
 
     it('updates to unset optional field (set to undefined)', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.User.create('user1', {
         name: 'John',
@@ -439,7 +439,7 @@ describe('edge cases', () => {
     } as const
 
     it('handles self-referential optional relation', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const user = await db.User.create('john', {
         name: 'John',
@@ -451,7 +451,7 @@ describe('edge cases', () => {
     })
 
     it('handles circular relations through provider', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       const provider = createMemoryProvider()
       setProvider(provider)
 

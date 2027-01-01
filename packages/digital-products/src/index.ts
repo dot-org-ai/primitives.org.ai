@@ -136,7 +136,10 @@ export {
 } from './entities/index.js'
 
 // Export registry
-export { registry } from './registry.js'
+export { registry, createRegistry } from './registry.js'
+
+// Export the $ extension
+export { products, type ProductSet } from './extension.js'
 
 // =============================================================================
 // BUILDER PATTERN (Legacy API)

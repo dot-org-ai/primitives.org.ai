@@ -11,8 +11,8 @@ You're building AI-powered applications, but every provider has different naming
 ```typescript
 // Without language-models: fragile, provider-specific, constantly breaking
 const model = 'anthropic/claude-3-opus-20240229' // Wait, is this still current?
-const model = 'claude-opus-4-5-20251101'         // Or was it this format?
-const model = 'anthropic/claude-opus-4.5'        // Which one does OpenRouter want?
+const model = 'claude-opus-4-5-20251101' // Or was it this format?
+const model = 'anthropic/claude-opus-4.5' // Which one does OpenRouter want?
 ```
 
 ## The Solution
@@ -21,25 +21,28 @@ const model = 'anthropic/claude-opus-4.5'        // Which one does OpenRouter wa
 // With language-models: simple, memorable, always resolves correctly
 import { resolve } from 'language-models'
 
-resolve('opus')   // 'anthropic/claude-opus-4.5'
+resolve('opus') // 'anthropic/claude-opus-4.5'
 resolve('sonnet') // 'anthropic/claude-sonnet-4.5'
-resolve('gpt')    // 'openai/gpt-4o'
-resolve('llama')  // 'meta-llama/llama-4-maverick'
+resolve('gpt') // 'openai/gpt-4o'
+resolve('llama') // 'meta-llama/llama-4-maverick'
 ```
 
 ## Quick Start
 
 **1. Install**
+
 ```bash
 npm install language-models
 ```
 
 **2. Import**
+
 ```typescript
 import { resolve, list, search } from 'language-models'
 ```
 
 **3. Use**
+
 ```typescript
 // Resolve human-friendly aliases to full model IDs
 const modelId = resolve('opus')
@@ -58,12 +61,18 @@ const allModels = list()
 Resolve an alias or partial name to a full OpenRouter model ID.
 
 ```typescript
-resolve('opus')                      // 'anthropic/claude-opus-4.5'
-resolve('sonnet')                    // 'anthropic/claude-sonnet-4.5'
-resolve('gpt')                       // 'openai/gpt-4o'
-resolve('llama')                     // 'meta-llama/llama-4-maverick'
+resolve('opus') // 'anthropic/claude-opus-4.5'
+resolve('sonnet') // 'anthropic/claude-sonnet-4.5'
+resolve('gpt') // 'openai/gpt-4o'
+resolve('llama') // 'meta-llama/llama-4-maverick'
 resolve('anthropic/claude-opus-4.5') // Pass-through for full IDs
 ```
+
+A partial name such as `claude-opus` keeps the model it had when the list gets newer ones. Name a newer model in full: `claude-opus-5.6`. A new name that fits several models, such as `gpt-6`, is returned unchanged.
+
+### `modelsFor(name: string): ModelInfo[]`
+
+Get the models that a short name can mean: the one that `resolve()` finds, or all that fit if it finds none.
 
 ### `resolveWithProvider(input: string): ResolvedModel`
 
@@ -82,7 +91,9 @@ const info = resolveWithProvider('opus')
 
 ### `list(): ModelInfo[]`
 
-Get the complete model catalog with pricing, context lengths, and capabilities.
+Get the complete model catalog with pricing, context lengths, and capabilities. A model with `delisted: true` is no longer on OpenRouter; its price is the last known one.
+
+`pricing` is the base price of a model. `pricing.overrides` has its other prices, for long prompts or for some hours of the day. The cost estimates of `ai-functions` count the prices for long prompts, but not those by the hour: a model such as `deepseek/deepseek-v4-pro-0813` can cost twice the estimate at peak hours. They also count tokens from a cache at the full input price, without the discount, so an estimate can be too high. For a short name that fits several models, they count the highest input plus output price of the models that fit, with a warning.
 
 ### `get(id: string): ModelInfo | undefined`
 
@@ -94,24 +105,24 @@ Find models matching a search query across IDs and names.
 
 ## Supported Aliases
 
-| You type | You get |
-|----------|---------|
-| `opus` | `anthropic/claude-opus-4.5` |
-| `sonnet` | `anthropic/claude-sonnet-4.5` |
-| `haiku` | `anthropic/claude-haiku-4.5` |
-| `gpt`, `gpt-4o`, `4o` | `openai/gpt-4o` |
+| You type              | You get                                    |
+| --------------------- | ------------------------------------------ |
+| `opus`                | `anthropic/claude-opus-4.5`                |
+| `sonnet`              | `anthropic/claude-sonnet-4.5`              |
+| `haiku`               | `anthropic/claude-haiku-4.5`               |
+| `gpt`, `gpt-4o`, `4o` | `openai/gpt-4o`                            |
 | `o1`, `o3`, `o3-mini` | `openai/o1`, `openai/o3`, `openai/o3-mini` |
-| `gemini`, `flash` | `google/gemini-2.5-flash` |
-| `gemini-pro` | `google/gemini-2.5-pro` |
-| `llama`, `llama-4` | `meta-llama/llama-4-maverick` |
-| `llama-70b` | `meta-llama/llama-3.3-70b-instruct` |
-| `mistral` | `mistralai/mistral-large-2411` |
-| `codestral` | `mistralai/codestral-2501` |
-| `deepseek` | `deepseek/deepseek-chat` |
-| `r1` | `deepseek/deepseek-r1` |
-| `qwen` | `qwen/qwen3-235b-a22b` |
-| `grok` | `x-ai/grok-3` |
-| `sonar` | `perplexity/sonar-pro` |
+| `gemini`, `flash`     | `google/gemini-2.5-flash`                  |
+| `gemini-pro`          | `google/gemini-2.5-pro`                    |
+| `llama`, `llama-4`    | `meta-llama/llama-4-maverick`              |
+| `llama-70b`           | `meta-llama/llama-3.3-70b-instruct`        |
+| `mistral`             | `mistralai/mistral-large-2411`             |
+| `codestral`           | `mistralai/codestral-2501`                 |
+| `deepseek`            | `deepseek/deepseek-chat`                   |
+| `r1`                  | `deepseek/deepseek-r1`                     |
+| `qwen`                | `qwen/qwen3-235b-a22b`                     |
+| `grok`                | `x-ai/grok-3`                              |
+| `sonar`               | `perplexity/sonar-pro`                     |
 
 ## Direct Provider Routing
 
@@ -131,11 +142,15 @@ if (supportsDirectRouting) {
 
 ## Updating the Model Catalog
 
+In a clone of the repository:
+
 ```bash
 pnpm fetch-models
 ```
 
-Fetches the latest models from OpenRouter and updates `data/models.json`.
+Fetches the latest models from OpenRouter and updates `data/models.js`. Models that OpenRouter no longer has stay in the list with `delisted: true`. The aliases do not change.
+
+It stops and changes nothing if OpenRouter's catalog of native model IDs cannot be read, if a model would lose its native ID, or if more than a fifth of the known models are missing. If such a loss is right, add `--allow-lost`.
 
 ## License
 

@@ -12,7 +12,27 @@
  * - ParsedField - Interface for parsed field definitions
  */
 
-import { describe, it, expect, expectTypeOf } from 'vitest'
+import { describe, it, expect } from 'vitest'
+import type {
+  Noun,
+  ParsedFieldType,
+  Verb,
+  StandardVerb,
+  NounId,
+  VerbId,
+  StartupType,
+  StartupStageType,
+  ICPType,
+  Things,
+  Thing,
+  ThingsDO,
+  Collection,
+  ListOptions,
+  SortSpec,
+  SortDirection,
+  PaginationInfo,
+  ListResult,
+} from '../src/index.js'
 
 describe('@org.ai/types package exports', () => {
   describe('AIFunction type', () => {
@@ -79,12 +99,12 @@ describe('@org.ai/types package exports', () => {
 
     it('should be a union of relationship operators', async () => {
       // RelationshipOperator should be '->' | '~>' | '<-' | '<~'
-      const { RelationshipOperator } = (await import('../src/index.js')) as {
+      const { RelationshipOperator: _RelationshipOperator } = (await import('../src/index.js')) as {
         RelationshipOperator: '->' | '~>' | '<-' | '<~'
       }
 
       // Type assertion - if the union is correct, this compiles
-      const validOperators: Array<typeof RelationshipOperator> = ['->', '~>', '<-', '<~']
+      const validOperators: Array<typeof _RelationshipOperator> = ['->', '~>', '<-', '<~']
       expect(validOperators).toContain('->')
       expect(validOperators).toContain('~>')
       expect(validOperators).toContain('<-')
@@ -174,8 +194,6 @@ describe('Type constraints and compatibility', () => {
 
 describe('Noun type', () => {
   it('should have correct structure for schema definition', () => {
-    type Noun = import('../src/index.js').Noun
-
     const validNoun: Noun = {
       noun: 'Customer',
       plural: 'Customers',
@@ -195,8 +213,6 @@ describe('Noun type', () => {
   })
 
   it('should allow minimal noun with only required field', () => {
-    type Noun = import('../src/index.js').Noun
-
     const minimalNoun: Noun = {
       noun: 'Product',
     }
@@ -207,9 +223,6 @@ describe('Noun type', () => {
   })
 
   it('should support ParsedFieldType in schema', () => {
-    type Noun = import('../src/index.js').Noun
-    type ParsedFieldType = import('../src/index.js').ParsedFieldType
-
     const nounWithParsedFields: Noun = {
       noun: 'Order',
       schema: {
@@ -229,7 +242,6 @@ describe('Noun type', () => {
   })
 
   it('should have noun as required field', () => {
-    type Noun = import('../src/index.js').Noun
     type HasNoun = Noun extends { noun: string } ? true : false
     const hasNoun: HasNoun = true
     expect(hasNoun).toBe(true)
@@ -238,8 +250,6 @@ describe('Noun type', () => {
 
 describe('Verb type', () => {
   it('should have correct structure for action definition', () => {
-    type Verb = import('../src/index.js').Verb
-
     const validVerb: Verb = {
       verb: 'create',
       activity: 'creating',
@@ -256,8 +266,6 @@ describe('Verb type', () => {
   })
 
   it('should allow minimal verb with only required field', () => {
-    type Verb = import('../src/index.js').Verb
-
     const minimalVerb: Verb = {
       verb: 'update',
     }
@@ -269,14 +277,12 @@ describe('Verb type', () => {
   })
 
   it('should have verb as required field', () => {
-    type Verb = import('../src/index.js').Verb
     type HasVerb = Verb extends { verb: string } ? true : false
     const hasVerb: HasVerb = true
     expect(hasVerb).toBe(true)
   })
 
   it('should have activity, event, inverse as optional fields', () => {
-    type Verb = import('../src/index.js').Verb
     type OptionalFields = 'activity' | 'event' | 'inverse' | 'description'
     const checkOptional: OptionalFields extends keyof Verb ? true : false = true
     expect(checkOptional).toBe(true)
@@ -325,8 +331,6 @@ describe('StandardVerbs constant', () => {
 
 describe('StandardVerb type', () => {
   it('should be a union type of StandardVerbs values', () => {
-    type StandardVerb = import('../src/index.js').StandardVerb
-
     const verb1: StandardVerb = 'create'
     const verb2: StandardVerb = 'delete'
     const verb3: StandardVerb = 'subscribe'
@@ -339,16 +343,12 @@ describe('StandardVerb type', () => {
 
 describe('Branded ID types for Noun and Verb', () => {
   it('should export NounId branded type', () => {
-    type NounId = import('../src/index.js').NounId
-
     type ExtendsString = NounId extends string ? true : false
     const extendsString: ExtendsString = true
     expect(extendsString).toBe(true)
   })
 
   it('should export VerbId branded type', () => {
-    type VerbId = import('../src/index.js').VerbId
-
     type ExtendsString = VerbId extends string ? true : false
     const extendsString: ExtendsString = true
     expect(extendsString).toBe(true)
@@ -790,16 +790,12 @@ describe('Digital Products import verification', () => {
   it('should export all digital product types as named exports', async () => {
     const {
       Service,
-      ServiceType,
       SERVICE_TYPE,
       Product,
-      ProductType,
       PRODUCT_TYPE,
       Offer,
-      OfferType,
       OFFER_TYPE,
       Feature,
-      FeatureType,
       FEATURE_TYPE,
       isService,
       isProduct,
@@ -864,56 +860,48 @@ describe('Startup type', () => {
   describe('Startup interface structure', () => {
     it('should extend Thing with $id and $type', async () => {
       // Startup must extend Thing base interface
-      type StartupType = import('../src/index.js').StartupType
       type HasThingFields = StartupType extends { $id: string; $type: string } ? true : false
       const hasThingFields: HasThingFields = true
       expect(hasThingFields).toBe(true)
     })
 
     it('should have required name field', async () => {
-      type StartupType = import('../src/index.js').StartupType
       type HasName = StartupType extends { name: string } ? true : false
       const hasName: HasName = true
       expect(hasName).toBe(true)
     })
 
     it('should have required stage field with lifecycle states', async () => {
-      type StartupType = import('../src/index.js').StartupType
       type HasStage = StartupType extends { stage: string } ? true : false
       const hasStage: HasStage = true
       expect(hasStage).toBe(true)
     })
 
     it('should have optional description field', async () => {
-      type StartupType = import('../src/index.js').StartupType
       type HasDescription = 'description' extends keyof StartupType ? true : false
       const hasDescription: HasDescription = true
       expect(hasDescription).toBe(true)
     })
 
     it('should have optional pitch field', async () => {
-      type StartupType = import('../src/index.js').StartupType
       type HasPitch = 'pitch' extends keyof StartupType ? true : false
       const hasPitch: HasPitch = true
       expect(hasPitch).toBe(true)
     })
 
     it('should have optional founded date field', async () => {
-      type StartupType = import('../src/index.js').StartupType
       type HasFounded = 'founded' extends keyof StartupType ? true : false
       const hasFounded: HasFounded = true
       expect(hasFounded).toBe(true)
     })
 
     it('should have optional website field', async () => {
-      type StartupType = import('../src/index.js').StartupType
       type HasWebsite = 'website' extends keyof StartupType ? true : false
       const hasWebsite: HasWebsite = true
       expect(hasWebsite).toBe(true)
     })
 
     it('should have optional industry field', async () => {
-      type StartupType = import('../src/index.js').StartupType
       type HasIndustry = 'industry' extends keyof StartupType ? true : false
       const hasIndustry: HasIndustry = true
       expect(hasIndustry).toBe(true)
@@ -922,7 +910,6 @@ describe('Startup type', () => {
 
   describe('StartupStage type', () => {
     it('should be a union of lifecycle stages', async () => {
-      type StartupStageType = import('../src/index.js').StartupStageType
       // StartupStage should be: 'idea' | 'validating' | 'building' | 'scaling' | 'established'
       const validStages: StartupStageType[] = [
         'idea',
@@ -935,35 +922,30 @@ describe('Startup type', () => {
     })
 
     it('should include idea stage', async () => {
-      type StartupStageType = import('../src/index.js').StartupStageType
       type HasIdea = 'idea' extends StartupStageType ? true : false
       const hasIdea: HasIdea = true
       expect(hasIdea).toBe(true)
     })
 
     it('should include validating stage', async () => {
-      type StartupStageType = import('../src/index.js').StartupStageType
       type HasValidating = 'validating' extends StartupStageType ? true : false
       const hasValidating: HasValidating = true
       expect(hasValidating).toBe(true)
     })
 
     it('should include building stage', async () => {
-      type StartupStageType = import('../src/index.js').StartupStageType
       type HasBuilding = 'building' extends StartupStageType ? true : false
       const hasBuilding: HasBuilding = true
       expect(hasBuilding).toBe(true)
     })
 
     it('should include scaling stage', async () => {
-      type StartupStageType = import('../src/index.js').StartupStageType
       type HasScaling = 'scaling' extends StartupStageType ? true : false
       const hasScaling: HasScaling = true
       expect(hasScaling).toBe(true)
     })
 
     it('should include established stage', async () => {
-      type StartupStageType = import('../src/index.js').StartupStageType
       type HasEstablished = 'established' extends StartupStageType ? true : false
       const hasEstablished: HasEstablished = true
       expect(hasEstablished).toBe(true)
@@ -1023,14 +1005,12 @@ describe('ICP (Ideal Customer Profile) type', () => {
   describe('ICP interface structure', () => {
     it('should extend Thing with $id and $type', async () => {
       // ICP must extend Thing base interface
-      type ICPType = import('../src/index.js').ICPType
       type HasThingFields = ICPType extends { $id: string; $type: string } ? true : false
       const hasThingFields: HasThingFields = true
       expect(hasThingFields).toBe(true)
     })
 
     it('should have optional name field for profile identification', async () => {
-      type ICPType = import('../src/index.js').ICPType
       type HasName = 'name' extends keyof ICPType ? true : false
       const hasName: HasName = true
       expect(hasName).toBe(true)
@@ -1041,7 +1021,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
     it('should have "as" field for persona/role description', async () => {
       // "as" describes who the customer is (role, title, persona)
       // e.g., "as a product manager"
-      type ICPType = import('../src/index.js').ICPType
       type HasAs = 'as' extends keyof ICPType ? true : false
       const hasAs: HasAs = true
       expect(hasAs).toBe(true)
@@ -1050,7 +1029,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
     it('should have "at" field for company/context description', async () => {
       // "at" describes where/what context they work in
       // e.g., "at a B2B SaaS company with 50-200 employees"
-      type ICPType = import('../src/index.js').ICPType
       type HasAt = 'at' extends keyof ICPType ? true : false
       const hasAt: HasAt = true
       expect(hasAt).toBe(true)
@@ -1059,7 +1037,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
     it('should have "are" field for current state/pain points', async () => {
       // "are" describes their current situation, challenges, pain points
       // e.g., "are struggling to manage customer feedback at scale"
-      type ICPType = import('../src/index.js').ICPType
       type HasAre = 'are' extends keyof ICPType ? true : false
       const hasAre: HasAre = true
       expect(hasAre).toBe(true)
@@ -1068,7 +1045,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
     it('should have "using" field for current solutions', async () => {
       // "using" describes their current tools, workarounds, solutions
       // e.g., "using spreadsheets and email to track feedback"
-      type ICPType = import('../src/index.js').ICPType
       type HasUsing = 'using' extends keyof ICPType ? true : false
       const hasUsing: HasUsing = true
       expect(hasUsing).toBe(true)
@@ -1077,7 +1053,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
     it('should have "to" field for desired outcome/job to be done', async () => {
       // "to" describes what they want to achieve (JTBD-style)
       // e.g., "to prioritize features based on customer impact"
-      type ICPType = import('../src/index.js').ICPType
       type HasTo = 'to' extends keyof ICPType ? true : false
       const hasTo: HasTo = true
       expect(hasTo).toBe(true)
@@ -1086,7 +1061,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
 
   describe('ICP framework completeness', () => {
     it('should allow all framework fields to be strings', async () => {
-      type ICPType = import('../src/index.js').ICPType
       // All framework fields should accept string values
       const validICP: ICPType = {
         $id: 'https://example.com/icps/product-manager',
@@ -1102,7 +1076,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
     })
 
     it('should allow framework fields to be optional', async () => {
-      type ICPType = import('../src/index.js').ICPType
       // A minimal ICP with only required fields should be valid
       const minimalICP: ICPType = {
         $id: 'https://example.com/icps/minimal',
@@ -1167,8 +1140,6 @@ describe('ICP (Ideal Customer Profile) type', () => {
 
 describe('Startup and ICP relationship', () => {
   it('should allow Startup to have optional icps relationship field', async () => {
-    type StartupType = import('../src/index.js').StartupType
-    type ICPType = import('../src/index.js').ICPType
     // Startup should be able to reference multiple ICPs
     type HasICPs = 'icps' extends keyof StartupType ? true : false
     const hasICPs: HasICPs = true
@@ -1176,7 +1147,6 @@ describe('Startup and ICP relationship', () => {
   })
 
   it('should allow ICP to have optional startup relationship field', async () => {
-    type ICPType = import('../src/index.js').ICPType
     // ICP should be able to reference the Startup it belongs to
     type HasStartup = 'startup' extends keyof ICPType ? true : false
     const hasStartup: HasStartup = true
@@ -1184,9 +1154,6 @@ describe('Startup and ICP relationship', () => {
   })
 
   it('should support creating a Startup with ICPs', async () => {
-    type StartupType = import('../src/index.js').StartupType
-    type ICPType = import('../src/index.js').ICPType
-
     const icp: ICPType = {
       $id: 'https://example.com/icps/pm',
       $type: 'https://schema.org.ai/ICP',
@@ -1224,7 +1191,6 @@ describe('Things collection types', () => {
     })
 
     it('should have required $id and $type fields', async () => {
-      type Things = import('../src/index.js').Things
       type HasRequired = Things extends { $id: string; $type: 'https://schema.org.ai/Things' }
         ? true
         : false
@@ -1233,23 +1199,18 @@ describe('Things collection types', () => {
     })
 
     it('should have itemType field', async () => {
-      type Things = import('../src/index.js').Things
       type HasItemType = Things extends { itemType: string } ? true : false
       const hasItemType: HasItemType = true
       expect(hasItemType).toBe(true)
     })
 
     it('should have optional count field', async () => {
-      type Things = import('../src/index.js').Things
       type HasCount = 'count' extends keyof Things ? true : false
       const hasCount: HasCount = true
       expect(hasCount).toBe(true)
     })
 
     it('should be generic over Thing type', async () => {
-      type Things = import('../src/index.js').Things
-      type Thing = import('../src/index.js').Thing
-
       // Custom Thing type
       interface Customer extends Thing {
         email: string
@@ -1264,15 +1225,12 @@ describe('Things collection types', () => {
 
   describe('ThingsDO<T> interface', () => {
     it('should extend Things<T>', async () => {
-      type ThingsDO = import('../src/index.js').ThingsDO
-      type Things = import('../src/index.js').Things
       type ExtendsThings = ThingsDO extends Things ? true : false
       const extendsThings: ExtendsThings = true
       expect(extendsThings).toBe(true)
     })
 
     it('should have isDO marker set to true', async () => {
-      type ThingsDO = import('../src/index.js').ThingsDO
       type HasIsDO = ThingsDO extends { isDO: true } ? true : false
       const hasIsDO: HasIsDO = true
       expect(hasIsDO).toBe(true)
@@ -1281,7 +1239,6 @@ describe('Things collection types', () => {
 
   describe('Collection<T> interface', () => {
     it('should have $id and $type fields', async () => {
-      type Collection = import('../src/index.js').Collection
       type HasRequired = Collection extends {
         $id: string
         $type: 'https://schema.org.ai/Collection'
@@ -1293,14 +1250,12 @@ describe('Things collection types', () => {
     })
 
     it('should have ns (namespace) field', async () => {
-      type Collection = import('../src/index.js').Collection
       type HasNs = Collection extends { ns: string } ? true : false
       const hasNs: HasNs = true
       expect(hasNs).toBe(true)
     })
 
     it('should have itemType field', async () => {
-      type Collection = import('../src/index.js').Collection
       type HasItemType = Collection extends { itemType: string } ? true : false
       const hasItemType: HasItemType = true
       expect(hasItemType).toBe(true)
@@ -1327,7 +1282,6 @@ describe('ListOptions interface', () => {
   })
 
   it('should have optional limit field', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
     type HasLimit = 'limit' extends keyof ListOptions ? true : false
     const hasLimit: HasLimit = true
     expect(hasLimit).toBe(true)
@@ -1338,51 +1292,42 @@ describe('ListOptions interface', () => {
   })
 
   it('should have optional offset field for pagination', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
     type HasOffset = 'offset' extends keyof ListOptions ? true : false
     const hasOffset: HasOffset = true
     expect(hasOffset).toBe(true)
   })
 
   it('should have optional cursor field for cursor-based pagination', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
     type HasCursor = 'cursor' extends keyof ListOptions ? true : false
     const hasCursor: HasCursor = true
     expect(hasCursor).toBe(true)
   })
 
   it('should have optional sort field', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
     type HasSort = 'sort' extends keyof ListOptions ? true : false
     const hasSort: HasSort = true
     expect(hasSort).toBe(true)
   })
 
   it('should have optional filter field', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
     type HasFilter = 'filter' extends keyof ListOptions ? true : false
     const hasFilter: HasFilter = true
     expect(hasFilter).toBe(true)
   })
 
   it('should have optional search field for text search', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
     type HasSearch = 'search' extends keyof ListOptions ? true : false
     const hasSearch: HasSearch = true
     expect(hasSearch).toBe(true)
   })
 
   it('should have optional includeDeleted field', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
     type HasIncludeDeleted = 'includeDeleted' extends keyof ListOptions ? true : false
     const hasIncludeDeleted: HasIncludeDeleted = true
     expect(hasIncludeDeleted).toBe(true)
   })
 
   it('should be generic over Thing type for typed filters', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
-    type Thing = import('../src/index.js').Thing
-
     interface Customer extends Thing {
       email: string
       status: 'active' | 'inactive'
@@ -1399,7 +1344,6 @@ describe('ListOptions interface', () => {
 
 describe('SortSpec interface', () => {
   it('should have field and direction properties', async () => {
-    type SortSpec = import('../src/index.js').SortSpec
     type HasField = SortSpec extends { field: string } ? true : false
     type HasDirection = SortSpec extends { direction: 'asc' | 'desc' } ? true : false
     const hasField: HasField = true
@@ -1409,9 +1353,6 @@ describe('SortSpec interface', () => {
   })
 
   it('should work with ListOptions sort field', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
-    type SortSpec = import('../src/index.js').SortSpec
-
     const options: ListOptions = {
       sort: { field: 'createdAt', direction: 'desc' },
     }
@@ -1419,8 +1360,6 @@ describe('SortSpec interface', () => {
   })
 
   it('should allow array of sort specs for multi-field sorting', async () => {
-    type ListOptions = import('../src/index.js').ListOptions
-
     const options: ListOptions = {
       sort: [
         { field: 'priority', direction: 'desc' },
@@ -1433,7 +1372,6 @@ describe('SortSpec interface', () => {
 
 describe('SortDirection type', () => {
   it('should be union of asc and desc', async () => {
-    type SortDirection = import('../src/index.js').SortDirection
     const directions: SortDirection[] = ['asc', 'desc']
     expect(directions).toContain('asc')
     expect(directions).toContain('desc')
@@ -1442,21 +1380,18 @@ describe('SortDirection type', () => {
 
 describe('PaginationInfo interface', () => {
   it('should have total count field', async () => {
-    type PaginationInfo = import('../src/index.js').PaginationInfo
     type HasTotal = PaginationInfo extends { total: number } ? true : false
     const hasTotal: HasTotal = true
     expect(hasTotal).toBe(true)
   })
 
   it('should have count field for items in current page', async () => {
-    type PaginationInfo = import('../src/index.js').PaginationInfo
     type HasCount = PaginationInfo extends { count: number } ? true : false
     const hasCount: HasCount = true
     expect(hasCount).toBe(true)
   })
 
   it('should have limit and offset fields', async () => {
-    type PaginationInfo = import('../src/index.js').PaginationInfo
     type HasLimit = PaginationInfo extends { limit: number } ? true : false
     type HasOffset = PaginationInfo extends { offset: number } ? true : false
     const hasLimit: HasLimit = true
@@ -1466,7 +1401,6 @@ describe('PaginationInfo interface', () => {
   })
 
   it('should have optional cursor fields for cursor-based pagination', async () => {
-    type PaginationInfo = import('../src/index.js').PaginationInfo
     type HasNextCursor = 'nextCursor' extends keyof PaginationInfo ? true : false
     type HasPrevCursor = 'prevCursor' extends keyof PaginationInfo ? true : false
     const hasNextCursor: HasNextCursor = true
@@ -1476,7 +1410,6 @@ describe('PaginationInfo interface', () => {
   })
 
   it('should have hasMore boolean field', async () => {
-    type PaginationInfo = import('../src/index.js').PaginationInfo
     type HasMore = PaginationInfo extends { hasMore: boolean } ? true : false
     const hasMore: HasMore = true
     expect(hasMore).toBe(true)
@@ -1490,25 +1423,18 @@ describe('ListResult interface', () => {
   })
 
   it('should have items array field', async () => {
-    type ListResult = import('../src/index.js').ListResult
-    type Thing = import('../src/index.js').Thing
     type HasItems = ListResult extends { items: Thing[] } ? true : false
     const hasItems: HasItems = true
     expect(hasItems).toBe(true)
   })
 
   it('should have pagination field', async () => {
-    type ListResult = import('../src/index.js').ListResult
-    type PaginationInfo = import('../src/index.js').PaginationInfo
     type HasPagination = ListResult extends { pagination: PaginationInfo } ? true : false
     const hasPagination: HasPagination = true
     expect(hasPagination).toBe(true)
   })
 
   it('should be generic over Thing type', async () => {
-    type ListResult = import('../src/index.js').ListResult
-    type Thing = import('../src/index.js').Thing
-
     interface Customer extends Thing {
       email: string
     }
@@ -1521,9 +1447,6 @@ describe('ListResult interface', () => {
   })
 
   it('should work with actual result data', async () => {
-    type ListResult = import('../src/index.js').ListResult
-    type Thing = import('../src/index.js').Thing
-
     const result: ListResult = {
       items: [
         { $id: 'thing/1', $type: 'Customer', name: 'Alice' },

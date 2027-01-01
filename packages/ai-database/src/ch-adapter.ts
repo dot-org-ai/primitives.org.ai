@@ -91,6 +91,13 @@
  * @packageDocumentation
  */
 
+import {
+  isTerminalActionStatus,
+  normalizeActionStatus,
+  actionStatusOf,
+  storedActionStatuses,
+} from 'digital-objects/action-status'
+import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import type {
@@ -112,9 +119,16 @@ import {
   validateRelationName,
   validateSearchQuery,
   validateListOptions,
+  vectorSearchLimit,
   validateSearchOptions,
+  isDangerousField,
+  rejectPrototypeKeys,
+  validateBatch,
+  validateSqlIdentifier,
 } from './validation.js'
-import { EntityNotFoundError } from './errors.js'
+import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
+import { stampEntity, updateEntity } from './merge-entity.js'
+import { uniqueTimestamp } from './unique-timestamp.js'
 
 // =============================================================================
 // Fetcher shape — driver-agnostic
@@ -128,16 +142,22 @@ import { EntityNotFoundError } from './errors.js'
  * returns the response text. JSON parsing is performed by the adapter.
  *
  * Implementations may pin a base URL, credentials, and database — the
- * adapter only asks for `(query, body)`.
+ * adapter only asks for `(query, body, params)`.
  *
  * @param query - The SQL query to run. The adapter ALWAYS appends
  *   `FORMAT JSON` (for SELECT) or `FORMAT JSONEachRow` (for INSERT) where
  *   appropriate before passing in.
- * @param body - Optional HTTP request body (for inserts). When `undefined`,
- *   the request is parameterless (the SQL is fully self-contained).
- * @returns Raw response text from ClickHouse.
+ * @param body - Optional HTTP request body (for inserts).
+ * @param params - Values for the `{name:Type}` placeholders in the query. Send each as the URL
+ *   parameter `param_<name>`, with backslash, tab and newline escaped as `\\`, `\t` and `\n`.
+ *   Filters and searches use them. ClickHouse rejects a query whose parameters are missing.
+ * @returns Raw response text from ClickHouse. Reject when the HTTP status is not a success.
  */
-export type ClickHouseHttpFetcher = (query: string, body?: string) => Promise<string>
+export type ClickHouseHttpFetcher = (
+  query: string,
+  body?: string,
+  params?: Readonly<Record<string, string>>
+) => Promise<string>
 
 /**
  * Options for {@link createClickHouseHttpFetcher}.
@@ -188,9 +208,14 @@ export function createClickHouseHttpFetcher(
       : undefined
   const dbParam = options.database ? `database=${encodeURIComponent(options.database)}` : null
 
-  return async (query: string, body?: string): Promise<string> => {
+  return async (query, body, values = {}) => {
     const params: string[] = []
     if (dbParam) params.push(dbParam)
+    for (const [name, value] of Object.entries(values)) {
+      // ClickHouse reads parameters in its tab-separated format
+      const escaped = value.replace(/\\/g, '\\\\').replace(/\t/g, '\\t').replace(/\n/g, '\\n')
+      params.push(`param_${name}=${encodeURIComponent(escaped)}`)
+    }
     // When body is supplied (insert path), the SQL goes via the `query=` param
     // and the body carries the rows. Otherwise, send SQL as the body.
     let url = options.url
@@ -292,7 +317,7 @@ function genId(): string {
  * SQL string-literal escape — ClickHouse accepts single-quoted strings
  * with backslash escapes.
  */
-function quote(value: string | null | undefined): string {
+export function quote(value: string | null | undefined): string {
   if (value === null || value === undefined) return 'NULL'
   return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
 }
@@ -333,6 +358,13 @@ function asString(value: unknown): string | undefined {
 }
 
 /**
+ * ReplacingMergeTree keeps the highest version. An update uses the time in milliseconds. A create
+ * uses this minus the time, which is lower than any update since 2024 (and positive until 2077), so
+ * the earlier of two creations of one id wins a merge and the later one sees it.
+ */
+const FIRST_CREATE_WINS = 3.4e12
+
+/**
  * Format a Date as ClickHouse `DateTime64(3)`-compatible literal:
  * `'2026-05-05 12:34:56.789'`.
  */
@@ -365,9 +397,109 @@ function parseJsonResponse<T = Record<string, unknown>>(text: string): T[] {
   }
 }
 
+/** As parseJsonResponse, but rejects an answer that ClickHouse cut short after sending `200` */
+function parseCompleteResponse<T>(text: string): T[] {
+  if (!text) return []
+  let parsed: CHJsonResponse<T> & { exception?: string }
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error(`ClickHouse sent an unreadable response: ${text.slice(-500)}`)
+  }
+  if (parsed.exception) throw new Error(`ClickHouse: ${parsed.exception}`)
+  return parsed.data ?? []
+}
+
+/** Adds a query parameter and returns its placeholder */
+type Bind = (value: string | number, type?: 'String' | 'Float64') => string
+
+function parameters(): { bind: Bind; params: Record<string, string> } {
+  const params: Record<string, string> = {}
+  const bind: Bind = (value, type = 'String') => {
+    const name = `p${Object.keys(params).length}`
+    params[name] = String(value)
+    return `{${name}:${type}}`
+  }
+  return { bind, params }
+}
+
+/** Conditions that match as `entity[key] === value` does, or undefined when nothing can match */
+function whereConditions(where: ListOptions['where'], bind: Bind): string[] | undefined {
+  const conditions: string[] = []
+  for (const [key, value] of Object.entries(where ?? {})) {
+    if (key === '$id' || key === '$type') {
+      if (typeof value !== 'string') return undefined
+      conditions.push(`${key === '$id' ? 'id' : 'type'} = ${bind(value)}`)
+    } else if (typeof value === 'string') {
+      // JSONExtractString returns '' for a missing field and for one that is not text
+      const field = `data, ${bind(key)}`
+      conditions.push(
+        `JSONType(${field}) = 'String'`,
+        `JSONExtractString(${field}) = ${bind(value)}`
+      )
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      conditions.push(
+        `toFloat64OrNull(JSONExtractRaw(data, ${bind(key)})) = ${bind(value, 'Float64')}`
+      )
+    } else if (value === undefined || value === null || typeof value === 'boolean') {
+      conditions.push(`JSONExtractRaw(data, ${bind(key)}) = ${bind(JSON.stringify(value) ?? '')}`)
+    } else {
+      // Objects cannot be reference-equal to a deserialized field
+      return undefined
+    }
+  }
+  return conditions
+}
+
+function fieldText(field: string, bind: Bind): string {
+  if (field === '$id' || field === '$type') return field.slice(1)
+  const path = `data, ${bind(field)}`
+  return `if(JSONType(${path}) = 'String', JSONExtractString(${path}), JSONExtractRaw(${path}))`
+}
+
+/**
+ * Sorts as DatabaseDO does: numbers by value, with true and false as 1 and 0, then text by code
+ * point. A missing or null field comes last. Descending is the reverse.
+ */
+function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[] {
+  if (!orderBy) return []
+  const direction = order === 'desc' ? 'DESC' : 'ASC'
+  const text = fieldText(orderBy, bind)
+  if (orderBy === '$id' || orderBy === '$type') return [`${text} ${direction}`]
+  const raw = `JSONExtractRaw(data, ${bind(orderBy)})`
+  const missing = `${raw} IN ('', 'null')`
+  const number = `toFloat64OrNull(transform(${raw}, ['true', 'false'], ['1', '0'], ${raw}))`
+  return [
+    `${missing} ${direction}`,
+    `isNull(${number}) ${direction}`,
+    `${number} ${direction}`,
+    `if(${missing} OR isNotNull(${number}), '', ${text}) ${direction}`,
+  ]
+}
+
+function pageClause({ limit, offset }: ListOptions = {}): string {
+  return [
+    ...(limit !== undefined && limit !== Infinity ? [`LIMIT ${Number(limit)}`] : []),
+    ...(offset ? [`OFFSET ${Number(offset)}`] : []),
+  ].join(' ')
+}
+
 // =============================================================================
 // ClickHouseProvider
 // =============================================================================
+
+/** For the lists of values in a query. By default ClickHouse takes 262,144 bytes for all of it. */
+const MAX_LIST_BYTES = 200_000
+
+/** The HTTP interface has the code in the text. `@clickhouse/client` takes it out, into fields. */
+function isUnknownTable(error: unknown): boolean {
+  const { code, type } = Object(error) as { code?: unknown; type?: unknown }
+  return (
+    type === 'UNKNOWN_TABLE' ||
+    String(code) === '60' ||
+    /UNKNOWN_TABLE|Code: 60\b/.test(String(error))
+  )
+}
 
 /**
  * ClickHouse adapter implementing {@link DBProviderPort} and
@@ -385,6 +517,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     this.fetcher = options.fetcher
     this.namespace = options.namespace ?? DEFAULT_NAMESPACE
     this.database = options.database ?? DEFAULT_DATABASE
+    validateSqlIdentifier(this.database, 'database', { backticks: true })
     this._shardingModel = options.shardingModel ?? 'unsharded'
     this.vectorDimensions = Math.min(
       options.vectorDimensions ?? DEFAULT_VECTOR_DIMS,
@@ -435,50 +568,24 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     return { ...data, $id: id, $type: type }
   }
 
+  /**
+   * List entities, ordered by id unless `orderBy` is given. Returns every match unless `limit` is
+   * given, so pass `limit` and `offset` to read a large type in pages.
+   */
   async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
     validateTypeName(type)
     validateListOptions(options)
-    const limit = options?.limit ?? 1000
-    const offset = options?.offset ?? 0
-    const conditions = [`ns = ${quote(this.namespace)}`, `type = ${quote(type)}`]
-
-    // Page matching entities only. JSONExtractString alone would also match
-    // numbers and booleans, and returns '' for a missing field.
-    for (const [key, value] of Object.entries(options?.where ?? {})) {
-      const field = `data, ${quote(key)}`
-      if (key === '$id' || key === '$type') {
-        if (typeof value !== 'string') return []
-        conditions.push(`${key === '$id' ? 'id' : 'type'} = ${quote(value)}`)
-      } else if (typeof value === 'string') {
-        conditions.push(
-          `JSONType(${field}) = 'String'`,
-          `JSONExtractString(${field}) = ${quote(value)}`
-        )
-      } else if (Number.isFinite(value)) {
-        conditions.push(`toFloat64OrNull(JSONExtractRaw(${field})) = ${Number(value)}`)
-      } else if (value === undefined || value === null || typeof value === 'boolean') {
-        conditions.push(`JSONExtractRaw(${field}) = ${quote(JSON.stringify(value) ?? '')}`)
-      } else {
-        // Objects cannot be reference-equal to a deserialized field.
-        return []
-      }
-    }
-
-    const sql = `SELECT id, data FROM ${this.database}.things FINAL
-       WHERE ${conditions.join(' AND ')}
-       ORDER BY id
-       LIMIT ${Number(limit)} OFFSET ${Number(offset)}
-       FORMAT JSON`
-    const text = await this.fetcher(sql)
-    const rows = parseJsonResponse<{ id: string; data: string }>(text)
-
-    return rows.map((row) => ({
-      ...asJsonb(row['data']),
-      $id: String(row['id']),
-      $type: type,
-    }))
+    const { bind, params } = parameters()
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
+    return this.selectEntities(type, conditions, orderByTerms(options, bind), options, params)
   }
 
+  /**
+   * Find entities whose stored text, or `options.fields`, contains `query`, ignoring case. The
+   * earlier the match, the higher the score; best first, then `orderBy`, then id. Returns every
+   * match unless `limit` is given.
+   */
   async search(
     type: string,
     query: string,
@@ -487,24 +594,66 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     validateTypeName(type)
     validateSearchQuery(query)
     validateSearchOptions(options)
-    const limit = options?.limit ?? 100
+    const fields = (options?.fields ?? ['$all']).filter((field) => !isDangerousField(field))
+    if (fields.length === 0) return []
 
-    // ClickHouse `like` against the JSON-string column. Richer search
-    // (FTS via skipping indexes) is future work.
-    const pattern = `%${query.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}%`
-    const sql = `SELECT id, data FROM ${this.database}.things FINAL
-       WHERE ns = ${quote(this.namespace)} AND type = ${quote(type)} AND data ILIKE '${pattern}'
-       ORDER BY id
-       LIMIT ${Number(limit)}
-       FORMAT JSON`
-    const text = await this.fetcher(sql)
-    const rows = parseJsonResponse<{ id: string; data: string }>(text)
-    return rows.map((row) => {
-      const data = asJsonb(row['data'])
-      return { ...data, $id: String(row['id']), $type: type }
-    })
+    const { bind, params } = parameters()
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
+
+    const text = fields.includes('$all')
+      ? 'data'
+      : `arrayStringConcat([${fields.map((f) => fieldText(f, bind)).join(', ')}], ' ')`
+    const position = `positionCaseInsensitiveUTF8(${text}, ${bind(query)})`
+    const score = `(1 - (${position} - 1) / greatest(lengthUTF8(${text}), 1))`
+    conditions.push(`${position} > 0`)
+    if (options?.minScore) conditions.push(`${score} >= ${bind(options.minScore, 'Float64')}`)
+
+    const order = [`${score} DESC`, ...orderByTerms(options, bind)]
+    return this.selectEntities(type, conditions, order, options, params)
   }
 
+  private async selectEntities(
+    type: string,
+    conditions: string[],
+    order: string[],
+    options: ListOptions | undefined,
+    params: Record<string, string>
+  ): Promise<Record<string, unknown>[]> {
+    const scope = [`ns = ${quote(this.namespace)}`, `type = ${quote(type)}`]
+    const sql = `SELECT id, data FROM ${this.database}.things FINAL
+       WHERE ${[...scope, ...conditions].join(' AND ')}
+       ORDER BY ${[...order, 'id'].join(', ')}
+       ${pageClause(options)}
+       FORMAT JSON`
+    // Without filters, a fetcher that takes only (query, body) still works
+    const text = await (Object.keys(params).length > 0
+      ? this.fetcher(sql, undefined, params)
+      : this.fetcher(sql))
+    return parseCompleteResponse<{ id: string; data: string }>(text).map((row) => ({
+      ...asJsonb(row.data),
+      $id: String(row.id),
+      $type: type,
+    }))
+  }
+
+  /** Ids this instance is creating */
+  private readonly creating = new Set<string>()
+
+  /**
+   * Create an entity, and reject an id that exists.
+   *
+   * ClickHouse has no unique constraint, so this looks, inserts, and looks again for the row of a
+   * concurrent create(). The one that finds another row gives up its own. When several instances
+   * create one id at the same moment:
+   *
+   * - Usually one or none succeeds. Every caller can be rejected although one row stays.
+   * - The id can end up empty although one caller succeeded. The later row can replace the earlier
+   *   one, and then be given up, if both have the same millisecond or the clocks disagree.
+   * - Two can succeed if replicas lag, because that hides the other row.
+   *
+   * Use Postgres or a Durable Object where ids must be claimed safely.
+   */
   async create(
     type: string,
     id: string | undefined,
@@ -514,10 +663,42 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     if (id !== undefined) validateEntityId(id)
     validateEntityData(data)
 
-    const entityId = id ?? genId()
+    if (id === undefined) return this.insertNew(type, genId(), data)
+    const key = JSON.stringify([type, id])
+    if (this.creating.has(key)) throw new EntityAlreadyExistsError(type, id, 'create')
+    this.creating.add(key)
+    try {
+      if (await this.get(type, id)) throw new EntityAlreadyExistsError(type, id, 'create')
+      const created = await this.insertNew(type, id, data)
+      if (await this.hasOtherCreation(type, id, created['createdAt'])) {
+        await this.undoCreate(type, id, created)
+        throw new EntityAlreadyExistsError(type, id, 'create')
+      }
+      return created
+    } finally {
+      this.creating.delete(key)
+    }
+  }
+
+  /** Reads every stored row of the id, not only the one that wins, to see a concurrent create() */
+  private async hasOtherCreation(type: string, id: string, createdAt: unknown): Promise<boolean> {
+    const text = await this.fetcher(
+      `SELECT count() AS count FROM ${this.database}.things
+       WHERE ns = ${quote(this.namespace)} AND type = ${quote(type)} AND id = ${quote(id)}
+         AND JSONExtractString(data, 'createdAt') != ${quote(String(createdAt))}
+       FORMAT JSON`
+    )
+    return Number(parseJsonResponse<{ count: string }>(text)[0]?.count ?? 0) > 0
+  }
+
+  private async insertNew(
+    type: string,
+    entityId: string,
+    data: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
     const now = new Date()
     const nowIso = now.toISOString()
-    const payload = { ...data, createdAt: nowIso, updatedAt: nowIso }
+    const payload = { ...data, createdAt: uniqueTimestamp(now), updatedAt: nowIso }
 
     // INSERT via JSONEachRow body
     const row = {
@@ -527,7 +708,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       data: JSON.stringify(payload),
       created_at: chDateTime(now),
       updated_at: chDateTime(now),
-      version: now.getTime(),
+      version: FIRST_CREATE_WINS - now.getTime(),
     }
     await this.fetcher(
       `INSERT INTO ${this.database}.things (ns, id, type, data, created_at, updated_at, version) FORMAT JSONEachRow`,
@@ -549,7 +730,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     if (!existing) throw new EntityNotFoundError(type, id, 'update')
     const { $id: _id, $type: _type, ...rest } = existing as Record<string, unknown>
     const now = new Date()
-    const merged = { ...rest, ...data, updatedAt: now.toISOString() }
+    const merged = updateEntity(rest, data, now)
 
     // ReplacingMergeTree: a fresh row with a higher `version` supersedes
     // the prior row on merge. For read-after-write consistency we use
@@ -559,7 +740,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       id,
       type,
       data: JSON.stringify(merged),
-      created_at: chDateTime(now),
+      created_at: chDateTime(asDate(merged['createdAt']) ?? now),
       updated_at: chDateTime(now),
       version: now.getTime(),
     }
@@ -570,13 +751,23 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     return { ...merged, $id: id, $type: type }
   }
 
+  /**
+   * Delete an entity and the actions that name it. While a record of another type has the same id,
+   * only the relations that name this type go. Other actions with the id could be about that record.
+   */
   async delete(type: string, id: string): Promise<boolean> {
     validateTypeName(type)
     validateEntityId(id)
 
-    const existing = await this.get(type, id)
-    if (!existing) return false
+    const types = await this.typesWithId(id)
+    if (!types.delete(type)) return false
+    const isEnd = (end: 'subject' | 'object', typeKey: 'fromType' | 'toType') =>
+      types.size === 0
+        ? `${end} = ${quote(id)}`
+        : `(${end} = ${quote(id)} AND JSONExtractString(data, '${typeKey}') = ${quote(type)})`
 
+    // First, because after the record is gone a second call would not come here
+    await this.deleteEmbedding(type, id)
     // ALTER ... DELETE is asynchronous on MergeTree; for synchronous
     // visibility we use lightweight DELETE (CH 23.3+) with mutations
     // SETTINGS to wait. Fallback path uses ALTER ... DELETE.
@@ -586,11 +777,37 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       )} AND id = ${quote(id)}`
     )
     await this.fetcher(
-      `DELETE FROM ${this.database}.actions WHERE ns = ${quote(
-        this.namespace
-      )} AND (subject = ${quote(id)} OR object = ${quote(id)})`
+      `DELETE FROM ${this.database}.actions WHERE ns = ${quote(this.namespace)} AND (${isEnd(
+        'subject',
+        'fromType'
+      )} OR ${isEnd('object', 'toType')})`
     )
     return true
+  }
+
+  /** Matches the rows this create() wrote and its updates, not those of a concurrent create() */
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.fetcher(
+      `DELETE FROM ${this.database}.things WHERE ns = ${quote(this.namespace)} AND type = ${quote(
+        type
+      )} AND id = ${quote(id)} AND JSONExtractString(data, 'createdAt') = ${quote(
+        String(created['createdAt'])
+      )}`
+    )
+    if (!(await this.get(type, id))) await this.deleteEmbedding(type, id)
+  }
+
+  private async deleteEmbedding(type: string, id: string): Promise<void> {
+    try {
+      await this.fetcher(
+        `DELETE FROM ${this.database}.embeddings WHERE ns = ${quote(
+          this.namespace
+        )} AND type = ${quote(type)} AND thing_id = ${quote(id)}`
+      )
+    } catch (error) {
+      // A database of an older version does not have the table
+      if (!isUnknownTable(error)) throw error
+    }
   }
 
   // ===========================================================================
@@ -602,24 +819,99 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     validateEntityId(id)
     validateRelationName(relation)
 
-    const sql = `SELECT t.id AS id, t.type AS type, t.data AS data
+    const sql = `SELECT t.id AS id, t.type AS type, t.data AS data,
+         a.id AS relation_id, a.data AS relation_data
        FROM ${this.database}.actions a
-       INNER JOIN ${this.database}.things FINAL t
+       INNER JOIN ${this.database}.things AS t FINAL
          ON t.ns = a.ns AND t.id = a.object
        WHERE a.ns = ${quote(this.namespace)} AND a.subject = ${quote(id)} AND a.verb = ${quote(
       relation
     )}
        FORMAT JSON`
-    const text = await this.fetcher(sql)
-    const rows = parseJsonResponse<{ id: string; type: string; data: string }>(text)
-    return rows.map((row) => {
-      const data = asJsonb(row['data'])
-      return {
-        ...data,
-        $id: String(row['id']),
-        $type: String(row['type']),
-      }
-    })
+    type Row = Record<'id' | 'type' | 'data' | 'relation_id' | 'relation_data', string>
+    const rows = parseJsonResponse<Row>(await this.fetcher(sql)).map((row) => ({
+      ...row,
+      relation: asJsonb(row.relation_data),
+    }))
+    const isFrom = await this.typeTest('fromType', type, id, rows)
+
+    // The join finds a record of every type with the id
+    const typesOf = new Map<string, Set<string>>()
+    for (const { relation_id, type } of rows) {
+      const types = typesOf.get(relation_id)
+      if (types) types.add(type)
+      else typesOf.set(relation_id, new Set([type]))
+    }
+    return rows
+      .filter(({ relation, relation_id, type }) => {
+        const toType = relation['toType'] as string
+        return isFrom(relation) && (type === toType || !typesOf.get(relation_id)!.has(toType))
+      })
+      .map((row) => ({
+        ...asJsonb(row.data),
+        $id: String(row.id),
+        $type: String(row.type),
+      }))
+  }
+
+  /**
+   * A test for the data of a relation: whether one end of it is this record, given that the id is
+   * the same. The type can be wrong if a union was written or is asked for, or missing if
+   * recordAction() wrote the relation. So another type only counts if both have a record.
+   */
+  private async typeTest(
+    end: 'fromType' | 'toType',
+    type: string,
+    id: string,
+    relations: Array<{ relation: Record<string, unknown> }>
+  ): Promise<(relation: Record<string, unknown>) => boolean> {
+    if (relations.every(({ relation }) => (relation[end] ?? type) === type)) return () => true
+    const types: Set<unknown> = await this.typesWithId(id)
+    return ({ [end]: other = type }) => other === type || !types.has(type) || !types.has(other)
+  }
+
+  /** The types that have a record with this id */
+  private async typesWithId(id: string): Promise<Set<string>> {
+    const sql = `SELECT DISTINCT type AS record_type FROM ${this.database}.things FINAL
+       WHERE ns = ${quote(this.namespace)} AND id = ${quote(id)} FORMAT JSON`
+    const rows = parseJsonResponse<{ record_type: string }>(await this.fetcher(sql))
+    return new Set(rows.map((row) => row.record_type))
+  }
+
+  /** The ids of the actions that hold a relation */
+  private async relationIds(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<string[]> {
+    const sql = `SELECT id, data FROM ${this.database}.actions
+       WHERE ns = ${quote(this.namespace)} AND verb = ${quote(relation)} AND subject = ${quote(
+      fromId
+    )} AND object = ${quote(toId)} FORMAT JSON`
+    const rows = parseJsonResponse<{ id: string; data: string }>(await this.fetcher(sql)).map(
+      ({ id, data }) => ({ id, relation: asJsonb(data) })
+    )
+    const isFrom = await this.typeTest('fromType', fromType, fromId, rows)
+    const isTo = await this.typeTest('toType', toType, toId, rows)
+    return rows.filter(({ relation }) => isFrom(relation) && isTo(relation)).map(({ id }) => id)
+  }
+
+  async hasRelation(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<boolean> {
+    validateTypeName(fromType)
+    validateEntityId(fromId)
+    validateRelationName(relation)
+    validateTypeName(toType)
+    validateEntityId(toId)
+
+    return (await this.relationIds(fromType, fromId, relation, toType, toId)).length > 0
   }
 
   async relate(
@@ -662,11 +954,11 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     validateTypeName(toType)
     validateEntityId(toId)
 
+    const ids = await this.relationIds(fromType, fromId, relation, toType, toId)
+    if (ids.length === 0) return
     await this.fetcher(
       `DELETE FROM ${this.database}.actions
-       WHERE ns = ${quote(this.namespace)} AND verb = ${quote(relation)} AND subject = ${quote(
-        fromId
-      )} AND object = ${quote(toId)}`
+       WHERE ns = ${quote(this.namespace)} AND id IN (${ids.map(quote).join(', ')})`
     )
   }
 
@@ -675,17 +967,15 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
   // ===========================================================================
 
   async recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
-    input: Omit<SVOAction<T>, 'id' | 'createdAt' | 'status'> & {
+    input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>> {
+    rejectPrototypeKeys([input.roles, input.data], 'action')
     const id = genId()
     const status = input.status ?? 'pending'
     const createdAt = new Date()
-    const completedAt =
-      status === 'completed' || status === 'failed' || status === 'cancelled'
-        ? createdAt
-        : undefined
+    const completedAt = isTerminalActionStatus(status) ? createdAt : undefined
 
     const row = {
       ns: this.namespace,
@@ -720,9 +1010,14 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     return action
   }
 
+  /**
+   * Find actions, oldest first. Returns every match unless `limit` is given, so pass `limit` and
+   * `offset` to read a long history in pages.
+   */
   async queryActions<T extends Record<string, unknown> = Record<string, unknown>>(
     query: ActionQuery = {}
   ): Promise<SVOAction<T>[]> {
+    validateListOptions(query)
     const conditions: string[] = [`ns = ${quote(this.namespace)}`]
 
     if (query.verb !== undefined) {
@@ -736,7 +1031,8 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }
     if (query.role) {
       for (const [role, value] of Object.entries(query.role)) {
-        if (typeof value !== 'string') continue
+        // Skipping the filter would return every action
+        if (typeof value !== 'string') return []
         if (role === 'subject' || role === 'object') {
           conditions.push(`${role} = ${quote(value)}`)
         } else {
@@ -744,8 +1040,10 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
         }
       }
     }
-    if (query.status) {
-      const statuses = Array.isArray(query.status) ? query.status : [query.status]
+    if (query.status !== undefined) {
+      const wanted = [query.status].flat().map(actionStatusOf)
+      if (wanted.length === 0) return []
+      const statuses = wanted.flatMap(storedActionStatuses)
       const inList = statuses.map((s) => quote(s)).join(', ')
       conditions.push(`status IN (${inList})`)
     }
@@ -756,19 +1054,16 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       conditions.push(`created_at <= ${quote(chDateTime(query.until))}`)
     }
 
-    const limit = query.limit ?? 1000
-    const offset = query.offset ?? 0
-
     const sql = `SELECT id, verb, subject, object, roles, data, status,
         toString(created_at) AS created_at,
         toString(completed_at) AS completed_at
        FROM ${this.database}.actions
        WHERE ${conditions.join(' AND ')}
-       ORDER BY created_at ASC
-       LIMIT ${Number(limit)} OFFSET ${Number(offset)}
+       ORDER BY actions.created_at ASC, id
+       ${pageClause(query)}
        FORMAT JSON`
     const text = await this.fetcher(sql)
-    const rows = parseJsonResponse<{
+    const rows = parseCompleteResponse<{
       id: string
       verb: string
       subject: string
@@ -784,7 +1079,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       const action: SVOAction<T> = {
         id: String(row['id']),
         verb: String(row['verb']),
-        status: (row['status'] as SVOAction['status']) ?? 'pending',
+        ...normalizeActionStatus(row['status'] ?? 'pending'),
         createdAt: asDate(row['created_at']) ?? new Date(0),
       }
       const subject = asString(row['subject'])
@@ -810,6 +1105,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
   // ===========================================================================
 
   async defineVerb(def: VerbDefinitionInput): Promise<VerbRecord> {
+    rejectPrototypeKeys(def, 'verb')
     const verb: VerbRecord = {
       name: def.name,
       action: def.action ?? def.name,
@@ -906,10 +1202,11 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }>
   }): Promise<{ thingsInserted: number; actionsInserted: number }> {
     const things = input.things ?? []
-    const actions = input.actions ?? []
-    if (things.length === 0 && actions.length === 0) {
+    if (things.length === 0 && !input.actions?.length) {
       return { thingsInserted: 0, actionsInserted: 0 }
     }
+    validateBatch(input)
+    const actions = await this.withoutStored(input.actions ?? [])
 
     const now = new Date()
     const nowStr = chDateTime(now)
@@ -922,7 +1219,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
             ns: this.namespace,
             id: t.id,
             type: t.type,
-            data: JSON.stringify(t.data),
+            data: JSON.stringify(stampEntity(t.data, now.toISOString())),
             created_at: nowStr,
             updated_at: nowStr,
             version,
@@ -939,8 +1236,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       const lines = actions
         .map((a) => {
           const status = a.status ?? 'pending'
-          const completed =
-            status === 'completed' || status === 'failed' || status === 'cancelled' ? nowStr : null
+          const completed = isTerminalActionStatus(status) ? nowStr : null
           return JSON.stringify({
             ns: this.namespace,
             id: a.id ?? genId(),
@@ -966,6 +1262,55 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     return { thingsInserted: things.length, actionsInserted: actions.length }
   }
 
+  /**
+   * The actions that are not stored under their ID yet. The table keeps every row, also with an ID
+   * that it has. Two calls at the same time can still store an action twice. So can one whose texts
+   * alone are too long for a query.
+   */
+  private async withoutStored<
+    A extends { id?: string; verb: string; subject?: string | undefined }
+  >(actions: ReadonlyArray<A>): Promise<A[]> {
+    const given = actions.filter(({ id }) => id !== undefined)
+    const oneOf = (values: string[]) => [...new Set(values)].map(quote).join(', ')
+    const seen = new Set<string>()
+    // In parts, because ClickHouse limits the length of a query
+    const parts: A[][] = []
+    let room = 0
+    for (const action of given) {
+      const texts = [action.id!, action.verb, action.subject ?? '']
+        .map((text) => `${quote(text)}, `)
+        .join('')
+      const size = new TextEncoder().encode(texts).length
+      if (size > MAX_LIST_BYTES) continue
+      if (size > room || parts.at(-1)!.length === 200) {
+        parts.push([])
+        room = MAX_LIST_BYTES
+      }
+      parts.at(-1)!.push(action)
+      room -= size
+    }
+    for (const part of parts) {
+      // The table is sorted by verb and subject, not by id
+      const rows = parseCompleteResponse<{ id: string }>(
+        await this.fetcher(
+          `SELECT id FROM ${this.database}.actions
+           WHERE ns = ${quote(this.namespace)}
+             AND verb IN (${oneOf(part.map(({ verb }) => verb))})
+             AND subject IN (${oneOf(part.map(({ subject }) => subject ?? ''))})
+             AND id IN (${oneOf(part.map(({ id }) => id!))})
+           FORMAT JSON`
+        )
+      )
+      for (const { id } of rows) seen.add(id)
+    }
+    return actions.filter(({ id }) => {
+      if (id === undefined) return true
+      const isNew = !seen.has(id)
+      seen.add(id)
+      return isNew
+    })
+  }
+
   // ===========================================================================
   // Tier 3 — analytics (declared)
   // ===========================================================================
@@ -978,13 +1323,19 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
    * CRUD surface.
    *
    * Note: parameter substitution is left to the caller (ClickHouse's
-   * `query_parameters` HTTP shape varies by version). Pre-format the SQL
-   * with `quote()` or use `parametrizeQuery` upstream.
+   * `query_parameters` HTTP shape varies by version), so this throws if it
+   * gets `params`. Pre-format the SQL with `quote()` or use
+   * `parametrizeQuery` upstream.
    */
   async analyticsQuery(
     query: string,
-    _params?: Record<string, unknown>
+    params?: Record<string, unknown>
   ): Promise<Array<Record<string, unknown>>> {
+    if (params && Object.keys(params).length > 0) {
+      throw new Error(
+        'analyticsQuery() of ClickHouse does not take parameters. Put them in the SQL.'
+      )
+    }
     const trimmed = query.trim().replace(/;$/, '')
     const sql = /\bFORMAT\s+\w+\s*$/i.test(trimmed) ? trimmed : `${trimmed} FORMAT JSON`
     const text = await this.fetcher(sql)
@@ -1073,7 +1424,8 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }
 
     const metric: VectorSimilarityMetric = options?.metric ?? 'cosine'
-    const limit = Math.max(1, options?.limit ?? 10)
+    const limit = vectorSearchLimit(options?.limit)
+    if (limit === 0) return []
 
     let scoreExpr: string
     let orderExpr: string
@@ -1097,9 +1449,9 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }
 
     const sql = `SELECT t.id AS id, t.type AS type, t.data AS data, ${scoreExpr} AS score
-       FROM ${this.database}.embeddings FINAL e
-       INNER JOIN ${this.database}.things FINAL t
-         ON t.ns = e.ns AND t.id = e.thing_id
+       FROM ${this.database}.embeddings AS e FINAL
+       INNER JOIN ${this.database}.things AS t FINAL
+         ON t.ns = e.ns AND t.type = e.type AND t.id = e.thing_id
        WHERE e.ns = ${quote(this.namespace)} AND t.type = ${quote(type)}
        ORDER BY ${orderExpr}
        LIMIT ${Number(limit)}
@@ -1155,6 +1507,7 @@ export async function bootstrapClickHouseSchema(
   options: { database?: string; vectorDimensions?: number } = {}
 ): Promise<void> {
   const database = options.database ?? DEFAULT_DATABASE
+  validateSqlIdentifier(database, 'database', { backticks: true })
   // vectorDimensions is informational — Array(Float32) is dynamically
   // sized in CH; we capture it for future-proofing (e.g. switching to
   // fixed Tuple types) but no DDL pin needed today.
@@ -1206,6 +1559,10 @@ export async function bootstrapClickHouseSchema(
   // vectors, which keeps the schema portable across embedding models. The
   // adapter validates dimension against `vectorDimensions` at the API
   // surface; CH itself does not pin the dimension.
+  //
+  // `type` must be the type of the record in `things`. vectorSearch() joins by
+  // type and id, because two types can have a record with the same id, so a row
+  // with another type or an empty one is never found.
   await fetcher(
     `CREATE TABLE IF NOT EXISTS ${database}.embeddings (
       ns         String,

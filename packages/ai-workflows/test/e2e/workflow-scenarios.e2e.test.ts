@@ -20,7 +20,6 @@ import {
   recordStep,
   DependencyGraph,
   topologicalSort,
-  getExecutionLevels,
   waitForAll,
   waitForAny,
   withConcurrencyLimit,
@@ -30,7 +29,6 @@ import {
   CascadeTimeoutError,
   workflow,
   type WorkflowInstance,
-  type CascadeContext,
 } from '../../src/index.js'
 
 describe('E2E: Customer Signup Workflow', () => {
@@ -529,7 +527,7 @@ describe('E2E: Multi-Tier Cascade with Timeout and Retry', () => {
       tiers: {
         code: {
           name: 'code-handler',
-          execute: async (input) => {
+          execute: async (_input) => {
             executionLog.push('code-tier-attempt')
             throw new Error('Code tier failed')
           },
@@ -913,15 +911,15 @@ describe('E2E: Workflow Builder DSL', () => {
     const executionLog: string[] = []
 
     const orderWorkflow = workflow('order-processing')
-      .step('validate', async (ctx) => {
+      .step('validate', async (_ctx) => {
         executionLog.push('validate')
         return { validated: true, orderId: 'ord-123' }
       })
-      .step('payment', async (ctx) => {
+      .step('payment', async (_ctx) => {
         executionLog.push('payment')
         return { paid: true, transactionId: 'txn-456' }
       })
-      .step('fulfillment', async (ctx) => {
+      .step('fulfillment', async (_ctx) => {
         executionLog.push('fulfillment')
         return { shipped: true, trackingNumber: 'TRK-789' }
       })
@@ -956,12 +954,12 @@ describe('E2E: Workflow Builder DSL', () => {
   })
 
   it('should support workflow composition', () => {
-    const emailWorkflow = workflow('send-email')
+    workflow('send-email')
       .step('template', async () => ({ html: '<html>...</html>' }))
       .step('send', async () => ({ sent: true }))
       .build()
 
-    const notifyWorkflow = workflow('notifications')
+    workflow('notifications')
       .step('email', async () => ({ emailQueued: true }))
       .step('sms', async () => ({ smsQueued: true }))
       .build()

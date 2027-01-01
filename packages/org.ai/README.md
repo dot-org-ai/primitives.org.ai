@@ -2,49 +2,32 @@
 
 ![Stability: Experimental](https://img.shields.io/badge/stability-experimental-red)
 
-**The primary consumer-facing types package for AI-powered organizations.**
+**Types for AI-powered organizations, re-exported from [`@org.ai/types`](../types).**
 
-`org.ai` consolidates foundation types from `@org.ai/types` with organizational types (Role, Team, Goal, KPI, OKR) into a single, unified package. **Consumers should import from `org.ai`, not `@org.ai/types` directly.**
+> This package is not published from this repository. `org.ai` on npm is a different package, from
+> the [org.ai](https://github.com/dot-org-ai/org.ai) repository. Install `@org.ai/types` for the
+> types and functions below.
 
 ## Package Relationship
 
 ```
-org.ai (consumer-facing)
-├── Re-exports all of @org.ai/types (foundation types)
-│   ├── Thing, ThingDO - Base entity types
-│   ├── Worker, Agent, Human - Worker types
-│   ├── Tool, Toolbox - Tool types
-│   ├── Event (5W+H) - Event types
-│   ├── Noun, Verb - Schema types
-│   ├── LeanCanvas, StoryBrand, Founder - Business framework types
-│   └── Startup, ICP - Customer profile types
-│
-└── Adds organizational types (defined in org.ai)
-    ├── Role - Job roles and responsibilities
-    ├── Team - Team structures and members
-    ├── Goal - Goal tracking
-    ├── KPI - Key Performance Indicators
-    └── OKR - Objectives and Key Results
-```
+@org.ai/types (published)
+├── Foundation types: Thing, Worker, Agent, Human, Tool, Event, Noun, Verb, ...
+├── Organizational types: Role, Team, Goal, KPI, OKR
+└── Progress helpers: calculateProgress, isOnTrack, ...
 
-## Installation
-
-```bash
-npm install org.ai
-# or
-pnpm add org.ai
-# or
-yarn add org.ai
+org.ai (this repository only)
+├── Re-exports all of @org.ai/types
+└── Adds org.ai/identity
 ```
 
 ## Usage
 
-### Import Types (Recommended)
+### Import Types
 
 ```typescript
-// Import everything from org.ai - the unified entry point
 import type {
-  // Foundation types (from @org.ai/types)
+  // Foundation types
   Thing,
   Worker,
   Agent,
@@ -58,7 +41,7 @@ import type {
   LeanCanvas,
   StoryBrand,
 
-  // Organizational types (from org.ai)
+  // Organizational types
   Role,
   Team,
   Goal,
@@ -174,7 +157,7 @@ interface Event {
 }
 ```
 
-## Organizational Types (defined in org.ai)
+## Organizational Types (from @org.ai/types)
 
 ### Role
 
@@ -261,25 +244,19 @@ interface KeyResult {
 }
 ```
 
-## Why org.ai Instead of @org.ai/types?
-
-1. **Single Import Source**: Import all types from one package
-2. **Complete Type Set**: Foundation types + organizational types in one place
-3. **Simplified Dependencies**: Only add `org.ai` to your package.json
-4. **Future-Proof**: New organizational types will be added to `org.ai`
-
-`@org.ai/types` is the foundation package used internally by other packages in the monorepo. For application development, always use `org.ai`.
-
 ## Subpath Exports
 
 For specific use cases, subpath exports are available:
 
 ```typescript
-// Types only (same as main export)
-import type { Thing, Role, Team } from 'org.ai/types'
+// Organizational types only
+import type { Role, Team } from 'org.ai/types'
+
+// Progress helpers only
+import { calculateProgress } from 'org.ai/utils'
 
 // Identity utilities
-import { createUser, createAgentIdentity, createSession } from 'org.ai/identity'
+import { wrap, denialResponse, AuthBrokerImpl } from 'org.ai/identity'
 ```
 
 ## Part of the AI Primitives Ecosystem

@@ -3,7 +3,7 @@
  *
  * Tests are split into:
  * 1. Unit tests using deterministic mock embeddings for dimension testing
- * 2. Integration tests using real AI Gateway (skipIf no gateway)
+ * 2. Integration tests using real models (skipped without its keys)
  *
  * Note: The mock semantic provider is used here for deterministic dimension testing,
  * not to avoid AI calls. Testing dimensions requires predictable vector lengths.
@@ -17,9 +17,13 @@ import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import { DEFAULT_EMBEDDING_DIMENSIONS } from '../src/constants.js'
 import { createMockSemanticProvider } from './utils/mock-semantic.js'
 import type { DatabaseSchema } from '../src/index.js'
+import {
+  liveProviderSkipReason,
+  liveTitle,
+} from '../../ai-functions/test/support/model-environment.js'
 
-// Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+// Embeddings of Cloudflare, and no other model
+const skipReason = liveProviderSkipReason('cloudflare')
 
 describe('configurable embedding dimensions', () => {
   beforeEach(() => {
@@ -119,7 +123,7 @@ describe('configurable embedding dimensions', () => {
       const embedding = await artifacts.get('Article/article-1', 'embedding')
 
       expect(embedding).not.toBeNull()
-      expect(embedding?.metadata?.dimensions).toBe(1536)
+      expect(embedding?.metadata?.['dimensions']).toBe(1536)
       expect((embedding?.content as number[]).length).toBe(1536)
     })
 
@@ -137,7 +141,7 @@ describe('configurable embedding dimensions', () => {
       const embedding = await artifacts.get('Article/article-2', 'embedding')
 
       expect(embedding).not.toBeNull()
-      expect(embedding?.metadata?.dimensions).toBe(384)
+      expect(embedding?.metadata?.['dimensions']).toBe(384)
       expect((embedding?.content as number[]).length).toBe(384)
     })
 
@@ -162,7 +166,7 @@ describe('configurable embedding dimensions', () => {
 
       expect(embedding).not.toBeNull()
       // The dimensions should match what the custom provider returns
-      expect(embedding?.metadata?.dimensions).toBe(768)
+      expect(embedding?.metadata?.['dimensions']).toBe(768)
       expect((embedding?.content as number[]).length).toBe(768)
     })
   })
@@ -191,9 +195,9 @@ describe('configurable embedding dimensions', () => {
  * Real AI Gateway Embedding Dimension Tests
  *
  * These tests verify embedding dimensions with real AI Gateway calls.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
-describe.skipIf(!hasGateway)('Real AI Gateway Embedding Dimensions', () => {
+describe.skipIf(skipReason)(liveTitle('Real AI Gateway Embedding Dimensions', skipReason), () => {
   const schema = {
     Article: {
       title: 'string',
@@ -221,7 +225,7 @@ describe.skipIf(!hasGateway)('Real AI Gateway Embedding Dimensions', () => {
     // Real embeddings should have standard dimensions (384, 768, 1024, 1536)
     const vector = embedding?.content as number[]
     expect([384, 768, 1024, 1536]).toContain(vector.length)
-    expect(embedding?.metadata?.dimensions).toBe(vector.length)
+    expect(embedding?.metadata?.['dimensions']).toBe(vector.length)
   })
 
   it('should maintain consistent dimensions across multiple entities', async () => {

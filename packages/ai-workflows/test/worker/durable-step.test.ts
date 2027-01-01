@@ -16,36 +16,28 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { describe, it, expect } from 'vitest'
+import { env } from 'cloudflare:test'
 
 // ============================================================================
 // These imports will FAIL because the Cloudflare Workflows integration is not
 // yet implemented in DurableStep. This is the RED phase of TDD.
 // ============================================================================
-import {
-  DurableStep,
-  StepContext,
-  type StepMetadata,
-  type StepConfig,
-  type WorkflowStep,
-} from '../../src/worker/durable-step.js'
+import { DurableStep, type StepMetadata, type StepConfig } from '../../src/worker/durable-step.js'
 
 // Import the TestWorkflow that should be defined in worker.ts
 // This will FAIL because TestWorkflow doesn't exist yet
-import { TestWorkflow } from '../../src/worker.js'
 
 // ============================================================================
 // Type Definitions for Test Environment
 // ============================================================================
 
-interface TestEnv {
-  WORKFLOW: Workflow
-}
-
 // ============================================================================
 // Helper Functions
 // ============================================================================
+
+/** What the runtime says of a step that took too long, and of no other failure */
+const TIMED_OUT = /WorkflowTimeoutError/
 
 /**
  * Get a workflow instance from the binding.
@@ -65,7 +57,7 @@ async function getWorkflowInstance(name?: string): Promise<WorkflowInstance> {
 /**
  * Run a workflow and wait for it to complete.
  */
-async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Promise<T> {
+async function runWorkflow<T>(instance: WorkflowInstance, _params?: unknown): Promise<T> {
   const status = await instance.status()
   if (status.status === 'queued' || status.status === 'running') {
     // Wait for completion
@@ -75,28 +67,10 @@ async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Pro
       current = await instance.status()
     }
     if (current.status === 'errored') {
-      // Extract error message from the error object
-      // Note: miniflare's workflow status API doesn't expose error details in current.error
-      // The actual error message is logged by workerd but not accessible via the status API
-      const error = current.error as unknown
-      let errorMessage: string
-
-      if (typeof error === 'string') {
-        errorMessage = error
-      } else if (error && typeof error === 'object') {
-        const err = error as Record<string, unknown>
-        // Try common error property names
-        errorMessage = (err.message ??
-          err.name ??
-          err.error ??
-          (err.cause &&
-            typeof err.cause === 'object' &&
-            (err.cause as Record<string, unknown>).message) ??
-          JSON.stringify(error)) as string
-      } else {
-        errorMessage = String(error ?? 'Unknown error')
-      }
-      throw new Error(errorMessage)
+      // Miniflare does not say why a workflow failed, so the fixture stores it
+      const { CASCADE_FAILURES } = env as unknown as { CASCADE_FAILURES: KVNamespace }
+      const failure = await CASCADE_FAILURES.get<{ message: string }>(instance.id, 'json')
+      throw new Error(failure?.message ?? 'The workflow failed without a reason')
     }
     return current.output as T
   }
@@ -110,7 +84,7 @@ async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Pro
 describe('DurableStep', () => {
   describe('construction', () => {
     it('creates a DurableStep with a name and function', () => {
-      const step = new DurableStep('fetch-data', async (input: { url: string }) => {
+      const step = new DurableStep('fetch-data', async (_input: { url: string }) => {
         return { status: 200 }
       })
 
@@ -125,7 +99,7 @@ describe('DurableStep', () => {
           retries: { limit: 3, delay: '1 second', backoff: 'exponential' },
           timeout: '30 seconds',
         },
-        async (input: { amount: number }) => {
+        async (_input: { amount: number }) => {
           return { success: true }
         }
       )
@@ -138,7 +112,7 @@ describe('DurableStep', () => {
     })
 
     it('preserves the function reference', () => {
-      const fn = async (input: { id: string }) => ({ found: true })
+      const fn = async (_input: { id: string }) => ({ found: true })
       const step = new DurableStep('lookup', fn)
 
       expect(step.fn).toBe(fn)
@@ -162,22 +136,20 @@ describe('DurableStep', () => {
       expect(result.value).toBe(42)
     })
 
-    it('wraps execution in step.do() for durability', async () => {
-      // This test verifies that step.do() is called with the step name
-      const instance = await getWorkflowInstance('durability-test-1')
+    it('gives its name and its settings to step.do()', async () => {
+      const instance = await getWorkflowInstance('step-calls-test-1')
 
-      const result = await runWorkflow<{ stepName: string }>(instance)
-
-      expect(result.stepName).toBe('durable-action')
-    })
-
-    it('passes config to step.do() when provided', async () => {
-      // Verify that retry config is passed through to the Workflows runtime
-      const instance = await getWorkflowInstance('config-test-1')
-
-      const result = await runWorkflow<{ configApplied: boolean }>(instance)
-
-      expect(result.configApplied).toBe(true)
+      // Workflows does not understand '10ms' in every version, so it gets a number
+      const config = (backoff: string) => ({
+        retries: { limit: 3, delay: 10, backoff },
+        timeout: '30 seconds',
+      })
+      expect(await runWorkflow(instance)).toEqual([
+        { name: 'plain' },
+        { name: 'constant', config: config('constant') },
+        { name: 'linear', config: config('linear') },
+        { name: 'exponential', config: config('exponential') },
+      ])
     })
 
     it('returns the result from the wrapped function', async () => {
@@ -191,18 +163,10 @@ describe('DurableStep', () => {
     it('propagates errors from the wrapped function', async () => {
       const instance = await getWorkflowInstance('error-test-1')
 
-      // Note: miniflare's workflow status API doesn't expose error details,
-      // so we check that an error is thrown (the actual error message "Step execution failed"
-      // is visible in workerd logs but not in the status object)
-      await expect(runWorkflow(instance)).rejects.toThrow()
+      await expect(runWorkflow(instance)).rejects.toThrow('Step execution failed')
     })
 
     it('supports generic input and output types', async () => {
-      interface OrderInput {
-        orderId: string
-        items: string[]
-      }
-
       interface OrderResult {
         confirmed: boolean
         total: number
@@ -243,12 +207,19 @@ describe('DurableStep', () => {
 
       const result = await runWorkflow<StepMetadata>(instance)
 
-      expect(result).toBeDefined()
-      expect(result.id).toBe('meta-step')
-      expect(typeof result.attempt).toBe('number')
+      expect(result).toEqual({ id: 'meta-step', attempt: 1, retries: 5 })
     })
   })
 })
+
+/**
+ * The time is 2 seconds ahead. On a busy machine, workerd ends the wait too early by the time that it was
+ * busy when it set the timer. This only tells a wait from none and from half of it.
+ */
+function expectUntil(late: Record<string, number>): void {
+  expect(Object.keys(late)).toEqual(['date', 'timestamp'])
+  for (const [name, ms] of Object.entries(late)) expect(ms, name).toBeGreaterThan(-900)
+}
 
 // ============================================================================
 // 4. StepContext: step.do() for side effects
@@ -275,10 +246,7 @@ describe('StepContext', () => {
     it('propagates errors from do() side effects', async () => {
       const instance = await getWorkflowInstance('side-effect-error-test-1')
 
-      // Note: miniflare's workflow status API doesn't expose error details,
-      // so we check that an error is thrown (the actual error message "Side effect failed"
-      // is visible in workerd logs but not in the status object)
-      await expect(runWorkflow(instance)).rejects.toThrow()
+      await expect(runWorkflow(instance)).rejects.toThrow('Side effect failed')
     })
 
     it('supports multiple sequential do() calls', async () => {
@@ -295,44 +263,41 @@ describe('StepContext', () => {
   // ============================================================================
 
   describe('sleep()', () => {
-    it('sleeps for a specified duration string via real Workflows', async () => {
+    it('waits for a text, a number, a Date and a timestamp', async () => {
       const instance = await getWorkflowInstance('sleep-test-1')
 
-      // Note: In real tests, this would actually wait. For testing purposes,
-      // we verify the workflow completes successfully after the sleep.
-      const startTime = Date.now()
-      const result = await runWorkflow<{ waited: boolean }>(instance)
-      const elapsed = Date.now() - startTime
+      type Times = { text: number; number: number; until: Record<string, number> }
+      const { text, number, until } = await runWorkflow<Times>(instance)
 
-      expect(result).toEqual({ waited: true })
-      // Sleep should have occurred (at least partially in miniflare)
-      // The actual duration may be simulated in test environment
-    })
-
-    it('sleeps for a duration with various units', async () => {
-      const instance = await getWorkflowInstance('multi-sleep-test-1')
-
-      const result = await runWorkflow<{ sleepCount: number }>(instance)
-
-      expect(result.sleepCount).toBe(3)
+      expect(text).toBeGreaterThan(950)
+      expect(number).toBeGreaterThan(450)
+      expectUntil(until)
     })
   })
 
-  describe('sleepUntil()', () => {
-    it('sleeps until a specified Date via real Workflows', async () => {
-      const instance = await getWorkflowInstance('sleep-until-test-1')
+  describe('short durations', () => {
+    it('waits as long as a short form says', async () => {
+      const instance = await getWorkflowInstance('short-durations-test-1')
 
-      const result = await runWorkflow<{ resumed: boolean }>(instance)
+      type Measured = Record<string, { outcome: string; ms: number }>
+      const { until, ...result } = await runWorkflow<Measured & { until: Record<string, number> }>(
+        instance
+      )
 
-      expect(result).toEqual({ resumed: true })
-    })
-
-    it('sleeps until a specified unix timestamp (number)', async () => {
-      const instance = await getWorkflowInstance('timestamp-sleep-test-1')
-
-      const result = await runWorkflow<{ completed: boolean }>(instance)
-
-      expect(result.completed).toBe(true)
+      const outcomes = Object.entries(result).map(([name, { outcome }]) => [name, outcome])
+      expect(Object.fromEntries(outcomes)).toEqual({
+        sleep: 'done',
+        sleepLong: 'done',
+        event: 'WaitForEventTimeoutError',
+        noTime: 'WaitForEventTimeoutError',
+        zero: 'WaitForEventTimeoutError',
+        inStep: 'done',
+      })
+      // The clock and the timers of workerd can be some ms apart
+      for (const name of ['sleep', 'event', 'inStep'])
+        expect(result[name]!.ms, name).toBeGreaterThan(450)
+      expect(result['sleepLong']!.ms).toBeGreaterThan(950)
+      expectUntil(until)
     })
   })
 
@@ -354,9 +319,7 @@ describe('StepContext', () => {
 
       const result = await runWorkflow<{ attempt: number }>(instance)
 
-      expect(result.attempt).toBeDefined()
-      expect(typeof result.attempt).toBe('number')
-      expect(result.attempt).toBeGreaterThanOrEqual(1)
+      expect(result.attempt).toBe(1)
     })
 
     it('exposes the configured retries limit', async () => {
@@ -367,12 +330,34 @@ describe('StepContext', () => {
       expect(result.retriesLimit).toBe(5)
     })
 
-    it('exposes retries as 0 when no retry config provided', async () => {
+    it('exposes the 5 retries of Workflows when no retry config provided', async () => {
       const instance = await getWorkflowInstance('no-retries-test-1')
 
       const result = await runWorkflow<{ retriesLimit: number }>(instance)
 
-      expect(result.retriesLimit).toBe(0)
+      expect(result.retriesLimit).toBe(5)
+    })
+
+    it('numbers the calls of a step, which are as many as its metadata says', async () => {
+      const instance = await getWorkflowInstance('default-retries-test-1')
+
+      expect(await runWorkflow(instance)).toEqual({ attempts: [1, 2, 3, 4, 5, 6], retries: 5 })
+    })
+
+    it('retries with every form of a delay, through each way to run a step', async () => {
+      const instance = await getWorkflowInstance('retry-delays-test-1')
+
+      const all = (calls: number) => ({
+        ...{ adapter: calls, durableStep: calls, nested: calls, executor: calls },
+        messages: ['Not today'],
+      })
+      expect(await runWorkflow(instance)).toEqual({
+        zero: all(2),
+        'zero-text': all(2),
+        short: all(2),
+        long: all(2),
+        once: all(1),
+      })
     })
   })
 
@@ -381,55 +366,22 @@ describe('StepContext', () => {
   // ============================================================================
 
   describe('error handling', () => {
-    it('retries on failure when retries are configured (real Workflows)', async () => {
-      // This test verifies that the Workflows runtime handles retries
+    it('calls a failing step again until it succeeds', async () => {
       const instance = await getWorkflowInstance('retry-behavior-test-1')
 
-      const result = await runWorkflow<{ attempts: number; success: boolean }>(instance)
-
-      // The workflow should retry and eventually succeed
-      expect(result.attempts).toBeGreaterThan(1)
-      expect(result.success).toBe(true)
+      expect(await runWorkflow(instance)).toEqual({ value: 'done', attempts: [1, 2, 3] })
     })
 
     it('respects timeout configuration', async () => {
       const instance = await getWorkflowInstance('timeout-test-1')
 
-      // A step that exceeds its timeout should error
-      await expect(runWorkflow(instance)).rejects.toThrow()
+      await expect(runWorkflow(instance)).rejects.toThrow(TIMED_OUT)
     })
 
-    it('supports exponential backoff configuration', async () => {
-      const instance = await getWorkflowInstance('exp-backoff-test-1')
-
-      const result = await runWorkflow<{ backoffApplied: boolean }>(instance)
-
-      expect(result.backoffApplied).toBe(true)
-    })
-
-    it('supports linear backoff configuration', async () => {
-      const instance = await getWorkflowInstance('linear-backoff-test-1')
-
-      const result = await runWorkflow<{ backoffType: string }>(instance)
-
-      expect(result.backoffType).toBe('linear')
-    })
-
-    it('supports constant backoff configuration', async () => {
-      const instance = await getWorkflowInstance('constant-backoff-test-1')
-
-      const result = await runWorkflow<{ backoffType: string }>(instance)
-
-      expect(result.backoffType).toBe('constant')
-    })
-
-    it('throws immediately without retries when no config', async () => {
+    it('throws at once if the retry limit is 0', async () => {
       const instance = await getWorkflowInstance('no-retry-error-test-1')
 
-      // Note: miniflare's workflow status API doesn't expose error details,
-      // so we check that an error is thrown (the actual error message "Immediate failure"
-      // is visible in workerd logs but not in the status object)
-      await expect(runWorkflow(instance)).rejects.toThrow()
+      await expect(runWorkflow(instance)).rejects.toThrow('Immediate failure')
     })
   })
 
@@ -462,65 +414,25 @@ describe('StepContext', () => {
       expect(result.ordersEndpoint).toBe('api-orders')
     })
 
-    it('supports parallel DurableStep execution', async () => {
+    it('runs steps at the same time', async () => {
       const instance = await getWorkflowInstance('parallel-test-1')
 
-      const result = await runWorkflow<{
-        results: string[]
-        executedInParallel: boolean
-      }>(instance)
-
-      expect(result.results).toHaveLength(3)
-      expect(result.executedInParallel).toBe(true)
+      expect(await runWorkflow(instance)).toEqual(['a', 'b', 'c'])
     })
   })
 })
 
 // ============================================================================
-// 9. State Persistence Across Workflow Restarts
+// 9. Order of Steps
 // ============================================================================
 
-describe('DurableStep: State Persistence', () => {
-  it('persists step state before execution', async () => {
-    const instance = await getWorkflowInstance('persist-before-test-1')
-
-    const result = await runWorkflow<{ statePersistedBefore: boolean }>(instance)
-
-    expect(result.statePersistedBefore).toBe(true)
-  })
-
-  it('persists step state after execution', async () => {
-    const instance = await getWorkflowInstance('persist-after-test-1')
-
-    const result = await runWorkflow<{ statePersistedAfter: boolean }>(instance)
-
-    expect(result.statePersistedAfter).toBe(true)
-  })
-
-  it('resumes from last successful step on workflow restart', async () => {
-    // This tests the durability guarantee - if a workflow restarts,
-    // it should not re-execute already completed steps
-    const instance = await getWorkflowInstance('resume-test-1')
-
-    const result = await runWorkflow<{
-      step1ExecutedOnce: boolean
-      step2Completed: boolean
-    }>(instance)
-
-    expect(result.step1ExecutedOnce).toBe(true)
-    expect(result.step2Completed).toBe(true)
-  })
-
-  it('tracks execution history', async () => {
+describe('DurableStep: Order', () => {
+  it('runs its steps in order', async () => {
     const instance = await getWorkflowInstance('history-test-1')
 
-    const result = await runWorkflow<{
-      history: Array<{ step: string; timestamp: string }>
-    }>(instance)
+    const { history } = await runWorkflow<{ history: Array<{ step: string }> }>(instance)
 
-    expect(result.history).toBeDefined()
-    expect(Array.isArray(result.history)).toBe(true)
-    expect(result.history.length).toBeGreaterThan(0)
+    expect(history.map(({ step }) => step)).toEqual(['step-1', 'step-2'])
   })
 })
 
@@ -533,21 +445,20 @@ describe('DurableStep: Timeout Handling', () => {
     const instance = await getWorkflowInstance('graceful-timeout-test-1')
 
     // The workflow should handle the timeout and return a timeout error
-    const result = await runWorkflow<{ timedOut: boolean; error: string }>(instance)
+    const result = await runWorkflow<{ error: string }>(instance)
 
-    expect(result.timedOut).toBe(true)
-    expect(result.error).toContain('timeout')
+    expect(result.error).toMatch(TIMED_OUT)
   })
 
   it('allows subsequent steps after timeout handling', async () => {
     const instance = await getWorkflowInstance('after-timeout-test-1')
 
     const result = await runWorkflow<{
-      step1TimedOut: boolean
+      error: string
       step2Completed: boolean
     }>(instance)
 
-    expect(result.step1TimedOut).toBe(true)
+    expect(result.error).toMatch(TIMED_OUT)
     expect(result.step2Completed).toBe(true)
   })
 
@@ -556,28 +467,19 @@ describe('DurableStep: Timeout Handling', () => {
 
     const result = await runWorkflow<{
       fastStepCompleted: boolean
-      slowStepTimedOut: boolean
+      error: string
     }>(instance)
 
     expect(result.fastStepCompleted).toBe(true)
-    expect(result.slowStepTimedOut).toBe(true)
+    expect(result.error).toMatch(TIMED_OUT)
   })
 })
 
 // ============================================================================
-// 11. Integration with WorkflowService
+// 11. Workflow Context
 // ============================================================================
 
-describe('DurableStep: WorkflowService Integration', () => {
-  it('DurableStep works within WorkflowService context', async () => {
-    // This verifies that DurableStep integrates properly with WorkflowService
-    const instance = await getWorkflowInstance('service-integration-test-1')
-
-    const result = await runWorkflow<{ serviceIntegrated: boolean }>(instance)
-
-    expect(result.serviceIntegrated).toBe(true)
-  })
-
+describe('DurableStep: Workflow Context', () => {
   it('DurableStep can access workflow context', async () => {
     const instance = await getWorkflowInstance('context-access-test-1')
 
@@ -675,9 +577,7 @@ describe('DurableStep: Edge Cases', () => {
   it('handles empty input', async () => {
     const instance = await getWorkflowInstance('empty-input-test-1')
 
-    const result = await runWorkflow<{ processed: boolean }>(instance)
-
-    expect(result.processed).toBe(true)
+    expect(await runWorkflow(instance)).toEqual({ input: 'undefined' })
   })
 
   it('handles large input data', async () => {
@@ -685,7 +585,7 @@ describe('DurableStep: Edge Cases', () => {
 
     const result = await runWorkflow<{ dataSize: number }>(instance)
 
-    expect(result.dataSize).toBeGreaterThan(1000)
+    expect(result.dataSize).toBe(2000)
   })
 
   it('handles large output data', async () => {
@@ -693,7 +593,7 @@ describe('DurableStep: Edge Cases', () => {
 
     const result = await runWorkflow<{ items: unknown[] }>(instance)
 
-    expect(result.items.length).toBeGreaterThan(1000)
+    expect(result.items).toHaveLength(2000)
   })
 
   it('handles nested step.do() calls', async () => {

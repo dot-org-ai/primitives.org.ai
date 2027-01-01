@@ -1,0 +1,91 @@
+---
+$id: https://example.test/operations/support
+$type: Service
+name: Customer support
+vocabulary: support@1
+---
+
+# Resolve problems the first time
+
+```gherkin
+@vocabulary(support:1)
+Feature: Bill for confirmation and measure lasting resolutions
+
+  Policy:
+    Charge 99 cents when the customer confirms an answer.
+    Credit the agent only for confirmed answers without human help.
+    Wait 7 days and exclude tickets reopened during that window.
+
+  Objectives:
+    Period: 2027-Q1
+
+    Objective support: Resolve problems the first time
+      Owner: team Support
+      Contributes to: retention
+      Depends on: cloud, triage, review
+      Key result durable: Durable agent resolution rate at least 80% over 100 observations
+
+    Objective retention: Keep customers
+      Owner: startup Helpdesk
+      Contributes to: growth
+      Key result renewals: Paid renewal rate at least 90% over 30 observations
+
+    Objective growth: Grow recurring business
+      Owner: portfolio Services
+      Contributes to: profit
+      Key result revenue: External revenue growth at least 10%
+
+    Objective profit: Fund new companies from operations
+      Owner: studio Foundry
+      Key result earnings: Operating profit in USD at least 50000
+
+    Objective replies: Give useful answers without intervention
+      Owner: agent Sam
+      Contributes to: support
+      Key result helpful: Answers rated helpful at least 90% over 50 observations
+
+    Objective handoffs: Give difficult cases to a specialist
+      Owner: human Jo
+      Contributes to: support
+      Key result onTime: Escalations accepted within one hour at least 95% over 10 observations
+
+    Objective cloud: Keep the inbox responsive
+      Owner: service Edge
+      Key result uptime: Availability at least 99.9%
+      Key result latency: p95 latency in ms at most 250
+
+    Objective triage: Route requests correctly
+      Owner: service AI triage
+      Key result routing: Audited routing accuracy at least 95% over 100 observations
+
+    Objective review: Get human sign-off on escalations
+      Owner: service api.lawyer
+      Key result signed: Reviews signed within 24 hours at least 95% over 30 observations
+
+  @measures(durable)
+  Scenario Outline: <case>
+    Given the customer <response> the answer
+    And <who> handled the ticket
+    And the ticket <history>
+    When we check after <age> days
+    Then the fee is <fee> cents
+    And agent credit is <credit>
+
+    Examples:
+      | case                  | response        | who                   | history           | age | fee | credit   |
+      | Still waiting         | confirmed       | only the agent        | stayed closed     |   2 |  99 | pending  |
+      | First lasting answer  | confirmed       | only the agent        | stayed closed     |   7 |  99 | earned   |
+      | Human assistance      | confirmed       | a human and the agent | stayed closed     |   7 |  99 | excluded |
+      | Reopened on day three | confirmed       | only the agent        | reopened on day 3 |   7 |  99 | excluded |
+      | Last day of window    | confirmed       | only the agent        | reopened on day 7 |   7 |  99 | excluded |
+      | Later issue           | confirmed       | only the agent        | reopened on day 8 |   8 |  99 | earned   |
+      | No confirmation       | did not confirm | only the agent        | stayed open       |   7 |   0 | excluded |
+```
+
+## How we judge the quarter
+
+Count each ticket opened in the quarter once. Wait for the last
+observation window to close. Divide tickets earning agent credit by
+all tickets opened, including unanswered and escalated ones.
+
+<Results objective="support" />

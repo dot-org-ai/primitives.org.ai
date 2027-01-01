@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
+import { ActionStatus } from 'digital-objects/action-status'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import {
   ActionStatuses,
@@ -646,5 +647,21 @@ describe('Actions API - Usage examples', () => {
     expect(receivedEvents).toContain('Action.created')
     expect(receivedEvents).toContain('Action.started')
     expect(receivedEvents).toContain('Action.completed')
+  })
+})
+
+describe('one Action status list', () => {
+  it('is the list in digital-objects', () => {
+    expect(ActionStatuses).toBe(ActionStatus)
+  })
+
+  it('treats refused as ended, never as failed', () => {
+    expect(isTerminal('refused')).toBe(true)
+    expect(isInProgress('refused')).toBe(false)
+    expect(canRetry('refused')).toBe(false)
+    expect(canCancel('refused')).toBe(false)
+    expect(formatActionStatus({ status: 'refused', error: 'limit used up' })).toBe(
+      'refused: limit used up'
+    )
   })
 })

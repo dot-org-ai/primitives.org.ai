@@ -136,8 +136,11 @@ const defaultGenerate: MermaidGenerateFn = async ({
  */
 function stripFence(source: string): string {
   const trimmed = source.trim()
-  const fence = trimmed.match(/^```(?:mermaid)?\s*\n?([\s\S]*?)\n?```$/i)
-  return (fence ? fence[1] ?? '' : trimmed).trim()
+  if (!/^```[^]*```$/.test(trimmed)) return trimmed
+  return trimmed
+    .slice(3, -3)
+    .replace(/^mermaid/i, '')
+    .trim()
 }
 
 // =============================================================================

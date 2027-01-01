@@ -1,6 +1,6 @@
 {
   "name": "ai-functions",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Core AI primitives for building intelligent applications",
   "type": "module",
   "main": "dist/index.js",
@@ -9,6 +9,22 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./generate": {
+      "import": "./dist/generate.js",
+      "types": "./dist/generate.d.ts"
+    },
+    "./schema": {
+      "import": "./dist/schema.js",
+      "types": "./dist/schema.d.ts"
+    },
+    "./zod3-json-schema": {
+      "import": "./dist/zod3-json-schema.js",
+      "types": "./dist/zod3-json-schema.d.ts"
+    },
+    "./stable-text": {
+      "import": "./dist/stable-text.js",
+      "types": "./dist/stable-text.d.ts"
     },
     "./embeddings": {
       "import": "./dist/embeddings.js",
@@ -21,16 +37,50 @@
     "./providers/cloudflare": {
       "import": "./dist/providers/cloudflare.js",
       "types": "./dist/providers/cloudflare.d.ts"
+    },
+    "./batch/cloudflare": {
+      "import": "./dist/batch/cloudflare.js",
+      "types": "./dist/batch/cloudflare.d.ts"
+    },
+    "./batch/memory": {
+      "import": "./dist/batch/memory.js",
+      "types": "./dist/batch/memory.d.ts"
+    },
+    "./batch/openai": {
+      "import": "./dist/batch/openai.js",
+      "types": "./dist/batch/openai.d.ts"
+    },
+    "./batch/anthropic": {
+      "import": "./dist/batch/anthropic.js",
+      "types": "./dist/batch/anthropic.d.ts"
+    },
+    "./batch/google": {
+      "import": "./dist/batch/google.js",
+      "types": "./dist/batch/google.d.ts"
+    },
+    "./batch/bedrock": {
+      "import": "./dist/batch/bedrock.js",
+      "types": "./dist/batch/bedrock.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "src/**/*.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
+    "test:live": "AI_LIVE_TESTS=true vitest run",
     "test:unit": "vitest run --exclude 'test/evals/**' --exclude 'test/e2e-*'",
-    "test:evals": "vitest run test/evals/",
-    "test:evals:primitives": "vitest run test/evals/primitives.eval.test.ts",
-    "test:evals:define": "vitest run test/evals/define-function.eval.test.ts",
+    "test:evals": "AI_LIVE_TESTS=true vitest run test/evals/",
+    "test:evals:primitives": "AI_LIVE_TESTS=true vitest run test/evals/primitives.eval.test.ts",
+    "test:evals:define": "AI_LIVE_TESTS=true vitest run test/evals/define-function.eval.test.ts",
     "eval": "tsx evals/run-evals.ts",
     "eval:fast": "tsx evals/run-evals.ts",
     "eval:all": "tsx evals/run-evals.ts --all",
@@ -46,6 +96,7 @@
     "@ai-sdk/amazon-bedrock": "^3.0.0",
     "@ai-sdk/provider": "^3.0.7",
     "@org.ai/types": "workspace:*",
+    "@types/json-schema": "^7.0.15",
     "ai": "^6.0.0",
     "ai-evaluate": "workspace:^",
     "ai-providers": "workspace:^",
@@ -53,8 +104,20 @@
     "digital-objects": "workspace:^",
     "language-models": "workspace:*",
     "yaml": "^2.8.0",
-    "zod": "^3.23.0",
+    "zod": "^3.25.76",
     "zod-to-json-schema": "^3.25.1"
+  },
+  "peerDependencies": {
+    "@aws-crypto/sha256-js": "^5.0.0 || ^6.0.0",
+    "@smithy/signature-v4": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-crypto/sha256-js": {
+      "optional": true
+    },
+    "@smithy/signature-v4": {
+      "optional": true
+    }
   },
   "optionalDependencies": {
     "oauth.do": "^0.2.1"
@@ -70,6 +133,7 @@
   "license": "MIT",
   "devDependencies": {
     "dotenv": "^17.2.3",
+    "esbuild": "0.27.0",
     "evalite": "^0.19.0",
     "tsx": "^4.0.0",
     "vitest": "^2.1.0"

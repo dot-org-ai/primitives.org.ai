@@ -1,13 +1,10 @@
 /**
  * Namespace ID Validation Tests
  *
- * Tests for validateNamespaceId() function and worker fetch handler integration.
+ * Tests for validateNamespaceId(). A namespace ID names a Durable Object.
+ * namespace.integration.ts covers the fetch handler on real Durable Objects.
  *
  * Issue: aip-b5g0
- *
- * The namespace ID is extracted from the 'ns' query parameter and used to
- * identify a Durable Object instance. Invalid namespace IDs should be rejected
- * with a 400 Bad Request response.
  *
  * Valid namespace IDs:
  * - Alphanumeric characters (a-z, A-Z, 0-9)
@@ -21,10 +18,8 @@
  * - Length > 64 characters
  */
 
-import { describe, it, expect, vi } from 'vitest'
-import { validateNamespaceId } from '../src/ns.js'
-import worker from '../src/ns.js'
-import type { Env } from '../src/ns.js'
+import { describe, it, expect } from 'vitest'
+import { validateNamespaceId } from '../src/scope.js'
 
 describe('Namespace ID Validation', () => {
   describe('validateNamespaceId()', () => {
@@ -169,139 +164,6 @@ describe('Namespace ID Validation', () => {
         expect(validateNamespaceId('a'.repeat(64))).toBe(true) // exactly at limit
         expect(validateNamespaceId('a'.repeat(65))).toBe(false) // just over
       })
-    })
-  })
-
-  describe('Worker fetch handler integration', () => {
-    const createMockEnv = (): Env => {
-      const mockStub = {
-        fetch: vi.fn().mockResolvedValue(new Response('OK')),
-      }
-
-      return {
-        NS: {
-          idFromName: vi.fn().mockReturnValue('mock-id'),
-          get: vi.fn().mockReturnValue(mockStub),
-        } as unknown as DurableObjectNamespace,
-      }
-    }
-
-    it('should allow valid namespace and forward to Durable Object', async () => {
-      const env = createMockEnv()
-      const request = new Request('https://example.com/nouns?ns=my-tenant-1')
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(200)
-      expect(env.NS.idFromName).toHaveBeenCalledWith('my-tenant-1')
-    })
-
-    it('should use default namespace when ns parameter is omitted', async () => {
-      const env = createMockEnv()
-      const request = new Request('https://example.com/nouns')
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(200)
-      expect(env.NS.idFromName).toHaveBeenCalledWith('default')
-    })
-
-    it('should return 400 for invalid namespace with dots', async () => {
-      const env = createMockEnv()
-      const request = new Request('https://example.com/nouns?ns=my.namespace')
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(400)
-      const body = await response.json()
-      expect(body.error).toBe('INVALID_NAMESPACE')
-      expect(body.message).toContain('Invalid namespace ID')
-      // Should NOT have called idFromName
-      expect(env.NS.idFromName).not.toHaveBeenCalled()
-    })
-
-    it('should return 400 for invalid namespace with slashes', async () => {
-      const env = createMockEnv()
-      const request = new Request('https://example.com/nouns?ns=namespace/v1')
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(400)
-      const body = await response.json()
-      expect(body.error).toBe('INVALID_NAMESPACE')
-      expect(env.NS.idFromName).not.toHaveBeenCalled()
-    })
-
-    it('should return 400 for invalid namespace with special characters', async () => {
-      const env = createMockEnv()
-      const request = new Request('https://example.com/nouns?ns=' + encodeURIComponent('ns@#$%'))
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(400)
-      const body = await response.json()
-      expect(body.error).toBe('INVALID_NAMESPACE')
-      expect(env.NS.idFromName).not.toHaveBeenCalled()
-    })
-
-    it('should return 400 for namespace exceeding 64 characters', async () => {
-      const env = createMockEnv()
-      const longNs = 'a'.repeat(65)
-      const request = new Request(`https://example.com/nouns?ns=${longNs}`)
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(400)
-      const body = await response.json()
-      expect(body.error).toBe('INVALID_NAMESPACE')
-      expect(env.NS.idFromName).not.toHaveBeenCalled()
-    })
-
-    it('should return 400 for empty namespace string', async () => {
-      const env = createMockEnv()
-      const request = new Request('https://example.com/nouns?ns=')
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(400)
-      const body = await response.json()
-      expect(body.error).toBe('INVALID_NAMESPACE')
-      expect(env.NS.idFromName).not.toHaveBeenCalled()
-    })
-
-    it('should return 400 for namespace with spaces', async () => {
-      const env = createMockEnv()
-      const request = new Request(
-        'https://example.com/nouns?ns=' + encodeURIComponent('my namespace')
-      )
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(400)
-      const body = await response.json()
-      expect(body.error).toBe('INVALID_NAMESPACE')
-      expect(env.NS.idFromName).not.toHaveBeenCalled()
-    })
-
-    it('should allow valid namespaces with hyphens and underscores', async () => {
-      const env = createMockEnv()
-      const request = new Request('https://example.com/nouns?ns=my-tenant_v1')
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(200)
-      expect(env.NS.idFromName).toHaveBeenCalledWith('my-tenant_v1')
-    })
-
-    it('should allow 64-character namespace (boundary test)', async () => {
-      const env = createMockEnv()
-      const maxNs = 'a'.repeat(64)
-      const request = new Request(`https://example.com/nouns?ns=${maxNs}`)
-
-      const response = await worker.fetch(request, env)
-
-      expect(response.status).toBe(200)
-      expect(env.NS.idFromName).toHaveBeenCalledWith(maxNs)
     })
   })
 })

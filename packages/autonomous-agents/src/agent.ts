@@ -7,7 +7,8 @@
  * @packageDocumentation
  */
 
-import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
+import type { AIGenerateOptions, SimpleSchema } from 'ai-functions'
 import { z } from 'zod'
 import type {
   Agent,
@@ -16,9 +17,11 @@ import type {
   AgentHistoryEntry,
   ApprovalRequest,
   ApprovalResult,
-  ApprovalStatus,
 } from './types.js'
 import { executeApproval } from './actions.js'
+import { ONLY_LOGGED } from './only-logged.js'
+import type { WorkerNotifyOutput } from 'digital-workers'
+import type { AIFunctionDefinition } from 'ai-functions'
 
 // ============================================================================
 // Zod schemas for runtime validation of AI responses
@@ -99,7 +102,8 @@ const AgenticTaskResponseSchema = z.object({
  * // Make a decision
  * const decision = await agent.decide(['feature A', 'feature B', 'feature C'], 'Which should we prioritize?')
  *
- * // Request approval
+ * // Open a request. It returns `pending` and tells nobody, whatever the approver and channel are.
+ * // To deliver it and collect the decision, use `approve` from `digital-workers`.
  * const approval = await agent.approve({
  *   title: 'Budget Request',
  *   description: 'Request $50k budget for user research',
@@ -386,6 +390,7 @@ export function Agent(config: AgentConfig): Agent {
         system: options.system || systemPrompt,
         prompt: options.prompt || '',
         temperature: options.temperature ?? temperature,
+        ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
       })
 
       recordHistory({
@@ -443,13 +448,12 @@ export function Agent(config: AgentConfig): Agent {
   }
 
   /**
-   * Send notification
+   * Write a notification to the console. It delivers nothing, and says so.
    */
-  async function notify(message: string, channel?: string): Promise<void> {
+  async function notify(message: string, channel?: string): Promise<WorkerNotifyOutput> {
     const startTime = Date.now()
 
     try {
-      // In a real implementation, this would send via the specified channel
       recordHistory({
         type: 'notification',
         action: 'notify',
@@ -457,8 +461,8 @@ export function Agent(config: AgentConfig): Agent {
         duration: Date.now() - startTime,
       })
 
-      // For now, just log
       console.log(`[${config.name}] ${message}`)
+      return ONLY_LOGGED
     } catch (error) {
       recordHistory({
         type: 'error',
@@ -563,11 +567,18 @@ async function executeAgenticTask<TResult>(
   task: string,
   context: unknown,
   systemPrompt: string,
-  tools: import('ai-functions').AIFunctionDefinition[],
+  tools: AIFunctionDefinition[],
   maxIterations: number
 ): Promise<TResult> {
   let iteration = 0
   const toolResults: unknown[] = []
+  const toolList = tools
+    .map(
+      ({ name, description, parameters }) =>
+        `\n- ${name}: ${description} Arguments: ${JSON.stringify(parameters ?? {})}`
+    )
+    .join('')
+  const system = toolList ? `${systemPrompt}\n\nAvailable tools:${toolList}` : systemPrompt
 
   while (iteration < maxIterations) {
     iteration++
@@ -583,7 +594,7 @@ async function executeAgenticTask<TResult>(
         },
         result: 'The final result if done',
       },
-      system: systemPrompt,
+      system,
       prompt: `Task: ${task}\n\nContext: ${JSON.stringify(context)}\n\nPrevious actions:\n${
         toolResults.map((r, i) => `${i + 1}. ${JSON.stringify(r)}`).join('\n') || 'None yet'
       }\n\nWhat should you do next?`,

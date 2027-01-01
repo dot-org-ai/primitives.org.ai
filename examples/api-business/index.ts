@@ -17,7 +17,6 @@
 // Use any for flexibility - these examples define the ideal API shape
 const Business = (def: any) => def
 const Product = (def: any) => def
-const Service = (def: any) => def
 const Goals = (defs: any[]) => defs
 const Vision = (def: any) => def
 const kpis = (defs: any[]) => defs
@@ -40,11 +39,6 @@ export interface Organization {
 }
 
 // $ helper placeholder
-const $ = {
-  format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
 
 // =============================================================================
 // 1. BUSINESS DEFINITION
@@ -201,9 +195,9 @@ export const APIGateway = Product({
     'Circuit breaker',
   ],
   roadmap: [
-    { name: 'GraphQL Support', status: 'in-progress', priority: 'high', targetDate: new Date('2024-Q1') },
-    { name: 'gRPC Gateway', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q2') },
-    { name: 'AI-Powered Rate Limiting', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q3') },
+    { name: 'GraphQL Support', status: 'in-progress', priority: 'high', targetDate: new Date('2024-03-31') },
+    { name: 'gRPC Gateway', status: 'planned', priority: 'medium', targetDate: new Date('2024-06-30') },
+    { name: 'AI-Powered Rate Limiting', status: 'planned', priority: 'medium', targetDate: new Date('2024-09-30') },
   ],
 })
 

@@ -6,15 +6,19 @@
  *
  * Tests are split into:
  * 1. Unit tests using memory provider for data storage (no AI mocking)
- * 2. Integration tests using real AI Gateway for embeddings (skipIf no gateway)
+ * 2. Integration tests using real embeddings (skipped without its keys)
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
-import type { DatabaseSchema } from '../src/index.js'
+import type { DatabaseSchema, EmbeddingProvider } from '../src/index.js'
+import {
+  liveProviderSkipReason,
+  liveTitle,
+} from '../../ai-functions/test/support/model-environment.js'
 
-// Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+// Embeddings of Cloudflare, and no other model
+const skipReason = liveProviderSkipReason('cloudflare')
 
 describe('ai-functions Embeddings Integration', () => {
   beforeEach(() => {
@@ -173,7 +177,7 @@ describe('ai-functions Embeddings Integration', () => {
       const embedding = await artifacts.get('Document/doc-1', 'embedding')
       expect(embedding).not.toBeNull()
       // The embedding metadata should indicate which fields were embedded
-      expect(embedding?.metadata?.fields).toEqual(['title'])
+      expect(embedding?.metadata?.['fields']).toEqual(['title'])
     })
 
     it('should skip embedding for disabled types', async () => {
@@ -212,9 +216,9 @@ describe('ai-functions Embeddings Integration', () => {
  * Real AI Gateway Integration Tests
  *
  * These tests use actual AI Gateway calls for embedding generation.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
-describe.skipIf(!hasGateway)('Real AI Gateway Embeddings Integration', () => {
+describe.skipIf(skipReason)(liveTitle('Real AI Gateway Embeddings Integration', skipReason), () => {
   beforeEach(() => {
     setProvider(createMemoryProvider({ useAiFunctions: true }))
   })
@@ -275,5 +279,101 @@ describe.skipIf(!hasGateway)('Real AI Gateway Embeddings Integration', () => {
     expect(embedding).not.toBeNull()
     // Embedding should be generated successfully
     expect((embedding?.content as number[]).length).toBeGreaterThan(0)
+  })
+})
+
+describe('changes of one record that overlap', () => {
+  const start = async () => {
+    const pending = new Map<string, { answer(): void; fail(): void }>()
+    const store = createMemoryProvider({
+      embeddingProvider: {
+        embedTexts: (texts: string[]) =>
+          new Promise((resolve, reject) =>
+            pending.set(texts[0]!, {
+              answer: () => resolve({ embeddings: [[texts[0]!.length]] }),
+              fail: () => reject(new Error('too late')),
+            })
+          ),
+      } as EmbeddingProvider,
+    })
+    const created = store.create('Post', 'a', { title: 'one' })
+    pending.get('one')!.answer()
+    await created
+    const vector = async () => (await store.getArtifact('Post/a', 'embedding'))?.content
+    expect(await vector()).toEqual([3])
+    return { store, pending, vector }
+  }
+
+  it.each(['answer', 'fail'] as const)(
+    'the newer text counts when the older is last: %s',
+    async (how) => {
+      const { store, pending, vector } = await start()
+      const older = store.update('Post', 'a', { title: 'older' })
+      const newer = store.update('Post', 'a', { title: 'newer text' })
+      await vi.waitFor(() => expect(pending.size).toBe(3))
+      pending.get('newer text')!.answer()
+      await newer
+      pending.get('older')![how]()
+      await older
+      expect(await vector()).toEqual([10])
+    }
+  )
+
+  it('a newer change that fails leaves no embedding of the older text', async () => {
+    const { store, pending, vector } = await start()
+    const older = store.update('Post', 'a', { title: 'older' })
+    const newer = store.update('Post', 'a', { title: 'newer text' })
+    await vi.waitFor(() => expect(pending.size).toBe(3))
+    pending.get('newer text')!.fail()
+    await newer
+    pending.get('older')!.answer()
+    await older
+    expect(await vector()).toBeUndefined()
+  })
+
+  it.each(['delete', 'clear'] as const)(
+    'a record that is gone gets no embedding: %s',
+    async (how) => {
+      const { store, pending, vector } = await start()
+      const updated = store.update('Post', 'a', { title: 'older' })
+      await vi.waitFor(() => expect(pending.size).toBe(2))
+      if (how === 'delete') await store.delete('Post', 'a')
+      else store.clear()
+      pending.get('older')!.answer()
+      await updated
+      expect(await vector()).toBeUndefined()
+    }
+  )
+})
+
+describe('a record without text', () => {
+  const embeddingProvider = {
+    embedTexts: async (texts: string[]) => ({ embeddings: texts.map(() => [1, 0]) }),
+  } as EmbeddingProvider
+
+  it('has no embedding of the text that it had', async () => {
+    const store = createMemoryProvider({ embeddingProvider })
+    await store.create('Post', 'a', { title: 'Cooking pasta' })
+    await store.update('Post', 'a', { title: '' })
+    expect(await store.getArtifact('Post/a', 'embedding')).toBeNull()
+    expect(await store.semanticSearch('Post', 'Cooking pasta')).toEqual([])
+  })
+
+  it('has none either after db.set() left the text out', async () => {
+    const provider = createMemoryProvider({ embeddingProvider })
+    const { db } = DB({ Post: { title: 'string?', words: 'number?' } }, { provider })
+    await db.set('Post', 'a', { title: 'Cooking pasta', words: 2 })
+    expect(await provider.getArtifact('Post/a', 'embedding')).not.toBeNull()
+    await db.set('Post', 'a', { words: 2 })
+    expect(await provider.getArtifact('Post/a', 'embedding')).toBeNull()
+    expect(await provider.semanticSearch('Post', 'Cooking pasta')).toEqual([])
+  })
+
+  it('keeps the embedding that the caller stored', async () => {
+    const store = createMemoryProvider({ embeddingProvider })
+    await store.create('Image', 'a', { width: 5 })
+    await store.setArtifact('Image/a', 'embedding', { content: [0, 1], sourceHash: 'pixels' })
+    await store.update('Image', 'a', { width: 6 })
+    expect((await store.getArtifact('Image/a', 'embedding'))?.content).toEqual([0, 1])
   })
 })
