@@ -1,22 +1,23 @@
-# Migrating ai-evaluate from 2.x to 3.0
+# Migrating ai-evaluate from 2.4 to 2.7.0
 
-3.0 makes Cloudflare Dynamic Workers the one code path. The `evaluate()` that
+2.7.0 makes Cloudflare Dynamic Workers the one code path. The `evaluate()` that
 ships to Cloudflare is the `evaluate()` that runs locally: `ai-evaluate/node`
 loads it into a Miniflare 5 host worker with a real `worker_loaders` binding
 instead of running a separate dev template through a per-call Miniflare 3
 instance. Everything below follows from that.
 
-Every breaking change is listed here with its 2.x form, its 3.0 form and what
-to do. The [CHANGELOG](./CHANGELOG.md) has the per-change detail; the
-[README](./README.md) documents the 3.0 API.
+Every breaking change is listed here with its 2.4 form, its 2.7.0 form and what
+to do. Versions 3.0.0 and 3.1.0 were never published to npm: their changes first
+appear in 2.7.0. The [CHANGELOG](./CHANGELOG.md) has the per-change detail; the
+[README](./README.md) documents the 2.7.0 API.
 
 ## At a glance
 
-| 2.x                                                                 | 3.0                                                                                                                                            |
+| 2.4                                                                 | 2.7.0                                                                                                                                          |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `miniflare@^3` (optional), `esbuild` (optional), Node 18+           | `miniflare@5.20261217.1` (optional), no esbuild, **Node >= 22.19**                                                                             |
-| `env.LOADER` / `env.TEST` accepted as aliases                       | `env.loader` / `env.test` only                                                                                                                 |
-| Per-call Miniflare instance; `configurePool`, `warmPool`, ...       | One Miniflare 5 host worker per process; `dispose()`, `createLocalRuntime()`                                                                   |
+| `env.LOADER` / `env.TEST`                                           | `env.loader` / `env.test`; the old names still work and are deprecated                                                                         |
+| Per-call Miniflare instance                                         | One Miniflare 5 host worker per process; `dispose()`, `createLocalRuntime()`                                                                   |
 | Separate dev worker template (`generateDevWorkerCode`)              | One template; the embedded test runner is `testRunner: 'embedded'` (`buildWorkerTemplate({ dev: true })`)                                      |
 | `fetch: string[]` enforced by a patched `fetch` inside the isolate  | Enforced by the runtime as the loaded worker's `globalOutbound`; host must `export { OutboundGateway } from 'ai-evaluate/worker'`              |
 | `imports: ['lodash']` exposes packages as globals via esm.sh        | `dependencies: { lodash: '4.17.21' }` + real `import`; bundled by `@cloudflare/worker-bundler`; `imports` deprecated (still works, warns once) |
@@ -28,7 +29,7 @@ to do. The [CHANGELOG](./CHANGELOG.md) has the per-change detail; the
 
 ## Requirements
 
-| Environment                  | 2.x                                 | 3.0                                                                                                                                                           |
+| Environment                  | 2.4                                 | 2.7.0                                                                                                                                                         |
 | ---------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cloudflare Workers           | wrangler v4, `worker_loaders`       | the same, plus a compatibility date of `2025-11-17` or later where `fetch` allowlists, `outboundRpc` or `facet` are used (`ctx.exports`)                      |
 | Node.js (`ai-evaluate/node`) | Node 18+, `miniflare@^3`, `esbuild` | **Node >= 22.19**, `miniflare@5.20261217.1` (optional dependency; older Node skips it at install time and `evaluate()` reports `MINIFLARE_UNAVAILABLE_ERROR`) |
@@ -41,15 +42,16 @@ into your artifact. Keep `miniflare` external when you bundle.
 
 ```bash
 pnpm remove esbuild            # if you added it for ai-evaluate
-pnpm add ai-evaluate@3 miniflare@5.20261217.1   # Node >= 22.19
+pnpm add ai-evaluate@2.7 miniflare@5.20261217.1   # Node >= 22.19
 ```
 
 ## Breaking changes
 
-### 1. Host env: the `LOADER` / `TEST` aliases are gone
+### 1. Host env: `LOADER` / `TEST` are deprecated
 
-`evaluate(options, env)` reads exactly `env.loader` (the `worker_loaders`
-binding) and `env.test` (the optional ai-tests service binding).
+`evaluate(options, env)` reads `env.loader` (the `worker_loaders` binding) and
+`env.test` (the optional ai-tests service binding). Without them it still takes
+`LOADER` and `TEST`, if they are bindings. Rename them when you can:
 
 ```jsonc
 // wrangler.jsonc - before
@@ -58,37 +60,15 @@ binding) and `env.test` (the optional ai-tests service binding).
 "worker_loaders": [{ "binding": "loader" }]
 ```
 
-```ts
-// before
-interface Env {
-  LOADER: unknown
-  TEST?: unknown
-}
-// after
-interface Env {
-  loader: unknown
-  test?: unknown
-}
-```
-
-A host env that only has `LOADER` now fails with
-`` Sandbox requires worker_loaders binding `loader` `` (an error result, before
-any loader call). The `SandboxEnv` type no longer has the uppercase keys, so
-this is a type error as well as a runtime one. `ai-functions`' `runInSandbox`
-follows: an env without `env.loader` takes the Node fallback.
-
-### 2. Local runtime: one Miniflare 5 host, no pool API
+### 2. Local runtime: one Miniflare 5 host
 
 `ai-evaluate/node` exports exactly `evaluate`, `createEvaluator`,
 `createLocalRuntime`, `dispose` and the error constants `WEDGED_HOST_ERROR`,
 `DISPOSED_HOST_ERROR`, `MINIFLARE_UNAVAILABLE_ERROR`.
 
-- **Removed:** `src/miniflare-pool.ts` and its API - `configurePool`,
-  `getPoolConfig`, `getPoolStats`, `warmPool`, `acquireInstance`,
-  `disposePool`, `resetPool`, `PoolConfig`, `WorkerOptions`,
-  `OutboundServiceHandler`. There is nothing to pool: one host worker per
-  process is created lazily on the first call and reused (the 2.x test suite
-  went from ~100s to ~13s).
+- **Changed:** one host worker per process is created lazily on the first call
+  and reused. The pool of Miniflare instances that 2.4 had inside is gone. No
+  entry of 2.4 exported its functions.
 - **Removed:** the `process.on('exit' | 'SIGINT' | 'SIGTERM')` handlers that
   importing the Node entry installed. An idle host is unref'd and does not
   keep the process alive, so most callers need no shutdown code. `dispose()`
@@ -103,14 +83,6 @@ follows: an env without `env.loader` takes the Node fallback.
   `HOST_WORKER_NAME` are no longer exported from any entry.
 
 ```ts
-// before
-import { configurePool, warmPool, disposePool, evaluate } from 'ai-evaluate/node'
-configurePool({ maxInstances: 4 })
-await warmPool(2)
-// ... process.on('exit') handlers installed for you
-await disposePool()
-
-// after
 import { evaluate, dispose, createLocalRuntime } from 'ai-evaluate/node'
 const result = await evaluate({ script: 'return 1' }) // host created on first use
 await dispose() // optional
@@ -122,8 +94,8 @@ await runtime.dispose()
 
 ### 3. Fetch allowlists are enforced by a gateway, not by code in the isolate
 
-2.x rebound `globalThis.fetch` inside the sandbox and kept the original as
-`__originalFetch__` in module scope, where sandboxed code could reach it. 3.0
+2.4 rebound `globalThis.fetch` inside the sandbox and kept the original as
+`__originalFetch__` in module scope, where sandboxed code could reach it. 2.7.0
 generates no fetch control at all: the policy is the loaded worker's
 `globalOutbound` - `null` for `fetch: false | null`, and for an allowlist (or
 `outboundRpc`) a loopback stub of the **`OutboundGateway` entrypoint of the
@@ -144,12 +116,12 @@ already, so allowlists work locally with no setup.
 
 **What changes for the sandboxed code:**
 
-| `fetch`          | 2.x rejection                                          | 3.0 rejection                                                      |
+| `fetch`          | 2.4 rejection                                          | 2.7.0 rejection                                                    |
 | ---------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
 | `false` / `null` | `fetch is disabled in this sandbox`                    | workerd's own message (`... not permitted to access the internet`) |
 | `string[]`       | `Network access blocked: domain not in allowlist. ...` | unchanged                                                          |
 
-`outboundRpc` (declared in 2.x, never wired) now works: it is asked first for
+`outboundRpc` (declared in 2.4, never wired) now works: it is asked first for
 every request; a `Response` answers, `null` falls through to the `fetch`
 policy. It is a host function, so `ai-evaluate/node` without a host env
 rejects it, and it cannot be combined with `isolation: 'cached'`
@@ -159,12 +131,13 @@ rejects it, and it cannot be combined with `isolation: 'cached'`
 field of `BuildWorkerOptions` (`buildWorkerTemplate` / `buildWorkerBundle`);
 internally `generateDomainCheckCode`, `generateFetchControlCode` and the
 `fetch` option of `generateWorkerCode`. A static template has no network
-policy of its own: load it with a `globalOutbound`.
+policy of its own: load it with a `globalOutbound`. Any other value than `true`
+in `fetch` now throws.
 
 ### 4. `isolation` defaults to `'fresh'`; ids are `workerCodeId(spec)`
 
 2.4.0 reused one cached isolate per distinct worker code (`LOADER.get` with a
-content hash). 3.0 loads a **new isolate per call** by default
+content hash). 2.7.0 loads a **new isolate per call** by default
 (`isolation: 'fresh'`, `loader.load(spec)`), because a reused isolate carries
 the user module's module-scope state into the next evaluation. Opt back into
 reuse - the per-unique-worker cost control - with `isolation: 'cached'`, for
@@ -202,10 +175,10 @@ without a host env rejects `bindings` (its JSON boundary cannot carry a stub).
 ### 6. `imports` (globals) is deprecated in favour of `dependencies` + `import`
 
 ```ts
-// 2.x - still works in 3.0, prints a one-time deprecation warning
+// 2.4 - still works in 2.7.0, prints a one-time deprecation warning
 await evaluate({ imports: ['lodash'], script: 'return _.chunk([1, 2], 1)' }, env)
 
-// 3.0
+// 2.7.0
 await evaluate(
   {
     module: `import { chunk } from 'lodash'; export const pairs = chunk([1, 2], 1)`,
@@ -225,7 +198,7 @@ announces itself with a `warn` log. `ai-evaluate/node` no longer rewrites bare
 
 ### 7. The dev worker template is gone
 
-There is one generated worker. What the 2.x "dev" template did - run tests on
+There is one generated worker. What the 2.4 "dev" template did - run tests on
 an embedded vitest-compatible runner because no `test` binding was around - is
 now `generateWorkerCode({ testRunner: 'embedded' })`, which `evaluate()`
 selects automatically when `env.test` is absent. The internal alias
@@ -234,7 +207,7 @@ selects automatically when `env.test` is absent. The internal alias
 
 ### 8. Facets: `SandboxHost` is required for `facet`, and the REPL uses one
 
-New in 3.0, but the REPL depends on it, so its requirements are breaking for
+New in 2.7.0, but the REPL depends on it, so its requirements are breaking for
 REPL users on Cloudflare:
 
 - A Worker that calls `evaluate()` with `facet` (or hosts `createReplSession`)
@@ -268,18 +241,19 @@ REPL users on Cloudflare:
 `evaluate()` now calls `validateOptions` first (sizes, `timeout`, `limits`,
 compatibility settings, `tails`, `dependencies`, `imports`, `modules`,
 `bindings`, `env`) and reports a `ValidationError` as an error result
-(`success: false`, `error` naming the option) - 2.x forwarded some of these
+(`success: false`, `error` naming the option) - 2.4 forwarded some of these
 and let the worker fail. The worker's response is checked too
 (`assertEvaluateResult`): a malformed one is reported as
 `Invalid EvaluateResult: ...`.
 
 ### 10. Behaviour the dev template had masked (fixed, may change results)
 
-Because local and production now run the same bytes, three 2.x local-only
+Because local and production now run the same bytes, three 2.4 local-only
 behaviours are gone: script/module evaluation without tests now declares
 `exports` (`exports.add = ...` + `script: 'return add(2, 3)'` works on both
 paths), the `fetch` option is honoured on the Workers path, and
-`console.debug` is captured. Logs no longer leak between requests on a
+`console.debug` is captured. A script whose last line is one expression, such as
+`1 + 1`, gives its value on both paths, and not only in Node. Logs no longer leak between requests on a
 reused isolate.
 
 ## New options
@@ -308,56 +282,35 @@ is under "Exports" in the README and pinned by `test/index.test.ts`.
 
 ## Removed symbols
 
-| Entry                      | Removed                                                                                                                                                                                            | Use instead                                                            |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `ai-evaluate` (types)      | `SandboxEnv.LOADER`, `SandboxEnv.TEST`                                                                                                                                                             | `SandboxEnv.loader`, `SandboxEnv.test`                                 |
-| `ai-evaluate/node`         | `configurePool`, `getPoolConfig`, `getPoolStats`, `warmPool`, `acquireInstance`, `disposePool`, `resetPool`, `PoolConfig`, `WorkerOptions`, `OutboundServiceHandler` (the `miniflare-pool` module) | `dispose()`, `createLocalRuntime()`                                    |
-| `ai-evaluate/node`         | the `process.on('exit' / 'SIGINT' / 'SIGTERM')` handlers installed on import                                                                                                                       | nothing needed; `dispose()` to release early                           |
-| `ai-evaluate/node`         | `bundleHostWorker`, `loadHostWorker`, `HOST_MODULE`, `HOST_WORKER_NAME` (internal)                                                                                                                 | -                                                                      |
-| `ai-evaluate/static`       | `getDomainCheckCode`, `BuildWorkerOptions.fetch`                                                                                                                                                   | the loader's `globalOutbound` (`fetch` option of `evaluate()`)         |
-| `ai-evaluate/repl`         | `ReplEvalResult.exports`; `buildContextModule` (internal)                                                                                                                                          | `ReplSession.sandboxId` / a facet; the value is the last expression    |
-| internal (worker-template) | `generateDevWorkerCode`, `generateDomainCheckCode`, `generateFetchControlCode`, `generateSandboxId`, the `fetch` option of `generateWorkerCode` / `buildWorkerTemplate`                            | `generateWorkerCode({ testRunner: 'embedded' })`, `workerCodeId(spec)` |
-| `package.json`             | `optionalDependencies.esbuild`; `miniflare@^3`                                                                                                                                                     | `miniflare@5.20261217.1`, Node >= 22.19                                |
+| Entry                      | Removed                                                                                                                                                                 | Use instead                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `ai-evaluate/node`         | the `process.on('exit' / 'SIGINT' / 'SIGTERM')` handlers installed on import                                                                                            | nothing needed; `dispose()` to release early                           |
+| `ai-evaluate/node`         | `bundleHostWorker`, `loadHostWorker`, `HOST_MODULE`, `HOST_WORKER_NAME` (internal)                                                                                      | -                                                                      |
+| `ai-evaluate/static`       | `getDomainCheckCode`, `BuildWorkerOptions.fetch`                                                                                                                        | the loader's `globalOutbound` (`fetch` option of `evaluate()`)         |
+| `ai-evaluate/repl`         | `ReplEvalResult.exports`; `buildContextModule` (internal)                                                                                                               | `ReplSession.sandboxId` / a facet; the value is the last expression    |
+| internal (worker-template) | `generateDevWorkerCode`, `generateDomainCheckCode`, `generateFetchControlCode`, `generateSandboxId`, the `fetch` option of `generateWorkerCode` / `buildWorkerTemplate` | `generateWorkerCode({ testRunner: 'embedded' })`, `workerCodeId(spec)` |
+| `package.json`             | `optionalDependencies.esbuild`; `miniflare@^3`                                                                                                                          | `miniflare@5.20261217.1`, Node >= 22.19                                |
 
 Deprecated (still present, warns once): `EvaluateOptions.imports`,
-`ReplSession.getContext()`.
+`ReplSession.getContext()`. Deprecated without a warning: `SandboxEnv.LOADER`,
+`SandboxEnv.TEST`.
 
-## Versioning: only `ai-evaluate` goes to 3.0.0
-
-`ai-evaluate` was in the fixed changeset group with `ai-functions`,
-`ai-database`, `ai-workflows` and the other core packages, so a major here
-would have cascaded all 18 of them to 3.0.0. The release decision (aip-263g.12)
-is the opposite: `.changeset/config.json` removes `ai-evaluate` from the fixed
-group, so `changeset version` bumps
-
-- `ai-evaluate` to **3.0.0**;
-- the packages that depend on it - `ai-functions` (`workspace:^`, published as
-  `^3.0.0`) and the `ai-primitives` umbrella (`workspace:*`) - by the dependency
-  range change plus their own changesets; the fixed group moves together with
-  `ai-functions` (a minor: `disposeSandbox()` and the `env.loader`-only
-  routing);
-- nothing else.
-
-What that means for `ai-functions` users, even though its version is not a
-new major:
+## What changes for `ai-functions`
 
 - `ai-functions` routes all dynamic code execution through `ai-evaluate`
   (ADR-0010). Its Node fallback (`runInSandbox` without an env) now needs
-  Miniflare 5, so **`ai-functions` on Node requires Node >= 22.19**; the monorepo
-  root `engines.node` moved with it.
-- `ai-functions`' `runInSandbox(options, env)` no longer honours `env.LOADER`
-  / `env.TEST`; an env without `env.loader` takes the Node fallback.
-
-Both are stated in the `ai-functions` changeset so they appear in its
-CHANGELOG entry.
+  Miniflare 5, so **`ai-functions` on Node requires Node >= 22.19**. This also
+  holds for `ai-functions` 2.4.0, whose range `^2.4.0` takes this version.
+- Everything else that `ai-functions` 2.4.0 does with the sandbox works with
+  this version as it is, also with a binding named `LOADER`.
 
 ## Checklist
 
 - [ ] Node >= 22.19; `miniflare@5.20261217.1` installed where `ai-evaluate/node` is used; `esbuild` removed
-- [ ] `worker_loaders` binding renamed to `loader` (and ai-tests to `test`); `Env` types updated
+- [ ] `worker_loaders` binding renamed to `loader` (and ai-tests to `test`), and the `Env` types (optional; the old names still work)
 - [ ] `export { OutboundGateway } from 'ai-evaluate/worker'` in every Worker using `fetch: string[]`, `outboundRpc` or a token in `sdk`; compatibility date >= `2025-11-17`
 - [ ] `export { SandboxHost }` + Durable Object binding and migration where `facet` or the REPL is used
-- [ ] Pool calls (`configurePool` / `warmPool` / `disposePool` / ...) removed; `dispose()` in test teardown if you want the host gone early
+- [ ] `dispose()` in test teardown if you want the host gone early
 - [ ] Code that relied on a reused isolate (module-scope state across calls) passes `isolation: 'cached'`
 - [ ] Non-string `env` values moved to `bindings` (stubs) or dropped (raw bindings wrapped in a `WorkerEntrypoint`)
 - [ ] `imports: [...]` migrated to `dependencies` + `import` syntax (optional; the old form warns)

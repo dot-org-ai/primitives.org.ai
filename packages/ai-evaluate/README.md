@@ -4,12 +4,11 @@
 
 Runtime sandboxed execution of AI-generated (or otherwise untrusted) code in V8 isolates, backed by Cloudflare Workers `worker_loaders` in production and Miniflare locally.
 
-> **Upgrading from 2.x?** 3.0 runs the same `evaluate()` locally and in
-> production, requires Node >= 22 (>= 22.19 and Miniflare 5 for
-> `ai-evaluate/node`), drops the `LOADER` / `TEST`
-> env aliases and the miniflare-pool API, and enforces fetch allowlists with a
-> host-side gateway. See [MIGRATION.md](./MIGRATION.md) for every breaking
-> change and what to do about it.
+> **Upgrading from 2.4?** Version 2.7.0 runs the same `evaluate()` locally and in
+> production. It requires Node >= 22 (>= 22.19 and Miniflare 5 for
+> `ai-evaluate/node`), and a gateway on the side of the host applies the list of
+> `fetch`. See [MIGRATION.md](./MIGRATION.md) for every breaking change and what
+> to do about it.
 
 ## Lifecycle
 
@@ -262,7 +261,7 @@ with the binding they proxy to ai-tests over RPC (`testRunner: 'rpc'`).
 
 ### Host env: `loader` and `test`
 
-`evaluate(options, env)` reads exactly two bindings from the host env (the
+`evaluate(options, env)` reads two bindings from the host env (the
 `OutboundGateway` and `SandboxHost` exports are reached as loopback bindings,
 `ctx.exports`, not through env):
 
@@ -273,10 +272,8 @@ interface SandboxEnv {
 }
 ```
 
-**3.0 breaking change:** the uppercase aliases `LOADER` and `TEST` accepted by
-2.x are gone. A wrangler config with `"worker_loaders": [{ "binding": "LOADER" }]`
-now fails with "Sandbox requires worker_loaders binding `loader`" - rename the
-binding to `loader` (and an ai-tests service binding to `test`).
+The names of version 2.4, `LOADER` and `TEST`, still work when `loader` or `test`
+is absent. They are deprecated.
 
 ## API Reference
 
@@ -536,7 +533,7 @@ across evaluations of the same spec - `let`/`const` bindings, exported arrays
 and objects, the `exports` record, and anything on `globalThis`. Only `script`
 locals and captured logs are per-request. A `let n = 0; export const inc = () =>
 ++n` module returns `1`, then `2`, then `3` under `'cached'`; under `'fresh'`
-(the default, and the 2.x behaviour) every call returns `1`.
+(the default, and the 2.4 behaviour) every call returns `1`.
 
 ```typescript
 import { evaluate, buildWorkerCode, workerCodeId } from 'ai-evaluate'
@@ -611,7 +608,7 @@ version per package across the tree), text-only tarball extraction (no
 `.wasm` / `.node` files), and no PAX tar headers (paths over 100 characters
 are dropped).
 
-**`imports` (deprecated).** The 2.x option still works: bare specifiers
+**`imports` (deprecated).** The 2.4 option still works: bare specifiers
 (`lodash`, `dayjs@1.11.10`, `@faker-js/faker`) are treated as `dependencies`
 and resolved the same way; http(s) URLs are fetched as-is on both paths. Each
 package is additionally aliased onto `globalThis` under its name (`lodash` →
@@ -620,7 +617,7 @@ the last one also as `pkg`). This aliasing prints a one-time deprecation
 warning; prefer `dependencies` and `import`.
 
 ```typescript
-// 2.x style, still supported
+// 2.4 style, still supported
 await evaluate({ imports: ['lodash'], script: 'return _.chunk([1, 2], 1)' }, env)
 
 // Full URLs (custom CDNs) are fetched as-is and exposed the same way

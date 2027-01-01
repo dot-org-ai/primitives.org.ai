@@ -27,7 +27,7 @@ This repository holds no evidence of production use, so nothing below is called 
 | [`ai-workflows`](./packages/ai-workflows)                 | 2.6.0   | Event-driven workflows, schedules and state machines   | 4       |
 | [`digital-tools`](./packages/digital-tools)               | 2.6.0   | Tool types and providers for people and agents         | 4       |
 | [`ai-providers`](./packages/ai-providers)                 | 2.6.0   | Provider registry with Cloudflare AI Gateway support   | 3       |
-| [`ai-evaluate`](./packages/ai-evaluate)                   | 3.1.0   | Runs generated or untrusted code in V8 isolates        | 2       |
+| [`ai-evaluate`](./packages/ai-evaluate)                   | 2.7.0   | Runs generated or untrusted code in V8 isolates        | 2       |
 | [`services-as-software`](./packages/services-as-software) | 2.6.0   | Defines services with endpoints, pricing and orders    | 2       |
 | [`@graphdl/core`](./packages/graphdl)                     | 0.5.0   | TypeScript DSL for entity graphs                       | 2       |
 | [`digital-products`](./packages/digital-products)         | 2.6.0   | Defines apps, APIs, content, sites and other products  | 2       |
@@ -57,7 +57,7 @@ This repository holds no evidence of production use, so nothing below is called 
 Open P0 and P1 bugs on 22 December 2026. `bd show <id>` has the details.
 
 - **aip-v9fb**: nine packages cannot be installed from npm, because they need `org.ai` 0.0.1, which was published with `workspace:` ranges that npm cannot install. This is fixed here and reaches npm with the next release.
-- **aip-43bj**: `ai-evaluate` is at 3.1.0 here and 2.4.0 on npm. The owner still has to agree to the step from 2.x to 3.x before it is published.
+- **aip-43bj**: `ai-evaluate` goes from 2.4.0 on npm to 2.7.0. Its numbers 3.0.0 and 3.1.0 were never published.
 
 ## Done from the earlier roadmap
 

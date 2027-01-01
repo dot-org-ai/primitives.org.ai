@@ -1,5 +1,5 @@
 /**
- * ai-evaluate v3.2.0
+ * ai-evaluate v2.7.0
  * Static worker template for evaluate.workers.do
  *
  * @license MIT

@@ -530,7 +530,7 @@
 - Updated dependencies [eb479ad]
 - Updated dependencies [ac62e79]
 - Updated dependencies [e8d2db4]
-  - ai-evaluate@3.2.0
+  - ai-evaluate@2.7.0
   - language-models@2.7.0
   - ai-providers@2.7.0
   - digital-objects@1.3.0

@@ -235,7 +235,7 @@
 - Updated dependencies [e8d2db4]
 - Updated dependencies [b3cfd42]
 - Updated dependencies [ea92d94]
-  - ai-evaluate@3.2.0
+  - ai-evaluate@2.7.0
   - ai-functions@2.7.0
   - autonomous-agents@2.7.0
   - human-in-the-loop@2.7.0

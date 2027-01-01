@@ -15,8 +15,8 @@
   // Keep workers.dev enabled for testing
   "workers_dev": true,
 
-  // Worker loader for dynamic sandbox execution. ai-evaluate 3.0 reads exactly
-  // `env.loader`: the 2.x `LOADER` alias is gone.
+  // Worker loader for dynamic sandbox execution. ai-evaluate reads it as
+  // `env.loader`.
   "worker_loaders": [
     { "binding": "loader" }
   ],

@@ -55,9 +55,9 @@ Two clearly separated paths preserve the determinism boundary:
 
 ### The env boundary
 
-> **Addendum (ai-evaluate 3.0, aip-263g):** the bindings are `env.loader` and
-> `env.test`; the uppercase `LOADER` / `TEST` aliases this ADR names were
-> removed in 3.0, and `runInSandbox` switches on `env.loader` only. The Node
+> **Addendum (ai-evaluate 2.7.0, aip-263g):** the bindings are `env.loader` and
+> `env.test`; the uppercase `LOADER` / `TEST` this ADR names are deprecated and
+> count only when the lowercase ones are absent. The Node
 > fallback holds one `createLocalRuntime()` handle from `ai-evaluate/node`,
 > which requires Node >= 22 (Miniflare 5). See
 > `packages/ai-evaluate/MIGRATION.md`.

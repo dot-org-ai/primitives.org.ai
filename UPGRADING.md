@@ -41,14 +41,34 @@ Steps 4 and 7 concern you only if you deploy a Worker or Durable Object from the
 
 For `ai-evaluate`, and `ai-functions` if you run generated code.
 
-`ai-evaluate` has a new major version. Follow its [migration guide](./packages/ai-evaluate/MIGRATION.md). In short:
+`ai-functions` 2.4.0 asks for `ai-evaluate` `^2.4.0`, so a new installation of it also gets version 2.7.0. The full list of changes is in the [migration guide](./packages/ai-evaluate/MIGRATION.md). In short:
 
 - Use Node 22 or later. In Node, `ai-functions` also needs this to run generated code.
-- In your Wrangler configuration, rename the `worker_loaders` binding `LOADER` to `loader`, and the service binding `TEST` to `test`.
+- In your Wrangler configuration, rename the `worker_loaders` binding `LOADER` to `loader`, and the service binding `TEST` to `test`. The old names still work, but are deprecated.
 - If you pass a list to `fetch`, use `outboundRpc`, or (**2.7.0**) pass a token in `sdk`, add `export { OutboundGateway } from 'ai-evaluate/worker'` to your Worker and set `compatibility_date` to `2025-11-17` or later.
 - If your Worker uses `createReplSession()`, it also needs `SandboxHost`, with a Durable Object binding and a migration.
 - `env` takes only strings. Put other values in `bindings`.
 - Each call gets a new isolate. If your code needs the state of an earlier call, pass `isolation: 'cached'`.
+
+These errors tell you what to change in code for `ai-evaluate` 2.4. Most are the `error` of the result:
+
+| Error                                                                                    | What to do                                                                                                                  |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `ai-evaluate/node needs 'miniflare'`                                                     | Use Node 22.19 or later, and install the optional dependency `miniflare`.                                                   |
+| `fetch allowlist, outboundRpc and the tokens in sdk need the OutboundGateway entrypoint` | Add the export to your Worker, as above.                                                                                    |
+| `facet needs the SandboxHost Durable Object`                                             | The same for `createReplSession()` in a Worker.                                                                             |
+| `Network access blocked: domain not in allowlist`                                        | The code asks for a host that the list of `fetch` does not have. Add it if you want that.                                   |
+| `This worker is not permitted to access the internet`                                    | `fetch` is `false` or `null`. In Node, the text was `Network access blocked: fetch is disabled in this sandbox`.            |
+| `Timeout: Script execution exceeded 5000ms`                                              | The limit now also holds in a Worker. Set `timeout`, up to 60000.                                                           |
+| `timeout must be a positive number`, `timeout exceeds maximum allowed value of 60000ms`  | Leave `timeout` out for 5000, or set it from 1 to 60000.                                                                    |
+| `env.A must be a string`                                                                 | Move the value to `bindings`, or make it a string.                                                                          |
+| `env.TEST is reserved for the ai-tests service binding`                                  | Choose another name for the variable.                                                                                       |
+| `No model to ask`                                                                        | `ai.generate()` in the sandbox gave a made-up answer. Set `aiGatewayUrl` in `sdk`.                                          |
+| `outboundRpc needs a live worker_loaders binding`                                        | `ai-evaluate/node` ignored the option. Leave it out there, or pass an `env` with `loader`.                                  |
+| `A template cannot limit the network`                                                    | `buildWorkerTemplate()` and `buildWorkerBundle()` have no `fetch` option any more. Load the worker with a `globalOutbound`. |
+| `getDomainCheckCode` is not exported                                                     | It is gone from `ai-evaluate/static`. Use the `fetch` option of `evaluate()`, or a `globalOutbound`.                        |
+
+When a script throws and there are no `tests`, `logs` no longer has an entry `Script error: …`: read `error`. In a Worker, a `module` that throws no longer fails the call: `logs` has an entry `Module error: …`.
 
 ### Step 2: Workflow conditions
 
@@ -188,13 +208,13 @@ For `ai-providers`, `ai-functions`, `ai-evaluate`, `digital-workers` and `digita
 
 **Version 2.6.0** concerns `ai-providers`, `ai-functions` and `ai-evaluate`, if others could choose the name of the model in your app, or the code that `ai-evaluate` runs.
 
-Before version 2.6.0, and 3.1.0 of `ai-evaluate`, such a name could send a key to another address. Update first, then replace these keys:
+Before version 2.6.0 such a name could send a key to another address. Update first, then replace these keys:
 
 - the token of your gateway, `AI_GATEWAY_TOKEN` or `aiGatewayToken`
 - `CLOUDFLARE_API_TOKEN`, if you use models of Cloudflare with `ai-providers`, also through `ai-functions`
 - the key of Google, if you use models of Google
 
-**Code in the sandbox of `ai-evaluate` can read the tokens in `sdk`,** `aiGatewayToken` and `token`, in each version up to 3.1.0, which came with 2.6.0. If you ran code of others or of a model with one of them, replace it. **2.7.0:** The tokens stay outside of the sandbox. Until then, leave them out for such code, or give one that can do nothing else and has a limit. See [what the code can read](./packages/ai-evaluate/README.md#what-the-code-can-read).
+**Code in the sandbox of `ai-evaluate` can read the tokens in `sdk`,** `aiGatewayToken` and `token`, in each version before 2.7.0. If you ran code of others or of a model with one of them, replace it. **2.7.0:** The tokens stay outside of the sandbox. Until then, leave them out for such code, or give one that can do nothing else and has a limit. See [what the code can read](./packages/ai-evaluate/README.md#what-the-code-can-read).
 
 **2.7.0:** This version stops more ways in which a key could reach another host. Update to it first, then replace:
 
@@ -351,7 +371,7 @@ The answer has `errors`, the number of records that still have no embedding. If 
 
 Many functions reported a success or an answer that did not exist. They now throw, or say so in the result.
 
-Version 2.6.0 has the changes without a mark (`ai-evaluate` 3.1.0, `digital-objects` 1.2.0, `autonomous-startups` 0.3.0). It was not published to npm, so version 2.7.0 is the first there with these changes. Those with **2.7.0** are new in it (`ai-evaluate` 3.2.0, `digital-objects` 1.3.0, `autonomous-startups` 0.3.1). The changelogs of the packages have the full list.
+Version 2.6.0 has the changes without a mark (`digital-objects` 1.2.0, `autonomous-startups` 0.3.0). It was not published to npm, so version 2.7.0 is the first there with these changes. Those with **2.7.0** are new in it (`digital-objects` 1.3.0, `autonomous-startups` 0.3.1). The changelogs of the packages have the full list.
 
 ### From 2.6.0 to 2.7.0
 

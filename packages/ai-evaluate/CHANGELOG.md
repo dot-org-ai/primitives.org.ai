@@ -1,8 +1,18 @@
 # ai-evaluate
 
-## 3.2.0
+## 2.7.0
+
+This is the first version on npm after 2.4.0. It has the changes of 3.0.0 and 3.1.0 below, which were never published.
 
 ### Minor Changes
+
+- Programs for version 2.4 need fewer changes:
+
+  - The bindings `LOADER` and `TEST` work again when `loader` or `test` is absent. They are deprecated.
+  - A `worker_loaders` binding that only has `get()` works with `isolation: 'fresh'`.
+  - A script whose last line is one expression, such as `1 + 1`, gives its value without `return`, also on Workers.
+  - Without `tests`, the script sees what `module` declares without `export`.
+  - `buildWorkerTemplate()` and `buildWorkerBundle()` throw for a `fetch` that is not `true`, because they no longer have this option. Load the worker with a `globalOutbound`.
 
 - 7b7138e: Warnings about packages hide two more forms of an address that can have a password in it: `file://` and `virtual://` with a user, and an address with a colon after the host and no port, such as `https://user:password`. They show `(address)`. An address of esm.sh or registry.npmjs.org with a line and column, such as `:10:5:`, is no longer hidden.
 - a7419a7: An error on the console no longer has all its fields. An HTTP client puts the headers of the request there.
@@ -84,6 +94,8 @@
   When the AI Gateway does not answer, the error says which address was asked. It said only `Network connection lost`. A login in `sdk.aiGatewayUrl` is now an error: it was left out of the request without a word.
 
 ## 3.1.0
+
+Version 3.1.0 was never published to npm. Its changes first appear in version 2.7.0.
 
 ### Minor Changes
 
@@ -188,6 +200,8 @@
 - 6cfb42b: Make the ai-tests service work over RPC. The runner keeps callbacks that a caller passes over a service binding, and `describe()` waits for a suite whose callback is asynchronous. In `ai-evaluate`, sandboxed tests that run on the `test` binding keep their suite names and hooks, and an assertion fails its test even when the test does not await it.
 
 ## 3.0.0
+
+Version 3.0.0 was never published to npm. Its changes first appear in version 2.7.0.
 
 ### Major Changes
 
