@@ -1856,14 +1856,15 @@ export function buildNLQueryContext(schema: ParsedSchema, targetType?: string): 
 export async function executeNLQuery<T>(
   question: string,
   schema: ParsedSchema,
-  targetType?: string
+  targetType?: string,
+  getProvider: () => Promise<DBProvider> = resolveProvider
 ): Promise<NLQueryResult<T>> {
   // Import applyFilters for MongoDB-style filter support
   const { applyFilters } = await import('./schema/nl-query-generator.js')
 
   // If no AI generator configured, fall back to search
   if (!nlQueryGenerator) {
-    const provider = await resolveProvider()
+    const provider = await getProvider()
     const results: T[] = []
 
     // Simple heuristic for common "list all" patterns in fallback mode
@@ -1906,7 +1907,7 @@ export async function executeNLQuery<T>(
   const plan = await nlQueryGenerator(question, context)
 
   // Execute the plan
-  const provider = await resolveProvider()
+  const provider = await getProvider()
   let results: T[] = []
 
   for (const typeName of plan.types) {
@@ -1937,14 +1938,18 @@ export async function executeNLQuery<T>(
 /**
  * Create a natural language query function for a specific type
  */
-export function createNLQueryFn<T>(schema: ParsedSchema, typeName?: string): NLQueryFn<T> {
+export function createNLQueryFn<T>(
+  schema: ParsedSchema,
+  typeName?: string,
+  getProvider: () => Promise<DBProvider> = resolveProvider
+): NLQueryFn<T> {
   return async (strings: TemplateStringsArray, ...values: unknown[]) => {
     // Interpolate the template
     const question = strings.reduce((acc, str, i) => {
       return acc + str + (values[i] !== undefined ? String(values[i]) : '')
     }, '')
 
-    return executeNLQuery<T>(question, schema, typeName)
+    return executeNLQuery<T>(question, schema, typeName, getProvider)
   }
 }
 
@@ -2449,7 +2454,7 @@ export function DB<TSchema extends DatabaseSchema>(
     ops: Record<string, unknown>,
     entityName: string
   ): Record<string, unknown> {
-    const nlQueryFn = createNLQueryFn(parsedSchema, entityName)
+    const nlQueryFn = createNLQueryFn(parsedSchema, entityName, getProvider)
     const callableOps = function (strings: TemplateStringsArray, ...values: unknown[]) {
       return nlQueryFn(strings, ...values)
     }
@@ -2460,7 +2465,7 @@ export function DB<TSchema extends DatabaseSchema>(
   for (const [entityName, entity] of parsedSchema.entities) {
     if (entityName === 'Edge') {
       // Special handling for Edge entity - query from in-memory edge records + runtime edges
-      const edgeOps = createEdgeEntityOperations(allEdgeRecords, resolveProvider)
+      const edgeOps = createEdgeEntityOperations(allEdgeRecords, getProvider)
       entityOperations[entityName] = makeCallableEntityOps(
         wrapEntityOperations(entityName, edgeOps, forEachActionsAPI) as unknown as Record<
           string,
@@ -2489,7 +2494,7 @@ export function DB<TSchema extends DatabaseSchema>(
         entityName
       )
     } else {
-      const baseOps = createEntityOperations(entityName, entity, parsedSchema)
+      const baseOps = createEntityOperations(entityName, entity, parsedSchema, getProvider)
       // Wrap with DBPromise for chainable queries, inject actions for forEach persistence
       const wrappedOps = wrapEntityOperations(entityName, baseOps, forEachActionsAPI)
 
@@ -2751,7 +2756,7 @@ export function DB<TSchema extends DatabaseSchema>(
       return provider.create(options.type, undefined, options.data ?? {})
     },
 
-    ask: createNLQueryFn(parsedSchema),
+    ask: createNLQueryFn(parsedSchema, undefined, getProvider),
 
     on: onInternal,
 
@@ -3915,21 +3920,22 @@ async function resolveReferenceSpec(
 function createEntityOperations<T>(
   typeName: string,
   entity: ParsedEntity,
-  schema: ParsedSchema
+  schema: ParsedSchema,
+  getProvider: () => Promise<DBProvider> = resolveProvider
 ): EntityOperations<T> {
   return {
     async get(id: string): Promise<T | null> {
-      const provider = await resolveProvider()
+      const provider = await getProvider()
       const result = await provider.get(typeName, id)
       if (!result) return null
-      return hydrateEntity(result, entity, schema) as T
+      return hydrateEntity(result, entity, schema, getProvider) as T
     },
 
     async list(options?: ListOptions): Promise<T[]> {
       try {
-        const provider = await resolveProvider()
+        const provider = await getProvider()
         const results = await provider.list(typeName, options)
-        return Promise.all(results.map((r) => hydrateEntity(r, entity, schema) as T))
+        return Promise.all(results.map((r) => hydrateEntity(r, entity, schema, getProvider) as T))
       } catch (error) {
         // Handle error with callback if provided
         if (options?.onError) {
@@ -3946,19 +3952,19 @@ function createEntityOperations<T>(
     },
 
     async find(where: Partial<T>): Promise<T[]> {
-      const provider = await resolveProvider()
+      const provider = await getProvider()
       // Partial<T> is a subset of Record<string, unknown> - safe cast for provider API
       const results = await provider.list(typeName, {
         where: where as Record<string, unknown>,
       })
       // hydrateEntity returns Record<string, unknown>, cast to T for type-safe API
-      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema) as T))
+      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema, getProvider) as T))
     },
 
     async search(query: string, options?: SearchOptions): Promise<T[]> {
-      const provider = await resolveProvider()
+      const provider = await getProvider()
       const results = await provider.search(typeName, query, options)
-      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema) as T))
+      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema, getProvider) as T))
     },
 
     async create(
@@ -3966,7 +3972,7 @@ function createEntityOperations<T>(
       maybeDataOrOptions?: Omit<T, '$id' | '$type'> | CreateEntityOptions,
       maybeOptions?: CreateEntityOptions
     ): Promise<T> {
-      const provider = await resolveProvider()
+      const provider = await getProvider()
 
       // Parse arguments: support both (data, options) and (id, data, options) signatures
       // Type assertions are necessary here because T extends Record<string, unknown>
@@ -4115,15 +4121,15 @@ function createEntityOperations<T>(
         }
       }
 
-      return hydrateEntity(result, entity, schema) as T
+      return hydrateEntity(result, entity, schema, getProvider) as T
     },
 
     async update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T> {
       try {
-        const provider = await resolveProvider()
+        const provider = await getProvider()
         // Partial<Omit<T, ...>> is a subset of Record<string, unknown> - safe cast for provider API
         const result = await provider.update(typeName, id, data as Record<string, unknown>)
-        return hydrateEntity(result, entity, schema) as T
+        return hydrateEntity(result, entity, schema, getProvider) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'update', typeName, id)
@@ -4132,15 +4138,15 @@ function createEntityOperations<T>(
 
     async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
       try {
-        const provider = await resolveProvider()
+        const provider = await getProvider()
         const existing = await provider.get(typeName, id)
         // Omit<T, ...> is a subset of Record<string, unknown> - safe cast for provider API
         if (existing) {
           const result = await provider.update(typeName, id, data as Record<string, unknown>)
-          return hydrateEntity(result, entity, schema) as T
+          return hydrateEntity(result, entity, schema, getProvider) as T
         }
         const result = await provider.create(typeName, id, data as Record<string, unknown>)
-        return hydrateEntity(result, entity, schema) as T
+        return hydrateEntity(result, entity, schema, getProvider) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -4149,7 +4155,7 @@ function createEntityOperations<T>(
 
     async delete(id: string): Promise<boolean> {
       try {
-        const provider = await resolveProvider()
+        const provider = await getProvider()
         const result = await provider.delete(typeName, id)
         return result
       } catch (error) {
@@ -4175,7 +4181,7 @@ function createEntityOperations<T>(
       query: string,
       options?: SemanticSearchOptions
     ): Promise<Array<T & { $score: number }>> {
-      const provider = await resolveProvider()
+      const provider = await getProvider()
       if (!hasSemanticSearch(provider)) {
         throw new CapabilityNotSupportedError(
           'hasSemanticSearch',
@@ -4189,7 +4195,7 @@ function createEntityOperations<T>(
         results.map(
           (r) =>
             ({
-              ...hydrateEntity(r, entity, schema),
+              ...hydrateEntity(r, entity, schema, getProvider),
               $score: r.$score,
             } as T & { $score: number })
         )
@@ -4202,7 +4208,7 @@ function createEntityOperations<T>(
     ): Promise<
       Array<T & { $rrfScore: number; $ftsRank: number; $semanticRank: number; $score: number }>
     > {
-      const provider = await resolveProvider()
+      const provider = await getProvider()
       if (!hasHybridSearch(provider)) {
         throw new CapabilityNotSupportedError(
           'hasHybridSearch',
@@ -4216,7 +4222,7 @@ function createEntityOperations<T>(
         results.map(
           (r) =>
             ({
-              ...hydrateEntity(r, entity, schema),
+              ...hydrateEntity(r, entity, schema, getProvider),
               $rrfScore: r.$rrfScore,
               $ftsRank: r.$ftsRank,
               $semanticRank: r.$semanticRank,
@@ -4378,7 +4384,7 @@ function createEntityOperations<T>(
         throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
       }
 
-      const provider = await resolveProvider()
+      const provider = await getProvider()
       const resolved: Record<string, unknown> = { ...draft }
       const errors: Array<{ field: string; error: string }> = []
 
@@ -4455,7 +4461,8 @@ function createEntityOperations<T>(
 function hydrateEntity(
   data: Record<string, unknown>,
   entity: ParsedEntity,
-  schema: ParsedSchema
+  schema: ParsedSchema,
+  getProvider: () => Promise<DBProvider> = resolveProvider
 ): Record<string, unknown> {
   const hydrated: Record<string, unknown> = { ...data }
   const id = (data['$id'] || data['id']) as string
@@ -4480,10 +4487,10 @@ function hydrateEntity(
             if (prop === 'then') {
               return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
                 return (async () => {
-                  const provider = await resolveProvider()
+                  const provider = await getProvider()
                   const result = await provider.get(field.relatedType!, storedId)
                   if (!result) return null
-                  return hydrateEntity(result, relatedEntity, schema)
+                  return hydrateEntity(result, relatedEntity, schema, getProvider)
                 })().then(resolve, reject)
               }
             }
@@ -4522,13 +4529,14 @@ function hydrateEntity(
             if (prop === 'then') {
               return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
                 return (async () => {
-                  const provider = await resolveProvider()
+                  const provider = await getProvider()
                   const result = await loadEntity(provider, matchedType, storedId)
                   if (!result) return null
                   const hydratedResult = hydrateEntity(
                     result,
                     actualRelatedEntity,
-                    schema
+                    schema,
+                    getProvider
                   ) as HydratedEntityWithMatchedType
                   // Add $matchedType to the result for union type tracking
                   if (field.unionTypes && field.unionTypes.length > 0) {
@@ -4576,13 +4584,14 @@ function hydrateEntity(
                 if (prop === 'then') {
                   return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
                     return (async () => {
-                      const prov = await resolveProvider()
+                      const prov = await getProvider()
                       const result = await loadEntity(prov, targetType, targetId)
                       if (!result) return null
                       const hydratedResult = hydrateEntity(
                         result,
                         targetEntity,
-                        schema
+                        schema,
+                        getProvider
                       ) as HydratedEntityWithMatchedType
                       if (field.unionTypes && field.unionTypes.length > 0) {
                         hydratedResult.$matchedType = targetType
@@ -4618,7 +4627,7 @@ function hydrateEntity(
             reject: (reason: unknown) => void
           ) => {
             return (async () => {
-              const prov = await resolveProvider()
+              const prov = await getProvider()
               const results = await Promise.all(
                 storedIds.map(async (targetId, index) => {
                   const targetType =
@@ -4629,7 +4638,8 @@ function hydrateEntity(
                   const hydratedResult = hydrateEntity(
                     result,
                     targetEntity,
-                    schema
+                    schema,
+                    getProvider
                   ) as HydratedEntityWithMatchedType
                   if (field.unionTypes && field.unionTypes.length > 0) {
                     hydratedResult.$matchedType = targetType
@@ -4683,13 +4693,13 @@ function hydrateEntity(
                 const singleStoredId = data[fieldName] as string | undefined
                 const matchedType = data[`${fieldName}$matchedType`] as string | undefined
                 if (singleStoredId) {
-                  const provider = await resolveProvider()
+                  const provider = await getProvider()
                   const targetType = matchedType || field.relatedType!
                   const targetEntity = schema.entities.get(targetType)
                   const result = await provider.get(targetType, singleStoredId)
                   if (!result) return null
                   const hydratedEntity = targetEntity
-                    ? hydrateEntity(result, targetEntity, schema)
+                    ? hydrateEntity(result, targetEntity, schema, getProvider)
                     : result
                   if (hydratedEntity) {
                     ;(hydratedEntity as HydratedEntityWithMatchedType).$matchedType = targetType
@@ -4702,12 +4712,12 @@ function hydrateEntity(
             }
 
             return (async () => {
-              const provider = await resolveProvider()
+              const provider = await getProvider()
 
               if (storedId) {
                 // Has stored ID - directly fetch the related entity
                 const result = await provider.get(field.relatedType!, storedId)
-                return result ? hydrateEntity(result, relatedEntity, schema) : null
+                return result ? hydrateEntity(result, relatedEntity, schema, getProvider) : null
               }
 
               // No stored ID - find via inverse relation lookup
@@ -4730,7 +4740,7 @@ function hydrateEntity(
                       relFieldName
                     )
                     if (related.some((r) => (r['$id'] || r['id']) === id)) {
-                      return hydrateEntity(candidate, relatedEntity, schema)
+                      return hydrateEntity(candidate, relatedEntity, schema, getProvider)
                     }
                   }
                 }
@@ -4741,7 +4751,7 @@ function hydrateEntity(
 
           // For forward relations and backward arrays, return async resolver
           return (async () => {
-            const provider = await resolveProvider()
+            const provider = await getProvider()
 
             if (isBackward) {
               // Case 2: Array backward ref
@@ -4760,7 +4770,7 @@ function hydrateEntity(
                       const result = await provider.get(targetType, targetId)
                       if (!result) return null
                       const hydratedEntity = targetEntity
-                        ? hydrateEntity(result, targetEntity, schema)
+                        ? hydrateEntity(result, targetEntity, schema, getProvider)
                         : result
                       if (hydratedEntity) {
                         ;(hydratedEntity as HydratedEntityWithMatchedType).$matchedType = targetType
@@ -4776,7 +4786,7 @@ function hydrateEntity(
                   return Promise.all(
                     results
                       .filter((r) => r !== null)
-                      .map((r) => hydrateEntity(r!, relatedEntity, schema))
+                      .map((r) => hydrateEntity(r!, relatedEntity, schema, getProvider))
                   )
                 }
               }
@@ -4819,7 +4829,7 @@ function hydrateEntity(
                 where: { [backrefField]: id },
               })
 
-              return Promise.all(results.map((r) => hydrateEntity(r, relatedEntity, schema)))
+              return Promise.all(results.map((r) => hydrateEntity(r, relatedEntity, schema, getProvider)))
             } else if (field.isArray) {
               // Forward array relation - get related entities
               // For union types, we need to look up each entity from its matched type
@@ -4836,7 +4846,7 @@ function hydrateEntity(
                       const result = await provider.get(targetType, targetId)
                       if (!result) return null
                       const hydratedEntity = targetEntity
-                        ? hydrateEntity(result, targetEntity, schema)
+                        ? hydrateEntity(result, targetEntity, schema, getProvider)
                         : result
                       // Add $matchedType for union type tracking
                       if (hydratedEntity) {
@@ -4854,20 +4864,20 @@ function hydrateEntity(
                   return Promise.all(
                     results
                       .filter((r) => r !== null)
-                      .map((r) => hydrateEntity(r!, relatedEntity, schema))
+                      .map((r) => hydrateEntity(r!, relatedEntity, schema, getProvider))
                   )
                 }
               }
 
               // No stored IDs - use standard relation lookup
               const results = await provider.related(entity.name, id, fieldName)
-              return Promise.all(results.map((r) => hydrateEntity(r, relatedEntity, schema)))
+              return Promise.all(results.map((r) => hydrateEntity(r, relatedEntity, schema, getProvider)))
             } else {
               // Forward single relation - get the stored ID and fetch
               const relatedId = data[fieldName] as string | undefined
               if (!relatedId) return null
               const result = await provider.get(field.relatedType!, relatedId)
-              return result ? hydrateEntity(result, relatedEntity, schema) : null
+              return result ? hydrateEntity(result, relatedEntity, schema, getProvider) : null
             }
           })()
         },
