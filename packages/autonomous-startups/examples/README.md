@@ -162,7 +162,7 @@ supported by id.org.ai.
   purchase of it is left, and never let a removed name be used again, unless a rollback brought that offer back.
 - **Unclaimed keys.** An unclaimed key that has bought nothing stops after `claim.within`. A purchase keeps it working
   until what it bought expires, if that is later.* While a month is unpaid, the key of an unclaimed agent counts as
-  stopped, unless `claim.within` has not passed yet or another purchase is live.* A stopped key works again once its
+  stopped, unless `claim.within` has not passed yet or another purchase is live and paid.* A stopped key works again once its
   agent buys or is claimed.* So checkout accepts a key that stopped for this reason as proof of who is buying, but never
   a revoked one.* Until the purchase has been applied, a stopped key is accepted only at checkout, never for a free or
   paid call.* A purchase or a claim never brings back a revoked key or a frozen identity.*
@@ -186,7 +186,8 @@ A host fails if, after the claim, verification of A's key returns B as the id, s
 
 ## How format 1 may grow
 
-Existing files keep their meaning. New fields are optional, and leaving one out means today's behaviour. What is
-reserved may be added that way: the source `live`, for a proxy to another API, the access `internal`, for an operation
-that is used only as a step, other field types, and the input names `cursor`, `scope` and `spend`. Until then it is
-refused. Anything else is format 2. Hosts update their reader first.
+Existing files stay valid and keep their meaning. New fields are optional, and leaving one out means today's behaviour.
+What is refused today may be allowed later: a new value of a field, a higher limit, or what is reserved. Reserved are the
+source `live`, for a proxy to another API, the access `internal`, for an operation that is used only as a step, other
+field types, and the input names `cursor`, `scope` and `spend`. A change that makes an existing file invalid, or gives it
+another meaning, is format 2. Hosts update their reader first.
