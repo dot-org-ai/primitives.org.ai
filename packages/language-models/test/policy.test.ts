@@ -4,6 +4,8 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
+  ALIASES,
+  get,
   policyFor,
   derivePolicy,
   defaultPolicy,
@@ -158,9 +160,40 @@ describe('fallback chain of the catalog', () => {
   it.each([
     ['opus', ['anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5']],
     ['sonnet', ['anthropic/claude-opus-4.5', 'anthropic/claude-haiku-4.5']],
-    ['gpt', ['openai/gpt-5.1', 'openai/gpt-5.1-chat']],
+    // Second was gpt-5.1-chat until OpenRouter dropped it, at the same price
+    ['gpt', ['openai/gpt-5.1', 'openai/gpt-5.1-codex']],
   ])('keeps the siblings of %s', (alias, siblings) => {
     expect(policyFor(alias).fallbackChain.slice(0, 2)).toEqual(siblings)
+  })
+
+  it.each(Object.keys(ALIASES))(
+    'tries only text models that the list still has after %s',
+    (alias) => {
+      const { fallbackChain } = policyFor(alias)
+      expect(fallbackChain).toHaveLength(4)
+      for (const id of fallbackChain) {
+        expect(get(id), id).toBeDefined()
+        expect(get(id)!.delisted, id).toBeUndefined()
+        expect(get(id)!.architecture!.output_modalities, id).toEqual(['text'])
+      }
+    }
+  )
+
+  it('keeps siblings that give images for a model that gives them too', () => {
+    const image = (id: string) => ({
+      id,
+      name: id,
+      context_length: 1,
+      pricing: { prompt: '1', completion: '1' },
+      architecture: { modality: '', input_modalities: ['text'], output_modalities: ['image'] },
+    })
+    const all = [image('google/gemini-2-image'), image('google/gemini-3-image')]
+    expect(derivePolicy(all[0]!, all).fallbackChain[0]).toBe('google/gemini-3-image')
+  })
+
+  it('ends the chain of Claude with the model of gemini-pro', () => {
+    expect(policyFor('sonnet').fallbackChain.at(-1)).toBe(ALIASES['gemini-pro'])
+    expect(policyFor('sonnet').fallbackChain.at(-1)).toBe('google/gemini-4-carbon')
   })
 
   it('gives a newer model siblings that the list still has, no variant and none that costs more', () => {

@@ -421,6 +421,7 @@ If you use version 2.6.0 already, only the lines with **Next** are new for you. 
 | `await` after `.stream()` in the callback of `.map()`                                                                         | **Next:** For an object, a list or a boolean, the value comes from `partialObjectStream` only. If you read only `textStream`, the promise makes a second request.                                                                                                                                                                                                                                           |
 | `bypass` of `set()`; `assignee`, `timeout`, `webhook` of `ask`, `approve`, `review`                                           | **Next:** Types only: they are gone, because they had no effect. To ask the model again, use `bypass()` of the function that `withCache()` gives. To ask a person, use `digital-workers` or `human-in-the-loop`.                                                                                                                                                                                            |
 | `is` with an answer in a code block                                                                                           | **Next:** A single word in a code block counts only if the block is the whole answer.                                                                                                                                                                                                                                                                                                                       |
+| the models `o1`, `o3`, `gemini-pro`, `r1` and 9 other short names                                                             | **Next:** They run and cost another model. See the [table](#types-and-model-data).                                                                                                                                                                                                                                                                                                                          |
 
 ### ai-providers
 
@@ -738,6 +739,25 @@ This is for you if you use version 0.1.0.
 | `detectCycles(`, `hasCycles(`                          | **Next:** They report only types of which no record can be created, because required types need each other. A list makes no cycle, also with `!`. A union makes one only if none of its types can be created. With `ignoreOptional`, a required field counts also after an optional one to the same type, so a cycle can be new there.             |
 | `topologicalSort(`, `getParallelGroups(`               | **Next:** They have every type of a list or union before the record. One that needs the record itself, or that cannot be created at all, is left out. A record comes after the type of its back reference, so `Deal` with `owner: '->Person.deals'` comes after `Person`. `topologicalSort()` throws only if no record of the type can be created. |
 | `getAllDependencies(`                                  | **Next:** It has every type of a union, also one that is left out of the order. The list of a back reference no longer counts.                                                                                                                                                                                                                     |
+
+OpenRouter dropped the models of 13 aliases, so these names run another model. For one certain model, use its full ID. A name with the provider (`openai:o1`), a model object (`openai('o1')`) and the `model` of a batch do not change: they still ask for the old model, which OpenAI has shut down, so give them a newer one. The prices are for a million tokens of input and output. `mistral`, `codestral` and `grok` now think before they answer, and those tokens count as output.
+
+| Search for                        | Now                                                                                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `o1`                              | **Next:** `openai/gpt-6.2-sol` for $2 and $10, was `openai/o1` for $15 and $60.                                                               |
+| `o3`                              | **Next:** `openai/gpt-6.2-sol` for $2 and $10, was `openai/o3` for $2 and $8.                                                                 |
+| `o3-mini`, `o4-mini`              | **Next:** `openai/gpt-6.1-terra` for $1 and $5, was `openai/o3-mini` and `openai/o4-mini` for $1.10 and $4.40.                                |
+| `gemini`, `flash`, `gemini-flash` | **Next:** `google/gemini-3.5-flash-lite`, was `google/gemini-2.5-flash`, both for $0.30 and $2.50.                                            |
+| `gemini-pro`                      | **Next:** `google/gemini-4-carbon` for $4 and $20, was `google/gemini-2.5-pro` for $1.25 and $10.                                             |
+| `r1`                              | **Next:** `deepseek/deepseek-v4-pro-0813` for $0.66 and $1.98, twice that at peak hours, was `deepseek/deepseek-r1` for $0.30 and $1.20.      |
+| `mistral`                         | **Next:** `mistralai/mistral-large-4-0` for $0.70 and $2.10, was `mistralai/mistral-large-2411` for $2 and $6.                                |
+| `codestral`                       | **Next:** `mistralai/mistral-large-4-0` for $0.70 and $2.10, was `mistralai/codestral-2501` for $0.30 and $0.90.                              |
+| `qwen`                            | **Next:** `qwen/qwen3-235b-a22b-2507` for $0.14 and $0.80, was `qwen/qwen3-235b-a22b` for $0.18 and $0.54. It answers without thinking first. |
+| `grok`                            | **Next:** `x-ai/grok-4.7` for $2 and $6, was `x-ai/grok-3` for $3 and $15.                                                                    |
+
+The last model of the fallback chains of `policyFor()` changes too, from `google/gemini-2.5-pro` to `google/gemini-4-carbon`.
+
+For `recordUsage()` and `findModelPricing()`, `o1` has the price of the new model, and `openai/o1` that of the old one. For a model object that you call with another library, give `recordUsage()` its `provider` next to the `model`, and `findModelPricing()` the name from `catalogName(model.modelId, model.provider)`.
 
 ## If you built version 2.5.0 from the repository
 

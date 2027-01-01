@@ -195,9 +195,9 @@ describe('resolve', () => {
         ['sonnet', 'anthropic/claude-sonnet-4.5'],
         ['haiku', 'anthropic/claude-haiku-4.5'],
         ['gpt-4o', 'openai/gpt-4o'],
-        ['gemini', 'google/gemini-2.5-flash'],
+        ['gemini', 'google/gemini-3.5-flash-lite'],
         ['llama-70b', 'meta-llama/llama-3.3-70b-instruct'],
-        ['mistral', 'mistralai/mistral-large-2411'],
+        ['mistral', 'mistralai/mistral-large-4-0'],
       ]
 
       for (const [alias, expected] of aliasesToTest) {

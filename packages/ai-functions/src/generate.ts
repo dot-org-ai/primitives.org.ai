@@ -400,7 +400,7 @@ export async function streamObject<const T>(
  * import { streamText } from 'ai-functions'
  *
  * const { textStream } = streamText({
- *   model: 'gemini',  // → google/gemini-2.5-flash
+ *   model: 'gemini',  // → google/gemini-3.5-flash-lite
  *   prompt: 'Explain quantum computing.',
  * })
  *
