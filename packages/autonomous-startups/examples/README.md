@@ -79,7 +79,11 @@ supported by id.org.ai.
   `month` runs from the time of purchase to the same day and time in the next month, UTC, or that month's last day if it
   is shorter, always counted from the original purchase day. `expires` also runs from the time of purchase.
 - **Unclaimed keys.** An unclaimed key that has bought nothing stops after `claim.within`. A purchase keeps it working
-  until what it bought expires, if that is later.*
+  until what it bought expires, if that is later.* A stopped key works again once its agent buys or is claimed.* So
+  checkout accepts a key that stopped for this reason as proof of who is buying, but never a revoked one.*
+- **Claim window.** A person can claim an agent for 30 days after it registers, or for 30 days after the last thing it
+  bought ends, if that is later.* This is the same for every startup. A definition cannot change it, and it is not
+  `claim.within`.
 - **Identity.** Purchases, free use and use counts belong to the identity, not the key. They carry over to a key issued
   after a claim, and claiming resets nothing.*
 - **Owner.** A claim makes the person's identity B the owner of the agent's identity A, which keeps its id for good.
