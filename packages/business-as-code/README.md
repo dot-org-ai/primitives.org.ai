@@ -627,7 +627,7 @@ An exact retry returns the original receipt, even after a lost reply or a change
 
 ### Offers in a startup definition
 
-`business-as-code/offer` checks an `Offer` of a [startup definition](../autonomous-startups/examples/README.md). `checkOffer` lists everything wrong with one, `compareOffers` asks for a higher revision when its promise changes, and `offerMoney` gives an amount as exact `Money`. `finance` exports the same.
+`business-as-code/offer` checks an `Offer` of a [startup definition](../autonomous-startups/README.md#the-startup-definition-format-experimental). `checkOffer` lists everything wrong with one, `compareOffers` asks for a higher revision when its promise changes, and `offerMoney` gives an amount as exact `Money`. `finance` exports the same.
 
 ### Settlement
 

@@ -1,84 +1,84 @@
-/** A startup whose paid operation takes two steps. Each call returns a new copy to change. */
-export const vendorChecks = (): any => ({
+/** A definition whose paid operation takes two steps. Each call returns a new copy to change. */
+export const sample = (): any => ({
   $context: 'https://schema.org.ai',
   $type: 'Startup',
-  $id: 'https://startups.example/vendor-checks',
+  $id: 'https://example.com/test',
   format: 1,
-  name: 'Vendor Checks',
-  description: 'Find the registered company behind a website.',
-  host: 'vendor-checks.example',
-  business: { customer: 'Teams that pay new vendors', seller: 'example-studio' },
+  name: 'Test',
+  description: 'A definition that only the tests use.',
+  host: 'test.example',
+  business: { customer: 'Nobody', seller: 'test-seller' },
   types: {
-    Website: { domain: 'string', lei: 'string', title: 'string?' },
-    Company: { lei: 'string', legalName: 'string', status: 'string' },
+    Thing: { id: 'string', part: 'string', note: 'string?' },
+    Part: { id: 'string', label: 'string', state: 'string' },
   },
   product: {
-    name: 'Vendor checks',
+    name: 'Test',
     version: 1,
     release: 1,
     sources: {
-      Website: {
-        dataset: 'https://example.com/websites',
-        key: ['domain'],
+      Thing: {
+        dataset: 'https://example.com/things',
+        key: ['id'],
         indexes: [],
         refresh: '1 day',
-        credit: 'Example',
-        limits: 'Only websites that name their company.',
+        credit: 'Test',
+        limits: 'Test data.',
       },
-      Company: {
-        dataset: 'https://example.com/companies',
-        key: ['lei'],
-        indexes: ['legalName', 'status'],
+      Part: {
+        dataset: 'https://example.com/parts',
+        key: ['id'],
+        indexes: ['label', 'state'],
         refresh: '7 days',
-        credit: 'Example',
-        limits: 'None known.',
+        credit: 'Test',
+        limits: 'Test data.',
       },
     },
     operations: {
-      'Website.get(domain)': { returns: 'Website', description: 'One website.', access: 'anyone' },
-      'Company.get(lei)': { returns: 'Company', description: 'One company.', access: 'key' },
-      'Company.find(legalName, status?)': {
-        returns: 'Company[]',
-        description: 'Companies with exactly this name.',
+      'Thing.get(id)': { returns: 'Thing', description: 'One thing.', access: 'anyone' },
+      'Part.get(id)': { returns: 'Part', description: 'One part.', access: 'key' },
+      'Part.find(label, state?)': {
+        returns: 'Part[]',
+        description: 'Parts with this label.',
         access: 'key',
         limit: 10,
       },
-      'Website.company(domain)': {
-        returns: 'Company',
-        description: 'The company behind a website.',
+      'Thing.detail(id)': {
+        returns: 'Part',
+        description: 'The part of a thing.',
         access: 'key',
         steps: [
-          { id: 'website', use: 'Website.get', with: { domain: 'input.domain' } },
-          { id: 'company', use: 'Company.get', with: { lei: 'website.lei' } },
+          { id: 'thing', use: 'Thing.get', with: { id: 'input.id' } },
+          { id: 'part', use: 'Part.get', with: { id: 'thing.part' } },
         ],
       },
     },
     cases: {
-      'Website.get': {
-        hit: { with: { domain: 'acme.example' }, expect: { lei: 'A1' } },
-        miss: { with: { domain: 'none.example' } },
+      'Thing.get': {
+        hit: { with: { id: 'thing-1' }, expect: { part: 'part-1' } },
+        miss: { with: { id: 'thing-0' } },
       },
-      'Company.get': {
-        hit: { with: { lei: 'A1' }, expect: { legalName: 'Acme' } },
-        miss: { with: { lei: '00' } },
+      'Part.get': {
+        hit: { with: { id: 'part-1' }, expect: { label: 'label-1' } },
+        miss: { with: { id: 'part-0' } },
       },
-      'Company.find': {
-        hit: { with: { legalName: 'Acme' }, expect: [{ lei: 'A1' }] },
-        miss: { with: { legalName: 'None' } },
+      'Part.find': {
+        hit: { with: { label: 'label-1' }, expect: [{ id: 'part-1' }] },
+        miss: { with: { label: 'label-0' } },
       },
-      'Website.company': {
-        hit: { with: { domain: 'acme.example' }, expect: { legalName: 'Acme' } },
-        miss: { with: { domain: 'none.example' } },
+      'Thing.detail': {
+        hit: { with: { id: 'thing-1' }, expect: { label: 'label-1' } },
+        miss: { with: { id: 'thing-0' } },
       },
     },
   },
   claim: { within: '24 hours' },
   free: { uses: 10, per: 'day' },
   offers: {
-    checks: {
+    basic: {
       revision: 1,
-      terms: '100 checks each month.',
-      covers: ['Website.company'],
+      terms: 'Test terms.',
+      covers: ['Thing.detail'],
       includes: 100,
       price: { currency: 'USD', amount: 900 },
       every: 'month',
@@ -86,3 +86,116 @@ export const vendorChecks = (): any => ({
     },
   },
 })
+
+/** Another one, as the text of a YAML file. */
+export const sampleText = `# Only a test
+$context: https://schema.org.ai
+$type: Startup
+$id: https://example.com/text
+format: 1
+name: Text
+description: A definition that only the tests use.
+host: text.example
+business:
+  customer: Nobody
+  seller: test-seller
+types:
+  Thing:
+    id: string
+    label: string
+    state: string?
+product:
+  name: Test
+  version: 1
+  release: 1
+  sources:
+    Thing:
+      dataset: https://example.com/things
+      key: [id]
+      indexes: [label, state]
+      refresh: 8 days
+      credit: Test
+      limits: Test data.
+  operations:
+    Thing.get(id):
+      returns: Thing
+      description: One thing.
+      access: key
+    Thing.find(label, state?):
+      returns: Thing[]
+      description: Things with this label.
+      access: key
+      limit: 25
+  cases:
+    Thing.get:
+      hit:
+        with: { id: thing-1 }
+        expect: { id: thing-1, label: label-1 }
+      miss:
+        with: { id: '0' }
+    Thing.find:
+      hit:
+        with: { label: label-1 }
+        expect: [{ id: thing-1 }]
+      miss:
+        with: { label: label-0 }
+claim:
+  within: 24 hours
+free:
+  uses: 100
+  per: day
+offers:
+  basic:
+    revision: 1
+    terms: Test terms.
+    covers: [Thing.get, Thing.find]
+    includes: 1000
+    price: { currency: USD, amount: 500 }
+    every: once
+    expires: 365 days
+    ceiling: { currency: USD, amount: 500 }
+`
+
+/** A definition whose records come from the file `code.mjs` beside it, as the text of a file. */
+export const coded = (digest: string) => `$context: https://schema.org.ai
+$type: Startup
+$id: https://example.com/code
+format: 1
+name: Code
+description: A definition that only the tests use.
+host: code.example
+business:
+  customer: Nobody
+  seller: test-seller
+types:
+  Thing:
+    id: string
+    valid: boolean
+product:
+  name: Test
+  version: 1
+  release: 1
+  sources:
+    Thing:
+      code: ./code.mjs
+      digest: ${digest}
+      key: [id]
+  operations:
+    Thing.verify(id):
+      returns: Thing
+      description: One thing.
+      access: key
+  cases:
+    Thing.verify:
+      hit:
+        with: { id: thing-1 }
+        expect: { valid: true }
+      miss:
+        with: { id: thing-0 }
+claim:
+  within: 24 hours
+free:
+  uses: 10
+  per: once
+offers: {}
+`

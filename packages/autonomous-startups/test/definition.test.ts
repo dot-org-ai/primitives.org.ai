@@ -1,16 +1,6 @@
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,32 +13,24 @@ import {
   parseDefinition,
   takenAway,
 } from '../src/definition.js'
-import { vendorChecks } from './definition.fixture.js'
+import { coded, sample, sampleText } from './definition.fixture.js'
 
 const file = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url))
-const example = readFileSync(file('examples/legal-entities.yaml'), 'utf8')
 
 type Change = (draft: any) => unknown
-const edited = (change: Change, draft = vendorChecks()) => {
+const edited = (change: Change, draft = sample()) => {
   change(draft)
   return draft
 }
 const names = (problems: readonly { code: string; path: string }[]) =>
   problems.map(({ code, path }) => `${code} ${path}`)
 
-const PAID = 'Website.company(domain)'
+const PAID = 'Thing.detail(id)'
 const op = (label: string, rest = '') => `product.operations["${label}"]${rest}`
 
-const examples = readdirSync(file('examples')).filter((name) => name.endsWith('.yaml'))
-
-it.each(examples)('accepts the example %s', (name) => {
-  expect(parseDefinition(readFileSync(file(`examples/${name}`), 'utf8')).problems).toEqual([])
-})
-
-it('accepts a startup with steps, and one that gives and sells nothing', () => {
-  expect(examples.length).toBeGreaterThan(2)
-  expect(parseDefinition(example).definition?.name).toBe('Legal Entities')
-  expect(checkDefinition(vendorChecks())).toEqual([])
+it('accepts a definition with steps, one in YAML, and one that gives and sells nothing', () => {
+  expect(parseDefinition(sampleText)).toMatchObject({ definition: { name: 'Text' }, problems: [] })
+  expect(checkDefinition(sample())).toEqual([])
   const small = edited((d) => {
     delete d.free
     d.offers = {}
@@ -60,52 +42,52 @@ it('accepts a startup with steps, and one that gives and sells nothing', () => {
 /** Gives every case values that are right for a text and for a date. */
 const dated = (d: any) => {
   const text = JSON.stringify(d.product.cases)
-  d.product.cases = JSON.parse(text.replace(/acme\.example|none\.example|Acme|None/g, '2026-01-31'))
+  d.product.cases = JSON.parse(text.replace(/thing-\d|label-\d/g, '2026-01-31'))
 }
 
 describe('checkDefinition refuses', () => {
   const refused: [string, Change, ...string[]][] = [
     [
       'a result declared nowhere',
-      (d) => (d.product.operations[PAID].returns = 'Firm'),
+      (d) => (d.product.operations[PAID].returns = 'Missing'),
       `undeclared-type ${op(PAID, '.returns')}`,
     ],
     [
       'steps out of order',
       (d) => d.product.operations[PAID].steps.reverse(),
-      `step-order ${op(PAID, '.steps[0].with.lei')}`,
+      `step-order ${op(PAID, '.steps[0].with.id')}`,
       `wrong-result ${op(PAID, '.returns')}`,
     ],
     [
       'an offer that covers a missing operation',
       (d) => {
         delete d.product.operations[PAID]
-        delete d.product.cases['Website.company']
+        delete d.product.cases['Thing.detail']
       },
-      'unknown-operation offers.checks.covers[0]',
+      'unknown-operation offers.basic.covers[0]',
     ],
     [
       'an offer that covers an operation for anyone',
-      (d) => d.offers.checks.covers.push('Website.get'),
-      'covers-anyone offers.checks.covers[1]',
+      (d) => d.offers.basic.covers.push('Thing.get'),
+      'covers-anyone offers.basic.covers[1]',
     ],
     [
       'an offer without a ceiling',
-      (d) => delete d.offers.checks.ceiling,
-      'missing-field offers.checks.ceiling',
+      (d) => delete d.offers.basic.ceiling,
+      'missing-field offers.basic.ceiling',
     ],
     [
       'a ceiling below the price',
-      (d) => (d.offers.checks.ceiling.amount = 899),
-      'ceiling-below-price offers.checks.ceiling.amount',
+      (d) => (d.offers.basic.ceiling.amount = 899),
+      'ceiling-below-price offers.basic.ceiling.amount',
     ],
     [
       'a ceiling in another currency',
-      (d) => (d.offers.checks.ceiling.currency = 'EUR'),
-      'ceiling-currency offers.checks.ceiling.currency',
+      (d) => (d.offers.basic.ceiling.currency = 'EUR'),
+      'ceiling-currency offers.basic.ceiling.currency',
     ],
     ['another format', (d) => (d.format = 2), 'wrong-value format'],
-    ['another type', (d) => (d.$type = 'Company'), 'wrong-value $type'],
+    ['another type', (d) => (d.$type = 'Part'), 'wrong-value $type'],
     ['a missing part', (d) => delete d.claim, 'missing-field claim'],
     [
       'a version above 1,000,000',
@@ -119,40 +101,44 @@ describe('checkDefinition refuses', () => {
     ],
     [
       'a revision above 1,000,000',
-      (d) => (d.offers.checks.revision = 1_000_001),
-      'wrong-type offers.checks.revision',
+      (d) => (d.offers.basic.revision = 1_000_001),
+      'wrong-type offers.basic.revision',
     ],
     ['a claim of 31 days', (d) => (d.claim.within = '31 days'), 'too-long claim.within'],
     ['a claim of 721 hours', (d) => (d.claim.within = '721 hours'), 'too-long claim.within'],
     ['a vague claim', (d) => (d.claim.within = 'a day'), 'wrong-value claim.within'],
     ['free without uses', (d) => (d.free.uses = 0), 'wrong-type free.uses'],
     ['another period', (d) => (d.free.per = 'week'), 'wrong-value free.per'],
-    ['an $id that is no address', (d) => (d.$id = 'vendor-checks'), 'wrong-value $id'],
+    ['an $id that is no address', (d) => (d.$id = 'test'), 'wrong-value $id'],
     ['a host with a path', (d) => (d.host = 'https://a.example/b'), 'wrong-value host'],
-    ['a seller with spaces', (d) => (d.business.seller = 'My Co'), 'wrong-value business.seller'],
+    [
+      'a seller with spaces',
+      (d) => (d.business.seller = 'Two words'),
+      'wrong-value business.seller',
+    ],
     [
       'a list, which is reserved',
-      (d) => (d.types.Website.title = 'string[]'),
-      'reserved-type types.Website.title',
+      (d) => (d.types.Thing.note = 'string[]'),
+      'reserved-type types.Thing.note',
     ],
     [
       'an operation that nobody can call',
       (d) => delete d.free,
-      `unreachable ${op('Company.get(lei)')}`,
-      `unreachable ${op('Company.find(legalName, status?)')}`,
+      `unreachable ${op('Part.get(id)')}`,
+      `unreachable ${op('Part.find(label, state?)')}`,
     ],
     [
       'offers in two currencies',
       (d) => {
         const euros = { currency: 'EUR', amount: 900 }
-        d.offers.more = { ...d.offers.checks, price: euros, ceiling: euros }
+        d.offers.more = { ...d.offers.basic, price: euros, ceiling: euros }
       },
       'mixed-currency offers.more.price.currency',
     ],
     [
       'two types that differ only in capitals',
-      (d) => (d.types.WebSite = { domain: 'string' }),
-      'similar-name types.WebSite',
+      (d) => (d.types.ThinG = { id: 'string' }),
+      'similar-name types.ThinG',
     ],
     ['a long $id', (d) => (d.$id = 'https://a.example/' + 'a'.repeat(239)), 'too-long $id'],
     ...['a?b', 'a#b', 'a@b', 'a\\b', '?', '#'].map((end): [string, Change, string] => [
@@ -162,11 +148,11 @@ describe('checkDefinition refuses', () => {
     ]),
     [
       'a long name of an offer',
-      (d) => (d.offers['a'.repeat(65)] = d.offers.checks),
+      (d) => (d.offers['a'.repeat(65)] = d.offers.basic),
       `wrong-name offers.${'a'.repeat(65)}`,
     ],
-    ['a short description', (d) => (d.description = 'Finds a company.'), 'too-short description'],
-    ['a hidden character', (d) => (d.name = 'Vendor\u202eskcehC'), 'hidden-character name'],
+    ['a short description', (d) => (d.description = 'Too short.'), 'too-short description'],
+    ['a hidden character', (d) => (d.name = 'Te\u202ets'), 'hidden-character name'],
     ...['help', 'http://a.example', 'a@b', 'a b@c.example', 'mailto:a@b.example'].map(
       (support): [string, Change, string] => [
         `support at ${support}`,
@@ -177,7 +163,7 @@ describe('checkDefinition refuses', () => {
     ['empty refunds', (d) => (d.business.refunds = ''), 'wrong-type business.refunds'],
     [
       'a name that every object has',
-      (d) => (d.offers.constructor = d.offers.checks),
+      (d) => (d.offers.constructor = d.offers.basic),
       'wrong-name offers.constructor',
     ],
   ]
@@ -187,12 +173,12 @@ describe('checkDefinition refuses', () => {
 
   it.each([
     ...['string!', 'string#', 'string = "a"', 'text', 'bool', 'email', 'decimal(10,2)', 'json'],
-    ...['list<string>', 'map<string, int>', '->Website', 'Website', 'Website.domain', 'string []'],
+    ...['list<string>', 'map<string, int>', '->Thing', 'Thing', 'Thing.id', 'string []'],
     ...['String', 'string??', ' string', 'string ', 'int[]', 'datetime!'],
   ])('a field of type %s', (type) => {
-    const draft = edited((d) => (d.types.Company.status = type))
+    const draft = edited((d) => (d.types.Part.state = type))
     expect(new Set(checkDefinition(draft).map(({ path }) => path))).toEqual(
-      new Set(['types.Company.status'])
+      new Set(['types.Part.state'])
     )
   })
 
@@ -209,10 +195,8 @@ describe('checkDefinition refuses', () => {
   })
 
   it('no support address or refund sentence', () => {
-    for (const support of ['help@vendor-checks.example', 'https://vendor-checks.example/help']) {
-      const draft = edited((d) =>
-        Object.assign(d.business, { support, refunds: 'Within 14 days.' })
-      )
+    for (const support of ['help@test.example', 'https://test.example/help']) {
+      const draft = edited((d) => Object.assign(d.business, { support, refunds: 'Second text.' }))
       expect(checkDefinition(draft)).toEqual([])
     }
   })
@@ -228,10 +212,10 @@ describe('checkDefinition refuses', () => {
         visit(child, path ? `${path}.${key}` : key, add)
       }
     }
-    visit(vendorChecks(), '', ({ path }) => places.push(path))
+    visit(sample(), '', ({ path }) => places.push(path))
     expect(places.length).toBeGreaterThan(30)
     for (const place of places) {
-      const draft = vendorChecks()
+      const draft = sample()
       visit(draft, '', ({ value, path }) => {
         if (path === place) value.$extra = 1
       })
@@ -243,14 +227,14 @@ describe('checkDefinition refuses', () => {
     const draft = edited((d) => {
       d.name = ''
       d.free.uses = NaN
-      d.types.Company.status = 'sting'
-      d.offers.checks.every = 'once'
+      d.types.Part.state = 'sting'
+      d.offers.basic.every = 'once'
     })
     expect(names(checkDefinition(draft))).toEqual([
       'not-data free.uses',
       'wrong-type name',
-      'wrong-field-type types.Company.status',
-      'missing-field offers.checks.expires',
+      'wrong-field-type types.Part.state',
+      'missing-field offers.basic.expires',
     ])
   })
 
@@ -261,14 +245,14 @@ describe('checkDefinition refuses', () => {
     const values = [null, undefined, NaN, -1, 1.5, [], nothing, [null], () => 1, cycle, new Date()]
     for (const value of values) {
       expect(checkDefinition(value)).not.toEqual([])
-      for (const key of Object.keys(vendorChecks())) {
-        const draft = { ...vendorChecks(), [key]: value }
-        // A startup may sell nothing
+      for (const key of Object.keys(sample())) {
+        const draft = { ...sample(), [key]: value }
+        // A definition may sell nothing
         const empty = key === 'offers' && value === nothing
         expect(checkDefinition(draft).length > 0, key).toBe(!empty)
       }
-      for (const key of Object.keys(vendorChecks().offers.checks)) {
-        const draft = edited((d) => (d.offers.checks[key] = value))
+      for (const key of Object.keys(sample().offers.basic)) {
+        const draft = edited((d) => (d.offers.basic[key] = value))
         expect(checkDefinition(draft), key).not.toEqual([])
       }
     }
@@ -281,14 +265,14 @@ describe('checkChange', () => {
       d.product.release = 2
       change(d)
     })
-  const found = (draft: unknown, previous: unknown = vendorChecks()) =>
+  const found = (draft: unknown, previous: unknown = sample()) =>
     names(checkChange(previous, draft))
-  const needsRevision = ['revision-needed offers.checks.revision']
+  const needsRevision = ['revision-needed offers.basic.revision']
   const needsVersion = (path: string) => [`version-needed ${path}`]
 
   it('accepts no change, and a change with a higher release', () => {
-    expect(found(vendorChecks())).toEqual([])
-    expect(found(next((d) => (d.name = 'Vendors')))).toEqual([])
+    expect(found(sample())).toEqual([])
+    expect(found(next((d) => (d.name = 'Other')))).toEqual([])
     expect(found(next((d) => (d.product.release = 9)))).toEqual([])
   })
 
@@ -297,77 +281,74 @@ describe('checkChange', () => {
       'release-needed product.release',
     ])
     const previous = next(() => {})
-    expect(found(vendorChecks(), previous)).toEqual(['release-needed product.release'])
+    expect(found(sample(), previous)).toEqual(['release-needed product.release'])
   })
 
   it('refuses another $id', () => {
-    const draft = next((d) => (d.$id = 'https://startups.example/vendors'))
+    const draft = next((d) => (d.$id = 'https://example.com/other'))
     expect(found(draft)).toEqual(['id-changed $id'])
   })
 
   const promises: [string, Change][] = [
     [
       'price',
-      (d) => (d.offers.checks.ceiling = d.offers.checks.price = { currency: 'USD', amount: 1000 }),
+      (d) => (d.offers.basic.ceiling = d.offers.basic.price = { currency: 'USD', amount: 1000 }),
     ],
-    ['terms', (d) => (d.offers.checks.terms = '100 checks.')],
-    ['included amount', (d) => (d.offers.checks.includes = 90)],
-    ['covered operations', (d) => d.offers.checks.covers.push('Company.get')],
+    ['terms', (d) => (d.offers.basic.terms = 'Other terms.')],
+    ['included amount', (d) => (d.offers.basic.includes = 90)],
+    ['covered operations', (d) => d.offers.basic.covers.push('Part.get')],
     [
       'steps of a covered operation',
       (d) => {
-        // The result has the same type, but nobody looks at the website any more
+        // The result has the same type, but nothing looks at the thing any more
         d.product.operations[PAID].steps.shift()
-        d.product.operations[PAID].steps[0].with.lei = 'input.domain'
+        d.product.operations[PAID].steps[0].with.id = 'input.id'
       },
     ],
-    [
-      'source behind a step',
-      (d) => (d.product.sources.Company.dataset = 'https://example.com/other'),
-    ],
-    ['limits of a source', (d) => (d.product.sources.Website.limits = 'Only some.')],
-    ['refresh of a source', (d) => (d.product.sources.Website.refresh = '30 days')],
+    ['source behind a step', (d) => (d.product.sources.Part.dataset = 'https://example.com/other')],
+    ['limits of a source', (d) => (d.product.sources.Thing.limits = 'Only some.')],
+    ['refresh of a source', (d) => (d.product.sources.Thing.refresh = '30 days')],
   ]
   it.each(promises)('needs a higher revision for a change of the %s', (_name, change) => {
     expect(found(next(change))).toEqual(needsRevision)
     const revised = (revision: number) =>
       next((d) => {
         change(d)
-        d.offers.checks.revision = revision
+        d.offers.basic.revision = revision
       })
     expect(found(revised(2))).toEqual([])
     expect(found(revised(3))).toEqual([])
-    const second = edited((d) => (d.offers.checks.revision = 2))
-    expect(found(next(change), second)).toEqual(['revision-down offers.checks.revision'])
+    const second = edited((d) => (d.offers.basic.revision = 2))
+    expect(found(next(change), second)).toEqual(['revision-down offers.basic.revision'])
   })
 
-  const sellsFind: Change = (d) => (d.offers.checks.covers = ['Company.find'])
+  const sellsFind: Change = (d) => (d.offers.basic.covers = ['Part.find'])
   it('counts no index that no operation uses, and no credit', () => {
     const wider = (d: any) => {
       sellsFind(d)
-      d.types.Company.city = 'string'
-      d.product.sources.Company.indexes.push('city')
-      d.product.sources.Company.credit = 'Someone else'
+      d.types.Part.extra = 'string'
+      d.product.sources.Part.indexes.push('extra')
+      d.product.sources.Part.credit = 'Someone else'
     }
     expect(found(next(wider), edited(sellsFind))).toEqual([])
     const narrower = next((d) => {
       wider(d)
-      d.product.sources.Company.indexes.pop()
+      d.product.sources.Part.indexes.pop()
     })
     expect(found(narrower, edited(wider))).toEqual([])
   })
 
   it('compares durations by their length', () => {
-    const refresh = (text: string) => next((d) => (d.product.sources.Company.refresh = text))
+    const refresh = (text: string) => next((d) => (d.product.sources.Part.refresh = text))
     expect(found(refresh('168 hours'))).toEqual([])
     expect(found(refresh('169 hours'))).toEqual(needsRevision)
   })
 
   it('counts another seller for every offer', () => {
-    const two = (d: any) => (d.offers.more = { ...d.offers.checks, covers: ['Company.get'] })
+    const two = (d: any) => (d.offers.more = { ...d.offers.basic, covers: ['Part.get'] })
     const draft = next((d) => {
       two(d)
-      d.business.seller = 'another-studio'
+      d.business.seller = 'another-seller'
     })
     expect(found(draft, edited(two))).toEqual([
       ...needsRevision,
@@ -377,10 +358,10 @@ describe('checkChange', () => {
 
   it('counts a changed, new or removed refund for every offer, but no support address', () => {
     const refunds = (text?: string) => (d: any) => {
-      d.offers.more = { ...d.offers.checks, covers: ['Company.get'] }
+      d.offers.more = { ...d.offers.basic, covers: ['Part.get'] }
       if (text) d.business.refunds = text
     }
-    const [none, short, long] = [refunds(), refunds('Within 7 days.'), refunds('Within 14 days.')]
+    const [none, short, long] = [refunds(), refunds('First text.'), refunds('Second text.')]
     for (const [was, is] of [
       [none, short],
       [short, long],
@@ -400,60 +381,60 @@ describe('checkChange', () => {
       d.product.version = 2
       d.types[type][name] = 'date'
     }
-    expect(found(next(retype('Company', 'status')))).toEqual(needsRevision)
-    // The input of Website.company is a field of Website, while its result is a Company
+    expect(found(next(retype('Part', 'state')))).toEqual(needsRevision)
+    // The input of Thing.detail is a field of Thing, while its result is a Part
     const code = (d: any) => {
       dated(d)
       const digest = 'sha256:' + 'a'.repeat(64)
-      d.product.sources.Website = { code: './a.mjs', digest, key: ['domain'] }
+      d.product.sources.Thing = { code: './a.mjs', digest, key: ['id'] }
       d.product.operations[PAID] = {
-        returns: 'Company',
+        returns: 'Part',
         description: 'One.',
         access: 'key',
       }
     }
     const draft = next((d) => {
       code(d)
-      retype('Website', 'domain')(d)
+      retype('Thing', 'id')(d)
     })
     expect(found(draft, edited(code))).toEqual(needsRevision)
   })
 
   it('counts a change of the code', () => {
     const coded = (digit: string) => (d: any) => {
-      const { key } = d.product.sources.Website
-      d.product.sources.Website = { code: './a.mjs', digest: 'sha256:' + digit.repeat(64), key }
+      const { key } = d.product.sources.Thing
+      d.product.sources.Thing = { code: './a.mjs', digest: 'sha256:' + digit.repeat(64), key }
     }
     expect(found(next(coded('b')), edited(coded('a')))).toEqual(needsRevision)
     expect(found(next(coded('a')), edited(coded('a')))).toEqual([])
   })
 
-  it('stops the sale of the only offer with a new release alone', () => {
-    const { free: _, ...first }: any = parseDefinition(example).definition!
+  it('ends the only offer with a new release alone', () => {
+    const { free: _, ...first }: any = parseDefinition(sampleText).definition!
     const ended = (release: number) =>
       edited((d) => {
         d.product.release = release
-        d.offers.lookups.ended = true
+        d.offers.basic.ended = true
       }, structuredClone(first))
     expect(checkDefinition(ended(2))).toEqual([])
     expect(found(ended(2), first)).toEqual([])
     expect(found(ended(1), first)).toEqual(['release-needed product.release'])
     expect(found({ ...first, product: { ...first.product, release: 3 } }, ended(2))).toEqual([])
-    // Its buyers still count
+    // What it covers still counts
     const without = edited((d) => {
       const label = Object.keys(d.product.operations).find((name) => name.includes('.find('))!
       delete d.product.operations[label]
-      delete d.product.cases['LegalEntityRecord.find']
-      d.offers.lookups.covers.pop()
+      delete d.product.cases['Thing.find']
+      d.offers.basic.covers.pop()
     }, ended(3))
-    expect(takenAway(ended(2), without)).toMatchObject([{ operation: 'LegalEntityRecord.find' }])
+    expect(takenAway(ended(2), without)).toMatchObject([{ operation: 'Thing.find' }])
   })
 
   it('takes a version, a release and a revision of 1,000,000', () => {
     const highest = edited((d) => {
       d.product.version = 1_000_000
       d.product.release = 1_000_000
-      d.offers.checks.revision = 1_000_000
+      d.offers.basic.revision = 1_000_000
     })
     expect(checkDefinition(highest)).toEqual([])
   })
@@ -464,16 +445,16 @@ describe('checkChange', () => {
 
   it('starts a new offer at any revision, and lets an offer go', () => {
     const renamed = (revision: number) =>
-      next((d) => (d.offers = { more: { ...d.offers.checks, revision } }))
+      next((d) => (d.offers = { more: { ...d.offers.basic, revision } }))
     expect(found(renamed(1))).toEqual([])
     expect(found(renamed(2))).toEqual([])
   })
 
-  it('accepts the revisions that a rollback leaves, against each earlier release', () => {
+  it('accepts revisions that are higher than in each of two earlier releases', () => {
     const release = (number: number, change: Change) =>
       edited((d) => {
         d.product.release = number
-        d.offers = { a: d.offers.checks, b: structuredClone(d.offers.checks) }
+        d.offers = { a: d.offers.basic, b: structuredClone(d.offers.basic) }
         change(d.offers)
       })
     const dearer = (offer: any, by: number, revision: number) => {
@@ -500,11 +481,11 @@ describe('checkChange', () => {
 
   it('does not count a change of an operation that is not covered', () => {
     expect(
-      found(next((d) => (d.product.operations['Company.find(legalName, status?)'].limit = 5)))
+      found(next((d) => (d.product.operations['Part.find(label, state?)'].limit = 5)))
     ).toEqual([])
   })
 
-  const FIND = 'Company.find(legalName, status?)'
+  const FIND = 'Part.find(label, state?)'
   const rename = (d: any, to: string) => {
     d.product.operations[to] = d.product.operations[FIND]
     delete d.product.operations[FIND]
@@ -514,32 +495,31 @@ describe('checkChange', () => {
       'removed operation',
       (d) => {
         delete d.product.operations[FIND]
-        delete d.product.cases['Company.find']
+        delete d.product.cases['Part.find']
       },
       op(FIND),
     ],
     [
       'input that becomes required',
       (d) => {
-        rename(d, 'Company.find(legalName, status)')
-        for (const scene of ['hit', 'miss'])
-          d.product.cases['Company.find'][scene].with.status = 'a'
+        rename(d, 'Part.find(label, state)')
+        for (const scene of ['hit', 'miss']) d.product.cases['Part.find'][scene].with.state = 'a'
       },
-      op('Company.find(legalName, status)'),
+      op('Part.find(label, state)'),
     ],
-    ['removed input', (d) => rename(d, 'Company.find(legalName)'), op('Company.find(legalName)')],
-    ['removed field', (d) => delete d.types.Website.title, 'types.Website.title'],
-    ['changed field', (d) => (d.types.Website.title = 'string'), 'types.Website.title'],
+    ['removed input', (d) => rename(d, 'Part.find(label)'), op('Part.find(label)')],
+    ['removed field', (d) => delete d.types.Thing.note, 'types.Thing.note'],
+    ['changed field', (d) => (d.types.Thing.note = 'string'), 'types.Thing.note'],
     ['tighter access', (d) => (d.product.operations[FIND].access = 'account'), op(FIND, '.access')],
   ]
   it.each(breaking)('needs a higher version for a %s', (_name, change, path) => {
-    // The paid operation reads a website, so a change of that type needs a revision as well
+    // The paid operation reads a thing, so a change of that type needs a revision as well
     const revision = path.startsWith('types') ? needsRevision : []
     expect(found(next(change))).toEqual([...needsVersion(path), ...revision])
     const raised = next((d) => {
       change(d)
       d.product.version = 2
-      d.offers.checks.revision = 2
+      d.offers.basic.revision = 2
     })
     expect(found(raised)).toEqual([])
   })
@@ -557,28 +537,28 @@ describe('checkChange', () => {
   it('checks both definitions first', () => {
     const broken = edited((d) => (d.name = ''))
     expect(found(broken, broken)).toEqual(['wrong-type previous.name', 'wrong-type name'])
-    expect(names(checkChange(undefined, vendorChecks()))).toEqual(['not-data previous'])
+    expect(names(checkChange(undefined, sample()))).toEqual(['not-data previous'])
   })
 })
 
 describe('takenAway', () => {
-  const FIND = 'Company.find(legalName, status?)'
+  const FIND = 'Part.find(label, state?)'
   const before = edited((d) => {
     dated(d)
-    d.offers.checks.covers = ['Company.find', 'Website.company']
+    d.offers.basic.covers = ['Part.find', 'Thing.detail']
   })
   const after = (change: Change) => edited(change, structuredClone(before))
   const rename = (to: string) => (d: any) => {
     d.product.operations[to] = d.product.operations[FIND]
     delete d.product.operations[FIND]
-    if (to.endsWith('status)')) {
-      for (const scene of ['hit', 'miss']) d.product.cases['Company.find'][scene].with.status = 'a'
+    if (to.endsWith('state)')) {
+      for (const scene of ['hit', 'miss']) d.product.cases['Part.find'][scene].with.state = 'a'
     }
   }
   const remove = (d: any) => {
     delete d.product.operations[FIND]
-    delete d.product.cases['Company.find']
-    d.offers.checks.covers.shift()
+    delete d.product.cases['Part.find']
+    d.offers.basic.covers.shift()
   }
 
   const lost: [string, Change, string[], string[]?][] = [
@@ -586,38 +566,31 @@ describe('takenAway', () => {
     [
       'a removed field',
       (d) => {
-        delete d.types.Company.status
-        d.product.sources.Company.indexes.pop()
-        rename('Company.find(legalName)')(d)
+        delete d.types.Part.state
+        d.product.sources.Part.indexes.pop()
+        rename('Part.find(label)')(d)
       },
-      ['"status" is no longer returned.', 'The input "status" is no longer taken.'],
-      ['"status" is no longer returned.'],
+      ['"state" is no longer returned.', 'The input "state" is no longer taken.'],
+      ['"state" is no longer returned.'],
     ],
     [
       'a field of another type',
-      (d) => (d.types.Company.legalName = 'date'),
-      [
-        '"legalName" changes from string to date.',
-        'The input "legalName" changes from string to date.',
-      ],
-      ['"legalName" changes from string to date.'],
+      (d) => (d.types.Part.label = 'date'),
+      ['"label" changes from string to date.', 'The input "label" changes from string to date.'],
+      ['"label" changes from string to date.'],
     ],
     [
       'a field that becomes optional',
-      (d) => (d.types.Company.status = 'string?'),
-      ['"status" can be absent.'],
-      ['"status" can be absent.'],
+      (d) => (d.types.Part.state = 'string?'),
+      ['"state" can be absent.'],
+      ['"state" can be absent.'],
     ],
     [
       'an input that becomes required',
-      rename('Company.find(legalName, status)'),
-      ['The input "status" is required.'],
+      rename('Part.find(label, state)'),
+      ['The input "state" is required.'],
     ],
-    [
-      'a removed input',
-      rename('Company.find(legalName)'),
-      ['The input "status" is no longer taken.'],
-    ],
+    ['a removed input', rename('Part.find(label)'), ['The input "state" is no longer taken.']],
     [
       'stricter access',
       (d) => (d.product.operations[FIND].access = 'account'),
@@ -629,19 +602,19 @@ describe('takenAway', () => {
       ['The limit falls from 10 to 9.'],
     ],
   ]
-  it.each(lost)('names %s', (_name, change, find, company) => {
+  it.each(lost)('names %s', (_name, change, find, detail) => {
     expect(takenAway(before, after(change))).toEqual([
-      { operation: 'Company.find', reasons: find },
-      ...(company ? [{ operation: 'Website.company', reasons: company }] : []),
+      { operation: 'Part.find', reasons: find },
+      ...(detail ? [{ operation: 'Thing.detail', reasons: detail }] : []),
     ])
   })
 
   const kept: [string, Change][] = [
-    ['source', (d) => (d.product.sources.Company.dataset = 'https://example.com/other')],
+    ['source', (d) => (d.product.sources.Part.dataset = 'https://example.com/other')],
     [
       'refresh, limits and credit',
       (d) => {
-        Object.assign(d.product.sources.Company, {
+        Object.assign(d.product.sources.Part, {
           refresh: '9 days',
           limits: 'Some.',
           credit: 'Us',
@@ -652,14 +625,14 @@ describe('takenAway', () => {
       'code',
       (d) => {
         const digest = 'sha256:' + 'a'.repeat(64)
-        d.product.sources.Company = { code: './a.mjs', digest, key: ['lei'] }
+        d.product.sources.Part = { code: './a.mjs', digest, key: ['id'] }
       },
     ],
     [
       'steps',
       (d) => {
         d.product.operations[PAID].steps.shift()
-        d.product.operations[PAID].steps[0].with.lei = 'input.domain'
+        d.product.operations[PAID].steps[0].with.id = 'input.id'
       },
     ],
     [
@@ -667,43 +640,43 @@ describe('takenAway', () => {
       (d) => {
         d.product.operations[FIND].limit = 50
         d.product.operations[FIND].access = 'anyone'
-        d.offers.checks.covers.shift()
-        d.product.sources.Company.indexes.push('lei')
-        rename('Company.find(legalName, status?, lei?)')(d)
+        d.offers.basic.covers.shift()
+        d.product.sources.Part.indexes.push('id')
+        rename('Part.find(label, state?, id?)')(d)
       },
     ],
-    ['new field', (d) => (d.types.Company.city = 'string?')],
-    ['field that is always present', (d) => (d.types.Website.title = 'string')],
+    ['new field', (d) => (d.types.Part.extra = 'string?')],
+    ['field that is always present', (d) => (d.types.Thing.note = 'string')],
     [
       'price, seller and offer',
       (d) => {
         d.business.seller = 'another'
-        delete d.offers.checks
+        delete d.offers.basic
       },
     ],
-    ['operation that is not covered', (d) => delete d.types.Website.title],
+    ['operation that is not covered', (d) => delete d.types.Thing.note],
   ]
   it.each(kept)('leaves out a changed %s', (_name, change) => {
     expect(takenAway(before, after(change))).toEqual([])
   })
 
-  it('looks at the operations of live purchases, if the host names them', () => {
+  it('looks at other operations, if they are named', () => {
     const unsold = after((d) => (d.offers = {}))
     const gone = edited(
       remove,
-      edited((d) => d.offers.checks.covers.unshift('Company.find'))
+      edited((d) => d.offers.basic.covers.unshift('Part.find'))
     )
     expect(takenAway(unsold, gone)).toEqual([])
-    expect(takenAway(unsold, gone, ['Company.find'])).toHaveLength(1)
+    expect(takenAway(unsold, gone, ['Part.find'])).toHaveLength(1)
   })
 
-  it('needs the release that was bought, after a rollback', () => {
-    // Release 1 sells an operation, 2 drops it, 1 is current again, and 3 does not have it
+  it('compares with the release that it is given', () => {
+    // The first has an operation that the second and third do not have
     const second = after(remove)
-    const third = edited((d) => (d.name = 'Vendors'), structuredClone(second))
-    const live = before.offers.checks.covers
+    const third = edited((d) => (d.name = 'Other'), structuredClone(second))
+    const live = before.offers.basic.covers
     expect(takenAway(second, third, live)).toEqual([])
-    expect(takenAway(before, third, live)).toMatchObject([{ operation: 'Company.find' }])
+    expect(takenAway(before, third, live)).toMatchObject([{ operation: 'Part.find' }])
   })
 
   it('throws for a definition that is not valid, so that no loss stays hidden', () => {
@@ -718,21 +691,24 @@ describe('takenAway', () => {
 
 describe('parseDefinition refuses', () => {
   const refused: [string, string][] = [
-    ['a repeated key', example + 'name: Other\n'],
-    ['a repeated key in one line', example.replace('{ lei: HW', '{ lei: a, lei: HW')],
-    ['an anchor', example.replace('name: Legal', 'name: &a Legal')],
-    ['an alias', example.replace('uses: 100', 'uses: &n 100').replace('format: 1', 'format: *n')],
-    ['a tag', example.replace('name: Legal', 'name: !!str Legal')],
-    ['another tag', example.replace('name: Legal', 'name: !env Legal')],
-    ['a merge key', example + '<<: { a: 1 }\n'],
-    ['an older YAML version', '%YAML 1.1\n---\n' + example],
-    ['a tag directive', '%TAG ! tag:example.com,2000:\n---\n' + example],
-    ['a second document', example + '---\na: 1\n'],
-    ['a list as a key', example + '? [a]\n: 1\n'],
-    ['part of a unit', example.replace('amount: 500', 'amount: 500.5')],
-    ['not a number', example.replace('amount: 500', 'amount: .nan')],
-    ['an inexact number', example.replace('includes: 1000', 'includes: 9007199254740993')],
-    ['a prototype', example + '__proto__: { admin: true }\n'],
+    ['a repeated key', sampleText + 'name: Other\n'],
+    ['a repeated key in one line', sampleText.replace('{ id: thing', '{ id: a, id: thing')],
+    ['an anchor', sampleText.replace('name: Text', 'name: &a Text')],
+    [
+      'an alias',
+      sampleText.replace('uses: 100', 'uses: &n 100').replace('format: 1', 'format: *n'),
+    ],
+    ['a tag', sampleText.replace('name: Text', 'name: !!str Text')],
+    ['another tag', sampleText.replace('name: Text', 'name: !env Text')],
+    ['a merge key', sampleText + '<<: { a: 1 }\n'],
+    ['an older YAML version', '%YAML 1.1\n---\n' + sampleText],
+    ['a tag directive', '%TAG ! tag:example.com,2000:\n---\n' + sampleText],
+    ['a second document', sampleText + '---\na: 1\n'],
+    ['a list as a key', sampleText + '? [a]\n: 1\n'],
+    ['part of a unit', sampleText.replace('amount: 500', 'amount: 500.5')],
+    ['not a number', sampleText.replace('amount: 500', 'amount: .nan')],
+    ['an inexact number', sampleText.replace('includes: 1000', 'includes: 9007199254740993')],
+    ['a prototype', sampleText + '__proto__: { admin: true }\n'],
     ['nothing', ''],
     ['open brackets', '['.repeat(60_000)],
     ['a deep list', '- '.repeat(30_000)],
@@ -775,7 +751,7 @@ describe('digest', () => {
   }
 
   it('is the same for every order of fields, in YAML and in JSON', async () => {
-    for (const original of [vendorChecks(), parseDefinition(example).definition!]) {
+    for (const original of [sample(), parseDefinition(sampleText).definition!]) {
       const expected = await digest(original)
       expect(expected).toMatch(/^sha256:[0-9a-f]{64}$/)
       for (let seed = 1; seed <= 50; seed++) {
@@ -795,10 +771,10 @@ describe('digest', () => {
 
   it('changes with any value, and with the order of a list', async () => {
     const all = [
-      vendorChecks(),
-      edited((d) => (d.name = 'Vendor checks')),
-      edited((d) => (d.offers.checks.price.amount = 901)),
-      edited((d) => d.product.sources.Company.indexes.reverse()),
+      sample(),
+      edited((d) => (d.name = 'test')),
+      edited((d) => (d.offers.basic.price.amount = 901)),
+      edited((d) => d.product.sources.Part.indexes.reverse()),
     ]
     expect(new Set(await Promise.all(all.map(digest))).size).toBe(all.length)
   })
@@ -819,44 +795,38 @@ describe('check-startup', () => {
     spawnSync(process.execPath, [file('bin/check-startup.mjs'), ...args], { encoding: 'utf8' })
 
   it('prints the digest of a valid file', async () => {
-    const { status, stdout, stderr } = run(file('examples/legal-entities.yaml'))
-    const expected = await digest(parseDefinition(example).definition!)
+    writeFileSync(join(folder, 'text.yaml'), sampleText)
+    const { status, stdout, stderr } = run(join(folder, 'text.yaml'))
+    const expected = await digest(parseDefinition(sampleText).definition!)
     expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: expected + '\n', stderr: '' })
   })
 
-  it('compares the code of a source with its digest', () => {
-    const code = 'identifier-check.mjs'
-    const fixture = file('test/identifier-check/identifier-check.yaml')
-    expect(run(fixture)).toMatchObject({ status: 0, stderr: '' })
+  const sha256 = (code: string) => 'sha256:' + createHash('sha256').update(code).digest('hex')
 
-    const text = readFileSync(fixture, 'utf8')
-    const right = /sha256:[0-9a-f]{64}/.exec(text)![0]
+  it('compares the code of a source with its digest', () => {
     const inside = join(folder, 'inside')
     mkdirSync(inside)
     const definition = join(inside, 'startup.yaml')
-    writeFileSync(definition, text)
+    const code = 'export default {}\n'
+    writeFileSync(definition, coded(sha256(code)))
     expect(run(definition).stderr).toContain('(code-missing)')
-    symlinkSync(file(`test/identifier-check/${code}`), join(inside, code))
+    writeFileSync(join(folder, 'outside.mjs'), code)
+    symlinkSync(join(folder, 'outside.mjs'), join(inside, 'code.mjs'))
     expect(run(definition).stderr).toContain('(code-outside)')
-    rmSync(join(inside, code))
-    copyFileSync(file(`test/identifier-check/${code}`), join(inside, code))
-    expect(run(definition).status).toBe(0)
-    writeFileSync(definition, text.replace(right, 'sha256:' + '0'.repeat(64)))
+    rmSync(join(inside, 'code.mjs'))
+    writeFileSync(join(inside, 'code.mjs'), code)
+    expect(run(definition)).toMatchObject({ status: 0, stderr: '' })
+    writeFileSync(definition, coded('sha256:' + '0'.repeat(64)))
     const { status, stderr } = run(definition)
     expect(status).toBe(1)
-    expect(stderr).toContain(`product.sources.IdentifierCheck.digest: Write ${right}`)
+    expect(stderr).toContain(`product.sources.Thing.digest: Write ${sha256(code)}`)
   })
 
   it('refuses code that does not parse or that is not all in one file', () => {
-    const fixture = readFileSync(file('test/identifier-check/identifier-check.yaml'), 'utf8')
     const place = mkdtempSync(join(folder, 'code-'))
-    const check = (code: string, name = 'identifier-check.mjs') => {
-      const hash = createHash('sha256').update(code).digest('hex')
+    const check = (code: string, name = 'code.mjs') => {
       writeFileSync(join(place, name), code)
-      const text = fixture
-        .replace(/sha256:\w+/, 'sha256:' + hash)
-        .replace('identifier-check.mjs', name)
-      writeFileSync(join(place, 'startup.yaml'), text)
+      writeFileSync(join(place, 'startup.yaml'), coded(sha256(code)).replace('code.mjs', name))
       const { status, stdout, stderr } = run(join(place, 'startup.yaml'))
       if (status) expect(stdout).toBe('')
       return /\((code-[a-z]+)\)/.exec(stderr)?.[1] ?? status
@@ -864,7 +834,7 @@ describe('check-startup', () => {
     const fine = 'export default { fetch: () => Response.json({ rows: Array.from([]) }) }\n'
     expect(check(fine)).toBe(0)
     expect(check(fine, 'check.js')).toBe(0)
-    expect(check(fine + '// important: data from the register, as required\n')).toBe(0)
+    expect(check(fine + '// important: data from elsewhere, as required\n')).toBe(0)
     expect(check('export default {')).toBe('code-syntax')
     expect(check('export default { a: 1 as number }')).toBe('code-syntax')
     const marker = join(place, 'ran')
@@ -888,7 +858,7 @@ describe('check-startup', () => {
   })
 
   it('prints problems and fails', () => {
-    const first = write('first.json', vendorChecks())
+    const first = write('first.json', sample())
     const broken = run(
       write(
         'broken.json',
