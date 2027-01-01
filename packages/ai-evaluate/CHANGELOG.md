@@ -1,5 +1,58 @@
 # ai-evaluate
 
+## 3.2.0
+
+### Minor Changes
+
+- 7b7138e: Warnings about packages hide two more forms of an address that can have a password in it: `file://` and `virtual://` with a user, and an address with a colon after the host and no port, such as `https://user:password`. They show `(address)`. An address of esm.sh or registry.npmjs.org with a line and column, such as `:10:5:`, is no longer hidden.
+- a7419a7: An error on the console no longer has all its fields. An HTTP client puts the headers of the request there.
+
+  - `human-in-the-loop` prints the name, message, stack, code, status and cause of what a channel, a handler or `onRequest` threw.
+  - The tracking backends of `ai-experiments`, and `createRegistry()` of `ai-providers` with `DEBUG`, print only the name and message, and the code and message of the cause.
+  - The sandbox of `ai-evaluate` passes an error that your code logs to the console of the host as its stack only, with the code and message of its cause. The `logs` of the result stay as they are.
+
+  The usual logins of addresses, such as `https://user:password@host`, are left out of these texts.
+
+  The console of the static templates of `ai-evaluate`, also of the files `ai-evaluate/static/*.mjs`, now works as that of `evaluate()`: an error in `logs` has its text and not `{}`, and a circular object does not throw.
+
+- 2bf251b: Security: a very long run of blanks no longer keeps the processor busy for many seconds in a script given to `evaluate()`, in a label in a chart given to `fromMermaid()`, or before the sign or type in a field of a digital object, as in `The age (number)`. A description with a dozen `|`, several blanks between them, and then a comma could take minutes. The results do not change.
+- db365a1: Security: long texts of an unusual form no longer keep the processor busy for seconds or minutes. The time now grows with the length of the text. This is about web pages read by the web tools, MDX, scripts for `evaluate()`, code for a REPL session, file lists of S3, mermaid labels, field definitions, Markdown tasks, objectives, templates, answers of a model, records that `$context` names, and texts in which `ContextSanitizer` hides email addresses. The results do not change, except that `list()` of the S3 provider now also has a file with a line break in its name.
+
+  One case is left: `renderMDXWithProps()`, `streamMDXWithProps()` and the function that `compileMDX()` gives read the text once for each different component name and each frontmatter field in it. A text of 200,000 characters with thousands of different names still takes seconds, so limit the length of MDX that you do not trust.
+
+- c0667d9: An address in quotes or `<>` keeps its host in logs and in `thrownMessage()`. With an `@` later in the text, `{"url":"https://example.com","mail":"a@b.co"}` became `{"url":"https://b.co"}`, because all up to the `@` was taken for a login. The same holds for `git+ssh://git@host:org/repo.git`. If a password has the closing quote and then a comma, a bracket or the like in it, what follows can now be shown: encode it in the address. An address without a host in a list, as in `["https://","me@x.com"]`, does not become `https://x.com` either.
+- c5865a7: The sandbox passes an error inside an object or list, such as `console.error({ error })`, to the console of the host like an error on its own: as its stack, with the code and message of its cause. In a value that has such an error, what is more than 10 levels deep is left out.
+
+  If a handler of `on` or `every`, or a promise that nobody handles, throws an object that is not an `Error`, the console of the host gets only its message, code and status. The `logs` of the result stay as they are. An object without an error that your code logs itself still goes to the host whole.
+
+### Patch Changes
+
+- 3f53039: `ai-evaluate/node` says which versions of Node it needs when `miniflare` is installed but cannot load on this one, such as 22.12 or 23.0. The error was `Cannot read properties of undefined (reading 'bind')`.
+
+  `ai-evaluate/node` refuses a `fetch` that is a function or a symbol, with the same error as for a string. It was lost on the way to the sandbox, and the script could reach the network.
+
+  The README and the types now say plainly that a script can reach the network, `localhost` too, unless you set `fetch: false` or a list. The README said that there was no network by default. The behavior is the same.
+
+- fd965fb: `evaluate()` and `createLocalRuntime()` read each option once, at the call, and no longer lose one that is inherited, comes from a getter of a class, or is not enumerable. Before, such a `fetch: false` was lost and the script could reach the network; `limits`, `outboundRpc`, `timeout` and the other options were lost in the same way. A list of hosts now counts as it was at the call, also when it has a `toJSON()`, is a Proxy, or changes afterwards. The `evaluate` options of `createExecutor()` in `ai-evaluate/codemode` are read in the same way.
+
+  `ai-evaluate/node` checks all options before it sends them to the sandbox. A function as `limits` is now an error there too; it was dropped, and there were no limits.
+
+  An entry of `dependencies` or `modules` that is `undefined`, as in `{ lodash: useIt ? '4' : undefined }`, is left out. In a Worker, it was an error.
+
+  `buildWorkerCode()` and `outboundPolicy()` refuse a `fetch` that is not `true`, `false`, `null` or a list of hosts. It left the network open.
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- fdbba62: `createReplSession()` and `quickEval()` refuse an `allowNetwork` that is not a boolean. From plain JavaScript, `0`, `null` or `'false'` left the network open.
+
+  `createExecutor()` of `ai-evaluate/codemode` throws when its `evaluate` option is not an object. Each execution failed with `options must be an object`.
+
+- 641791a: `$.error()` and `$.warn()` of the sandbox SDK now reach `logs`. They only wrote to the console of the runtime.
+
+  When the AI Gateway does not answer, the error says which address was asked. It said only `Network connection lost`. A login in `sdk.aiGatewayUrl` is now an error: it was left out of the request without a word.
+
 ## 3.1.0
 
 ### Minor Changes

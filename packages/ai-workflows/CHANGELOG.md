@@ -1,5 +1,94 @@
 # ai-workflows
 
+## 2.7.0
+
+### Minor Changes
+
+- 6f42f42: The error handler of a step in `workflow()` does what it says:
+
+  - `ctx.retry()` works after `parallel()`, `loop()`, `forEach()` and a condition: all of it runs again, also what succeeded. There was nothing to call, so the workflow went on without a result. It also keeps to the `timeout()` of the step.
+  - **Breaking:** `ctx.abort()` ends the workflow with its error, and so does an error that the handler throws. An error handler of the workflow gets it first. The handler was called 100 times, and then the workflow went on with the next step as if nothing had failed.
+  - **Breaking:** if `ctx.retry()` still fails after the handler was called 100 times, the workflow ends with the last error. It went on with the next step.
+  - A value that the handler returns after a failed `ctx.retry()`, which it caught itself, becomes the result.
+
+  The error handler of the workflow is no longer called with an error that it threw itself. The workflow ends with that error.
+
+  **Breaking:** After `ctx.abort()`, another error of the handler of a step, or the `timeout()` of the workflow, the error handler of the workflow knows the step in `ctx.currentStep`. An object that it returns is added to the results of the earlier steps, as after any other error, and without a value those results stay. After the `timeout()`, what it returned replaced them. Any other value, such as a text or a number, is the result itself.
+
+  After any other error of a step, a text or a list that the error handler of the workflow returns is now the result too. It was split up into its characters or items, such as `{ "0": "f", "1": "a" }`. A number or a boolean is still ignored there, and the results of the earlier steps stay.
+
+  In both cases, a `Map`, a `Date`, an `Error` or another object without fields of its own is the result itself. After any other error of a step, its content was lost.
+
+- 227c7ae: The console loggers of `ai-database`, `ai-workflows` and `digital-workers` print only the name, message, stack, code, status, cause and inner errors of an error, as the one of `ai-functions` does. They printed every field, and an HTTP client puts the headers of the request there. The same applies to the errors that `ai-database` prints without a logger. A logger that you pass still gets the whole error.
+
+  A thrown value that is not an `Error` is logged as an `Error` with that value as its `cause`.
+
+- e78c1c4: The default console loggers also print an error inside the data of a log, such as `{ error }`, without its other fields. An HTTP client puts the headers of the request there, and such an error was printed whole. Data that has such an error, or is more than 10 levels deep or 10,000 values large, is cut: at most 99 items of a list with more than 100, 1,000 fields of each object, 10 levels and 10,000 values are printed. The upper levels come first, so an error beside a long list is always there. A logger that you pass still gets everything.
+
+  These loggers no longer throw for a value that cannot be read, such as a proxy that throws.
+
+- b32e79f: These options now work. They were accepted and had no effect:
+
+  - `signal` of `waitForAny()`.
+  - `timeout` of a step in the in-memory and in-process durable execution. The attempt fails, but what it runs is not stopped.
+  - `timeout()` of the workflow builder after `loop()`, `forEach()` and a condition.
+  - `retry()` of the workflow builder after `parallel()`, and the default `retry()` for parallel steps. Only the step that failed runs again.
+
+  **Breaking:** `retry()` throws after `loop()`, `forEach()` and a condition. It had no effect there, or after another `retry()` it changed the default. Set it for the steps inside: the default of the outer workflow does not reach them.
+
+  **Breaking:** `onError()`, `timeout()` and `retry()` after a condition are for the condition, as they are after `loop()`, also when `timeout()` came before the first step. So in `workflow('w').timeout(1000).when(…).then(…).onError(handler).step('after', …)` the workflow goes on with `after` when the handler returns. The handler was that of the whole workflow, which ended there.
+
+  **Breaking:** nothing more starts after the `timeout()` of a group (`loop()`, `forEach()`, `parallel()` or a condition) or of the whole workflow: no iteration of a loop, no item, no step and no attempt, also none by `ctx.retry()`, and no error handler of the steps inside. The `timeout()` of a single step limits each attempt, so the next attempt still starts. A step that blocks past a limit and then fails gives the timeout, with its own error as the `cause`. When one of several parallel steps or items fails for good, the others start nothing more either. What already runs cannot be stopped.
+
+  The types no longer have `resultMerger` of `CascadeConfig`, `workflowName` of `WithWorkflowTelemetryOptions`, and `throwOnCycle` and `algorithm` of `topologicalSortKahn()` and `topologicalSortDFS()`, which did nothing. `topologicalSort()` still has the last two.
+
+- f4ce9bc: - The result of `restoreSnapshot()` of `digital-objects` has `newerVersion` if a newer version made the snapshot. Without `strict`, the counts looked like a full restore.
+  - A `StateMachineDurableObject` of `ai-workflows` refuses a stored state with the mark of a later form, and writes nothing. This is for later releases: what is stored now has no mark and does not change. Versions before this one do not know the mark: once a later release has stored a state in a later form, they start the machine again and overwrite that state.
+- 2bf251b: Security: a very long run of blanks no longer keeps the processor busy for many seconds in a script given to `evaluate()`, in a label in a chart given to `fromMermaid()`, or before the sign or type in a field of a digital object, as in `The age (number)`. A description with a dozen `|`, several blanks between them, and then a comma could take minutes. The results do not change.
+- db365a1: Security: long texts of an unusual form no longer keep the processor busy for seconds or minutes. The time now grows with the length of the text. This is about web pages read by the web tools, MDX, scripts for `evaluate()`, code for a REPL session, file lists of S3, mermaid labels, field definitions, Markdown tasks, objectives, templates, answers of a model, records that `$context` names, and texts in which `ContextSanitizer` hides email addresses. The results do not change, except that `list()` of the S3 provider now also has a file with a line break in its name.
+
+  One case is left: `renderMDXWithProps()`, `streamMDXWithProps()` and the function that `compileMDX()` gives read the text once for each different component name and each frontmatter field in it. A text of 200,000 characters with thousands of different names still takes seconds, so limit the length of MDX that you do not trust.
+
+- f3d54c1: `retries` of a step in `ai-workflows/durable-execution` takes `attempts`: the most calls of the step, also the first one, with every adapter. `{ retries: { attempts: 1 } }` calls it once.
+
+  `limit` still works as before, but is deprecated, because it does not mean the same everywhere: the adapters in this process count all calls, and the Cloudflare adapter only those after the first. To replace it, use the same number for the adapters in this process, and `limit` + 1 for the Cloudflare adapter. Set only one of the two. `limit` of `DurableStep` and the workflow builder is not affected: it is the one of Workflows.
+
+  If you write an adapter of your own, read both: `attemptsOf(retries) ?? retries?.limit`. `limit` is now optional in the type. Code that passes this `StepConfig` on to Workflows or to `DurableStep` must set `limit` itself, to `attempts` - 1: they do not know `attempts`.
+
+- 6bc734c: **Breaking:** `TestWorkflow` no longer has 43 of its test scenarios, such as `audit-persist-test`, `cascade-snapshot-test`, `resume-test` and `sleep-test`. Many of them returned fixed values in place of what happened. An instance with such an ID now gets the default result, `{ value: 42 }`. Workflows that use `DurableStep` do not change.
+- eaa5212: A handler of `$.on` can give its data a type: `$.on.Order.placed((order: Order, $) => …)`. TypeScript refused any type but `unknown` and `any`. The type is what the handler expects, and nothing checks the data against it. Data without a type is still `unknown`.
+- 20d5378: Types only: the methods of `Service<PropsService>` and `Service<WorkflowService>` have results. Those with `unknown` in the result, such as `generate()` and `getState()`, gave `never`. A direct instance of the props service keeps its types.
+
+### Patch Changes
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
+- Updated dependencies [4f6bba4]
+- Updated dependencies [b4d8f2b]
+- Updated dependencies [16bb338]
+- Updated dependencies [f4ce9bc]
+- Updated dependencies [2bf251b]
+- Updated dependencies [db365a1]
+- Updated dependencies [5e169b0]
+- Updated dependencies [ffe2dd0]
+- Updated dependencies [c803ffd]
+- Updated dependencies [9e74328]
+- Updated dependencies [1ee2a05]
+- Updated dependencies [9626891]
+- Updated dependencies [1f33c19]
+- Updated dependencies [c0667d9]
+- Updated dependencies [c08769b]
+- Updated dependencies [883c48d]
+- Updated dependencies [efe8c41]
+- Updated dependencies [df65609]
+- Updated dependencies [f2a9d3d]
+- Updated dependencies [eb479ad]
+- Updated dependencies [e8d2db4]
+  - digital-objects@1.3.0
+  - @org.ai/types@2.7.0
+
 ## 2.6.0
 
 ### Minor Changes

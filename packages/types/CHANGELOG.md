@@ -1,5 +1,42 @@
 # @org.ai/types
 
+## 2.7.0
+
+### Minor Changes
+
+- b4d8f2b: `child(attributes)` of `createConsoleLogger()` prints these attributes with every message, and so do its own children. They were lost without a word. They are printed as they are, as with `info(message, attributes)`, so do not put a secret there. Only an error in them, and very deep or large data, is shortened.
+- 16bb338: The default console logger of `ai-functions` and `createConsoleLogger()` of `@org.ai/types` print only the name, message, stack, code, status (or `statusCode`), cause and inner errors of an error. They printed every field, and an HTTP client puts the headers of the request there. If an address in one of the texts has a login, that is left out too. A logger that you pass still gets the whole error.
+
+  For a thrown value that is not an `Error`, `createConsoleLogger()` prints the text of `thrownMessage()`.
+
+  Of one error, at most 10 inner errors are printed, 5 levels deep and 50 errors in all. A text after them says how many are left out. `@org.ai/types` exports this as `printableError()`.
+
+  `ai-functions` and the HubSpot and Mixpanel providers of `digital-tools` log a thrown value that is not an `Error` as an `Error` with that value as its `cause`. These providers log to the logger of `ai-functions`, so `configureLogger()` applies to them too.
+
+- c0667d9: An address in quotes or `<>` keeps its host in logs and in `thrownMessage()`. With an `@` later in the text, `{"url":"https://example.com","mail":"a@b.co"}` became `{"url":"https://b.co"}`, because all up to the `@` was taken for a login. The same holds for `git+ssh://git@host:org/repo.git`. If a password has the closing quote and then a comma, a bracket or the like in it, what follows can now be shown: encode it in the address. An address without a host in a list, as in `["https://","me@x.com"]`, does not become `https://x.com` either.
+- df65609: `printableError()` keeps the first 10,000 characters of each text and says how many it left out. It printed a message of many megabytes whole. Of the stack, the calls after a long message are kept.
+
+  `createConsoleLogger()` prints an error in the attributes, also inside objects and lists such as `{ ctx: { error } }`, without its other fields, which can hold the headers of a request. If the attributes of a log have such an error, or are very deep or large (more than about 10 levels or 10,000 values), they are cut: at most 99 items of a list with more than 100, 1,000 fields of each object, 10 levels and 10,000 values are printed, and a text says what is left out. The upper levels come first, so an error beside a long list is always there. A getter that throws no longer makes the logger throw.
+
+  The new `printableValue()` does this for a logger of your own.
+
+  `createConsoleTracer().withSpan()` and `instrument()` always throw what the function threw. If that could not be read, such as a proxy that throws, they threw another error. The status of the span has the text of `thrownMessage()`.
+
+- f2a9d3d: If a tool or a provider of the host throws an object that is not an `Error`, `createToolExecutor()`, `wrapTool()` and `communication.notify` say what went wrong instead of `[object Object]`: its message or `error` text, with a short `code` and `status`. No other field is shown, because it can hold a secret. An `Error` without a message no longer gives an empty text.
+
+  `@org.ai/types` and `ai-functions` export this as `thrownMessage()`. It leaves out the login of an address in the text, where it can be recognised, and a code or status that the text has already. `@org.ai/types` also exports `thrownError()`, which gives an `Error` for anything that was thrown.
+
+- e8d2db4: The services on Workers AI write a warning when `WORKERS_AI_CONTEXT_WINDOW` is not a number of tokens.
+
+  - A long prompt gets a longer answer, because the services count about 3 bytes of ordinary text for each token instead of 2. Long runs without a space, such as hex and base64, still count 2.
+  - The error of a failed request says whether the model is the default or was chosen with `WORKERS_AI_MODEL`.
+
+### Patch Changes
+
+- 1f33c19: The packages on npm hold only what you need: the output, its sources for the source maps, the README, the changelog and the license if there is one. Tests, build logs, configuration files and the `examples` folders are gone; the examples are in the repository. Files and folders whose name starts with a dot, such as `.env`, `.dev.vars` and `.wrangler`, are never packed.
+
+  The source maps of `ai-database`, `ai-evaluate`, `digital-objects`, `human-in-the-loop` and `@graphdl/core` now find their sources, so "go to definition" opens the TypeScript code. `ai-evaluate` also has its changelog and `MIGRATION.md`, `autonomous-startups`, `worklists`, `@graphdl/core` and `@org.ai/config` have their changelog.
+
 ## 2.6.0
 
 ### Minor Changes
