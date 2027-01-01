@@ -464,6 +464,9 @@ importers:
 
   packages/business-as-code:
     dependencies:
+      '@graphdl/core':
+        specifier: workspace:*
+        version: link:../graphdl
       '@org.ai/types':
         specifier: workspace:*
         version: link:../types

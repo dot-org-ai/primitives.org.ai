@@ -30,6 +30,10 @@
       "import": "./dist/finance/index.js",
       "types": "./dist/finance/index.d.ts"
     },
+    "./offer": {
+      "types": "./dist/finance/offer.d.ts",
+      "import": "./dist/finance/offer.js"
+    },
     "./objectives": {
       "types": "./dist/objectives/index.d.ts",
       "import": "./dist/objectives/index.js"
@@ -53,6 +57,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@graphdl/core": "workspace:*",
     "@org.ai/types": "workspace:*",
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",
