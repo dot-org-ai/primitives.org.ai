@@ -138,8 +138,8 @@ export function checkProduct(product: unknown, types: unknown, path = 'product')
     ])
     if (!row) return
     checker.text(row.name, `${path}.name`)
-    checker.whole(row.version, `${path}.version`)
-    checker.whole(row.release, `${path}.release`)
+    checker.whole(row.version, `${path}.version`, 1, 1_000_000)
+    checker.whole(row.release, `${path}.release`, 1, 1_000_000)
     const sources = checkSources(checker, row.sources, `${path}.sources`, graph)
     const operations = checkOperations(
       checker,

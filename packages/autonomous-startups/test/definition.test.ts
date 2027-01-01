@@ -107,6 +107,21 @@ describe('checkDefinition refuses', () => {
     ['another format', (d) => (d.format = 2), 'wrong-value format'],
     ['another type', (d) => (d.$type = 'Company'), 'wrong-value $type'],
     ['a missing part', (d) => delete d.claim, 'missing-field claim'],
+    [
+      'a version above 1,000,000',
+      (d) => (d.product.version = 1_000_001),
+      'wrong-type product.version',
+    ],
+    [
+      'a release above 1,000,000',
+      (d) => (d.product.release = 1_000_001),
+      'wrong-type product.release',
+    ],
+    [
+      'a revision above 1,000,000',
+      (d) => (d.offers.checks.revision = 1_000_001),
+      'wrong-type offers.checks.revision',
+    ],
     ['a claim of 31 days', (d) => (d.claim.within = '31 days'), 'too-long claim.within'],
     ['a claim of 721 hours', (d) => (d.claim.within = '721 hours'), 'too-long claim.within'],
     ['a vague claim', (d) => (d.claim.within = 'a day'), 'wrong-value claim.within'],
@@ -432,6 +447,15 @@ describe('checkChange', () => {
       d.offers.lookups.covers.pop()
     }, ended(3))
     expect(takenAway(ended(2), without)).toMatchObject([{ operation: 'LegalEntityRecord.find' }])
+  })
+
+  it('takes a version, a release and a revision of 1,000,000', () => {
+    const highest = edited((d) => {
+      d.product.version = 1_000_000
+      d.product.release = 1_000_000
+      d.offers.checks.revision = 1_000_000
+    })
+    expect(checkDefinition(highest)).toEqual([])
   })
 
   it.each(['30 days', '720 hours', '43200 minutes'])('takes a claim of %s', (within) => {

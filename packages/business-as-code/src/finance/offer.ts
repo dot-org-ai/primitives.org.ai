@@ -33,7 +33,7 @@ export function checkOffer(offer: unknown, path = 'offer'): Problem[] {
   return checkData(offer, path, (checker, data) => {
     const row = checker.fields(data, path, REQUIRED, ['expires', 'over', 'ended'])
     if (!row) return
-    checker.whole(row.revision, `${path}.revision`)
+    checker.whole(row.revision, `${path}.revision`, 1, 1_000_000)
     checker.text(row.terms, `${path}.terms`)
     checker.names(row.covers, `${path}.covers`)
     checker.whole(row.includes, `${path}.includes`)

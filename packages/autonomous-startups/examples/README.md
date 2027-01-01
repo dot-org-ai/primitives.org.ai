@@ -1,4 +1,4 @@
-# Startup definition, format 1 (draft)
+# Startup definition, format 1
 
 One file describes one startup. It is data: YAML or the same value as JSON. It names no runtime, database or
 payment provider, and it holds no secrets. Every field below is required unless marked optional, and an unknown
@@ -40,7 +40,7 @@ The validator enforces these.
   no `steps`. `limit` is required when they return a list. `code` is a `.mjs` or `.js` file in the folder of the
   definition or below, such as `./check.mjs`, and `digest` is `sha256:` and the hash of that file. The file must be
   self-contained, so that the digest covers all of it: the word `import`, `require(` and `export ... from` are refused,
-  also in comments. So is a text that ends in the word `from`, such as `'from'` or `"copied from"`.
+  also in comments. So is the word `from` directly before a quote, as in `'copied from'`.
 - **Steps.** `steps` is an ordered list of `{ id, use, with }`. `with` maps an input to `input.<name>` or
   `<earlier step id>.<field>` of the same type. A step that returns a list has no fields to use. Operations cannot use each
   other in a circle. The result is the last step's. An optional input cannot feed a required one; an optional field can.
@@ -60,8 +60,9 @@ The validator enforces these.
 
 A change to a published file has rules too:
 
-- **Release and version.** `release` rises with every change. `version` rises when a change can break a caller: it removes
-  an operation, removes or changes a field, removes an input or requires a new one, changes a result or tightens access.
+- **Release and version.** `release` rises with every change. `version` rises when a change can break a caller: it
+  removes an operation, removes or changes a field, removes an input or requires a new one, changes a result or tightens
+  access. `release`, `version` and every `revision` are at most 1,000,000.
 - **Revision.** An offer needs a higher `revision` when its promise changes: a field of the offer, `business.seller`,
   `business.refunds`, or for an operation it covers the steps, source, result, inputs, access or `limit`, also of the
   operations that its steps use. New fields, new optional inputs, indexes, `credit`, descriptions, the order of
@@ -112,24 +113,26 @@ supported by id.org.ai.
   empty page, a refusal, an error and a retry are none. Calls to an `anyone` operation never spend `free` or an offer.
   Apply your own abuse limit to them, and limit registrations.
 - **Order of spending.** First `free`. Then the included uses of every live purchase: the one that ends first before the
-  others. Only then `over`, again the purchase that ends first before the others. So nobody pays extra while they hold
-  uses they already paid for. A monthly purchase ends here with its current paid month. For equal times, the earlier
-  purchase goes first. A use held by a call that is still running counts as spent, so the next call may start `over`,
-  even if the running call later misses and gives its use back. The ceiling still holds.
+  others. Only then `over`, again the purchase that ends first before the others. Apart from uses held by running calls,
+  nobody pays extra while they hold uses they already paid for. A monthly purchase ends here with its current paid
+  month. For equal times, the earlier purchase goes first. A use held by a call that is still running counts as spent,
+  so the next call may start `over`, even if the running call later misses and gives its use back. If the call that
+  would start a bundle returns no result, that bundle is not charged. The ceiling still holds.
 - **Retry.** A call is a retry only if it repeats an idempotency key from the same identity with the same operation and
   input. It returns the original result and uses nothing. Only a call that returned a result is stored: after a miss, a
   refusal or an error, the same call with the same idempotency key runs again, and is one use if it now returns a
   result. The same idempotency key with a different operation or input is refused, also after a miss, a refusal or an
-  error. Two calls without one are two uses. An idempotency key is remembered for at least 24 hours.
+  error. Of two calls with the same idempotency key at the same time, the second never runs as well: it waits, or is
+  told to try again. Two calls without one are two uses. An idempotency key is remembered for at least 24 hours.
 - **Periods.** `free` counts by UTC calendar hour, day or month; `once` is for the life of the identity. An offer's
   `month` runs from the time of purchase to the same day and time in the next month, UTC, or that month's last day if it
   is shorter, always counted from the original purchase day. A late payment never moves that day: due on the 1st and
   paid on the 5th, the month still ends on the 1st of the next month, and from the 1st to the 5th the offer covers no
-  calls. A month that was never paid is never charged later. A purchase that stays unpaid for 30 days ends by itself.
-  `expires` also runs from the time of purchase.
-- **What a buyer keeps.** Every field of the offer stays as bought, and so do `business.seller` and `business.refunds`:
-  a monthly purchase keeps being charged by the seller it was bought from. Operations follow the current release, so
-  fixes reach everyone.
+  calls. A month that was never paid is never charged later. A purchase that stays unpaid for 30 days, counted from the
+  day the first missed charge was due, ends by itself. `expires` also runs from the time of purchase.
+- **What a buyer keeps.** Every field of the offer stays as bought, except `ended`, which follows the current release.
+  `business.seller` and `business.refunds` stay as bought too: a monthly purchase keeps being charged by the seller it
+  was bought from. Operations follow the current release, so fixes reach everyone.
 - **Taking something away.** A planned release waits while a live purchase covers an operation from which it takes
   something away: it removes the operation; removes a returned field, changes its type or makes it optional; requires a
   new input, removes one or changes its type; tightens access; or lowers `limit`. `takenAway(previous, next, covered)`
@@ -155,13 +158,14 @@ supported by id.org.ai.
   longer be delivered, the buyer gets a full refund. The seller can stop the renewals of an ended offer with at least 30
   days' notice to its buyers. Each purchase then ends with its paid month, so one buyer cannot hold back a removal for
   ever.
-- **Removed offers.** To stop a sale, the file sets `ended: true`. Refuse a file that removes an offer while a live purchase
-  of it is left, and never let a removed name be used again.
+- **Removed offers.** To stop a sale, the file sets `ended: true`. Refuse a file that removes an offer while a live
+  purchase of it is left, and never let a removed name be used again, unless a rollback brought that offer back.
 - **Unclaimed keys.** An unclaimed key that has bought nothing stops after `claim.within`. A purchase keeps it working
-  until what it bought expires, if that is later.* A stopped key works again once its agent buys or is claimed.* So
-  checkout accepts a key that stopped for this reason as proof of who is buying, but never a revoked one.* Until the
-  purchase has been applied, a stopped key is accepted only at checkout, never for a free or paid call.* A purchase or a
-  claim never brings back a revoked key or a frozen identity.*
+  until what it bought expires, if that is later.* While a month is unpaid, the key of an unclaimed agent counts as
+  stopped, unless `claim.within` has not passed yet or another purchase is live.* A stopped key works again once its
+  agent buys or is claimed.* So checkout accepts a key that stopped for this reason as proof of who is buying, but never
+  a revoked one.* Until the purchase has been applied, a stopped key is accepted only at checkout, never for a free or
+  paid call.* A purchase or a claim never brings back a revoked key or a frozen identity.*
 - **Claim window.** A person can claim an agent for 30 days after it registers, or for 30 days after the last thing it
   bought ends, if that is later.* This is the same for every startup. A definition cannot change it, and it is not
   `claim.within`.
@@ -180,9 +184,9 @@ that registered at the same time and bought nothing is refused.
 
 A host fails if, after the claim, verification of A's key returns B as the id, so that A's remaining paid calls disappear.
 
-## What may still change
+## How format 1 may grow
 
-`host`, `name`, prices and allowances in the examples are placeholders. Under review: what agents may do to operate a
-startup (`operate`), and search other than exact match. A third kind of source, `live`, for a proxy to another API, will be added
-later and leaves existing files valid; until then the name is reserved and refused. So is the access `internal`, for an
-operation that is used only as a step. Everything else should stay unless a lane shows it does not fit.
+Existing files keep their meaning. New fields are optional, and leaving one out means today's behaviour. What is
+reserved may be added that way: the source `live`, for a proxy to another API, the access `internal`, for an operation
+that is used only as a step, other field types, and the input names `cursor`, `scope` and `spend`. Until then it is
+refused. Anything else is format 2. Hosts update their reader first.
