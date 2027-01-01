@@ -87,6 +87,8 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
       'const f = (x) => x\nconst g = f\n(1)',
       'if (true) { 1 }',
       '{ 1 }',
+      '{ void 0 }',
+      '{}',
       'label: for (;;) break label',
       'const o = {}; o.o = o; o',
       '(() => { const o = {}\no.o = o\nreturn o })()',

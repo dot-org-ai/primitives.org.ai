@@ -157,7 +157,7 @@ async function executeWithTimeout(
 
 /** The start of a statement that is not an expression */
 const STATEMENT =
-  /^(?:(?:const|let|var|using|await\s+using|function|async\s+function|class|if|else|for|while|do|switch|try|throw|import|export|break|continue|debugger|with)\b|[{@/]|[\w$]+\s*:)/
+  /^(?:(?:const|let|var|using|await\s+using|function|async\s+function|class|if|else|for|while|do|switch|try|throw|import|export|break|continue|debugger|with)\b|[@/]|[\w$]+\s*:)/
 
 /** A statement whose body can be the next line */
 const HEAD = /^(?:if|else|for|while|do|with)\b|^[\w$]+\s*:/
@@ -172,7 +172,12 @@ function returnLastLine(script: string): string | null {
   const statements = splitStatements(script)
   const last = statements.pop()
   const text = last?.text.trim()
-  if (!last || !text || /[;\n\r\u2028\u2029]/.test(text) || STATEMENT.test(text)) return null
+  if (!last || !text || STATEMENT.test(text)) return null
+  // A block, and no object
+  if (text.startsWith('{') && !/^\{\s*(?:[\w$]+|"[^"]*"|'[^']*')\s*:[^]*\}$/.test(text)) return null
+  // Strings cannot hide the end of a statement. One with a slash could be part of an expression
+  // such as /"/, which `splitStatements` does not know.
+  if (/[;\n\r\u2028\u2029]/.test(text.replace(/"[^"\\/]*"|'[^'\\/]*'/g, ''))) return null
   const start = last.end - last.text.trimStart().length
   const before = script.slice(0, start)
   if (before.trim() !== '') {

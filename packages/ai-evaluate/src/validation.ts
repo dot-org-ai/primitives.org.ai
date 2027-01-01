@@ -478,7 +478,9 @@ export function isStructuredCloneable(value: unknown): boolean {
  * isolate: a value that is neither a string, an RPC stub nor cloneable never
  * reaches the loader.
  *
- * @throws ValidationError for a non-string `env` value, a `bindings` value
+ * A number or a boolean in `env` becomes text.
+ *
+ * @throws ValidationError for another `env` value that is no string, a `bindings` value
  *   that is neither an RPC stub nor structured-cloneable, a key present in
  *   both, or a reserved key (`RESERVED_KEYS`).
  */
@@ -495,14 +497,16 @@ export function buildSandboxEnv(options: EvaluateOptions): Record<string, unknow
       if (reservedFor) {
         throw new ValidationError(`env.${key} is reserved for ${reservedFor}; choose another name`)
       }
-      if (typeof value !== 'string') {
+      // Version 2.4 took any value without a word
+      if (value === undefined) continue
+      if (!['string', 'number', 'boolean'].includes(typeof value)) {
         throw new ValidationError(
           `env.${key} must be a string (got ${describeValue(
             value
           )}); pass RPC stubs and structured values in bindings`
         )
       }
-      sandboxEnv[key] = value
+      sandboxEnv[key] = String(value)
     }
   }
 

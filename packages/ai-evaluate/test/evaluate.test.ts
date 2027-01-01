@@ -750,9 +750,15 @@ describe('evaluate', () => {
       expect(fake.calls.load + fake.calls.get).toBe(0)
     })
 
-    it('rejects non-string env values (stubs and objects belong in bindings)', async () => {
+    it('makes text of a number or boolean in env, and leaves out undefined', async () => {
+      const env = { N: 1, B: false, U: undefined, S: 's' } as unknown as Record<string, string>
+      const code = await buildWorkerCode({ script: 'return 1', env })
+      expect(code.env).toEqual({ N: '1', B: 'false', S: 's' })
+    })
+
+    it('rejects other env values (stubs and objects belong in bindings)', async () => {
       await expect(
-        buildWorkerCode({ script: 'return 1', env: { N: 1 as unknown as string } })
+        buildWorkerCode({ script: 'return 1', env: { N: null as unknown as string } })
       ).rejects.toThrow(/env\.N must be a string/)
       await expect(
         buildWorkerCode({ script: 'return 1', env: { svc: stub as unknown as string } })
