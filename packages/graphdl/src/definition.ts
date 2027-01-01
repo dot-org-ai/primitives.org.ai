@@ -79,10 +79,13 @@ export class Checker {
   }
 
   /** Each key, value and path of a mapping with names of the author's choice. */
-  entries(value: unknown, path: string): [key: string, value: unknown, path: string][] {
+  entries(value: unknown, path: string, least = 0): [key: string, value: unknown, path: string][] {
     if (value === undefined) return []
-    if (isMapping(value))
-      return Object.entries(value).map(([key, row]) => [key, row, at(path, key)])
+    if (isMapping(value)) {
+      const rows = Object.entries(value)
+      if (rows.length < least) this.add('empty', path, 'Write at least one field.')
+      return rows.map(([key, row]) => [key, row, at(path, key)])
+    }
     this.add('wrong-type', path, `Write a mapping of fields, not ${show(value)}.`)
     return []
   }
@@ -162,6 +165,8 @@ function isMapping(value: unknown): value is Record<string, unknown> {
 const MAX_DEPTH = 32
 /** Values and characters together. */
 const MAX_SIZE = 64_000
+/** Paths repeat the names of fields, so long ones would make many problems very large. */
+const MAX_KEY = 500
 
 class Unreadable extends Error {
   constructor(readonly path: string, message: string) {
@@ -217,6 +222,9 @@ export function readData(value: unknown, path = ''): { data?: unknown; problems:
     for (const key of Reflect.ownKeys(item)) {
       if (typeof key === 'symbol') refuse(where, 'Remove the field named by a symbol.')
       else {
+        if (key.length > MAX_KEY) {
+          throw new Unreadable(where, `Use names of at most ${MAX_KEY} characters.`)
+        }
         spend(key.length, where)
         if (key === '__proto__') refuse(at(where, key), 'Use another name for this field.')
         else fields[key] = child(key, key)
@@ -332,19 +340,13 @@ export function parseTypes(
   let graph = Graph({})
   const problems = checkData(types, path, (checker, data) => {
     const input: Record<string, Record<string, string | [string]>> = {}
-    const rows = checker.entries(data, path)
-    if (isMapping(data) && !rows.length) checker.add('empty', path, 'Declare at least one type.')
-    for (const [type, value, where] of rows) {
+    for (const [type, value, where] of checker.entries(data, path, 1)) {
       if (!TYPE_NAME.test(type)) {
         checker.add('wrong-name', where, 'Start the name of a type with a capital: LegalEntity.')
         continue
       }
       const fields: Record<string, string | [string]> = {}
-      const declared = checker.entries(value, where)
-      if (isMapping(value) && !declared.length) {
-        checker.add('empty', where, 'Declare at least one field.')
-      }
-      for (const [name, definition, field] of declared) {
+      for (const [name, definition, field] of checker.entries(value, where, 1)) {
         if (!isFieldName(name)) {
           checker.add('wrong-name', field, 'Use letters and digits for a field: legalName.')
           continue

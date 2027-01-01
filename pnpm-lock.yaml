@@ -522,6 +522,9 @@ importers:
 
   packages/digital-products:
     dependencies:
+      '@graphdl/core':
+        specifier: workspace:*
+        version: link:../graphdl
       '@org.ai/types':
         specifier: workspace:*
         version: link:../types

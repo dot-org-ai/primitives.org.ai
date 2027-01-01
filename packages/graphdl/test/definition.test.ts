@@ -158,6 +158,7 @@ describe('readData', () => {
       }
     )
     const wide = Object.fromEntries(Array.from({ length: 70_000 }, (_, i) => [`k${i}`, 1]))
+    const long = { ['a'.repeat(501)]: 1 }
     const shared = Array.from({ length: 20 }).reduce<unknown>((inner) => [inner, inner], 'a')
     const all = [
       cycle,
@@ -165,6 +166,7 @@ describe('readData', () => {
       revoked.proxy,
       hostile,
       wide,
+      long,
       shared,
       'a'.repeat(70_000),
       new Array(4e9),
