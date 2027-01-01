@@ -1,0 +1,10 @@
+---
+'@graphdl/core': minor
+'business-as-code': minor
+'digital-products': minor
+'autonomous-startups': minor
+---
+
+You can now write a startup as one YAML or JSON file and check it. `autonomous-startups/definition` has `parseDefinition`, `checkDefinition`, `checkChange`, which compares a file with the published one, and `digest`, which does not depend on the order of fields. The command `check-startup FILE [--previous FILE]` does the same. Every check lists all problems and says what to write instead.
+
+Each part is also available alone, without the rest of its package: types and operation signatures in `@graphdl/core/definition`, offers in `business-as-code/offer`, and the product in `digital-products/definition`.

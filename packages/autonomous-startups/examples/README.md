@@ -4,7 +4,8 @@ One file describes one startup. It is data: YAML or the same value as JSON. It n
 payment provider, and it holds no secrets. Every field below is required unless marked optional, and an unknown
 field is an error.
 
-Start with [legal-entities.yaml](legal-entities.yaml).
+Start with [legal-entities.yaml](legal-entities.yaml). `check-startup FILE [--previous FILE]` lists every problem, and
+prints the digest of a valid file. In code, use `autonomous-startups/definition`.
 
 | Part | Says | Owner |
 | --- | --- | --- |
@@ -16,11 +17,16 @@ Start with [legal-entities.yaml](legal-entities.yaml).
 
 ## Rules of the format
 
-- **Operations.** `get` takes the whole source key and returns one record. `find` takes indexed fields, matches
+- **Text.** At most 64,000 characters, without YAML anchors, aliases, tags, directives or repeated keys. Names of fields,
+  verbs, steps and offers are written like `legalName`, and types like `LegalEntity`. A duration is a whole number of
+  minutes, hours or days: `1 day`, `24 hours`.
+- **Operations.** An input is a field of the type it is on, and has its type. A result is a declared type, `T` or
+  `T[]`. `get` takes the whole source key and returns one record. `find` takes indexed fields, matches
   them exactly and returns a page of at most `limit`; paging adds a `cursor`. `?` marks an optional input. Any other
   verb must list `steps`.
 - **Steps.** `steps` is an ordered list of `{ id, use, with }`. `with` maps an input to `input.<name>` or
-  `<earlier step id>.<field>`, so a step that needs a later one is an error. The result is the last step's.
+  `<earlier step id>.<field>`, so a step that needs a later one is an error. A step that returns a list has
+  no fields to use. Operations cannot use each other in a circle. The result is the last step's.
 - **Access.** `anyone` needs nothing. `key` needs a key, which an agent can get by registering itself. `account`
   needs a key whose identity a person has claimed; a claim that is still pending does not count. An offer cannot cover
   an `anyone` operation.
@@ -30,12 +36,17 @@ Start with [legal-entities.yaml](legal-entities.yaml).
 - **Money** is a whole number of the currency's minor units. A price below one cent is written as a larger bundle.
 - **Ceiling** is the most one purchase can cost its buyer, for each `every` period. It cannot be below `price`. With
   `over`, which is optional (`{ amount, for }`: this much for each further `for` uses), calls stop when the ceiling is
-  reached. Without it they stop when `includes` is used.
+  reached. Without it they stop when `includes` is used. `price` and `ceiling` have the same currency.
 - **Every** is `once` or `month`. `expires` is required for `once` and not allowed for `month`.
 - **Revision.** Any change to what an offer promises needs the next `revision`. Existing buyers keep the revision they
-  bought. `release` rises with every published change. `version` rises when a change can break a caller.
+  bought. The promise is every field of the offer, and for each operation it covers: the steps, source, result, access
+  and `limit`, also of the operations that its steps use. New fields, new optional inputs and new descriptions change
+  no promise.
+- **Release and version.** `release` rises with every published change. `version` rises when a change can break a
+  caller: it removes an operation, removes or changes a field, removes an input or requires a new one, changes a result
+  or tightens access.
 - **Cases.** Each operation has a `hit` and a `miss`. `expect` is a subset: other fields may differ. For a page, each
-  listed row must be on it.
+  listed row must be on it. Inputs and expected fields have their declared types.
 
 ## What a host must do
 

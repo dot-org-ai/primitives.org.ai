@@ -430,6 +430,9 @@ importers:
 
   packages/autonomous-startups:
     dependencies:
+      '@graphdl/core':
+        specifier: workspace:*
+        version: link:../graphdl
       '@org.ai/authority':
         specifier: workspace:*
         version: link:../authority
@@ -454,6 +457,9 @@ importers:
       services-as-software:
         specifier: workspace:*
         version: link:../services-as-software
+      yaml:
+        specifier: ^2.8.0
+        version: 2.8.2
     devDependencies:
       typescript:
         specifier: ^5.7.0

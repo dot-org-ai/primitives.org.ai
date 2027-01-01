@@ -30,6 +30,16 @@ startup. The host supplies trusted identifiers and retains authority over launch
 See [the support example](../../verification/business/README.md) for a shared
 capability with two different prices.
 
+### One file for one startup
+
+`autonomous-startups/definition` reads a startup written as [one YAML or JSON file](examples/README.md).
+`parseDefinition` returns the definition or every problem, `checkChange` compares it with the published
+one, and `digest` gives a SHA-256 that does not depend on the order of fields. The command does all three:
+
+```bash
+npx check-startup startup.yaml --previous published.yaml
+```
+
 ### Running a franchise
 
 The optional `autonomous-startups/franchise` entry point composes
