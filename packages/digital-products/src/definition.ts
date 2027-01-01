@@ -26,8 +26,13 @@ export type Access = 'anyone' | 'key' | 'account'
 /** From the widest access to the tightest. */
 export const ACCESS: readonly Access[] = ['anyone', 'key', 'account']
 
-/** Where the records of one type come from. */
-export interface ProductSource {
+/** What one call to a dataset returns at most. */
+const MOST_ROWS = 50
+
+/** Where the records of one type come from: a dataset, or the startup's own code. */
+export type ProductSource = DatasetSource | CodeSource
+
+export interface DatasetSource {
   readonly dataset: string
   /** The fields that name one record. `get` takes all of them. */
   readonly key: readonly string[]
@@ -37,6 +42,19 @@ export interface ProductSource {
   readonly refresh: string
   readonly credit: string
   readonly limits: string
+}
+
+/** Answers any verb, with any fields of the type as inputs. */
+export interface CodeSource {
+  /** A file in the folder of the definition or below, such as `./check.mjs`. */
+  readonly code: string
+  /** `sha256:` and the hash of that file, so that a change of the code changes the definition. */
+  readonly digest: string
+  readonly key: readonly string[]
+  readonly indexes?: readonly string[]
+  readonly refresh?: string
+  readonly credit?: string
+  readonly limits?: string
 }
 
 export interface ProductStep {
@@ -52,9 +70,9 @@ export interface ProductOperation {
   readonly returns: string
   readonly description: string
   readonly access: Access
-  /** The most rows on a page. Only for `find`, and required there. */
+  /** The most rows on a page, up to 50. Only for `find` and for lists from code, and required there. */
   readonly limit?: number
-  /** Required for every verb except `get` and `find`, which read a source. */
+  /** Required for every verb except `get` and `find`, unless the source is code. */
   readonly steps?: readonly ProductStep[]
 }
 
@@ -86,6 +104,7 @@ interface Known {
   readonly path: string
   readonly signature: OperationSignature
   readonly result: OperationResult | undefined
+  readonly access: unknown
   readonly steps: unknown
 }
 
@@ -128,7 +147,31 @@ export function checkProduct(product: unknown, types: unknown, path = 'product')
   })
 }
 
+const isCode = (source: unknown): boolean =>
+  source !== null && typeof source === 'object' && 'code' in source
+
+/** Each part starts with a letter or digit, so none is empty, hidden or `..`. */
+const CODE = /^\.(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)+$/
+
+function checkCode(
+  checker: Checker,
+  { code, digest }: { readonly code?: unknown; readonly digest?: unknown },
+  path: string
+): void {
+  if (typeof code !== 'string' || code.length > 200 || !CODE.test(code)) {
+    const message = 'Write a file in the folder of the definition or below, such as "./check.mjs".'
+    checker.add('wrong-value', `${path}.code`, message)
+  }
+  if (digest === undefined) return
+  if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest)) {
+    const message =
+      'Write "sha256:" and 64 hex digits. If they are wrong, check-startup names the right ones.'
+    checker.add('wrong-value', `${path}.digest`, message)
+  }
+}
+
 interface KnownSource {
+  readonly byCode: boolean
   readonly key: readonly string[]
   readonly indexes: readonly string[]
 }
@@ -136,16 +179,15 @@ interface KnownSource {
 function checkSources(checker: Checker, value: unknown, path: string, graph: Graph) {
   const sources = new Map<string, KnownSource>()
   for (const [type, source, where] of checker.entries(value, path)) {
-    const row = checker.fields(source, where, [
-      'dataset',
-      'key',
-      'indexes',
-      'refresh',
-      'credit',
-      'limits',
-    ])
+    const common = ['indexes', 'refresh', 'credit', 'limits'] as const
+    const byCode = isCode(source)
+    const row: { readonly [key in keyof DatasetSource | keyof CodeSource]?: unknown } | undefined =
+      byCode
+        ? checker.fields(source, where, ['code', 'digest', 'key'], common)
+        : checker.fields(source, where, ['dataset', 'key', ...common])
     if (!row) continue
-    checker.address(row.dataset, `${where}.dataset`)
+    if (byCode) checkCode(checker, row, where)
+    else checker.address(row.dataset, `${where}.dataset`)
     checker.duration(row.refresh, `${where}.refresh`)
     checker.text(row.credit, `${where}.credit`)
     checker.text(row.limits, `${where}.limits`)
@@ -160,6 +202,7 @@ function checkSources(checker: Checker, value: unknown, path: string, graph: Gra
       return found
     }
     sources.set(type, {
+      byCode,
       key: names(row.key, `${where}.key`, 1),
       indexes: names(row.indexes, `${where}.indexes`, 0),
     })
@@ -183,20 +226,25 @@ function checkOperations(
     }
     const verb = signature?.verb
     const reads = verb === 'get' || verb === 'find'
+    const source = signature && sources.get(signature.type)
+    const given = operation as { returns?: unknown; steps?: unknown } | null
+    const byCode = source?.byCode && (reads || given?.steps === undefined)
+    const isList = typeof given?.returns === 'string' && given.returns.endsWith('[]')
+    const pages = verb === 'find' || (byCode && isList)
     const required = ['returns', 'description', 'access'] as const
     const row = checker.fields(
       operation,
       where,
-      verb === 'find'
+      pages
         ? [...required, 'limit']
-        : signature && !reads
+        : signature && !reads && !byCode
         ? [...required, 'steps']
         : required,
       signature ? [] : ['limit', 'steps']
     )
     checker.text(row?.description, `${where}.description`)
     checker.oneOf(row?.access, `${where}.access`, ACCESS)
-    checker.whole(row?.limit, `${where}.limit`)
+    checker.whole(row?.limit, `${where}.limit`, 1, MOST_ROWS)
     const returns = checkResult(checker, row?.returns, `${where}.returns`, graph)
     if (!signature) continue
 
@@ -206,7 +254,13 @@ function checkOperations(
       continue
     }
     const result = reads ? { type, list: verb === 'find' } : returns
-    operations.set(id, { path: where, signature, result, steps: reads ? undefined : row?.steps })
+    operations.set(id, {
+      path: where,
+      signature,
+      result,
+      access: row?.access,
+      steps: reads ? undefined : row?.steps,
+    })
     const fields = fieldsOf(graph, type)
     if (!fields) checker.add('undeclared-type', where, `Declare the type ${type}.`)
     for (const { name } of fields ? inputs : []) {
@@ -214,13 +268,21 @@ function checkOperations(
       const message = `${type} has no field "${name}". An input is a field of the type it is on.`
       checker.add('undeclared-field', where, message)
     }
+    if (pages && inputs.some(({ name }) => name === 'cursor')) {
+      const message = 'Use another name than "cursor". Paging adds that one.'
+      checker.add('reserved-input', where, message)
+    }
+    if (verb === 'find' && !inputs.length) {
+      checker.add('empty', where, 'Take at least one input.')
+    }
     if (!reads) continue
 
-    const source = sources.get(type)
     if (!source) {
       checker.add('no-source', where, `Add a source for ${type}. \`${verb}\` reads from it.`)
-    } else if (verb === 'get') checkGet(checker, where, inputs, source)
-    else checkFind(checker, where, inputs, source)
+    } else if (!source.byCode) {
+      if (verb === 'get') checkGet(checker, where, inputs, source)
+      else checkFind(checker, where, inputs, source)
+    }
     const expected = verb === 'get' ? type : `${type}[]`
     if (returns && row?.returns !== expected) {
       checker.add(
@@ -255,11 +317,8 @@ function checkGet(checker: Checker, path: string, inputs: Inputs, { key }: Known
 }
 
 function checkFind(checker: Checker, path: string, inputs: Inputs, { indexes }: KnownSource): void {
-  if (!inputs.length) checker.add('empty', path, 'Take at least one indexed field.')
   for (const { name } of inputs) {
-    if (name === 'cursor') {
-      checker.add('reserved-input', path, 'Use another name than "cursor". Paging adds that one.')
-    } else if (!indexes.includes(name)) {
+    if (name !== 'cursor' && !indexes.includes(name)) {
       const message = `Add "${name}" to the indexes of the source, or leave this input out.`
       checker.add('unindexed-field', path, message)
     }
@@ -268,7 +327,7 @@ function checkFind(checker: Checker, path: string, inputs: Inputs, { indexes }: 
 
 function checkSteps(
   checker: Checker,
-  { path, signature, result, steps }: Known,
+  { path, signature, result, access, steps }: Known,
   operations: ReadonlyMap<string, Known>,
   graph: Graph
 ): void {
@@ -344,6 +403,12 @@ function checkSteps(
       const message = `Use one of these operations: ${list(operations.keys())}.`
       checker.add('unknown-operation', `${place}.use`, message)
     }
+    const needed = ACCESS.find((level) => level === used?.access)
+    const offered = ACCESS.find((level) => level === access)
+    if (needed && offered && ACCESS.indexOf(offered) < ACCESS.indexOf(needed)) {
+      const message = `Write "${needed}". The step "${String(id)}" needs that.`
+      checker.add('looser-access', `${path}.access`, message)
+    }
     const given = checker.entries(row.with, `${place}.with`)
     for (const [name, text, path] of given) {
       const from = origin(text, path)
@@ -380,10 +445,13 @@ const sameType = (a: Field, b: Field) => a.type === b.type && a.isArray === b.is
 
 function checkRequired(
   checker: Checker,
-  { id, inputs }: OperationSignature,
+  { id, verb, inputs }: OperationSignature,
   given: ReadonlySet<string>,
   path: string
 ): void {
+  if (verb === 'find' && !given.size && inputs.every(({ optional }) => optional)) {
+    checker.add('empty', path, `Give at least one input. ${id} refuses a call without any.`)
+  }
   for (const { name, optional } of inputs) {
     if (!optional && !given.has(name)) {
       checker.add('missing-input', at(path, name), `Add "${name}". ${id} needs it.`)

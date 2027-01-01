@@ -82,6 +82,38 @@ it('accepts a valid product', () => {
   expect(checkProduct(valid, types)).toEqual([])
 })
 
+/** Gives posts their own code, and an operation that only code can answer. */
+const coded = (draft: Draft) => {
+  const code = { code: './src/posts.mjs', digest: 'sha256:' + 'a'.repeat(64), key: ['slug'] }
+  draft.sources['Post'] = code
+  draft.operations[RANK] = {
+    returns: 'Post[]',
+    description: 'The best posts.',
+    access: 'key',
+    limit: 50,
+  }
+  draft.cases['Post.rank'] = {
+    hit: { with: { title: 'a' }, expect: [{ slug: 'p' }] },
+    miss: { with: { title: '-' } },
+  }
+  return code as Record<string, unknown>
+}
+const RANK = 'Post.rank(title, words?)'
+
+it('accepts a source with code, any verb on it, and fields that are no index', () => {
+  const draft = product()
+  coded(draft)
+  rename(draft, FIND, 'Post.find(author, title?)')
+  expect(found(draft)).toEqual([])
+  Object.assign(draft.sources['Post']!, {
+    refresh: '1 day',
+    indexes: [],
+    credit: 'Us',
+    limits: 'No.',
+  })
+  expect(found(draft)).toEqual([])
+})
+
 const refused: [string, (draft: Draft) => void, ...string[]][] = [
   [
     'a result declared nowhere',
@@ -119,6 +151,17 @@ const refused: [string, (draft: Draft) => void, ...string[]][] = [
     'find with an unindexed field',
     (d) => rename(d, FIND, 'Post.find(author, title?)'),
     `unindexed-field ${op('Post.find(author, title?)')}`,
+  ],
+  [
+    'find without inputs, also from code',
+    (d) => {
+      coded(d)
+      rename(d, FIND, 'Post.find()')
+      d.cases['Post.find'] = { hit: { with: {}, expect: [{ slug: 'p' }] }, miss: { with: {} } }
+    },
+    `empty ${op('Post.find()')}`,
+    `empty ${scene('Post.find', 'hit.with')}`,
+    `empty ${scene('Post.find', 'miss.with')}`,
   ],
   [
     'find without a limit',
@@ -290,6 +333,57 @@ const refused: [string, (draft: Draft) => void, ...string[]][] = [
     `wrong-value ${op(GET, '.access')}`,
   ],
   [
+    'a limit above 50',
+    (d) => (d.operations[FIND]!['limit'] = 51),
+    `wrong-type ${op(FIND, '.limit')}`,
+  ],
+  [
+    'looser access than that of a step',
+    (d) => (d.operations[WRITER]!['access'] = 'anyone'),
+    `looser-access ${op(WRITER, '.access')}`,
+  ],
+  [
+    'a find call without any input',
+    (d) => {
+      rename(d, FIND, 'Post.find(author?)')
+      d.cases['Post.find'].miss.with = {}
+    },
+    `empty ${scene('Post.find', 'miss.with')}`,
+  ],
+  [
+    'a source with both a dataset and code',
+    (d) => (coded(d)['dataset'] = source.dataset),
+    'unknown-field product.sources.Post.dataset',
+  ],
+  [
+    'code without a digest',
+    (d) => delete coded(d)['digest'],
+    'missing-field product.sources.Post.digest',
+  ],
+  [
+    'another digest',
+    (d) => (coded(d)['digest'] = 'md5:' + 'a'.repeat(32)),
+    'wrong-value product.sources.Post.digest',
+  ],
+  ['code without a key', (d) => delete coded(d)['key'], 'missing-field product.sources.Post.key'],
+  [
+    'a list from code without a limit',
+    (d) => {
+      coded(d)
+      delete d.operations[RANK]!['limit']
+    },
+    `missing-field ${op(RANK, '.limit')}`,
+  ],
+  [
+    'a limit for one record from code',
+    (d) => {
+      coded(d)
+      d.operations[RANK]!['returns'] = 'Post'
+      d.cases['Post.rank'].hit.expect = { slug: 'p' }
+    },
+    `unknown-field ${op(RANK, '.limit')}`,
+  ],
+  [
     'a wrong signature',
     (d) => rename(d, WRITER, 'Post.writer'),
     `wrong-signature ${op('Post.writer')}`,
@@ -302,6 +396,27 @@ it.each(refused)('refuses %s', (_name, change, ...problems) => {
   const draft = product()
   change(draft)
   expect(found(draft)).toEqual(problems)
+})
+
+it.each([
+  '../posts.mjs',
+  './../posts.mjs',
+  './a/../../posts.mjs',
+  '/etc/posts.mjs',
+  'posts.mjs',
+  './',
+  './a//b.mjs',
+  './.env',
+  './a\\..\\b.mjs',
+  './%2e%2e/b.mjs',
+  'https://example.com/posts.mjs',
+  'file:///posts.mjs',
+  './' + 'a/'.repeat(5000),
+  5,
+])('refuses code at %.30s', (path) => {
+  const draft = product()
+  coded(draft)['code'] = path
+  expect(found(draft)).toEqual(['wrong-value product.sources.Post.code'])
 })
 
 it('refuses a find input named cursor, which paging adds', () => {
