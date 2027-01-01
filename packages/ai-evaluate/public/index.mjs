@@ -1,7 +1,7 @@
 /**
- * ai-evaluate v2.3.0
+ * ai-evaluate v2.4.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-05-26T13:42:33.566Z
+ * Generated: 2026-06-01T19:05:52.410Z
  *
  * @license MIT
  */
