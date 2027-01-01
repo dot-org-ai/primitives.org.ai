@@ -118,7 +118,7 @@ offers:
   or below, such as `./code.mjs`, and `digest` is `sha256:` and the hash of that file. The command reads the file and
   never runs it. It must be self-contained, so that the digest covers all of it: the word `import`, `require(` and
   `export ... from` are refused, also in comments. So is the word `from` directly before a quote, as in `'copied from'`.
-  Code that is built at run time cannot be seen this way.
+  Code that is built at run time cannot be seen this way. Whoever runs a `code` file defines what it receives and returns.
 - **Steps.** `steps` is an ordered list of `{ id, use, with }`. `with` maps an input to `input.<name>` or
   `<earlier step id>.<field>` of the same type. A step that returns a list has no fields to use. Operations cannot use
   each other in a circle. The result is the last step's. An optional input cannot feed a required one; an optional field
@@ -129,7 +129,7 @@ offers:
 - **Cases.** Each operation has a `hit` and a `miss`. Values have their declared types, and an input is never empty.
   `expect` is a subset: other fields may differ. It names at least one field, and never `null`. For a page, each listed
   row must be on it.
-- **Free.** `uses`, at least 1, per `hour`, `day`, `month` or `once`.
+- **Free.** `uses`, at least 1, per `hour`, `day`, `month` or `once`. A use is one call that returns a result.
 - **Money** is a whole number of the currency's minor units, at least 1, taxes included. All offers use one currency.
   `offers` can be empty: `{}`.
 - **`terms`** describes the offer. If it disagrees with the fields, the fields win.
