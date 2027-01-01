@@ -1,12 +1,21 @@
 # Roadmap
 
-What exists, what is broken, and what is left from earlier plans. Work is tracked in beads: run `bd ready` for issues that nothing blocks.
+Give developers open building blocks to define any business in code.
+
+[Overview](README.md) · [Orchestrator brief](DEV.md) · [Contributing](CONTRIBUTING.md)
+
+## Next checks
+
+- [ ] [Installation](packages/business-as-code/README.md) Install published packages in a clean project outside the workspace. Record the exact versions and confirm imports resolve without local links.
+- [ ] [Business definition](verification/business/README.md) Define a support desk and its offer with the installed packages. Disconnect from the network and verify the definition, then remove a required dependency and check that validation identifies the missing part.
+- [ ] [Contracts](verification/README.md) Follow the workspace setup and run `pnpm verify:primitives` and `pnpm verify:business`. Keep these results separate from the test of the published packages.
+- [ ] [Package maintainers](verification/installable/check.mjs) Use `pnpm verify:installable` to test packed candidates before a release. Record any difference between the candidate and the versions available to consumers.
+
+Use `bd ready` for open work. Review the [release policy](.github/workflows/release.yml) before publication. New npm packages require explicit approval.
 
 ## Current status
 
-Versions come from each `package.json`; npm may be behind. "Used by" counts packages here that list it in `dependencies` or `peerDependencies`.
-
-This repository holds no evidence of production use, so nothing below is called production-ready. Every package also has an [executable contract](./verification/README.md), checked by `pnpm verify:primitives`. The stability badges in the package READMEs are the maintainers' own labels. `@org.ai/authority`, `digital-sites` and `hypothesis-evidence` have no test files.
+Consult each package’s manifest and changelog for the current source version. Check the installed version separately. The tables below preserve an earlier inventory. “Used by” counts workspace packages that listed a dependency or peer dependency at that time. Package stability badges reflect the maintainers’ assessment. These checks alone do not establish production readiness.
 
 ### Five or more packages here depend on these
 
@@ -54,7 +63,7 @@ This repository holds no evidence of production use, so nothing below is called 
 
 ## Near-term work
 
-Open P0 and P1 bugs on 22 December 2026. `bd show <id>` has the details.
+These two issues were open on December 22, 2026. The entries below preserve the original release notes. Check `bd show <id>` for their current disposition.
 
 - **aip-v9fb**: nine packages cannot be installed from npm, because they need `org.ai` 0.0.1, which was published with `workspace:` ranges that npm cannot install. This is fixed here and reaches npm with the next release.
 - **aip-43bj**: `ai-evaluate` goes from 2.4.0 on npm to 2.7.0. Its numbers 3.0.0 and 3.1.0 were never published.

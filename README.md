@@ -1,14 +1,18 @@
 # primitives.org.ai
 
-**Building AI apps shouldn't mean sacrificing code quality.**
+Give developers open building blocks to define any business in code.
 
-Your AI code is scattered across files, riddled with inconsistent patterns, and nearly impossible to maintain. Every new feature feels like adding another layer to an already fragile house of cards. You're not alone - developers everywhere are drowning in AI complexity, but software doesn't have to be this way.
+A support desk charges once on confirmation. What happens if the problem returns on day three but the team learns about it on day eight? The agent loses credit for the resolution. The customer’s accepted fee stays the same. Follow the [worked example](verification/business/README.md) to see how each rule is defined and checked.
+
+[Roadmap](ROADMAP.md) · [Orchestrator brief](DEV.md) · [Shared vocabulary](CONTEXT.md)
 
 ## The Solution
 
-**primitives.org.ai** provides building blocks for AI applications: TypeScript primitives designed to compose. Maturity differs by package; the [roadmap](./ROADMAP.md) lists each version and the evidence behind it.
+Combine a [business definition](packages/business-as-code/README.md) with products, services and workflows. Each TypeScript package owns a specific part of the model. The [contract checks](verification/README.md) exercise how the packages behave.
 
 ## Quick Start
+
+Start with [business-as-code](packages/business-as-code/README.md#quick-start) to define a business. The following example shows how to add an AI function.
 
 **1. Install**
 
@@ -102,18 +106,11 @@ Every package under `packages/` has an [executable contract](./verification/READ
 
 ### Without primitives
 
-- Spaghetti code that nobody wants to touch
-- Budget overruns from reinventing wheels
-- Security vulnerabilities in custom AI handling
-- Inconsistent behavior across your application
-- Tests that are impossible to write
+When separate services each define a resolved support case, they can disagree about whether the customer owes another fee.
 
 ### With primitives
 
-- Clean, composable functions that read like documentation
-- Type-safe interfaces that catch errors at compile time
-- Consistent abstractions from prototype to production
-- An executable contract for every package
+Define the rule once and test each implementation against it. Compare the two price plans in the [support example](verification/business/README.md) to see which checks change and which stay the same.
 
 ## Documentation
 
