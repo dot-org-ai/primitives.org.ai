@@ -111,7 +111,9 @@ export function compareDefinitions(
     const successor = Object.hasOwn(next.offers, name) ? next.offers[name] : undefined
     if (!successor) continue
     const covered = offer.covers.filter((id) => changed.has(id))
-    if (next.business.seller !== previous.business.seller) covered.push('business.seller')
+    for (const part of ['seller', 'refunds'] as const) {
+      if (next.business[part] !== previous.business[part]) covered.push(`business.${part}`)
+    }
     problems.push(...compareOffers(offer, successor, at('offers', name), covered))
   }
   return problems

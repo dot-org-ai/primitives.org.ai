@@ -57,6 +57,12 @@ it('accepts a startup with steps, and one that gives and sells nothing', () => {
   expect(checkDefinition(small)).toEqual([])
 })
 
+/** Gives every case values that are right for a text and for a date. */
+const dated = (d: any) => {
+  const text = JSON.stringify(d.product.cases)
+  d.product.cases = JSON.parse(text.replace(/acme\.example|none\.example|Acme|None/g, '2026-01-31'))
+}
+
 describe('checkDefinition refuses', () => {
   const refused: [string, Change, ...string[]][] = [
     [
@@ -347,6 +353,26 @@ describe('checkChange', () => {
     ])
   })
 
+  it('counts a changed, new or removed refund for every offer, but no support address', () => {
+    const refunds = (text?: string) => (d: any) => {
+      d.offers.more = { ...d.offers.checks, covers: ['Company.get'] }
+      if (text) d.business.refunds = text
+    }
+    const [none, short, long] = [refunds(), refunds('Within 7 days.'), refunds('Within 14 days.')]
+    for (const [was, is] of [
+      [none, short],
+      [short, long],
+      [long, none],
+    ] as const) {
+      expect(found(next(is), edited(was))).toEqual([
+        ...needsRevision,
+        'revision-needed offers.more.revision',
+      ])
+    }
+    expect(found(next(short), edited(short))).toEqual([])
+    expect(found(next((d) => (d.business.support = 'help@a.example')))).toEqual([])
+  })
+
   it('counts another type of a result field and of an input', () => {
     const retype = (type: string, name: string) => (d: any) => {
       d.product.version = 2
@@ -355,6 +381,7 @@ describe('checkChange', () => {
     expect(found(next(retype('Company', 'status')))).toEqual(needsRevision)
     // The input of Website.company is a field of Website, while its result is a Company
     const code = (d: any) => {
+      dated(d)
       const digest = 'sha256:' + 'a'.repeat(64)
       d.product.sources.Website = { code: './a.mjs', digest, key: ['domain'] }
       d.product.operations[PAID] = {
@@ -451,7 +478,10 @@ describe('checkChange', () => {
 
 describe('takenAway', () => {
   const FIND = 'Company.find(legalName, status?)'
-  const before = edited((d) => (d.offers.checks.covers = ['Company.find', 'Website.company']))
+  const before = edited((d) => {
+    dated(d)
+    d.offers.checks.covers = ['Company.find', 'Website.company']
+  })
   const after = (change: Change) => edited(change, structuredClone(before))
   const rename = (to: string) => (d: any) => {
     d.product.operations[to] = d.product.operations[FIND]

@@ -27,7 +27,8 @@ The validator enforces these.
   `LegalEntity`. An offer's name has at most 64 characters. Two types cannot differ only in capitals.
 - **Durations** are whole minutes, hours or days: `1 day`, `24 hours`.
 - **Types.** A field is `string`, `int`, `number`, `boolean`, `date`, `datetime` or `url`, with `?` if it can be absent.
-  Everything else that GraphDL has is reserved.
+  Everything else that GraphDL has is reserved. A `date` is a real day, `2026-01-31`. A `datetime` is UTC,
+  `2026-01-31T09:30:00Z`, with optional fractions of a second.
 - **Sources.** A source has either `dataset` or `code`. With `dataset`, `key`, `indexes`, `refresh`, `credit` and `limits`
   are required, and every field of the type is a `string`, `date`, `datetime` or `url`. With `code`, only `key` and
   `digest` are required.
@@ -59,10 +60,10 @@ A change to a published file has rules too:
 
 - **Release and version.** `release` rises with every change. `version` rises when a change can break a caller: it removes
   an operation, removes or changes a field, removes an input or requires a new one, changes a result or tightens access.
-- **Revision.** An offer needs the next `revision` when its promise changes: a field of the offer, `business.seller`, or
-  for an operation it covers the steps, source, result, inputs, access or `limit`, also of the operations that its steps
-  use. New fields, new optional inputs, indexes, `credit`, descriptions, the order of `covers`, `free` and `claim.within`
-  are no part of it. `168 hours` equals `7 days`. The next revision is allowed without a change. A new offer starts at 1.
+- **Revision.** An offer needs the next `revision` when its promise changes: a field of the offer, `business.seller`,
+  `business.refunds`, or for an operation it covers the steps, source, result, inputs, access or `limit`, also of the operations that its steps
+  use. New fields, new optional inputs, indexes, `credit`, descriptions, the order of `covers`, `business.support`, `free` and
+  `claim.within` are no part of it. `168 hours` equals `7 days`. The next revision is allowed without a change. A new offer starts at 1.
 
 ## What the fields mean
 
@@ -89,9 +90,11 @@ supported by id.org.ai.
   it compiles. Update the reader before a file uses a field that was added later.
 - **Code.** The file has a default export with `fetch(request)`. Send a POST with the JSON `{ operation, input, limit }`.
   The answer is the JSON `{ rows: [...] }`, and no rows is a miss. Give it no network, key, identity or price. Refuse rows
-  that do not fit the type or do not match the input.
+  that do not fit the type or do not match the input. `check-startup` only reads the text of the file for imports, and
+  cannot see code that is built at run time. Your rule of no network and one file is what holds.
 - **Data.** Show the date of the edition. Keep serving older data, and mark it late.
-- **Calls.** Refuse a `find` without any input. If an optional field that feeds a step is absent, the call is a miss.
+- **Calls.** Refuse a `find` without any input, and an input in another form than its type, such as a `date` of
+  `31-01-2026`. That is a refusal, not a miss. If an optional field that feeds a step is absent, the call is a miss.
 - **Uses.** A call that returns a result is one use. A miss, an empty page, a refusal, an error and a retry are none.
   Calls to an `anyone` operation never spend `free` or an offer. Apply your own abuse limit to them, and limit
   registrations.
@@ -140,4 +143,5 @@ A host fails if, after the claim, verification of A's key returns B as the id, s
 
 `host`, `name`, prices and allowances in the examples are placeholders. Under review: what agents may do to operate a
 startup (`operate`), and search other than exact match. A third kind of source, `live`, for a proxy to another API, will be added
-later and leaves existing files valid; until then the name is reserved and refused. Everything else should stay unless a lane shows it does not fit.
+later and leaves existing files valid; until then the name is reserved and refused. So is the access `internal`, for an
+operation that is used only as a step. Everything else should stay unless a lane shows it does not fit.
