@@ -22,7 +22,7 @@ appear in 2.7.0. The [CHANGELOG](./CHANGELOG.md) has the per-change detail; the
 | `fetch: string[]` enforced by a patched `fetch` inside the isolate  | Enforced by the runtime as the loaded worker's `globalOutbound`; host must `export { OutboundGateway } from 'ai-evaluate/worker'`              |
 | `imports: ['lodash']` exposes packages as globals via esm.sh        | `dependencies: { lodash: '4.17.21' }` + real `import`; bundled by `@cloudflare/worker-bundler`; `imports` deprecated (still works, warns once) |
 | Identical code reused one cached isolate (`LOADER.get`, random id)  | `isolation: 'fresh'` (default, `loader.load`) - a new isolate per call; `'cached'` opts in, keyed by `workerCodeId(spec)`                      |
-| `env` option documented but never reached the sandbox               | `env` (strings) reaches the sandbox; `bindings` carries RPC stubs and cloneable values; raw host bindings are rejected                         |
+| `env` option documented but never reached the sandbox               | `env` (text) reaches the sandbox; `bindings` carries RPC stubs and cloneable values; raw host bindings are rejected                            |
 | REPL context re-serialized into source; `ReplEvalResult.exports`    | REPL is a thin client over `evaluate()` with a `ReplState` facet; `sandboxId` resumes a session; `exports` gone, `getContext()` deprecated     |
 | JSX/TypeScript via esbuild on the Node side                         | Transformed inside the worker by bundled sucrase (`jsx` option); works identically on both paths                                               |
 | No `limits`, `tails`, `compatibilityFlags`, `facet`, `modules`, ... | All passed through to the Dynamic Workers spec (see [New options](#new-options))                                                               |
@@ -94,9 +94,7 @@ await runtime.dispose()
 
 ### 3. Fetch allowlists are enforced by a gateway, not by code in the isolate
 
-2.4 rebound `globalThis.fetch` inside the sandbox and kept the original as
-`__originalFetch__` in module scope, where sandboxed code could reach it. 2.7.0
-generates no fetch control at all: the policy is the loaded worker's
+The `fetch` option no longer changes the code of the sandbox. In 2.7.0 the policy is the loaded worker's
 `globalOutbound` - `null` for `fetch: false | null`, and for an allowlist (or
 `outboundRpc`) a loopback stub of the **`OutboundGateway` entrypoint of the
 host worker** with the policy in its `props`.
@@ -166,7 +164,7 @@ goes in the new `bindings`:
 
 | Option     | Accepts                                                                                                 | Rejected (`ValidationError`, as an error result)         |
 | ---------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `env`      | strings                                                                                                 | any non-string                                           |
+| `env`      | strings; a number or a boolean becomes text                                                             | any other value                                          |
 | `bindings` | RPC stubs (service bindings, `WorkerEntrypoint` stubs, `ctx.exports.X`) and structured-cloneable values | raw KV / D1 / R2 / DO namespaces, functions and closures |
 
 The key `TEST` is reserved; a key may not appear in both. `ai-evaluate/node`
@@ -312,6 +310,6 @@ Deprecated (still present, warns once): `EvaluateOptions.imports`,
 - [ ] `export { SandboxHost }` + Durable Object binding and migration where `facet` or the REPL is used
 - [ ] `dispose()` in test teardown if you want the host gone early
 - [ ] Code that relied on a reused isolate (module-scope state across calls) passes `isolation: 'cached'`
-- [ ] Non-string `env` values moved to `bindings` (stubs) or dropped (raw bindings wrapped in a `WorkerEntrypoint`)
+- [ ] Objects in `env` moved to `bindings` (stubs) or dropped (raw bindings wrapped in a `WorkerEntrypoint`)
 - [ ] `imports: [...]` migrated to `dependencies` + `import` syntax (optional; the old form warns)
 - [ ] Any use of `getDomainCheckCode` / `BuildWorkerOptions.fetch` / `ReplEvalResult.exports` / `getContext()` removed

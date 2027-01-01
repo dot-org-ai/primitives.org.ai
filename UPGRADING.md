@@ -12,9 +12,9 @@ If you use version 2.6.0 already, start with [the steps from 2.6.0](#from-260-to
 
 | You use                            | Steps                                                                                                                                                                                                                                                                                                   | Search your code                              |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `ai-functions`                     | [1](#step-1-node-22-and-the-sandbox), [12](#step-12-costs-and-limits), [Keys](#keys-to-replace)                                                                                                                                                                                                         | [ai-functions](#ai-functions)                 |
+| `ai-functions`                     | [1](#step-1-node-2219-and-the-sandbox), [12](#step-12-costs-and-limits), [Keys](#keys-to-replace)                                                                                                                                                                                                       | [ai-functions](#ai-functions)                 |
 | `ai-providers`                     | [12](#step-12-costs-and-limits), [Keys](#keys-to-replace)                                                                                                                                                                                                                                               | [ai-providers](#ai-providers)                 |
-| `ai-evaluate`                      | [1](#step-1-node-22-and-the-sandbox), [Keys](#keys-to-replace)                                                                                                                                                                                                                                          | [ai-evaluate](#ai-evaluate)                   |
+| `ai-evaluate`                      | [1](#step-1-node-2219-and-the-sandbox), [Keys](#keys-to-replace)                                                                                                                                                                                                                                        | [ai-evaluate](#ai-evaluate)                   |
 | `ai-database`                      | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [6](#step-6-several-customers-in-one-process), [7](#step-7-servers-first-then-clients), [11](#step-11-damaged-references), [13](#step-13-embeddings-of-databasedo), [Keys](#keys-to-replace) | [ai-database](#ai-database)                   |
 | `digital-objects`                  | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [6](#step-6-several-customers-in-one-process), [7](#step-7-servers-first-then-clients) to [9](#step-9-the-write-ahead-log)                                                                   | [digital-objects](#digital-objects)           |
 | `ai-workflows`                     | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits), [Keys](#keys-to-replace)                                                                                                                                                                           | [ai-workflows](#ai-workflows-and-ai-props)    |
@@ -37,17 +37,17 @@ Steps 4 and 7 concern you only if you deploy a Worker or Durable Object from the
 
 ## Before the update
 
-### Step 1: Node 22 and the sandbox
+### Step 1: Node 22.19 and the sandbox
 
 For `ai-evaluate`, and `ai-functions` if you run generated code.
 
 `ai-functions` 2.4.0 asks for `ai-evaluate` `^2.4.0`, so a new installation of it also gets version 2.7.0. The full list of changes is in the [migration guide](./packages/ai-evaluate/MIGRATION.md). In short:
 
-- Use Node 22 or later. In Node, `ai-functions` also needs this to run generated code.
+- Use Node 22.19 or later. In Node, `ai-functions` also needs this to run generated code.
 - In your Wrangler configuration, rename the `worker_loaders` binding `LOADER` to `loader`, and the service binding `TEST` to `test`. The old names still work, but are deprecated.
 - If you pass a list to `fetch`, use `outboundRpc`, or (**2.7.0**) pass a token in `sdk`, add `export { OutboundGateway } from 'ai-evaluate/worker'` to your Worker and set `compatibility_date` to `2025-11-17` or later.
 - If your Worker uses `createReplSession()`, it also needs `SandboxHost`, with a Durable Object binding and a migration.
-- `env` takes only strings. Put other values in `bindings`.
+- `env` reaches the code in the sandbox. It takes strings, and makes text of numbers and booleans. Put other values in `bindings`.
 - Each call gets a new isolate. If your code needs the state of an earlier call, pass `isolation: 'cached'`.
 
 These errors tell you what to change in code for `ai-evaluate` 2.4. Most are the `error` of the result:

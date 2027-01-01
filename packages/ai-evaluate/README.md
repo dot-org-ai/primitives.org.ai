@@ -388,7 +388,7 @@ await evaluate(
 
 | Option     | Accepts                                                                                                                                                                                          | Rejected with `ValidationError`                                              |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `env`      | strings                                                                                                                                                                                          | anything that is not a string                                                |
+| `env`      | strings; a number or a boolean becomes text                                                                                                                                                      | any other value                                                              |
 | `bindings` | RPC stubs (a service binding, a `WorkerEntrypoint` stub, `ctx.exports.X` - anything with a `fetch` method, see `isRpcStubLike`) and structured-cloneable values (`structuredClone` accepts them) | raw KV / D1 / R2 / Durable Object namespace bindings, functions and closures |
 
 To give the sandbox access to a raw binding, wrap it in a `WorkerEntrypoint`
@@ -1055,9 +1055,7 @@ await evaluate({
 ```
 
 The policy is the loaded worker's `globalOutbound`, enforced by the runtime.
-Nothing inside the isolate checks hosts: there is no patched `globalThis.fetch`
-and no `__originalFetch__` in module scope for the sandboxed code to reach
-(2.x had both, and the allowlist was bypassable through them).
+Nothing inside the isolate checks hosts.
 
 | `fetch`          | `globalOutbound`                        | A blocked `fetch()` rejects with                                     |
 | ---------------- | --------------------------------------- | -------------------------------------------------------------------- |

@@ -11,6 +11,7 @@ This is the first version on npm after 2.4.0. It has the changes of 3.0.0 and 3.
   - The bindings `LOADER` and `TEST` work again when `loader` or `test` is absent. They are deprecated.
   - A `worker_loaders` binding that only has `get()` works with `isolation: 'fresh'`.
   - A script whose last line is one expression, such as `1 + 1`, gives its value without `return`, also on Workers.
+  - A number or a boolean in `env` becomes text, and `undefined` is left out.
   - Without `tests`, the script sees what `module` declares without `export`.
   - `buildWorkerTemplate()` and `buildWorkerBundle()` throw for a `fetch` that is not `true`, because they no longer have this option. Load the worker with a `globalOutbound`.
 
