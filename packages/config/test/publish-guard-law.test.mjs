@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import {
   blockingFiles,
   environmentProblems,
+  majorProblem,
   parseStatus,
   publishProblems,
 } from '../../../scripts/publish-guard.ts'
@@ -148,6 +149,36 @@ test('the error names each file with what to do', () => {
   }).join('\n')
   assert.match(problems, /packages\/a\/src\/a b\.ts \(modified\).*git restore/)
   assert.match(problems, /packages\/a\/src\/new\.ts \(untracked\).*[Mm]ove/)
+})
+
+test('a package keeps the major version that npm has', () => {
+  for (const [version, latest] of [
+    ['2.7.0', '2.4.0'],
+    ['2.4.0', '2.4.0'],
+    ['0.5.0', '0.4.9'],
+    ['2.7.0', '3.0.0'],
+    ['10.1.0', '10.0.0'],
+  ]) {
+    assert.equal(majorProblem('a', version, latest), undefined, `${latest} to ${version}`)
+  }
+  for (const [version, latest] of [
+    ['3.0.0', '2.4.0'],
+    ['3.0.0-beta.1', '2.4.0'],
+    ['1.0.0', '0.9.0'],
+    ['10.0.0', '9.0.0'],
+  ]) {
+    const problem = majorProblem('a', version, latest)
+    assert.ok(problem?.includes(`a ${version}`) && problem.includes(latest), problem)
+  }
+  // An answer that is no version says nothing about the major
+  assert.match(majorProblem('a', '2.0.0', ''), /no version/)
+  assert.match(majorProblem('a', 'next', '2.0.0'), /no version/)
+})
+
+test('a config file that Vite wrote does not block, unless npm would take it', () => {
+  const file = 'packages/a/vitest.config.ts.timestamp-1735689600000-0123456789abc.mjs'
+  assert.deepEqual(blocked([['ignored', file]]), [])
+  assert.deepEqual(blocked([['ignored', file]], [file]), [file])
 })
 
 test('the status of Git becomes a list of changes', () => {

@@ -26,10 +26,19 @@ const realGit = process.env.PATH.split(delimiter)
 
 /**
  * A repository with the publish script, on a `main` that its origin has. `build` is what pnpm does,
- * `onNpm` says if npm has the versions, and npm refuses the package `refuses`. `onPublish` is shell
- * code for when npm publishes.
+ * `onNpm` says if npm has the versions, `latest` is the version that npm names for each package, and
+ * npm refuses the package `refuses`. `onPublish` is shell code for when npm publishes.
  */
-function repository(t, { build = 'exit 0', onNpm = false, refuses = '', onPublish = '' } = {}) {
+function repository(
+  t,
+  {
+    build = 'exit 0',
+    onNpm = false,
+    latest = { a: '1.0.0', b: '2.0.0' },
+    refuses = '',
+    onPublish = '',
+  } = {}
+) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'publish-law-')))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const root = join(folder, 'repository')
@@ -56,7 +65,13 @@ function repository(t, { build = 'exit 0', onNpm = false, refuses = '', onPublis
   write(
     'bin/npm',
     `#!/bin/sh
-if [ "$1" = view ]; then exit ${onNpm ? 0 : 1}; fi
+if [ "$1" = view ]; then
+  case "$2" in
+    a) echo '${latest.a ?? ''}'; exit ${latest.a ? 0 : 1};;
+    b) echo '${latest.b ?? ''}'; exit ${latest.b ? 0 : 1};;
+  esac
+  exit ${onNpm ? 0 : 1}
+fi
 ${log}if [ "$1" = publish ]; then
   echo "files:" "$(/usr/bin/basename "$PWD")" * dist/* >> '${root}/log'
   if [ -e .turbo ]; then echo 'logs of the build' >> '${root}/log'; fi
@@ -203,6 +218,16 @@ test('it refuses CI and a token from the environment', (t) => {
   const { publish } = repository(t)
   refused(publish({ env: { CI: 'true' } }), /CI is set/)
   refused(publish({ env: { NPM_TOKEN: 'x' } }), /NPM_TOKEN is set/)
+})
+
+test('it refuses a major version that npm does not have', (t) => {
+  const result = publish(t, { latest: { a: '0.9.0', b: '1.4.0' } })
+  refused(result, /a 1\.0\.0 .*0\.9\.0/)
+  assert.match(result.output, /b 2\.0\.0 .*1\.4\.0/)
+})
+
+test('it refuses when npm does not name the latest version', (t) => {
+  refused(publish(t, { latest: { a: '1.0.0' } }), /npm view b version/)
 })
 
 test('an interrupted publish puts the manifests back', async (t) => {

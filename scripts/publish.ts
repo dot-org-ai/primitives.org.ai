@@ -2,7 +2,7 @@
 /**
  * Smart publish script that:
  * 0. Refuses unless this is the main checkout, on `main`, equal to `origin/main`, with no change that
- *    could reach npm, and with no CI and no npm token in the environment (see publish-guard.ts)
+ *    could reach npm, with no major version that npm does not have yet, and with no CI and no npm token in the environment (see publish-guard.ts)
  * 1. Deletes every dist and builds again, so that an old one cannot be published. Then it deletes
  *    the logs of the build, which npm would publish
  * 2. Replaces workspace:* with actual versions

@@ -1,13 +1,14 @@
 /**
  * What must be true before `scripts/publish.ts` does anything: npm gets only versions that are
- * reviewed and merged to `main`, from the main checkout of this repository. The owner approves each
+ * reviewed and merged to `main`, from the main checkout of this repository, and no new major version
+ * of a package. The owner approves each
  * publish in the browser, so there is no way for CI or a token to publish.
  */
 
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { isPublishable, readPackageJson } from './packages.js'
+import { getPackageDirs, isPublishable, readPackageJson } from './packages.js'
 
 export interface Change {
   state: 'modified' | 'deleted' | 'untracked' | 'ignored'
@@ -123,6 +124,16 @@ export function publishProblems(checkout: Checkout): string[] {
   return problems
 }
 
+/** Why a package may not go from the version `latest` on npm to `version`, if there is a reason */
+export function majorProblem(name: string, version: string, latest: string): string | undefined {
+  const [next, current] = [version, latest].map((text) => /^(\d+)\.\d+\.\d+/.exec(text)?.[1])
+  if (next === undefined || current === undefined) {
+    return `${name}: there is no version in "${version}", or in "${latest}" from npm.`
+  }
+  if (Number(next) <= Number(current)) return undefined
+  return `${name} ${version} is a new major version: npm has ${latest}. Give it a ${current}.x version.`
+}
+
 function run(command: string, args: string[], cwd: string): string {
   const { status, stdout, stderr, error } = spawnSync(command, args, {
     cwd,
@@ -178,12 +189,27 @@ export function readCheckout(root: string): Checkout {
   }
 }
 
+/** Compares each package that goes to npm with its latest version there */
+function majorProblems(root: string): string[] {
+  return getPackageDirs()
+    .map(readPackageJson)
+    .filter(isPublishable)
+    .flatMap(({ name, version }) => {
+      try {
+        const latest = run('npm', ['view', name, 'version'], root).trim()
+        return majorProblem(name, version, latest) ?? []
+      } catch (error) {
+        return `The latest version of ${name} on npm is unknown. ${(error as Error).message}`
+      }
+    })
+}
+
 /** Stops the process, with every reason, unless this checkout may publish. */
 export function refuseUnlessReady(root: string): void {
   let problems = environmentProblems(process.env)
   if (problems.length === 0) {
     try {
-      problems = publishProblems(readCheckout(root))
+      problems = [...publishProblems(readCheckout(root)), ...majorProblems(root)]
     } catch (error) {
       problems = [`The state of the checkout is unknown. ${(error as Error).message}`]
     }
