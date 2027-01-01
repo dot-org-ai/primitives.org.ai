@@ -39,6 +39,16 @@ describe('checkOffer', () => {
       { ...offer, ceiling: { currency: 'EUR', amount: 500 } },
       'ceiling-currency offer.ceiling.currency',
     ],
+    [
+      'a ceiling above the price without a price for further uses',
+      { ...offer, ceiling: { currency: 'USD', amount: 501 } },
+      'ceiling-above-price offer.ceiling.amount',
+    ],
+    [
+      'a price of nothing',
+      { ...monthly, price: { currency: 'USD', amount: 0 } },
+      'wrong-type offer.price.amount',
+    ],
     ['once without expires', rest, 'missing-field offer.expires'],
     ['month with expires', { ...monthly, expires: '30 days' }, 'wrong-value offer.expires'],
     ['an unknown field', { ...offer, discount: 1 }, 'unknown-field offer.discount'],
@@ -70,7 +80,7 @@ describe('checkOffer', () => {
 describe('compareOffers', () => {
   const codes = (next: Offer, changed?: string[], previous = offer) =>
     compareOffers(previous, next, 'offer', changed).map(({ code }) => code)
-  const dearer = { ...offer, ceiling: { currency: 'USD', amount: 900 } }
+  const dearer = { ...offer, terms: '1,000 calls.' }
 
   it('needs the next revision for a new promise', () => {
     expect(codes(offer)).toEqual([])

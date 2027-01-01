@@ -96,10 +96,12 @@ export class Checker {
   }
 
   /** A whole number that JavaScript holds exactly. Says whether it is one. */
-  whole(value: unknown, path: string, least = 1): value is number {
-    if (Number.isSafeInteger(value) && (value as number) >= least) return true
+  whole(value: unknown, path: string, least = 1, most = Number.MAX_SAFE_INTEGER): value is number {
+    const whole = Number.isSafeInteger(value)
+    if (whole && (value as number) >= least && (value as number) <= most) return true
     if (value !== undefined) {
-      this.add('wrong-type', path, `Write a whole number of at least ${least}, not ${show(value)}.`)
+      const range = most === Number.MAX_SAFE_INTEGER ? `at least ${least}` : `${least} to ${most}`
+      this.add('wrong-type', path, `Write a whole number of ${range}, not ${show(value)}.`)
     }
     return false
   }

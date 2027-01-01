@@ -18,7 +18,7 @@ export interface Offer {
   readonly every: 'once' | 'month'
   /** Such as `365 days`. Only for `once`, and required there. */
   readonly expires?: string
-  /** The most that one purchase can cost its buyer, for each period. */
+  /** The most that one purchase can cost its buyer, for each period. The price, without `over`. */
   readonly ceiling: Amount
   /** This many minor units for each further `for` uses, up to the ceiling. */
   readonly over?: { readonly amount: number; readonly for: number }
@@ -52,7 +52,7 @@ export function checkOffer(offer: unknown, path = 'offer'): Problem[] {
       if (currency !== undefined && !known) {
         checker.add('wrong-value', `${where}.currency`, 'Write a currency code such as "USD".')
       }
-      const whole = checker.whole(amount, `${where}.amount`, 0)
+      const whole = checker.whole(amount, `${where}.amount`)
       return { currency: known ? currency : undefined, amount: whole ? amount : undefined }
     }
     const price = amount(row.price, `${path}.price`)
@@ -67,6 +67,14 @@ export function checkOffer(offer: unknown, path = 'offer'): Problem[] {
     ) {
       const message = `Write at least ${price.amount}. A ceiling cannot be below the price.`
       checker.add('ceiling-below-price', `${path}.ceiling.amount`, message)
+    } else if (
+      price.amount !== undefined &&
+      ceiling.amount !== undefined &&
+      ceiling.amount > price.amount &&
+      row.over === undefined
+    ) {
+      const message = `Write ${price.amount}, the price, or add \`over\`. Nothing else costs more.`
+      checker.add('ceiling-above-price', `${path}.ceiling.amount`, message)
     }
 
     if (row.over !== undefined) {
