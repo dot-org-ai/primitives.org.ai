@@ -17,6 +17,10 @@
     "./behavior": {
       "import": "./dist/behavior/index.js",
       "types": "./dist/behavior/index.d.ts"
+    },
+    "./definition": {
+      "import": "./dist/definition.js",
+      "types": "./dist/definition.d.ts"
     }
   },
   "files": [

@@ -1,0 +1,68 @@
+# Name, host, price and allowances are placeholders.
+$context: https://schema.org.ai
+$type: Startup
+$id: https://startups.studio/exchange-rates
+format: 1
+name: Exchange Rates
+description: Euro reference exchange rates as published by the European Central Bank, for each publication day since 1999.
+host: exchange-rates.example
+business:
+  customer: Teams and agents that convert or audit amounts and need the published rate for a date
+  seller: startups-studio
+  support: https://exchange-rates.example/support
+types:
+  FxRate:
+    date: date
+    baseCurrency: string
+    quoteCurrency: string
+    rate: string
+product:
+  name: Euro reference rates
+  version: 1
+  release: 1
+  sources:
+    FxRate:
+      dataset: https://datasets.do/FxRate
+      key: [date, quoteCurrency]
+      indexes: [date, quoteCurrency]
+      refresh: 2 days
+      credit: European Central Bank euro foreign exchange reference rates
+      limits: Publication days only. A day without a rate stays missing. Rates are decimals as published, for reference only.
+  operations:
+    FxRate.get(date, quoteCurrency):
+      returns: FxRate
+      description: The rate for one currency on one publication day.
+      access: key
+    FxRate.find(date?, quoteCurrency?):
+      returns: FxRate[]
+      description: Rates for a day, a currency or both.
+      access: key
+      limit: 50
+  cases:
+    FxRate.get:
+      hit:
+        with: { date: '1999-01-04', quoteCurrency: USD }
+        expect: { baseCurrency: EUR, rate: '1.1789' }
+      miss:
+        with: { date: '1999-01-03', quoteCurrency: USD }
+    FxRate.find:
+      hit:
+        with: { date: '1999-01-04' }
+        expect: [{ quoteCurrency: USD, rate: '1.1789' }]
+      miss:
+        with: { date: '1999-01-03' }
+claim:
+  within: 24 hours
+free:
+  uses: 100
+  per: day
+offers:
+  lookups:
+    revision: 1
+    terms: 1,000 calls that return a result, usable for one year. Does not renew.
+    covers: [FxRate.get, FxRate.find]
+    includes: 1000
+    price: { currency: USD, amount: 500 }
+    every: once
+    expires: 365 days
+    ceiling: { currency: USD, amount: 500 }

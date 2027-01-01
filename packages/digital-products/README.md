@@ -562,6 +562,11 @@ schema: {
 }
 ```
 
+## Products in a startup definition
+
+`checkProduct` from `digital-products/definition` lists everything wrong with the sources, operations,
+steps, access and cases of a [startup definition](../autonomous-startups/examples/README.md).
+
 ## Product worker
 
 `digital-products/worker` stores products, features, versions and bundles in a

@@ -10,6 +10,10 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./definition": {
+      "types": "./dist/definition.d.ts",
+      "import": "./dist/definition.js"
+    },
     "./worker": {
       "import": "./dist/worker.js",
       "types": "./dist/worker.d.ts"
@@ -45,6 +49,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@graphdl/core": "workspace:*",
     "@org.ai/types": "workspace:*",
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",

@@ -93,6 +93,10 @@ export type {
 export type { CatalogOffer, OfferGraph, OfferPath, OfferedDefinition } from './offer-graph.js'
 export { offersUsing } from './offer-graph.js'
 
+// The offers of a startup definition, also at business-as-code/offer
+export type { Offer } from './offer.js'
+export { checkOffer, compareOffers, offerMoney } from './offer.js'
+
 // Settlement: supplier bills, sponsor funding, collections and draws
 export type {
   AdvanceSettlement,
