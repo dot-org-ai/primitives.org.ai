@@ -54,6 +54,7 @@ describe('checkOffer', () => {
       { ...monthly, ceiling: { currency: 'USD', amount: 500 } },
       'ceiling-below-over offer.ceiling.amount',
     ],
+    ['an offer that is not ended', { ...offer, ended: false }, 'wrong-value offer.ended'],
     ['once without expires', rest, 'missing-field offer.expires'],
     ['month with expires', { ...monthly, expires: '30 days' }, 'wrong-value offer.expires'],
     ['an unknown field', { ...offer, discount: 1 }, 'unknown-field offer.discount'],
@@ -98,6 +99,15 @@ describe('compareOffers', () => {
   it('refuses a revision that goes down or skips one', () => {
     expect(codes({ ...dearer, revision: 3 })).toEqual(['revision-skipped'])
     expect(codes(dearer, [], { ...offer, revision: 2 })).toEqual(['revision-down'])
+  })
+
+  it('lets a sale end and start again without a new revision', () => {
+    const ended: Offer = { ...offer, ended: true }
+    expect(found(ended)).toEqual([])
+    expect(codes(ended)).toEqual([])
+    expect(codes(offer, [], ended)).toEqual([])
+    expect(codes(ended, ['Post.get'])).toEqual(['revision-needed'])
+    expect(codes({ ...dearer, ended: true }, [], ended)).toEqual(['revision-needed'])
   })
 
   it('compares durations by their length', () => {

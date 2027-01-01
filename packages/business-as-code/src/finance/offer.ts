@@ -22,6 +22,8 @@ export interface Offer {
   readonly ceiling: Amount
   /** This many minor units for each further bundle of `for` uses that is started, up to the ceiling. */
   readonly over?: { readonly amount: number; readonly for: number }
+  /** The offer is not sold to anyone new. Its buyers keep it, renewals included. */
+  readonly ended?: true
 }
 
 const REQUIRED = ['revision', 'terms', 'covers', 'includes', 'price', 'every', 'ceiling'] as const
@@ -29,7 +31,7 @@ const REQUIRED = ['revision', 'terms', 'covers', 'includes', 'price', 'every', '
 /** Returns everything that is wrong with one offer. Any value is safe to pass. */
 export function checkOffer(offer: unknown, path = 'offer'): Problem[] {
   return checkData(offer, path, (checker, data) => {
-    const row = checker.fields(data, path, REQUIRED, ['expires', 'over'])
+    const row = checker.fields(data, path, REQUIRED, ['expires', 'over', 'ended'])
     if (!row) return
     checker.whole(row.revision, `${path}.revision`)
     checker.text(row.terms, `${path}.terms`)
@@ -37,6 +39,13 @@ export function checkOffer(offer: unknown, path = 'offer'): Problem[] {
     checker.whole(row.includes, `${path}.includes`)
     checker.oneOf(row.every, `${path}.every`, ['once', 'month'])
     checker.duration(row.expires, `${path}.expires`)
+    if (row.ended !== undefined && row.ended !== true) {
+      checker.add(
+        'wrong-value',
+        `${path}.ended`,
+        'Write true, or leave it out while the offer is sold.'
+      )
+    }
     if (row.every === 'once' && row.expires === undefined) {
       checker.add('missing-field', `${path}.expires`, 'Say when it expires, such as "365 days".')
     }
@@ -96,8 +105,17 @@ export function checkOffer(offer: unknown, path = 'offer'): Problem[] {
   })
 }
 
-/** What an offer promises: everything but its revision. The order of `covers` says nothing. */
-const promise = ({ revision: _, covers, expires, ...rest }: Offer): Record<string, unknown> => ({
+/**
+ * What an offer promises: everything but its revision, and whether it is still sold. The order of
+ * `covers` says nothing.
+ */
+const promise = ({
+  revision: _,
+  ended: __,
+  covers,
+  expires,
+  ...rest
+}: Offer): Record<string, unknown> => ({
   ...rest,
   ...(expires && { expires: minutesOf(expires) }),
   covers: [...covers].sort(),
