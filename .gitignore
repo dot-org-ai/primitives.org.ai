@@ -134,9 +134,8 @@ dist
 !.yarn/sdks
 !.yarn/versions
 
-# Vite logs files
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*
+# The config files that Vite writes and deletes while it starts
+*.timestamp-*.mjs
 
 # Turbo
 .turbo/

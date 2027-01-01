@@ -108,6 +108,14 @@ test('no file names a model that Workers AI no longer runs', () => {
   assert.deepEqual(found, [])
 })
 
+test('Git leaves out the config files that Vite writes and deletes at any time', () => {
+  for (const name of ['vitest.config.ts', 'vitest.workers.config.mts', 'vite.config.js']) {
+    const file = `packages/config/${name}.timestamp-1735689600000-0123456789abc.mjs`
+    // Fails when no rule matches
+    execFileSync('git', ['check-ignore', '--quiet', '--no-index', file], { cwd: root })
+  }
+})
+
 test('a longer name is another model', () => {
   assert.deepEqual(goneIn("run('@cf/meta/llama-3-8b-instruct')"), ['@cf/meta/llama-3-8b-instruct'])
   assert.deepEqual(goneIn('Uses @cf/qwen/qwq-32b.'), ['@cf/qwen/qwq-32b'])
