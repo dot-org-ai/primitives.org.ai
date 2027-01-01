@@ -38,6 +38,20 @@ const occupation = await icp.as
 
 ---
 
+## Bind a database to `$`
+
+Select a database instance before creating the context. The adapter exposes that same handle and its schema as `$.db`. The host still chooses the provider and checks access.
+
+```typescript
+import { createContext } from 'digital-objects/context'
+import { createMemoryProvider, DB } from 'ai-database'
+import { databaseContext } from 'ai-database/context'
+
+const db = DB({ Order: { status: 'string' } } as const, { provider: createMemoryProvider() })
+const $ = createContext(databaseContext(db))
+const orders = await $.db.Order.list()
+```
+
 ## Durable preview provider
 
 With a configured dotdo client, bind a single namespace and its owner routing

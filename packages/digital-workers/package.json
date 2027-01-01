@@ -21,6 +21,10 @@
     "./deprecation": {
       "import": "./dist/deprecation.js",
       "types": "./dist/deprecation.d.ts"
+    },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "import": "./dist/context.js"
     }
   },
   "scripts": {

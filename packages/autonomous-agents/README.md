@@ -66,6 +66,10 @@ const workflow = Workflow($ => {
 })
 ```
 
+## Bind an agent to `$`
+
+Pass `agentContext(id, invoke, { draftNotice })` from `autonomous-agents/context` to `createContext` from `digital-objects/context`. Use a bound operation or template tag for `invoke`. The tag receives the original template parts and substitutions. The optional third argument exposes named operations such as `$.agent.draftNotice(input)`. The host supplies the assignment shown by `$.agent.$id`.
+
 ## Creating Agents
 
 ### Basic Agent

@@ -174,3 +174,16 @@ Only promote reviewed changes. The default CI profile is versioned with the
 implementation. To compare a candidate to a separately controlled package
 profile, set `DIGITAL_SPECS_PROFILE` to the approved feature path. A verifier
 running untrusted code needs separate isolation and custody of evidence.
+
+## Verify a composed business context
+
+From a checkout with dependencies installed, build the affected packages and run the local fixture.
+
+```sh
+pnpm -r --filter 'autonomous-startups...' --filter 'autonomous-agents...' --filter 'human-in-the-loop...' --filter 'ai-database...' --filter 'ai-workflows...' exec tsc -p tsconfig.json
+pnpm verify:context
+```
+
+The [fixture](context/check.mjs) reads built package exports, stores an Order in memory and adds a shipping handler with a named Agent and human reviewer. A local stub captures the original tagged arguments. The [operation host](../packages/ai-primitives/src/assembly.ts) checks permission on every call, including captured calls after revocation. This tests local composition. It sends no messages and makes no model calls. See [the context guide](../packages/digital-objects/README.md) for the composer.
+
+The `scope@1` example uses a synthetic West release and separate Support and Developer assignments for Alex. A helper loses its draft operation when access is withdrawn. Maya decides a request under a separate Finance assignment and the caller receives only the decision. The fixture supplies the operation lists, grants and providers in memory. It does not exercise a hosted identity service, persistent recovery or a real deployment.

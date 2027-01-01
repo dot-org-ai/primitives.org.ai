@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "import": "./dist/context.js"
+    },
     "./ns": {
       "types": "./dist/ns-exports.d.ts",
       "import": "./dist/ns-exports.js"
@@ -71,7 +75,7 @@
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
     "test:owner": "vitest run --config vitest.owner.config.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.context.json",
     "deploy": "wrangler deploy"
   },
   "dependencies": {

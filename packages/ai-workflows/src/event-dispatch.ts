@@ -1,7 +1,24 @@
 import { getLogger } from './logger.js'
-import type { EventRegistration, ParsedEvent, WorkflowContext } from './types.js'
+import type { EventHandler, EventRegistration, ParsedEvent, WorkflowContext } from './types.js'
+
+type Delivery = { id: string; data: unknown }
+type DeliveryHandler = (data: unknown, id: string) => unknown
+
+// RPC handlers can interpret any property read as a remote path.
+const deliveries = new WeakMap<EventHandler, DeliveryHandler>()
 
 export type EventBinding = Pick<EventRegistration, 'noun' | 'event' | 'handler'>
+
+/**
+ * Single-result calls and direct registry invocation are each one delivery.
+ * Broadcasts use the alternate entry to share an ID across subscribers while
+ * keeping the existing two-argument handler contract and send payload intact.
+ */
+export function withDelivery(handler: DeliveryHandler): EventHandler {
+  const receive: EventHandler = (data) => handler(data, crypto.randomUUID())
+  deliveries.set(receive, handler)
+  return receive
+}
 
 export function parseEvent(event: string): ParsedEvent | null {
   const parts = event.split('.')
@@ -21,7 +38,7 @@ export function createEventDispatcher(
     return registry.filter((h) => h.noun === parsed.noun && h.event === parsed.event)
   }
 
-  async function dispatch(event: string, data: unknown): Promise<void> {
+  async function dispatch(event: string, data: unknown, original?: Delivery): Promise<void> {
     const listeners = matching(event)
     if (!listeners) {
       getLogger().warn(`Invalid event format: ${event}. Expected Noun.event`)
@@ -31,7 +48,13 @@ export function createEventDispatcher(
     await Promise.all(
       listeners.map(async ({ handler }) => {
         try {
-          await handler(data, $)
+          const deliver = deliveries.get(handler)
+          if (deliver) {
+            original ??= { id: crypto.randomUUID(), data }
+            await deliver(original.data, original.id)
+          } else {
+            await handler(data, $)
+          }
         } catch (error) {
           getLogger().error(`Error in handler for ${event}:`, error)
         }

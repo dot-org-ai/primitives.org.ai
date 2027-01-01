@@ -11,15 +11,7 @@
  *   on.Step3.complete(handler, { dependsOn: ['Step1.complete', 'Step2.complete'] })
  */
 
-import type {
-  EventHandler,
-  EventRegistration,
-  DependencyConfig,
-  OnProxy,
-  NounEventProxy,
-  OnProxyHandler,
-  NounEventProxyHandler,
-} from './types.js'
+import type { EventHandler, EventRegistration, DependencyConfig, OnProxy } from './types.js'
 
 /**
  * Registry of event handlers
@@ -53,7 +45,7 @@ export function registerEventHandler(
     noun,
     event,
     handler,
-    source: handler.toString(),
+    source: Function.prototype.toString.call(handler),
     ...(dependencies !== undefined && { dependencies }),
   })
 }
@@ -87,12 +79,21 @@ export function removeEventHandler(noun: string, event: string, handler: EventHa
  * Handler registration callback type
  * Used by createTypedOnProxy to customize handler registration
  */
-export type OnProxyRegistrationCallback = (
+export type OnProxyRegistrationCallback<Handler = EventHandler> = (
   noun: string,
   event: string,
-  handler: EventHandler,
+  handler: Handler,
   dependencies?: DependencyConfig
 ) => void
+
+type Register<Handler> = (handler: Handler, dependencies?: DependencyConfig) => void
+
+// Include common verbs for completion alongside dynamic event names.
+type CommonVerb = 'created' | 'updated' | 'deleted' | 'completed' | 'failed' | 'shipped'
+
+export type RegistrationProxy<Registration> = {
+  [Noun in keyof OnProxy]: Record<CommonVerb, Registration> & Record<string, Registration>
+}
 
 /**
  * Create a typed OnProxy with proper TypeScript generics
@@ -118,36 +119,23 @@ export type OnProxyRegistrationCallback = (
  * myOn.Customer.created(handler) // Properly typed!
  * ```
  */
-export function createTypedOnProxy(registerCallback: OnProxyRegistrationCallback): OnProxy {
-  // Create typed handler for the noun level (event accessors)
-  const createNounHandler = (noun: string): NounEventProxyHandler => ({
-    get(
-      _target: Record<string, (handler: EventHandler, dependencies?: DependencyConfig) => void>,
-      event: string,
-      _receiver: unknown
-    ): (handler: EventHandler, dependencies?: DependencyConfig) => void {
-      // Return a function that registers the handler with optional dependencies
-      return (handler: EventHandler, dependencies?: DependencyConfig) => {
-        registerCallback(noun, event, handler, dependencies)
-      }
+export function createTypedOnProxy<Handler = EventHandler>(
+  registerCallback: OnProxyRegistrationCallback<Handler>
+): RegistrationProxy<Register<Handler>> {
+  return new Proxy({} as RegistrationProxy<Register<Handler>>, {
+    get(_target, noun: string) {
+      return new Proxy(
+        {},
+        {
+          get(_events, event: string) {
+            return (handler: Handler, dependencies?: DependencyConfig) => {
+              registerCallback(noun, event, handler, dependencies)
+            }
+          },
+        }
+      )
     },
   })
-
-  // Create typed handler for the top-level proxy (noun accessors)
-  const onHandler: OnProxyHandler = {
-    get(_target: Record<string, NounEventProxy>, noun: string, _receiver: unknown): NounEventProxy {
-      // Return a proxy for the event level with typed handler
-      const eventTarget: Record<
-        string,
-        (handler: EventHandler, dependencies?: DependencyConfig) => void
-      > = {}
-      return new Proxy(eventTarget, createNounHandler(noun)) as NounEventProxy
-    },
-  }
-
-  // Create and return the typed OnProxy
-  const target: Record<string, NounEventProxy> = {}
-  return new Proxy(target, onHandler) as OnProxy
 }
 
 /**

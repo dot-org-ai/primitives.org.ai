@@ -21,6 +21,10 @@
     "./providers/cloudflare": {
       "import": "./dist/providers/cloudflare.js",
       "types": "./dist/providers/cloudflare.d.ts"
+    },
+    "./context": {
+      "types": "./dist/context-extension.d.ts",
+      "import": "./dist/context-extension.js"
     }
   },
   "scripts": {

@@ -159,6 +159,10 @@ sited.startup // { $type: 'https://schema.org.ai/Startup', name: 'Inbox Zero', s
 
 In production the `Passed` tokens are minted by an `@org.ai/authority` gate; they cannot be constructed by hand, which is what makes each edge genuinely gated.
 
+## Inspect a startup from `$`
+
+Pass `startupContext(definition)` from `autonomous-startups/context` to `createContext` from `digital-objects/context`. Inspect `$.startup.$id`, `$.startup.name` and `$.startup.state`, then call `$.startup.validate()` for readiness issues. Lifecycle changes still require the authority checks on the original construct.
+
 ## Surface
 
 - **Composition:** `compose(primitives?)` → `StartupBlueprint`; `defineStartup(spec)` → `AutonomousStartup<'idea'>` (sugar over `compose().define`); `PRIMITIVE_REGISTRY`, `CANONICAL_FIVE`, `CANONICAL_FIVE_IDS`, `resolveProfile`, `profileHas`.

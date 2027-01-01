@@ -233,7 +233,7 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
       noun,
       event,
       handler,
-      source: handler.toString(),
+      source: Function.prototype.toString.call(handler),
       ...(dependencies !== undefined && { dependencies }),
     })
   }
@@ -242,7 +242,7 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
     scheduleRegistry.push({
       interval,
       handler,
-      source: handler.toString(),
+      source: Function.prototype.toString.call(handler),
     })
   }
 
@@ -274,7 +274,7 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
       }
 
       // Deliver
-      dispatch(event, payload).catch((err) => {
+      dispatch(event, payload, { id: eventId, data }).catch((err) => {
         getLogger().error(`[runtime] Failed to deliver event ${event}:`, err)
       })
 
@@ -332,7 +332,7 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
     cascade,
     register,
     registerSchedule,
-    dispatch,
+    dispatch: (event, data) => dispatch(event, data),
     execute,
     getEventRegistry: () => eventRegistry,
     getScheduleRegistry: () => scheduleRegistry,

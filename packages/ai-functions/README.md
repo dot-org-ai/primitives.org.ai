@@ -101,6 +101,21 @@ const { summary, actions } = await do`send welcome email to ${user.email}`
 // Returns: { summary: "...", actions: ["Created email", "Sent via SMTP", ...] }
 ```
 
+## Bind functions to `$`
+
+Pass an existing tag or named functions to `functionsContext`. By default only `$.ai` is installed. Select `root: true` to use the same tag for `$` itself. The selected function receives the original template and values and controls its return type.
+
+```typescript
+import { createContext } from 'digital-objects/context'
+import { ai, write } from 'ai-functions'
+import { functionsContext } from 'ai-functions/context'
+
+const $ = createContext(functionsContext(ai, { root: true }))
+const draft = $`Draft a receipt for order ${42}`
+const named = createContext(functionsContext({ write }))
+const subject = named.ai.write`Suggest a subject for ${draft}`
+```
+
 ## Features
 
 ### Batch Processing (50% Cost Savings)

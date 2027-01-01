@@ -99,6 +99,10 @@ const workflow = Workflow($ => {
 })
 ```
 
+## Bind a worker to `$`
+
+Use `workerContext(id, invoke, methods?)` from `digital-workers/context` with `createContext` from `digital-objects/context`. The callable `$.worker` forwards its arguments to the supplied function. Pass a plain object of bound functions for additional methods. The host must authorize the assignment. Reading `$.worker.$id` only identifies it.
+
 ## What You Can Do
 
 ### Notify - Send Messages

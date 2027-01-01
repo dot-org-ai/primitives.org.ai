@@ -29,6 +29,10 @@
     "./docs-rels": {
       "types": "./dist/docs-rels/index.d.ts",
       "import": "./dist/docs-rels/index.js"
+    },
+    "./context": {
+      "types": "./dist/context-extension.d.ts",
+      "import": "./dist/context-extension.js"
     }
   },
   "files": [

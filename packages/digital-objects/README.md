@@ -10,6 +10,37 @@ Unified storage primitive for AI primitives - a linguistically-aware entity and 
 
 `digital-objects` provides a coherent model for defining and managing entities (nouns/things) and relationships (verbs/actions). It automatically derives linguistic forms (pluralization, verb conjugation) and unifies events, graph edges, and audit trails into a single "action" concept.
 
+## Compose a local context
+
+Use `digital-objects/context` to bind selected handles for one caller. A descriptor
+supplies an ID, a plain record of named members and optionally a template tag.
+
+```ts
+import { MemoryNounProvider, Noun } from 'digital-objects'
+import { createContext, digitalObjectsContext, extendContext, inspectContext } from 'digital-objects/context'
+
+const provider = new MemoryNounProvider()
+const Order = Noun('Order', { total: 'number' }, { provider })
+const base = createContext(digitalObjectsContext({ Order }))
+const $ = extendContext(base, {
+  id: 'preview',
+  members: { currency: 'USD' },
+  tag: (strings, ...values) => ({ strings, values }),
+})
+
+const order = await $.Order.create({ total: 12 })
+const preview = $`Show ${order} in ${$.currency}`
+inspectContext($) // frozen entries containing only id, member names and tag presence
+```
+
+Composition freezes the bindings. The handles, template chunks, interpolations
+and return values keep their original identity. The base has no tag. Only one
+extension can install one. Duplicate IDs, member collisions, function and
+prototype names, `then`, `catch`, `finally`, `toJSON`, getters and hidden members throw.
+Type context factories with `ContextHandle` when their members may vary.
+Use the same module instance to create, extend and inspect a context.
+Providers remain responsible for access checks. The context grants no new access.
+
 ## SQLite Durable Object owner
 
 `digital-objects/durable-worker` exports `DurableOwner` for Workers with SQLite

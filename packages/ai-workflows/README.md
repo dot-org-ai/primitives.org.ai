@@ -57,6 +57,34 @@ Workflow($ => {
 })
 ```
 
+### Bind events to `$`
+
+Use `workflowsContext` to register on one runtime. The optional factory must synchronously return a context created by `createContext` or `extendContext` for each invocation. Here a local agent collects drafts without sending messages.
+
+```typescript
+import { createContext } from 'digital-objects/context'
+import { createWorkflowRuntime } from 'ai-workflows'
+import { workflowsContext } from 'ai-workflows/context'
+import { agentContext } from 'autonomous-agents/context'
+
+const runtime = createWorkflowRuntime()
+const drafts: unknown[][] = []
+const $ = createContext(workflowsContext(runtime, event => {
+  const tag = (_parts: TemplateStringsArray, ...values: unknown[]) => {
+    drafts.push(values)
+    return event.$id
+  }
+  return createContext(agentContext('Alex', tag))
+}))
+
+$.on.Order.shipped<{ customer: string }>((order, $) =>
+  $.agent`Notify ${order.customer} about ${$.event}`
+)
+await runtime.dispatch('Order.shipped', { customer: 'Sam' })
+```
+
+Each handler receives the payload and a fresh context containing the frozen trigger `$.event` with `$id`, `name`, `noun` and `event`. Subscribers share the delivery ID. Only explicitly selected bindings travel with the trigger. Without a factory the handler receives just `$.event`. The registration context also exposes `track`, `send`, `do`, `try` and `every`. Scheduled callbacks keep the runtime's existing schedule context.
+
 ### Scheduled Tasks
 
 Natural scheduling with `$.every`:

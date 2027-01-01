@@ -46,6 +46,10 @@ console.log($.growth(120, 100)) // 20
 console.log($.margin(100, 60))  // 40
 ```
 
+## Scope calculations to a business
+
+Pass `businessContext(initial)` from `business-as-code/context` to `createContext` from `digital-objects/context`. Each call copies the supplied data with `structuredClone`. Use `$.business.format(amount)` for calculations with that local context. Supplying a resolver as the second argument also enables `$.business(key)`. The existing package-level `$` stays independent.
+
 ## Core Concepts
 
 ### Business Entity

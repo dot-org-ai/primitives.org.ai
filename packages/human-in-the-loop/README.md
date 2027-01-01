@@ -59,6 +59,10 @@ if (result.approved) {
 }
 ```
 
+## Bind a reviewer to `$`
+
+Pass `humanContext(id, review)` from `human-in-the-loop/context` to `createContext` from `digital-objects/context`. The host binds `review` to an authorized person and channel. `$.human(caseId)` forwards the case ID and returns the original result. Check `$.human.$id` for the assigned person. A rejection propagates to the caller.
+
 ## API Reference
 
 ### Core Functions

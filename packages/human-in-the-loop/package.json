@@ -50,6 +50,10 @@
     "./adapters/slack-adapter": {
       "import": "./dist/adapters/slack-adapter.js",
       "types": "./dist/adapters/slack-adapter.d.ts"
+    },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "import": "./dist/context.js"
     }
   },
   "scripts": {

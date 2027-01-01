@@ -17,6 +17,10 @@
     "./finance": {
       "import": "./dist/finance/index.js",
       "types": "./dist/finance/index.d.ts"
+    },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "import": "./dist/context.js"
     }
   },
   "scripts": {

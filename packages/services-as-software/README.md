@@ -50,6 +50,10 @@ const result = await translationService.call('translate', {
 })
 ```
 
+## Bind selected service operations
+
+Pass `serviceContext({ ask: client.ask.bind(client) })` from `services-as-software/context` to `createContext` from `digital-objects/context` to expose `$.service.ask(question)`. The whole supplied object remains available by reference. Give each caller only the operations it may use.
+
 ## Core Primitives
 
 ### Service Creation

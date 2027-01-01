@@ -17,6 +17,10 @@
     "./durable-execution": {
       "import": "./dist/durable-execution.js",
       "types": "./dist/durable-execution.d.ts"
+    },
+    "./context": {
+      "types": "./dist/context-extension.d.ts",
+      "import": "./dist/context-extension.js"
     }
   },
   "scripts": {
