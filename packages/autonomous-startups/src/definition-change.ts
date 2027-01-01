@@ -80,6 +80,10 @@ export function compareDefinitions(
   }
 
   const changed = changedPromises(previous, next, before, after)
+  for (const [name, { revision }] of Object.entries(next.offers)) {
+    if (Object.hasOwn(previous.offers, name) || revision === 1) continue
+    add('revision-skipped', `${at('offers', name)}.revision`, 'Write 1, the first of a new offer.')
+  }
   for (const [name, offer] of Object.entries(previous.offers)) {
     const successor = Object.hasOwn(next.offers, name) ? next.offers[name] : undefined
     if (!successor) continue
@@ -125,10 +129,14 @@ function changedPromises(
   before: Operations,
   after: Operations
 ): Set<string> {
-  const terms = ({ returns, access, limit, steps, source }: Operation) =>
-    Object.fromEntries(
-      Object.entries({ returns, access, limit, steps, source }).filter(([, part]) => part)
+  const terms = ({ returns, access, limit, steps, source }: Operation) => {
+    const { credit: _, indexes: __, ...data } = source ?? {}
+    return Object.fromEntries(
+      Object.entries({ returns, access, limit, steps, ...data }).filter(([, part]) => part)
     )
+  }
+  const lostIndexes = (old: Operation, now: Operation) =>
+    (old.source?.indexes ?? []).filter((name) => !now.source?.indexes?.includes(name))
   const changed = new Set<string>()
   for (const [id, old] of before) {
     const now = after.get(id)
@@ -136,6 +144,7 @@ function changedPromises(
       now &&
       same(terms(old), terms(now)) &&
       !lostInputs(old, now).length &&
+      !lostIndexes(old, now).length &&
       !lostFields(previous, next, old.returns.replace('[]', '')).length
     if (!kept) changed.add(id)
   }

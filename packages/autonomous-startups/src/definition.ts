@@ -44,7 +44,8 @@ export interface StartupDefinition {
   readonly product: Product
   /** How long an unclaimed key works, such as `24 hours`. */
   readonly claim: { readonly within: string }
-  readonly free: { readonly uses: number; readonly per: 'hour' | 'day' | 'month' | 'once' }
+  /** What each identity can use before it pays. */
+  readonly free?: { readonly uses: number; readonly per: 'hour' | 'day' | 'month' | 'once' }
   readonly offers: Readonly<Record<string, Offer>>
 }
 
@@ -60,7 +61,6 @@ const PARTS = [
   'types',
   'product',
   'claim',
-  'free',
   'offers',
 ] as const
 
@@ -71,7 +71,7 @@ const NAME = /^[a-z][A-Za-z0-9]*$/
 /** Returns everything that is wrong with a definition. Any value is safe to pass. */
 export function checkDefinition(definition: unknown): Problem[] {
   return checkData(definition, '', (checker, data) => {
-    const row = checker.fields(data, '', PARTS)
+    const row = checker.fields(data, '', PARTS, ['free'])
     if (!row) return
     checker.oneOf(row.$context, '$context', ['https://schema.org.ai'])
     checker.oneOf(row.$type, '$type', ['Startup'])
@@ -96,7 +96,7 @@ export function checkDefinition(definition: unknown): Problem[] {
     }
     if (row.free !== undefined) {
       const free = checker.fields(row.free, 'free', ['uses', 'per'])
-      checker.whole(free?.uses, 'free.uses', 0)
+      checker.whole(free?.uses, 'free.uses')
       checker.oneOf(free?.per, 'free.per', ['hour', 'day', 'month', 'once'])
     }
     checkOffers(checker, row.offers, row.product)

@@ -5,7 +5,7 @@ payment provider, and it holds no secrets. Every field below is required unless 
 field is an error.
 
 Start with [legal-entities.yaml](legal-entities.yaml). `check-startup FILE [--previous FILE]` lists every problem, and
-prints the digest of a valid file. In code, use `autonomous-startups/definition`.
+prints the digest of a valid file. It also compares each `code` file with its `digest`, and names the right one. In code, use `autonomous-startups/definition`.
 
 | Part | Says | Owner |
 | --- | --- | --- |
@@ -19,34 +19,47 @@ prints the digest of a valid file. In code, use `autonomous-startups/definition`
 
 - **Text.** At most 64,000 characters, without YAML anchors, aliases, tags, directives or repeated keys. Names of fields,
   verbs, steps and offers are written like `legalName`, and types like `LegalEntity`. A duration is a whole number of
-  minutes, hours or days: `1 day`, `24 hours`.
+  minutes, hours or days: `1 day`, `24 hours`. Names have no underscores. `types` takes no `$` directives and no named
+  enums such as `enum<Status>`.
+- **Sources.** A source has either `dataset` or `code`. With `dataset`, `key`, `indexes`, `refresh`, `credit` and `limits`
+  are required. With `code`, only `key` and `digest` are. `code` is a file in the folder of the definition or below, such
+  as `./check.mjs`, and `digest` is `sha256:` and the hash of that file, so that a change of the code changes the
+  definition.
 - **Operations.** An input is a field of the type it is on, and has its type. A result is a declared type, `T` or
   `T[]`. `get` takes the whole source key and returns one record. `find` takes indexed fields, matches
-  them exactly and returns a page of at most `limit`; paging adds a `cursor`. `?` marks an optional input. Any other
-  verb must list `steps`.
+  them exactly and returns a page of at most `limit`, which is 50 or less. It takes at least one input, and none called
+  `cursor`, because paging adds that. `?` marks an optional input. Any other verb must list `steps`.
+- **Code.** Operations on a type whose source is `code` can have any verb, take any of its fields and need no `steps`.
+  `limit` is required when they return a list. `get` still returns one record and `find` a page.
+- **Order.** Rows come in the order of the dataset's edition, which is stable within a release. No other order is promised.
 - **Steps.** `steps` is an ordered list of `{ id, use, with }`. `with` maps an input to `input.<name>` or
   `<earlier step id>.<field>`, so a step that needs a later one is an error. A step that returns a list has
-  no fields to use. Operations cannot use each other in a circle. The result is the last step's.
+  no fields to use. Operations cannot use each other in a circle. The result is the last step's. An
+  optional input cannot feed a required one; an optional field can.
 - **Access.** `anyone` needs nothing. `key` needs a key, which an agent can get by registering itself. `account`
   needs a key whose identity a person has claimed; a claim that is still pending does not count. An offer cannot cover
-  an `anyone` operation.
+  an `anyone` operation. An operation cannot have looser access than one that its steps use.
 - **Claim.** `claim.within` is how long an unclaimed key works, not how long a person has to claim it.
-- **Free.** Each identity gets `uses` per `per` (`hour`, `day`, `month` or `once`) across all operations except `anyone`
-  ones, before any offer is spent. It is an allowance, not a cost limit: someone can register again.
-- **Money** is a whole number of the currency's minor units. A price below one cent is written as a larger bundle.
+- **Free** is optional. Each identity gets `uses` per `per` (`hour`, `day`, `month` or `once`) across all operations except `anyone`
+  ones, before any offer is spent. `uses` is at least 1. It is an allowance, not a cost
+  limit: someone can register again.
+- **Money** is a whole number of the currency's minor units, at least 1. A price below one cent is written as a larger bundle.
 - **Ceiling** is the most one purchase can cost its buyer, for each `every` period. It cannot be below `price`. With
   `over`, which is optional (`{ amount, for }`: this much for each further `for` uses), calls stop when the ceiling is
-  reached. Without it they stop when `includes` is used. `price` and `ceiling` have the same currency.
+  reached. Without it they stop when `includes` is used, and the ceiling equals the price. Both have the same currency.
+  `offers` can be empty: `{}`.
 - **Every** is `once` or `month`. `expires` is required for `once` and not allowed for `month`.
 - **Revision.** Any change to what an offer promises needs the next `revision`. Existing buyers keep the revision they
   bought. The promise is every field of the offer, and for each operation it covers: the steps, source, result, access
-  and `limit`, also of the operations that its steps use. New fields, new optional inputs and new descriptions change
-  no promise.
+  and `limit`, also of the operations that its steps use. New fields, new optional inputs, new indexes, `credit`,
+  descriptions and the order of `covers` change no promise. The next revision is allowed without a change. A new offer
+  starts at revision 1. Removing an offer stops its sale, and existing buyers keep it.
 - **Release and version.** `release` rises with every published change. `version` rises when a change can break a
   caller: it removes an operation, removes or changes a field, removes an input or requires a new one, changes a result
   or tightens access.
 - **Cases.** Each operation has a `hit` and a `miss`. `expect` is a subset: other fields may differ. For a page, each
-  listed row must be on it. Inputs and expected fields have their declared types.
+  listed row must be on it. Inputs and expected fields have their declared types. `expect` names at least one field,
+  and never `null`.
 
 ## What a host must do
 
@@ -59,6 +72,9 @@ supported by id.org.ai.
 - **Retry.** A call is a retry only if it repeats an idempotency key from the same identity with the same operation and
   input. It returns the original result and uses nothing. The same idempotency key with a different operation or input
   is refused. Two calls without one are two uses. An idempotency key is remembered for at least 24 hours.
+- **Missing input.** A `find` call needs at least one input, even if all are optional; the host refuses a call with none.
+  If an optional field that feeds a step is absent, the call is a miss.
+- **Offers.** A host never uses the id of a removed offer again.
 - **Periods.** `free` counts by UTC calendar hour, day or month; `once` is for the life of the identity. An offer's
   `month` runs from the time of purchase to the same day and time in the next month, UTC, or that month's last day if it
   is shorter, always counted from the original purchase day. `expires` also runs from the time of purchase.
@@ -79,5 +95,5 @@ A host fails if, after the claim, verification of A's key returns B as the id, s
 
 ## What may still change
 
-`host`, `name`, prices and allowances in the example are placeholders. Under review: what agents may do to operate a startup (`operate`),
-search other than exact match, and a handler for startups with their own code. Everything else should stay unless a lane shows it does not fit.
+`host`, `name`, prices and allowances in the examples are placeholders. Under review: what agents may do to operate a
+startup (`operate`), and search other than exact match. Everything else should stay unless a lane shows it does not fit.

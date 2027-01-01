@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,10 +31,21 @@ const names = (problems: readonly { code: string; path: string }[]) =>
 const PAID = 'Website.company(domain)'
 const op = (label: string, rest = '') => `product.operations["${label}"]${rest}`
 
-it('accepts the example and a startup with steps', () => {
-  expect(parseDefinition(example).problems).toEqual([])
+const examples = readdirSync(file('examples')).filter((name) => name.endsWith('.yaml'))
+
+it.each(examples)('accepts the example %s', (name) => {
+  expect(parseDefinition(readFileSync(file(`examples/${name}`), 'utf8')).problems).toEqual([])
+})
+
+it('accepts a startup with steps, and one that gives and sells nothing', () => {
+  expect(examples.length).toBeGreaterThan(2)
   expect(parseDefinition(example).definition?.name).toBe('Legal Entities')
   expect(checkDefinition(vendorChecks())).toEqual([])
+  const small = edited((d) => {
+    delete d.free
+    d.offers = {}
+  })
+  expect(checkDefinition(small)).toEqual([])
 })
 
 describe('checkDefinition refuses', () => {
@@ -73,6 +93,7 @@ describe('checkDefinition refuses', () => {
     ['another type', (d) => (d.$type = 'Company'), 'wrong-value $type'],
     ['a missing part', (d) => delete d.claim, 'missing-field claim'],
     ['a vague claim', (d) => (d.claim.within = 'a day'), 'wrong-value claim.within'],
+    ['free without uses', (d) => (d.free.uses = 0), 'wrong-type free.uses'],
     ['another period', (d) => (d.free.per = 'week'), 'wrong-value free.per'],
     ['an $id that is no address', (d) => (d.$id = 'vendor-checks'), 'wrong-value $id'],
     ['a host with a path', (d) => (d.host = 'https://a.example/b'), 'wrong-value host'],
@@ -195,7 +216,8 @@ describe('checkChange', () => {
       'source behind a step',
       (d) => (d.product.sources.Company.dataset = 'https://example.com/other'),
     ],
-    ['terms of that source', (d) => (d.product.sources.Website.refresh = '30 days')],
+    ['limits of a source', (d) => (d.product.sources.Website.limits = 'Only some.')],
+    ['refresh of a source', (d) => (d.product.sources.Website.refresh = '30 days')],
   ]
   it.each(promises)('needs the next revision for a change of the %s', (_name, change) => {
     expect(found(next(change))).toEqual(needsRevision)
@@ -208,6 +230,38 @@ describe('checkChange', () => {
     expect(found(revised(3))).toEqual(['revision-skipped offers.checks.revision'])
     const second = edited((d) => (d.offers.checks.revision = 2))
     expect(found(next(change), second)).toEqual(['revision-down offers.checks.revision'])
+  })
+
+  const sellsFind: Change = (d) => (d.offers.checks.covers = ['Company.find'])
+  it('counts a removed index as a change of the promise, but not a new one or the credit', () => {
+    const wider = (d: any) => {
+      sellsFind(d)
+      d.types.Company.city = 'string'
+      d.product.sources.Company.indexes.push('city')
+      d.product.sources.Company.credit = 'Someone else'
+    }
+    expect(found(next(wider), edited(sellsFind))).toEqual([])
+    const narrower = next((d) => {
+      wider(d)
+      d.product.sources.Company.indexes.pop()
+    })
+    expect(found(narrower, edited(wider))).toEqual(needsRevision)
+  })
+
+  it('counts a change of the code', () => {
+    const coded = (digit: string) => (d: any) => {
+      const { key } = d.product.sources.Website
+      d.product.sources.Website = { code: './a.mjs', digest: 'sha256:' + digit.repeat(64), key }
+    }
+    expect(found(next(coded('b')), edited(coded('a')))).toEqual(needsRevision)
+    expect(found(next(coded('a')), edited(coded('a')))).toEqual([])
+  })
+
+  it('starts a new offer at revision 1, and lets an offer go', () => {
+    const renamed = (revision: number) =>
+      next((d) => (d.offers = { more: { ...d.offers.checks, revision } }))
+    expect(found(renamed(1))).toEqual([])
+    expect(found(renamed(2))).toEqual(['revision-skipped offers.more.revision'])
   })
 
   it('does not count a change of an operation that is not covered', () => {
@@ -379,6 +433,29 @@ describe('check-startup', () => {
     const { status, stdout, stderr } = run(file('examples/legal-entities.yaml'))
     const expected = await digest(parseDefinition(example).definition!)
     expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: expected + '\n', stderr: '' })
+  })
+
+  it('compares the code of a source with its digest', () => {
+    const code = 'identifier-check.mjs'
+    const fixture = file('test/identifier-check/identifier-check.yaml')
+    expect(run(fixture)).toMatchObject({ status: 0, stderr: '' })
+
+    const text = readFileSync(fixture, 'utf8')
+    const right = /sha256:[0-9a-f]{64}/.exec(text)![0]
+    const inside = join(folder, 'inside')
+    mkdirSync(inside)
+    const definition = join(inside, 'startup.yaml')
+    writeFileSync(definition, text)
+    expect(run(definition).stderr).toContain('(code-missing)')
+    symlinkSync(file(`test/identifier-check/${code}`), join(inside, code))
+    expect(run(definition).stderr).toContain('(code-outside)')
+    rmSync(join(inside, code))
+    copyFileSync(file(`test/identifier-check/${code}`), join(inside, code))
+    expect(run(definition).status).toBe(0)
+    writeFileSync(definition, text.replace(right, 'sha256:' + '0'.repeat(64)))
+    const { status, stderr } = run(definition)
+    expect(status).toBe(1)
+    expect(stderr).toContain(`product.sources.IdentifierCheck.digest: Write ${right}`)
   })
 
   it('prints problems and fails', () => {
