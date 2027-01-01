@@ -529,6 +529,15 @@ export {
   PROVIDER_CAPABILITY_MATRIX,
 } from './provider-capabilities.js'
 
+// DATABASE_URL parsing (pure) and the fail-closed resolution errors
+export {
+  parseDatabaseUrl,
+  DEFAULT_FS_ROOT,
+  UnsupportedDatabaseUrlError,
+  ProviderUnavailableError,
+} from './schema/database-url.js'
+export type { ParsedDatabaseUrl, DatabaseUrlProvider } from './schema/database-url.js'
+
 export type { ProviderCapabilities } from './provider-capabilities.js'
 
 // Re-export digital-objects types

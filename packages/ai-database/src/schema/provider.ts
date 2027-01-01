@@ -20,6 +20,12 @@ import type {
 } from './types.js'
 import { setProviderResolver } from '../ai-promise-db.js'
 import { logWarn } from '../logger.js'
+import { hasFactoryFunction } from '../type-guards.js'
+import {
+  DEFAULT_FS_ROOT,
+  ProviderUnavailableError,
+  parseDatabaseUrl,
+} from './database-url.js'
 
 // =============================================================================
 // Transaction Types
@@ -325,65 +331,6 @@ export function setProvider(provider: DBProvider): void {
 }
 
 /**
- * Parsed DATABASE_URL
- */
-interface ParsedDatabaseUrl {
-  provider: 'fs' | 'sqlite' | 'clickhouse' | 'memory'
-  /** Content root directory */
-  root: string
-  /** Remote URL for Turso/ClickHouse HTTP */
-  remoteUrl?: string
-}
-
-/**
- * Parse DATABASE_URL into provider type and paths
- *
- * Local storage (all use .db/ folder):
- * - `./content` => fs (default)
- * - `sqlite://./content` => sqlite stored in ./content/.db/index.sqlite
- * - `chdb://./content` => clickhouse stored in ./content/.db/clickhouse/
- *
- * Remote:
- * - `libsql://your-db.turso.io` => Turso SQLite
- * - `clickhouse://host:8123` => ClickHouse HTTP
- * - `:memory:` => in-memory
- */
-function parseDatabaseUrl(url: string): ParsedDatabaseUrl {
-  if (!url) return { provider: 'fs', root: './content' }
-
-  // In-memory
-  if (url === ':memory:') {
-    return { provider: 'memory', root: '' }
-  }
-
-  // Remote Turso
-  if (url.startsWith('libsql://') || url.includes('.turso.io')) {
-    return { provider: 'sqlite', root: '', remoteUrl: url }
-  }
-
-  // Remote ClickHouse
-  if (url.startsWith('clickhouse://') && url.includes(':')) {
-    // clickhouse://host:port/db
-    return { provider: 'clickhouse', root: '', remoteUrl: url.replace('clickhouse://', 'https://') }
-  }
-
-  // Local SQLite: sqlite://./content => ./content/.db/index.sqlite
-  if (url.startsWith('sqlite://')) {
-    const root = url.replace('sqlite://', '') || './content'
-    return { provider: 'sqlite', root }
-  }
-
-  // Local ClickHouse (chDB): chdb://./content => ./content/.db/clickhouse/
-  if (url.startsWith('chdb://')) {
-    const root = url.replace('chdb://', '') || './content'
-    return { provider: 'clickhouse', root }
-  }
-
-  // Default: filesystem
-  return { provider: 'fs', root: url }
-}
-
-/**
  * Resolve provider from DATABASE_URL environment variable
  *
  * @example
@@ -391,32 +338,37 @@ function parseDatabaseUrl(url: string): ParsedDatabaseUrl {
  * # Filesystem (default) - stores in ./content with .db/ metadata
  * DATABASE_URL=./content
  *
- * # Local SQLite - stores in ./content/.db/index.sqlite
- * DATABASE_URL=sqlite://./content
- *
- * # Remote Turso
- * DATABASE_URL=libsql://your-db.turso.io
- *
- * # Local ClickHouse (chDB) - stores in ./content/.db/clickhouse/
- * DATABASE_URL=chdb://./content
- *
- * # Remote ClickHouse
+ * # Remote ClickHouse over HTTP (clickhouses:// for HTTPS)
  * DATABASE_URL=clickhouse://localhost:8123
  *
  * # In-memory (testing)
  * DATABASE_URL=:memory:
+ *
+ * # Durable Object SQLite — resolved by the mdxdb package (DB(schema, { env })), not here
+ * DATABASE_URL=do://headless.ly
  * ```
+ *
+ * Fails closed. A URL no adapter implements (`sqlite://<path>`, `libsql://`,
+ * `chdb://`, unknown schemes) throws {@link UnsupportedDatabaseUrlError} and an
+ * explicit DATABASE_URL whose adapter package is missing throws
+ * {@link ProviderUnavailableError}. The only fallback to the in-memory provider
+ * is the zero-config case — DATABASE_URL unset AND `@mdxdb/fs` not installed —
+ * and it is logged as a warning. A failed resolution is not cached, so fixing
+ * the environment (or calling `setProvider()`) lets the next call succeed.
  */
 export async function resolveProvider(): Promise<DBProvider> {
   if (globalProvider) return globalProvider
 
   if (providerPromise) return providerPromise
 
-  providerPromise = (async () => {
-    const databaseUrl =
-      (typeof process !== 'undefined' && process.env?.['DATABASE_URL']) || './content'
+  const attempt = (async () => {
+    const explicitUrl =
+      typeof process !== 'undefined' ? process.env?.['DATABASE_URL']?.trim() : undefined
+    const explicit = Boolean(explicitUrl)
+    const urlForErrors = explicitUrl || DEFAULT_FS_ROOT
 
-    const parsed = parseDatabaseUrl(databaseUrl)
+    // Throws UnsupportedDatabaseUrlError for forms no adapter implements.
+    const parsed = parseDatabaseUrl(explicitUrl)
 
     switch (parsed.provider) {
       case 'memory': {
@@ -426,75 +378,63 @@ export async function resolveProvider(): Promise<DBProvider> {
       }
 
       case 'fs': {
+        let fsModule: unknown
         try {
-          // `as any` cast required: @mdxdb/fs is an optional external package
-          // that may or may not have TypeScript declarations available
-          const { createFsProvider } = await import('@mdxdb/fs' as any)
-          globalProvider = createFsProvider({ root: parsed.root })
-
-          // Check file count and warn if approaching threshold
-          checkFileCountThreshold(parsed.root)
+          fsModule = await import('@mdxdb/fs')
         } catch (err) {
-          logWarn('@mdxdb/fs not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('../memory-provider.js')
-          globalProvider = createMemoryProvider()
-        }
-        break
-      }
-
-      case 'sqlite': {
-        try {
-          // `as any` cast required: @mdxdb/sqlite is an optional external package
-          // that may or may not have TypeScript declarations available
-          const { createSqliteProvider } = await import('@mdxdb/sqlite' as any)
-
-          if (parsed.remoteUrl) {
-            // Remote Turso
-            globalProvider = await createSqliteProvider({ url: parsed.remoteUrl })
-          } else {
-            // Local SQLite in .db folder
-            const dbPath = `${parsed.root}/.db/index.sqlite`
-            globalProvider = await createSqliteProvider({ url: `file:${dbPath}` })
+          if (explicit) {
+            throw new ProviderUnavailableError(
+              urlForErrors,
+              '@mdxdb/fs',
+              describeImportFailure(err),
+              { cause: err }
+            )
           }
-        } catch (err) {
-          logWarn('@mdxdb/sqlite not available, falling back to memory provider')
+          logWarn(
+            'DATABASE_URL is unset and @mdxdb/fs is not installed: using the in-memory provider ' +
+              '(writes are not persisted). Set DATABASE_URL or install @mdxdb/fs.'
+          )
           const { createMemoryProvider } = await import('../memory-provider.js')
           globalProvider = createMemoryProvider()
+          break
         }
+        if (!hasFactoryFunction(fsModule, 'createFsProvider')) {
+          throw new ProviderUnavailableError(
+            urlForErrors,
+            '@mdxdb/fs',
+            '@mdxdb/fs does not export createFsProvider'
+          )
+        }
+        globalProvider = fsModule.createFsProvider({ root: parsed.root }) as DBProvider
+
+        // Check file count and warn if approaching threshold
+        checkFileCountThreshold(parsed.root)
         break
       }
 
       case 'clickhouse': {
+        let chModule: unknown
         try {
-          // `as any` cast required: @mdxdb/clickhouse is an optional external package
-          // that may or may not have TypeScript declarations available
-          const { createClickhouseProvider } = await import('@mdxdb/clickhouse' as any)
-
-          if (parsed.remoteUrl) {
-            // Remote ClickHouse
-            globalProvider = await createClickhouseProvider({
-              mode: 'http',
-              url: parsed.remoteUrl,
-            })
-          } else {
-            // Local chDB in .db folder
-            const dbPath = `${parsed.root}/.db/clickhouse`
-            globalProvider = await createClickhouseProvider({
-              mode: 'chdb',
-              url: dbPath,
-            })
-          }
+          chModule = await import('@mdxdb/clickhouse')
         } catch (err) {
-          logWarn('@mdxdb/clickhouse not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('../memory-provider.js')
-          globalProvider = createMemoryProvider()
+          throw new ProviderUnavailableError(
+            urlForErrors,
+            '@mdxdb/clickhouse',
+            describeImportFailure(err),
+            { cause: err }
+          )
         }
+        if (!hasFactoryFunction(chModule, 'createClickhouseProvider')) {
+          throw new ProviderUnavailableError(
+            urlForErrors,
+            '@mdxdb/clickhouse',
+            '@mdxdb/clickhouse does not export createClickhouseProvider'
+          )
+        }
+        globalProvider = (await chModule.createClickhouseProvider({
+          url: parsed.remoteUrl,
+        })) as DBProvider
         break
-      }
-
-      default: {
-        const { createMemoryProvider } = await import('../memory-provider.js')
-        globalProvider = createMemoryProvider()
       }
     }
 
@@ -506,7 +446,18 @@ export async function resolveProvider(): Promise<DBProvider> {
     return globalProvider!
   })()
 
+  // Do not cache a failure: the next call re-reads the (possibly corrected) environment.
+  providerPromise = attempt.catch((err: unknown) => {
+    providerPromise = null
+    throw err
+  })
+
   return providerPromise
+}
+
+/** One-line reason for a failed dynamic import, for error messages. */
+function describeImportFailure(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }
 
 /**
@@ -539,8 +490,9 @@ async function checkFileCountThreshold(root: string): Promise<void> {
     if (count > FILE_COUNT_THRESHOLD) {
       logWarn(
         `You have ${count.toLocaleString()} MDX files. ` +
-          `Consider upgrading to ClickHouse for better performance: ` +
-          `DATABASE_URL=chdb://./data/clickhouse`
+          `Consider a database backend for better performance: ` +
+          `DATABASE_URL=do://<name> (Durable Object SQLite via mdxdb) or ` +
+          `DATABASE_URL=clickhouse://host:8123/db`
       )
     }
   } catch {
