@@ -3,6 +3,7 @@
  * Smart publish script that:
  * 0. Refuses unless this is the main checkout, on `main`, equal to `origin/main`, with no change that
  *    could reach npm, with no major version that npm does not have yet, and with no CI and no npm token in the environment (see publish-guard.ts)
+ *    It checks the files and the commit once more after the build
  * 1. Deletes every dist and builds again, so that an old one cannot be published. Then it deletes
  *    the logs of the build, which npm would publish
  * 2. Replaces workspace:* with actual versions
@@ -18,7 +19,7 @@
  * After a failure, run it again: it skips the versions that npm has.
  */
 
-import { execSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -32,7 +33,7 @@ import {
   toPublishedManifest,
   type PackageJson,
 } from './packages.js'
-import { refuseUnlessReady } from './publish-guard.js'
+import { npmVersion, refuseUnlessReady } from './publish-guard.js'
 
 function writePackageJson(pkgDir: string, pkg: PackageJson): void {
   writeFileSync(join(pkgDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
@@ -40,10 +41,10 @@ function writePackageJson(pkgDir: string, pkg: PackageJson): void {
 
 function isPublished(name: string, version: string): boolean {
   try {
-    execSync(`npm view "${name}@${version}" version`, { stdio: 'pipe' })
-    return true
-  } catch {
-    return false
+    return npmVersion(`${name}@${version}`, rootDir) !== undefined
+  } catch (error) {
+    console.error(`❌ Nothing was built or published: ${(error as Error).message}`)
+    process.exit(1)
   }
 }
 
@@ -184,7 +185,7 @@ function buildFromNothing(dirs: string[]): void {
 }
 
 async function main() {
-  refuseUnlessReady(rootDir)
+  const head = refuseUnlessReady(rootDir)
 
   const dirs = inDependencyOrder(getPackageDirs())
   const versionMap = new Map<string, string>()
@@ -226,6 +227,9 @@ async function main() {
   // Verify login BEFORE replacing any package.json files — if auth is broken
   // we want to bail before mutating the workspace.
   await ensureLoggedIn()
+
+  // The build and the login take minutes, in which files can change
+  refuseUnlessReady(rootDir, head)
 
   const restore = (): void => {
     console.log('\nRestoring package.json files...')

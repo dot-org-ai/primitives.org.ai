@@ -6,6 +6,7 @@ import {
   blockingFiles,
   environmentProblems,
   majorProblem,
+  parseHidden,
   parseStatus,
   publishProblems,
 } from '../../../scripts/publish-guard.ts'
@@ -15,7 +16,10 @@ const ready = {
   head: 'a'.repeat(40),
   originMain: 'a'.repeat(40),
   linkedWorktree: false,
+  originUrl: 'https://github.com/dot-org-ai/primitives.org.ai.git',
   changes: [],
+  hidden: [],
+  npmrcs: [],
   packed: new Set(),
 }
 
@@ -70,6 +74,78 @@ test('CI and npm tokens in the environment are refused, without showing the toke
     environmentProblems({ npm_config_auth_type: 'web', npm_config_user_agent: 'pnpm' }),
     []
   )
+})
+
+test('settings that send Git or npm elsewhere are refused, without showing them', () => {
+  const home = { HOME: '/home/a' }
+  // What pnpm and npm set themselves when they run a script
+  for (const env of [
+    {
+      npm_config_registry: 'https://registry.npmjs.org/',
+      npm_config__jsr_registry: 'https://npm.jsr.io/',
+    },
+    { npm_config_registry: 'https://registry.npmjs.org' },
+    { ...home, npm_config_userconfig: '/home/a/.npmrc', npm_config_globalconfig: '/etc/npmrc' },
+    { npm_config_tag: 'latest', GIT_EDITOR: 'vi', GIT_DIR: '' },
+  ]) {
+    assert.deepEqual(environmentProblems(env), [])
+  }
+  for (const [name, value] of [
+    ['GIT_DIR', '/the-value'],
+    ['GIT_WORK_TREE', '/the-value'],
+    ['GIT_INDEX_FILE', '/the-value'],
+    ['NPM_CONFIG_USERCONFIG', '/the-value'],
+    ['npm_config_userconfig', '/the-value'],
+    ['npm_config_registry', 'https://a:the-value@registry.npmjs.org/'],
+    ['NPM_CONFIG_REGISTRY', 'https://the-value.example/'],
+    ['npm_config_@org.ai:registry', 'https://the-value.example/'],
+    ['Npm_Config_Tag', 'the-value'],
+  ]) {
+    const problems = environmentProblems({ ...home, [name]: value })
+    assert.equal(problems.length, 1, name)
+    assert.ok(problems[0].includes(name) && !problems[0].includes('the-value'), problems[0])
+  }
+})
+
+test('another origin is refused, without showing its address', () => {
+  for (const originUrl of [
+    'https://github.com/dot-org-ai/primitives.org.ai',
+    'https://a:b@github.com/dot-org-ai/primitives.org.ai.git',
+    'git@github.com:dot-org-ai/primitives.org.ai.git',
+    'ssh://git@github.com/dot-org-ai/primitives.org.ai.git',
+  ]) {
+    assert.deepEqual(publishProblems({ ...ready, originUrl }), [], originUrl)
+  }
+  for (const originUrl of [
+    '',
+    'https://a:the-value@github.com/someone/primitives.org.ai.git',
+    'https://github.com.example/dot-org-ai/primitives.org.ai.git',
+    'https://example.com/github.com/dot-org-ai/primitives.org.ai.git',
+    'https://github.com/dot-org-ai/primitives.org.ai-the-value',
+  ]) {
+    const [problem] = publishProblems({ ...ready, originUrl })
+    assert.match(problem, /origin/)
+    assert.ok(!problem.includes('the-value'))
+  }
+})
+
+test('files that Git does not look at are refused', () => {
+  const output = ['H a.ts', 'h b c.ts', 'S packages/a/src/d.ts', 's e.ts', ''].join('\0')
+  const hidden = parseHidden(output)
+  assert.deepEqual(hidden, ['b c.ts', 'packages/a/src/d.ts', 'e.ts'])
+  const problems = publishProblems({ ...ready, hidden })
+  assert.equal(problems.length, 3)
+  assert.match(problems[0], /b c\.ts.*git update-index --no-assume-unchanged --no-skip-worktree/)
+})
+
+test('npm settings in a package are refused', () => {
+  const [problem] = publishProblems({ ...ready, npmrcs: ['packages/a/.npmrc'] })
+  assert.match(problem, /packages\/a\/\.npmrc/)
+})
+
+test('a commit that came in since the first check is refused', () => {
+  assert.deepEqual(publishProblems(ready, ready.head), [])
+  assert.match(publishProblems(ready, 'c'.repeat(40))[0], /cccccccc.*aaaaaaaa/)
 })
 
 test('changes that no package has do not block', () => {

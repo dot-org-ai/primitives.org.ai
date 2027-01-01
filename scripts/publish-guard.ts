@@ -6,7 +6,8 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, posix } from 'node:path'
 import { getPackageDirs, isPublishable, readPackageJson } from './packages.js'
 
@@ -22,7 +23,12 @@ export interface Checkout {
   head: string
   originMain: string
   linkedWorktree: boolean
+  originUrl: string
   changes: Change[]
+  /** Files that `git status` leaves out, because of `git update-index` */
+  hidden: string[]
+  /** The npm settings of single packages, from the root of the repository */
+  npmrcs: string[]
   /** The files that npm would take from packages with changes, from the root of the repository */
   packed: Set<string>
 }
@@ -39,6 +45,15 @@ export function parseStatus(output: string): Change[] {
       if (code === '!!') return { state: 'ignored', path }
       return { state: code.includes('D') ? 'deleted' : 'modified', path }
     })
+}
+
+/** The files in the output of `git ls-files -v -z` whose changes Git does not show */
+export function parseHidden(output: string): string[] {
+  // A small letter is `--assume-unchanged`, and S is `--skip-worktree`
+  return output
+    .split('\0')
+    .filter((entry) => /^[a-zS] /.test(entry))
+    .map((entry) => entry.slice(2))
 }
 
 /** Installed packages, and output that the publish script deletes before it builds */
@@ -77,8 +92,26 @@ export function blockingFiles(changes: Change[], packed: Set<string>): Change[] 
   })
 }
 
+/** Settings that pnpm or npm also set when they run a script, with the value that is right */
+const isExpected = (setting: string, value: string, env: NodeJS.ProcessEnv): boolean => {
+  if (setting === 'userconfig') return value === join(env['HOME'] ?? homedir(), '.npmrc')
+  if (setting === 'tag') return value === 'latest'
+  return value.replace(/\/$/, '') === 'https://registry.npmjs.org'
+}
+
 export function environmentProblems(env: NodeJS.ProcessEnv): string[] {
   const problems: string[] = []
+  // No message has a value: it could be a token, or have one in it
+  for (const [name, value] of Object.entries(env)) {
+    if (!value) continue
+    if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)$/.test(name)) {
+      problems.push(`${name} is set, so Git could look at another repository: unset ${name}.`)
+    }
+    const setting = /^npm_config_(userconfig|tag|registry|@.*:registry)$/i.exec(name)?.[1]
+    if (setting && !isExpected(setting.toLowerCase(), value, env)) {
+      problems.push(`${name} changes where or how npm publishes: unset ${name}.`)
+    }
+  }
   if (env['CI']) {
     problems.push(
       'CI is set. CI never publishes: run this on the computer of the owner, without CI.'
@@ -95,9 +128,29 @@ export function environmentProblems(env: NodeJS.ProcessEnv): string[] {
   return problems
 }
 
-export function publishProblems(checkout: Checkout): string[] {
+const ORIGIN =
+  /^(https:\/\/([^/@]*@)?|ssh:\/\/git@|git@)github\.com[/:]dot-org-ai\/primitives\.org\.ai(\.git)?\/?$/
+
+/** `checkedHead` is the commit of an earlier check, if there was one */
+export function publishProblems(checkout: Checkout, checkedHead = checkout.head): string[] {
   const { branch, head, originMain, linkedWorktree, changes, packed } = checkout
   const problems: string[] = []
+  if (head !== checkedHead) {
+    problems.push(
+      `HEAD was ${checkedHead.slice(0, 8)} and is ${head.slice(0, 8)} now. Start again.`
+    )
+  }
+  if (!ORIGIN.test(checkout.originUrl)) {
+    problems.push('The remote origin is not github.com/dot-org-ai/primitives.org.ai.')
+  }
+  for (const path of checkout.hidden) {
+    problems.push(
+      `Git does not show changes of ${path}. Run: git update-index --no-assume-unchanged --no-skip-worktree -- '${path}'`
+    )
+  }
+  for (const path of checkout.npmrcs) {
+    problems.push(`${path} can change where npm publishes. Delete it.`)
+  }
   if (linkedWorktree) {
     problems.push('This is a linked worktree. Publish from the main checkout of the repository.')
   }
@@ -141,9 +194,22 @@ function run(command: string, args: string[], cwd: string): string {
     maxBuffer: 1 << 28,
   })
   if (status !== 0) {
-    throw new Error(`${command} ${args.join(' ')} failed: ${error?.message ?? stderr.trim()}`)
+    // An address in the message can have a login
+    const reason = (error?.message ?? stderr.trim()).replace(/\/\/[^/@\s]*@/g, '//')
+    throw new Error(`${command} ${args.join(' ')} failed: ${reason}`)
   }
   return stdout
+}
+
+/** The version that npm has for `a` or `a@1.0.0`, if it has one. Any other answer throws. */
+export function npmVersion(spec: string, cwd: string): string | undefined {
+  try {
+    return run('npm', ['view', spec, 'version'], cwd).trim() || undefined
+  } catch (error) {
+    const code = /\bcode (E\w+)/.exec((error as Error).message)?.[1]
+    if (code === 'E404') return undefined
+    throw new Error(`npm view ${spec} version failed${code ? ` with ${code}` : ''}.`)
+  }
 }
 
 /** The files that npm would take from the packages with changes that could matter */
@@ -184,6 +250,11 @@ export function readCheckout(root: string): Checkout {
     head: git('rev-parse', 'HEAD').trim(),
     originMain: git('rev-parse', 'refs/remotes/origin/main').trim(),
     linkedWorktree: dir('--git-dir') !== dir('--git-common-dir'),
+    originUrl: git('remote', 'get-url', 'origin').trim(),
+    hidden: parseHidden(git('ls-files', '-v', '-z')),
+    npmrcs: readdirSync(join(root, 'packages'))
+      .map((name) => `packages/${name}/.npmrc`)
+      .filter((path) => existsSync(join(root, path))),
     changes,
     packed: packedFiles(root, changes),
   }
@@ -196,7 +267,8 @@ function majorProblems(root: string): string[] {
     .filter(isPublishable)
     .flatMap(({ name, version }) => {
       try {
-        const latest = run('npm', ['view', name, 'version'], root).trim()
+        const latest = npmVersion(name, root)
+        if (!latest) return `${name} is not on npm. The owner must approve each new name first.`
         return majorProblem(name, version, latest) ?? []
       } catch (error) {
         return `The latest version of ${name} on npm is unknown. ${(error as Error).message}`
@@ -204,18 +276,25 @@ function majorProblems(root: string): string[] {
     })
 }
 
-/** Stops the process, with every reason, unless this checkout may publish. */
-export function refuseUnlessReady(root: string): void {
+/**
+ * Stops the process, with every reason, unless this checkout may publish. Returns its commit. Give
+ * that to a second call, which then checks that it is still the one, and does not ask npm again.
+ */
+export function refuseUnlessReady(root: string, checkedHead?: string): string {
   let problems = environmentProblems(process.env)
+  let head = ''
   if (problems.length === 0) {
     try {
-      problems = [...publishProblems(readCheckout(root)), ...majorProblems(root)]
+      const checkout = readCheckout(root)
+      head = checkout.head
+      problems = publishProblems(checkout, checkedHead)
+      if (!checkedHead) problems.push(...majorProblems(root))
     } catch (error) {
       problems = [`The state of the checkout is unknown. ${(error as Error).message}`]
     }
   }
-  if (problems.length === 0) return
-  console.error('❌ Nothing was built or published:')
+  if (problems.length === 0) return head
+  console.error(`❌ Nothing was ${checkedHead ? '' : 'built or '}published:`)
   for (const problem of problems) console.error(`  - ${problem}`)
   process.exit(1)
 }

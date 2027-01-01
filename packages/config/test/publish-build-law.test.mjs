@@ -27,7 +27,7 @@ const realGit = process.env.PATH.split(delimiter)
 /**
  * A repository with the publish script, on a `main` that its origin has. `build` is what pnpm does,
  * `onNpm` says if npm has the versions, `latest` is the version that npm names for each package, and
- * npm refuses the package `refuses`. `onPublish` is shell code for when npm publishes.
+ * `viewError` is its answer for a version that it does not give. npm refuses the package `refuses`. `onPublish` is shell code for when npm publishes.
  */
 function repository(
   t,
@@ -35,6 +35,8 @@ function repository(
     build = 'exit 0',
     onNpm = false,
     latest = { a: '1.0.0', b: '2.0.0' },
+    viewError = 'E404',
+    originUrl = 'https://github.com/dot-org-ai/primitives.org.ai.git',
     refuses = '',
     onPublish = '',
   } = {}
@@ -60,7 +62,14 @@ function repository(
   write('packages/a/dist/deleted-source.js', '')
   write('packages/b/package.json', '{"name":"b","version":"2.0.0"}')
   const log = `echo "$(/usr/bin/basename "$0") $*" >> '${root}/log'\n`
-  write('bin/git', `#!/bin/sh\nexec '${realGit}' "$@"\n`, 0o755)
+  write(
+    'bin/git',
+    `#!/bin/sh
+if [ "$1 $2" = 'remote get-url' ]; then echo '${originUrl}'; exit; fi
+exec '${realGit}' "$@"
+`,
+    0o755
+  )
   write('bin/pnpm', `#!/bin/sh\n${log}${build}\n`, 0o755)
   write(
     'bin/npm',
@@ -70,7 +79,9 @@ if [ "$1" = view ]; then
     a) echo '${latest.a ?? ''}'; exit ${latest.a ? 0 : 1};;
     b) echo '${latest.b ?? ''}'; exit ${latest.b ? 0 : 1};;
   esac
-  exit ${onNpm ? 0 : 1}
+  if ${onNpm ? 'true' : 'false'}; then echo "$2" | /usr/bin/sed 's/.*@//'; exit 0; fi
+  echo 'npm error code ${viewError}' >&2
+  exit 1
 fi
 ${log}if [ "$1" = publish ]; then
   echo "files:" "$(/usr/bin/basename "$PWD")" * dist/* >> '${root}/log'
@@ -228,6 +239,59 @@ test('it refuses a major version that npm does not have', (t) => {
 
 test('it refuses when npm does not name the latest version', (t) => {
   refused(publish(t, { latest: { a: '1.0.0' } }), /npm view b version/)
+})
+
+test('it refuses another origin, hidden files, npm settings of a package and other Git folders', (t) => {
+  refused(publish(t, { originUrl: 'https://github.com/a/b.git' }), /origin/)
+
+  const assumed = repository(t)
+  assumed.git('update-index', '--assume-unchanged', 'packages/b/package.json')
+  refused(assumed.publish(), /packages\/b\/package\.json/)
+
+  const skipped = repository(t)
+  skipped.git('update-index', '--skip-worktree', 'scripts/publish.ts')
+  refused(skipped.publish(), /scripts\/publish\.ts/)
+
+  const settings = repository(t)
+  settings.write('packages/b/.npmrc', 'registry=https://example.com/')
+  settings.git('add', '.')
+  settings.git('commit', '--quiet', '--no-verify', '--message=settings')
+  settings.git('push', '--quiet', 'origin', 'main')
+  refused(settings.publish(), /packages\/b\/\.npmrc/)
+
+  const elsewhere = repository(t)
+  const env = { GIT_DIR: join(elsewhere.root, '.git') }
+  refused(elsewhere.publish({ env }), /GIT_DIR is set/)
+})
+
+test('a failed question to npm is no answer: it stops', (t) => {
+  refused(publish(t, { viewError: 'E500' }), /npm view b@2\.0\.0 .*E500/)
+})
+
+/** Asserts that it stopped after the build */
+function refusedAfterBuild({ status, calls, output, manifest: after }, reason) {
+  assert.equal(status, 1, output)
+  assert.match(output, reason)
+  assert.deepEqual(
+    calls.filter((call) => /publish/.test(call)),
+    []
+  )
+  assert.ok(calls.includes('pnpm build --force'))
+  assert.equal(after, manifest)
+}
+
+test('it refuses a file that changed during the build', (t) => {
+  const build = '/bin/mkdir -p packages/a/src; echo > packages/a/src/new.ts'
+  refusedAfterBuild(publish(t, { build }), /packages\/a\/src\/new\.ts \(untracked\)/)
+})
+
+test('it refuses a commit that was pulled during the build', (t) => {
+  const commit =
+    'git -c user.name=a -c user.email=a@example.com commit --quiet --no-verify --allow-empty --message=new'
+  refusedAfterBuild(
+    publish(t, { build: `${commit} && git push --quiet origin main` }),
+    /HEAD was [0-9a-f]{8}/
+  )
 })
 
 test('an interrupted publish puts the manifests back', async (t) => {
