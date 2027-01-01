@@ -170,12 +170,12 @@ function scan(code: string): Scan | null {
       if (end === -1) return null
       token = add(kind === 'regex' ? 'regex' : 'punctuator', start, end)
     } else if (CLOSING[c]) {
-      const owner = previous
+      // `function f (` has the same meaning as `function (`
+      const isFunction = previous?.kind === 'word' && earlier?.text === 'function'
+      const owner = isFunction ? earlier : previous
       token = add('punctuator', start, i + 1)
       if (open.length === 0) tokens.push(token)
-      // `function f (` has the same meaning as `function (`
-      const isFunction = owner?.kind === 'word' && earlier && earlier.text === 'function'
-      open.push({ closing: CLOSING[c]!, token, owner: isFunction ? earlier : owner })
+      open.push({ closing: CLOSING[c]!, token, owner })
       continue
     } else if (c === ')' || c === ']' || c === '}') {
       const last = open.pop()
@@ -251,7 +251,9 @@ export function returnLastLine(script: string): string | null {
     if (!LINE_BREAK.test(script.slice(before.end, first.start)) || !canEnd(before)) return null
     if (before.text === ')' && firstHead < before.start) return null
     const startsAnew =
-      /^(?:word|number|string)$/.test(first.kind) || first.text === '!' || first.text === '~'
+      /^(?:word|number|string)$/.test(first.kind) ||
+      (first.text === '!' && script[first.end] !== '=') ||
+      first.text === '~'
     if (!startsAnew) return null
   }
   return `${script.slice(0, first.start)}return ${script.slice(first.start)}`

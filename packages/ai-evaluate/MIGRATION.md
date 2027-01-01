@@ -260,8 +260,8 @@ expression, such as `{ a: 1 }` or the body of a loop, gives no value: write
 `return`.
 
 Without `tests`, the script also sees what the module declares without `export`.
-It gets a copy of these values, taken after the module has run. A later change
-in the module does not reach it.
+It gets a copy of these values, taken after the module has run. If the
+module later assigns a new value to a variable, the script does not see it.
 
 ## New options
 

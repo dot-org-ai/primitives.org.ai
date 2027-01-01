@@ -180,6 +180,19 @@ lines.push(
   'x /'
 )
 
+lines.push(
+  'if (x) /"/.test(x)',
+  '{} /"/.test(x)',
+  'x++ / 2',
+  'x = /["/]/',
+  'function f() {} /"/.test(x)'
+)
+lines.push(
+  'for await (const i of [1]) /"/.test(x)',
+  'await (x) / 2',
+  'while (x--) /"/.test(x); // "'
+)
+
 const ends = [
   '{ a: 1 }',
   '{ hit(9) }',
@@ -246,6 +259,7 @@ ends.push(
   'super.x',
   '`a\nb` + x'
 )
+ends.push('!== x', '!= x')
 
 /** The same numbers in each run */
 function randomFrom(seed: number): (below: number) => number {
@@ -313,6 +327,8 @@ it.each([
   ],
   ['for (const i of [1]) {\n  hit(i)\n}\nx', 'for (const i of [1]) {\n  hit(i)\n}\nreturn x'],
   ['hit(1)\nx.for', 'hit(1)\nreturn x.for'],
+  ['const r = /["/]/\nr', 'const r = /["/]/\nreturn r'],
+  ['hit(1)\n!x', 'hit(1)\nreturn !x'],
 ])('gives the value of %j', (script, result) => {
   expect(returnLastLine(script)).toBe(result)
 })
@@ -324,6 +340,21 @@ it.each([
   ['{ a: 1 }'],
   ['a; b'],
   ['x++\nx'],
+  ['x\n!== y'],
+  ['x\n!= y'],
+  // What a slash is here depends on more than the token before it
+  ['if (x) /a/.test(x);\nx'],
+  ['for (;;) /a/.test(x);\nx'],
+  ['while (x) /a/.test(x);\nx'],
+  ['with (x) /a/.test(x);\nx'],
+  ['switch (x) / 2;\nx'],
+  ['catch (x) / 2;\nx'],
+  ['await (x) / 2;\nx'],
+  ['function f() / 2;\nx'],
+  ['function () / 2;\nx'],
+  ['{} /a/.test(x);\nx'],
+  ['x++ / 2 / 1;\nx'],
+  ['x-- / 2 / 1;\nx'],
   ["it's"],
   ['`${'],
   ['/* open'],
